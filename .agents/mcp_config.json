@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "furnace": {
+      "command": "furnace",
+      "args": [
+        "--stdio"
+      ]
+    }
+  }
+}
