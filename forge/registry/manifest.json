@@ -1,0 +1,66 @@
+{
+  "project": "WarpStream",
+  "version": "1.0.0",
+  "vision": {
+    "status": "APPROVED"
+  },
+  "config": {
+    "gates": {
+      "coverage": {
+        "command": "cargo llvm-cov --all",
+        "dependencies": [],
+        "threshold": 90.0
+      },
+      "formal_verification": {
+        "command": "NOT MANDATED",
+        "dependencies": []
+      },
+      "mutation_testing": {
+        "command": "NOT MANDATED",
+        "dependencies": []
+      },
+      "risk_analysis": {
+        "command": "NOT MANDATED",
+        "dependencies": []
+      },
+      "static_analysis": {
+        "command": "cargo clippy --all-targets -- -D warnings",
+        "dependencies": []
+      },
+      "style": {
+        "command": "cargo fmt --check",
+        "dependencies": []
+      },
+      "test": {
+        "command": "cargo test",
+        "dependencies": []
+      }
+    },
+    "modularity": {
+      "max_file_lines": 500
+    },
+    "purity": {
+      "extensions": [],
+      "forbidden_patterns": [],
+      "pure_directories": []
+    },
+    "stack": {
+      "dependencies": [
+        "axum",
+        "leptos",
+        "rusqlite",
+        "tokio",
+        "reqwest"
+      ],
+      "name": "Rust (Axum + Leptos WASM + SQLite)"
+    }
+  },
+  "specifications": [
+    {
+      "file": "forge/registry/specifications/S0001.md",
+      "id": "S0001",
+      "status": "PROPOSED",
+      "title": "Multi-Provider UK Schedule Aggregator & Custom Subscription Filter"
+    }
+  ]
+}
