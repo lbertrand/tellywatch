@@ -142,7 +142,46 @@
     {
       "id": "S0002",
       "title": "First-Run Onboarding Modal & TMDB API Key Configuration",
-      "blueprints": []
+      "blueprints": [
+        {
+          "id": "B002",
+          "title": "First-Run Onboarding Modal & TMDB API Key Configuration",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "TMDB Validator",
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "ConfigStore",
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Axum Endpoints for Config and Validation",
+              "depends_on": [
+                "T01",
+                "T02"
+              ],
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Leptos Onboarding Modal Component",
+              "depends_on": [
+                "T03"
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "S0003",
