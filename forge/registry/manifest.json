@@ -161,6 +161,7 @@
             {
               "id": "T02",
               "title": "ConfigStore",
+              "status": "READY",
               "blocks": [
                 "T03"
               ]
