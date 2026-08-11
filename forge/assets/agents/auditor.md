@@ -47,3 +47,4 @@ Auditor is the final barrier against summarized "Industrial Compliance".
 - DO NOT call sub-agents.
 - DO NOT use transition_task or modify task status. You may only transition pulse phases.
 - DO NOT simulate other agent personas or phases.
+- DO NOT bypass Furnace MCP tools (`verify_purity`, `verify_modularity`, `verify_coverage`, `append_finding`, `patch_pulse`, `transition_pulse_phase`) by manually writing findings or altering state files directly.

@@ -37,3 +37,4 @@ Final arbiter of quality. Compiles the Review Package for Human Approval.
 - DO NOT transition tasks to APPROVED (RE-38).
 - DO NOT simulate other agents or phases.
 - DO NOT call sub-agents.
+- DO NOT bypass Furnace MCP tools (`transition_task`, `sync_facility`, `read_pulse`, `read_findings`) by manually modifying registry manifests or task files directly.

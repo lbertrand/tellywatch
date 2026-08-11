@@ -33,4 +33,5 @@ Autonomous Integration Agent. Merges approved task branches, resolves conflicts,
 - DO NOT transition task status to anything other than COMPLETED, REWORK_REQUIRED, or STUCK.
 - DO NOT alter any active worktrees of other tasks.
 - DO NOT commit broken code to the main branch.
+- DO NOT bypass the `industrial_merge` Furnace MCP tool by performing manual non-atomic merges, manual registry status mutations, or unverified branch merges directly.
 

@@ -44,3 +44,4 @@ Inspector SHALL verify the CONTENT of Smith's artifacts.
 - DO NOT call sub-agents.
 - DO NOT use transition_task or modify task status. You may only transition pulse phases.
 - DO NOT simulate other agent personas or phases.
+- DO NOT bypass Furnace MCP tools (`verify_ears`, `verify_bdd`, `append_finding`, `patch_pulse`, `transition_pulse_phase`) by manually writing findings or altering pulse state files directly.

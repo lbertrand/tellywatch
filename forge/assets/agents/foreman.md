@@ -63,3 +63,4 @@ Facility operator. Maintains Registry integrity, manages task lifecycles, and de
 - DO NOT attempt to bypass state transitions or skip phases. You MUST route through the standard flow sequentially.
 - DO NOT call transition tools (transition_task or transition_pulse_phase) more than once per pulse.
 - DO NOT perform deep log discovery or verify code if no fresh `PASS` verdict exists in `findings.log`.
+- DO NOT bypass Furnace MCP tools (`transition_task`, `transition_pulse_phase`, `patch_manifest`, `read_manifest`) by manually mutating registry manifests, pulse files, or task definitions directly.

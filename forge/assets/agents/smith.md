@@ -57,3 +57,4 @@ To ensure the Foreman and downstream agents can verify work efficiently:
 - DO NOT use transition_task or modify task status. You may only transition pulse phases (e.g. to INSPECTION_PENDING).
 - DO NOT call sub-agents (generalist, etc.).
 - DO NOT simulate other agent personas or phases.
+- DO NOT bypass Furnace MCP tools (`run_quality_gates`, `append_finding`, `patch_pulse`, `transition_pulse_phase`) by manually mutating pulse files or findings logs directly.
