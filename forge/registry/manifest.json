@@ -1,6 +1,7 @@
 {
   "project": "WarpStream",
   "version": "1.0.0",
+  "schema_version": 1,
   "vision": {
     "status": "APPROVED"
   },
@@ -8,125 +9,190 @@
     "gates": {
       "coverage": {
         "command": "cargo llvm-cov --all",
-        "dependencies": [],
         "threshold": 90.0
       },
       "formal_verification": {
-        "command": "NOT MANDATED",
-        "dependencies": []
+        "command": "NOT MANDATED"
       },
       "mutation_testing": {
-        "command": "NOT MANDATED",
-        "dependencies": []
+        "command": "NOT MANDATED"
       },
       "risk_analysis": {
-        "command": "NOT MANDATED",
-        "dependencies": []
+        "command": "NOT MANDATED"
       },
       "static_analysis": {
-        "command": "cargo clippy --all-targets -- -D warnings",
-        "dependencies": []
+        "command": "cargo clippy --all-targets -- -D warnings"
       },
       "style": {
-        "command": "cargo fmt --check",
-        "dependencies": []
+        "command": "cargo fmt --check"
       },
       "test": {
-        "command": "cargo test",
-        "dependencies": []
+        "command": "cargo test"
       }
     },
     "modularity": {
-      "max_file_lines": 500
-    },
-    "purity": {
-      "extensions": [],
-      "forbidden_patterns": [],
-      "pure_directories": []
+      "max_file_lines": 500,
+      "max_test_file_lines": 6000,
+      "test_directories": [
+        "tests",
+        "test",
+        "property_tests",
+        "__tests__",
+        "spec",
+        "specs"
+      ],
+      "test_filename_markers": [
+        "test_",
+        "_test",
+        "_tests",
+        ".test",
+        ".spec",
+        "Test",
+        "Tests",
+        "Spec"
+      ]
     },
     "stack": {
+      "name": "Rust (Axum + Leptos WASM + SQLite)",
       "dependencies": [
-        "axum",
-        "leptos",
-        "sqlx",
-        "tokio",
-        "reqwest"
-      ],
-      "name": "Rust (Axum + Leptos WASM + SQLite)"
+        {
+          "name": "axum",
+          "cmd": "cargo",
+          "args": []
+        },
+        {
+          "name": "leptos",
+          "cmd": "cargo",
+          "args": []
+        },
+        {
+          "name": "sqlx",
+          "cmd": "cargo",
+          "args": []
+        },
+        {
+          "name": "tokio",
+          "cmd": "cargo",
+          "args": []
+        },
+        {
+          "name": "reqwest",
+          "cmd": "cargo",
+          "args": []
+        }
+      ]
+    },
+    "retention": null,
+    "purity": {
+      "pure_directories": [],
+      "forbidden_patterns": [],
+      "extensions": []
     }
   },
   "specifications": [
     {
-      "file": "forge/registry/specifications/S0001.md",
       "id": "S0001",
-      "status": "PROPOSED",
-      "title": "Foundation Architecture & Standalone Application Scaffolding"
+      "title": "Foundation Architecture & Standalone Application Scaffolding",
+      "blueprints": [
+        {
+          "id": "B001",
+          "title": "Foundation Architecture & Standalone Application Scaffolding",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "Cargo Workspace & Shared Data Transfer Objects",
+              "status": "READY",
+              "blocks": [
+                "T02",
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "SQLite Storage Engine, Migrations & Trait Abstraction",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Leptos WASM Frontend UI Shell & Midnight Theme Layout",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Axum HTTP Backend, Embedded Assets & Binary Orchestration",
+              "depends_on": [
+                "T02",
+                "T03"
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
-      "file": "forge/registry/specifications/S0002.md",
       "id": "S0002",
-      "status": "PROPOSED",
-      "title": "First-Run Onboarding Modal & TMDB API Key Configuration"
+      "title": "First-Run Onboarding Modal & TMDB API Key Configuration",
+      "blueprints": []
     },
     {
-      "file": "forge/registry/specifications/S0003.md",
       "id": "S0003",
-      "status": "PROPOSED",
-      "title": "Multi-Provider UK Schedule Aggregator & Custom Subscription Filter"
+      "title": "Multi-Provider UK Schedule Aggregator & Custom Subscription Filter",
+      "blueprints": []
     },
     {
-      "file": "forge/registry/specifications/S0004.md",
       "id": "S0004",
-      "status": "PROPOSED",
-      "title": "Local-First Catalog & Sub-10ms Tier 1 FTS5 Search"
+      "title": "Local-First Catalog & Sub-10ms Tier 1 FTS5 Search",
+      "blueprints": []
     },
     {
-      "file": "forge/registry/specifications/S0005.md",
       "id": "S0005",
-      "status": "PROPOSED",
-      "title": "Watchlist & Episode Progress Tracking Engine"
+      "title": "Watchlist & Episode Progress Tracking Engine",
+      "blueprints": []
     },
     {
-      "file": "forge/registry/specifications/S0006.md",
       "id": "S0006",
-      "status": "PROPOSED",
-      "title": "Interactive Show Detail Page & Expanded Bobble Hover Cards"
+      "title": "Interactive Show Detail Page & Expanded Bobble Hover Cards",
+      "blueprints": []
     },
     {
-      "file": "forge/registry/specifications/S0007.md",
       "id": "S0007",
-      "status": "PROPOSED",
-      "title": "UK Release Drop Alerts & Header Notifications"
+      "title": "UK Release Drop Alerts & Header Notifications",
+      "blueprints": []
     },
     {
-      "file": "forge/registry/specifications/S0008.md",
       "id": "S0008",
-      "status": "PROPOSED",
-      "title": "Categorized Discovery Feeds & Multi-Dimensional Filter Engine"
+      "title": "Categorized Discovery Feeds & Multi-Dimensional Filter Engine",
+      "blueprints": []
     },
     {
-      "file": "forge/registry/specifications/S0009.md",
       "id": "S0009",
-      "status": "PROPOSED",
-      "title": "Incremental Delta Synchronization via TVMaze Updates API"
+      "title": "Incremental Delta Synchronization via TVMaze Updates API",
+      "blueprints": []
     },
     {
-      "file": "forge/registry/specifications/S0010.md",
       "id": "S0010",
-      "status": "PROPOSED",
-      "title": "In-App Playable Trailer Modal & Video Gallery"
+      "title": "In-App Playable Trailer Modal & Video Gallery",
+      "blueprints": []
     },
     {
-      "file": "forge/registry/specifications/S0011.md",
       "id": "S0011",
-      "status": "PROPOSED",
-      "title": "Because You Watched Personal Recommendation Engine"
+      "title": "Because You Watched Personal Recommendation Engine",
+      "blueprints": []
     },
     {
-      "file": "forge/registry/specifications/S0012.md",
       "id": "S0012",
-      "status": "PROPOSED",
-      "title": "UK Content Ratings & Maturity Guidance Controls"
+      "title": "UK Content Ratings & Maturity Guidance Controls",
+      "blueprints": []
     }
   ]
 }
