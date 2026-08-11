@@ -153,6 +153,7 @@
             {
               "id": "T01",
               "title": "TMDB Validator",
+              "status": "READY",
               "blocks": [
                 "T03"
               ]
