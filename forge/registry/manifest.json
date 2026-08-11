@@ -104,7 +104,7 @@
             {
               "id": "T01",
               "title": "Cargo Workspace & Shared Data Transfer Objects",
-              "status": "IN_PROGRESS",
+              "status": "STUCK",
               "blocks": [
                 "T02",
                 "T03"
