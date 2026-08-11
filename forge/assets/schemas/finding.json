@@ -1,0 +1,34 @@
+{
+  "title": "Forge Finding / Agent Record",
+  "description": "A single NDJSON line in forge/_runtime/tasks/<global_id>/findings.log. Covers both review verdicts (Inspector/Auditor/Chief) and agent lifecycle records (Foreman/Smith checkpoints, lessons, state changes).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ts", "schema_version", "agent", "type", "details"],
+  "properties": {
+    "ts": {
+      "type": "integer",
+      "description": "Unix timestamp (seconds)."
+    },
+    "schema_version": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The schema version for the registry artifact."
+    },
+    "agent": {
+      "enum": ["SMITH", "INSPECTOR", "AUDITOR", "FOREMAN", "CHIEF", "PLANNER", "ANALYST", "GOVERNOR", "DIRECTOR"],
+      "description": "Role that produced this record."
+    },
+    "type": {
+      "enum": ["VERDICT", "CHECKPOINT", "LESSON", "STATE_CHANGE"],
+      "description": "VERDICT: review outcome (Inspector/Auditor/Chief). CHECKPOINT: milestone reached. LESSON: technical insight. STATE_CHANGE: role or phase transition."
+    },
+    "verdict": {
+      "enum": ["PASS", "FAIL", "REWORK"],
+      "description": "Required when type=VERDICT."
+    },
+    "details": {
+      "type": "string",
+      "description": "Human-readable summary with evidence where applicable."
+    }
+  }
+}

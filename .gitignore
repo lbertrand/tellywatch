@@ -21,3 +21,8 @@ warpstream.db-wal
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# --- BEGIN FORGE BLOCK ---
+# Forge Runtime State
+forge/_runtime/
+# --- END FORGE BLOCK ---

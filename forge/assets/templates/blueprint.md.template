@@ -1,0 +1,42 @@
+# Byyy: [BLUEPRINT TITLE]
+
+## 1. OBJECTIVE
+- INTENT: [How this blueprint satisfies Specification Sxxxx.]
+- GOAL: [Measurable technical outcome.]
+
+## 2. TECHNICAL DESIGN (RE-28, RE-29)
+
+### 2.1 Architecture Overview
+[Modular decomposition. Source files < 500 lines, single responsibility per module (RE-28).]
+
+### 2.2 Interface Contracts (RE-29)
+[Define signatures, types, and error semantics before implementation tasks.]
+- [Interface Name]: [Contract details]
+
+### 2.3 I/O Boundary & Trait Abstractions (RE-28, RE-26)
+[Identify every I/O boundary (process spawning, network, filesystem). Mandate trait + test double for each.]
+- [Boundary Name]: Trait: `[TraitName]` | Real impl: `[file]` | Test double: `[MockName]`
+
+### 2.4 Hyrum's Law Awareness
+[Document observable behaviors NOT part of the public contract — warns future Smiths against accidental dependencies.]
+
+### 2.5 External Dependencies (RE-35)
+- [Library/Binary]: [Human-approved justification]
+
+## 3. BDD SCENARIOS (RE-20)
+
+### 3.1 Edge Case Catalog
+- [Scenario name]: GIVEN [context] WHEN [action] THEN [outcome].
+
+### 3.2 Provable Properties (Invariants)
+- P-1 ([Property Name]): [Implementation-specific invariant.]
+
+## 4. SUCCESS CRITERIA
+- [Measurable results at the blueprint level.]
+
+<!-- 
+PLANNER WARNING: 
+When generating tasks from this blueprint, they MUST be Thin Vertical Slices. 
+Tasks should implement testable functionality from interface out to the core. 
+Avoid horizontal, component-only task boundaries. 
+-->

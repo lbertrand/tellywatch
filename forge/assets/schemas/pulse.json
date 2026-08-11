@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Forge Pulse",
+  "description": "Transient operational state for an active task pulse.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema_version"],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The schema version for the registry artifact."
+    },
+    "context": {
+      "type": "object",
+      "description": "State tracking for the current agent's progress.",
+      "additionalProperties": true,
+      "required": ["phase", "failure_count"],
+      "properties": {
+        "phase": {
+          "enum": ["IDLE", "PROPOSED", "IMPLEMENTATION", "INSPECTION_PENDING", "INSPECTION", "AUDIT_PENDING", "AUDIT", "REVIEW_PENDING", "REVIEW", "REWORK_REQUIRED"],
+          "description": "The current high-level phase of the task lifecycle."
+        },
+        "failure_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of consecutive pulse failures."
+        },
+        "rework_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of times this task has been sent back for rework."
+        }
+      }
+    }
+  }
+}

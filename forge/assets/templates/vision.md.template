@@ -1,0 +1,42 @@
+# PRODUCT VISION
+
+## 1. STATEMENT OF INTENT
+### 1.1 The Problem
+[Describe the specific pain point or gap this project addresses. Why does it need to exist?]
+
+### 1.2 The Solution
+[High-level mission statement. Define what this project is and its primary goal.]
+
+## 2. TARGET AUDIENCE
+* [User Role 1]: [Description]
+* [User Role 2]: [Description]
+
+## 3. CORE VALUES & FEATURES
+[Define the foundational pillars of the project using EARS (RE-19) where appropriate.]
+
+### 3.1 [Pillar 1]
+* Ubiquitous: The system shall...
+
+## 4. ALTERNATIVE EXPLORATION
+[Briefly document at least one alternative approach considered and why this solution is superior. Prevents solution bias.]
+
+
+## 5. GLOBAL TECHNICAL ENVIRONMENT
+* Primary Language: [e.g., Rust, TypeScript]
+* Architecture: [e.g., Microservices, CLI, Monolith]
+* State Management: [e.g., Registry, SQL, NoSQL]
+* Project Structure: [Core directory layout and module responsibilities]
+* Code Style: [Global conventions and formatting rules]
+* Testing Strategy: [Frameworks, test locations, coverage target]
+* Quality Gates: [Mandated tools for risk analysis, mutation testing, formal verification, etc.]
+
+## 6. SUCCESS CRITERIA
+* [Measurable Metric 1]
+* [Measurable Metric 2]
+
+## 7. CONSTRAINTS & BOUNDARIES
+### 7.1 Constraints
+- [Platform, legal, or resource limitations.]
+
+### 7.2 Non-Goals (The Forbidden Zone)
+- [Explicitly state what this project will NOT do to prevent scope creep.]

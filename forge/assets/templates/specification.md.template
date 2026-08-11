@@ -1,0 +1,42 @@
+# Sxxxx: [SPECIFICATION TITLE]
+
+## 1. STATEMENT OF INTENT
+- INTENT: [One sentence — what this spec achieves.]
+- SCOPE: [What is covered.]
+- GOAL: [Measurable outcome.]
+
+## 2. FUNCTIONAL REQUIREMENTS (EARS) (RE-19)
+
+### 2.1 [Requirement Category]
+- Ubiquitous: The [system] SHALL [behavior].
+- Event-driven: WHEN [trigger], the [system] SHALL [behavior].
+- State-driven: WHILE [condition], the [system] SHALL [behavior].
+- Unwanted: IF [failure condition], the [system] SHALL [mitigation].
+- Optional: WHERE [condition], the [system] SHALL [behavior] (if enabled).
+
+## 3. VERIFICATION-FIRST DESIGN (RE-20)
+
+### 3.1 Edge Case Catalog
+- [Scenario name]: GIVEN [context] WHEN [action] THEN [outcome].
+
+### 3.2 Provable Properties (Invariants)
+- P-1 ([Property Name]): [Logical invariant that must always hold.]
+
+## 4. BOUNDARIES & CONSTRAINTS
+
+### 4.1 Out-of-Scope (Non-Goals)
+- Non-Goal: [Explicitly state what is NOT part of this spec — prevents scope creep.]
+
+### 4.2 Technical Constraints (RE-35)
+- [Library/dependency]: [Human-approved justification.]
+
+### 4.3 Architectural Rationale
+- Selected Approach: [Rationally justify the chosen path]
+- Alternatives Considered: [List alternatives and why they were discarded]
+- Expected Consequences: [What technical debt or constraints are we accepting?]
+
+## 5. TECHNICAL DEVIATIONS
+- [If this specification requires an architecture, style, or testing deviation from the global Vision, document it here. Otherwise, list N/A.]
+
+## 6. SUCCESS CRITERIA
+- [Measurable outcome that defines successful verification.]

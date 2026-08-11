@@ -1,0 +1,13 @@
+# [ID]: [TASK TITLE]
+
+## 1. TECHNICAL DISTILLATE (RE-55)
+> **Goal:** [One sentence technical objective]
+> **Primary Types/Traits:** [e.g., IndustrialMergeService, GitExecutor]
+> **Key BDD Scenarios:** [The critical path scenarios to implement]
+> **Blast Radius:** [List of files likely to be modified]
+
+## 2. EARS REQUIREMENTS
+- Ubiquitous: The [system] SHALL [behavior].
+
+## 3. BDD SCENARIOS
+- GIVEN [context] WHEN [action] THEN [outcome].
