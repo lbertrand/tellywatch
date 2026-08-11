@@ -53,14 +53,17 @@ mod tests {
             uptime_seconds: 42,
         };
         let json = serde_json::to_string(&response).expect("Failed to serialize HealthResponse");
-        let expected = r#"{"status":"ok","database":"connected","version":"1.0.0","uptime_seconds":42}"#;
+        let expected =
+            r#"{"status":"ok","database":"connected","version":"1.0.0","uptime_seconds":42}"#;
         assert_eq!(json, expected);
     }
 
     #[test]
     fn test_health_response_deserialization() {
-        let json = r#"{"status":"ok","database":"connected","version":"1.0.0","uptime_seconds":42}"#;
-        let response: HealthResponse = serde_json::from_str(json).expect("Failed to deserialize HealthResponse");
+        let json =
+            r#"{"status":"ok","database":"connected","version":"1.0.0","uptime_seconds":42}"#;
+        let response: HealthResponse =
+            serde_json::from_str(json).expect("Failed to deserialize HealthResponse");
         assert_eq!(
             response,
             HealthResponse {
@@ -85,12 +88,15 @@ mod tests {
         let json = serde_json::to_string(&status).expect("Failed to serialize DbStatus");
         assert_eq!(json, r#""connected""#);
 
-        let deserialized: DbStatus = serde_json::from_str(&json).expect("Failed to deserialize DbStatus");
+        let deserialized: DbStatus =
+            serde_json::from_str(&json).expect("Failed to deserialize DbStatus");
         assert_eq!(deserialized, status);
 
         let err_status = DbStatus::Error("connection reset".into());
-        let err_json = serde_json::to_string(&err_status).expect("Failed to serialize DbStatus::Error");
-        let err_deserialized: DbStatus = serde_json::from_str(&err_json).expect("Failed to deserialize DbStatus::Error");
+        let err_json =
+            serde_json::to_string(&err_status).expect("Failed to serialize DbStatus::Error");
+        let err_deserialized: DbStatus =
+            serde_json::from_str(&err_json).expect("Failed to deserialize DbStatus::Error");
         assert_eq!(err_deserialized, err_status);
     }
 
@@ -100,7 +106,8 @@ mod tests {
         let json = serde_json::to_string(&status).expect("Failed to serialize HealthStatus");
         assert_eq!(json, r#""ok""#);
 
-        let deserialized: HealthStatus = serde_json::from_str(&json).expect("Failed to deserialize HealthStatus");
+        let deserialized: HealthStatus =
+            serde_json::from_str(&json).expect("Failed to deserialize HealthStatus");
         assert_eq!(deserialized, status);
     }
 
