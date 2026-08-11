@@ -48,7 +48,7 @@
       "dependencies": [
         "axum",
         "leptos",
-        "rusqlite",
+        "sqlx",
         "tokio",
         "reqwest"
       ],
@@ -60,7 +60,73 @@
       "file": "forge/registry/specifications/S0001.md",
       "id": "S0001",
       "status": "PROPOSED",
+      "title": "Foundation Architecture & Standalone Application Scaffolding"
+    },
+    {
+      "file": "forge/registry/specifications/S0002.md",
+      "id": "S0002",
+      "status": "PROPOSED",
+      "title": "First-Run Onboarding Modal & TMDB API Key Configuration"
+    },
+    {
+      "file": "forge/registry/specifications/S0003.md",
+      "id": "S0003",
+      "status": "PROPOSED",
       "title": "Multi-Provider UK Schedule Aggregator & Custom Subscription Filter"
+    },
+    {
+      "file": "forge/registry/specifications/S0004.md",
+      "id": "S0004",
+      "status": "PROPOSED",
+      "title": "Local-First Catalog & Sub-10ms Tier 1 FTS5 Search"
+    },
+    {
+      "file": "forge/registry/specifications/S0005.md",
+      "id": "S0005",
+      "status": "PROPOSED",
+      "title": "Watchlist & Episode Progress Tracking Engine"
+    },
+    {
+      "file": "forge/registry/specifications/S0006.md",
+      "id": "S0006",
+      "status": "PROPOSED",
+      "title": "Interactive Show Detail Page & Expanded Bobble Hover Cards"
+    },
+    {
+      "file": "forge/registry/specifications/S0007.md",
+      "id": "S0007",
+      "status": "PROPOSED",
+      "title": "UK Release Drop Alerts & Header Notifications"
+    },
+    {
+      "file": "forge/registry/specifications/S0008.md",
+      "id": "S0008",
+      "status": "PROPOSED",
+      "title": "Categorized Discovery Feeds & Multi-Dimensional Filter Engine"
+    },
+    {
+      "file": "forge/registry/specifications/S0009.md",
+      "id": "S0009",
+      "status": "PROPOSED",
+      "title": "Incremental Delta Synchronization via TVMaze Updates API"
+    },
+    {
+      "file": "forge/registry/specifications/S0010.md",
+      "id": "S0010",
+      "status": "PROPOSED",
+      "title": "In-App Playable Trailer Modal & Video Gallery"
+    },
+    {
+      "file": "forge/registry/specifications/S0011.md",
+      "id": "S0011",
+      "status": "PROPOSED",
+      "title": "Because You Watched Personal Recommendation Engine"
+    },
+    {
+      "file": "forge/registry/specifications/S0012.md",
+      "id": "S0012",
+      "status": "PROPOSED",
+      "title": "UK Content Ratings & Maturity Guidance Controls"
     }
   ]
 }
