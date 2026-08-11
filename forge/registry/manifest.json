@@ -11,6 +11,9 @@
         "command": "cargo llvm-cov --all",
         "threshold": 90.0
       },
+      "dependency_audit": {
+        "command": "cargo outdated --workspace --exit-code 1"
+      },
       "formal_verification": {
         "command": "NOT MANDATED"
       },
