@@ -21,8 +21,8 @@ pub enum DbStatus {
 /// System health API response payload.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HealthResponse {
-    pub status: String,
-    pub database: String,
+    pub status: HealthStatus,
+    pub database: DbStatus,
     pub version: String,
     pub uptime_seconds: u64,
 }
@@ -44,100 +44,150 @@ pub enum EngineError {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_health_response_serialization() {
-        let response = HealthResponse {
-            status: "ok".into(),
-            database: "connected".into(),
-            version: "1.0.0".into(),
-            uptime_seconds: 42,
-        };
-        let json = serde_json::to_string(&response).expect("Failed to serialize HealthResponse");
-        let expected =
-            r#"{"status":"ok","database":"connected","version":"1.0.0","uptime_seconds":42}"#;
-        assert_eq!(json, expected);
-    }
+    mod when_serializing_health_response {
+        use super::*;
 
-    #[test]
-    fn test_health_response_deserialization() {
-        let json =
-            r#"{"status":"ok","database":"connected","version":"1.0.0","uptime_seconds":42}"#;
-        let response: HealthResponse =
-            serde_json::from_str(json).expect("Failed to deserialize HealthResponse");
-        assert_eq!(
-            response,
-            HealthResponse {
-                status: "ok".into(),
-                database: "connected".into(),
+        #[test]
+        fn produces_expected_json_schema() {
+            let response = HealthResponse {
+                status: HealthStatus::Ok,
+                database: DbStatus::Connected,
                 version: "1.0.0".into(),
                 uptime_seconds: 42,
+            };
+            let json =
+                serde_json::to_string(&response).expect("Failed to serialize HealthResponse");
+            let expected =
+                r#"{"status":"ok","database":"connected","version":"1.0.0","uptime_seconds":42}"#;
+            assert_eq!(json, expected);
+        }
+    }
+
+    mod when_deserializing_health_response {
+        use super::*;
+
+        #[test]
+        fn reconstructs_struct_from_json() {
+            let json =
+                r#"{"status":"ok","database":"connected","version":"1.0.0","uptime_seconds":42}"#;
+            let response: HealthResponse =
+                serde_json::from_str(json).expect("Failed to deserialize HealthResponse");
+            assert_eq!(
+                response,
+                HealthResponse {
+                    status: HealthStatus::Ok,
+                    database: DbStatus::Connected,
+                    version: "1.0.0".into(),
+                    uptime_seconds: 42,
+                }
+            );
+        }
+    }
+
+    mod when_deserializing_invalid_json {
+        use super::*;
+
+        #[test]
+        fn returns_serde_json_error() {
+            let json = r#"{"status":"ok","database":123}"#;
+            let result: Result<HealthResponse, serde_json::Error> = serde_json::from_str(json);
+            match result {
+                Err(err) => {
+                    assert!(
+                        err.is_data() || err.is_syntax() || err.is_eof() || err.is_io(),
+                        "Expected serde deserialization error, got: {err}"
+                    );
+                }
+                Ok(_) => panic!("Expected serde_json::Error on invalid JSON, got Ok"),
             }
-        );
+        }
     }
 
-    #[test]
-    fn test_health_response_invalid_json() {
-        let json = r#"{"status":"ok","database":123}"#;
-        let result: Result<HealthResponse, _> = serde_json::from_str(json);
-        assert!(result.is_err());
+    mod when_testing_health_status_serde {
+        use super::*;
+
+        #[test]
+        fn covers_all_enum_variants() {
+            let variants = vec![
+                (HealthStatus::Ok, r#""ok""#),
+                (HealthStatus::Degraded, r#""degraded""#),
+                (HealthStatus::Down, r#""down""#),
+            ];
+
+            for (status, expected_json) in variants {
+                let json =
+                    serde_json::to_string(&status).expect("Failed to serialize HealthStatus");
+                assert_eq!(json, expected_json);
+
+                let deserialized: HealthStatus =
+                    serde_json::from_str(&json).expect("Failed to deserialize HealthStatus");
+                assert_eq!(deserialized, status);
+            }
+        }
     }
 
-    #[test]
-    fn test_db_status_serde() {
-        let status = DbStatus::Connected;
-        let json = serde_json::to_string(&status).expect("Failed to serialize DbStatus");
-        assert_eq!(json, r#""connected""#);
+    mod when_testing_db_status_serde {
+        use super::*;
 
-        let deserialized: DbStatus =
-            serde_json::from_str(&json).expect("Failed to deserialize DbStatus");
-        assert_eq!(deserialized, status);
+        #[test]
+        fn covers_all_enum_variants() {
+            let variants = vec![
+                (DbStatus::Connected, r#""connected""#),
+                (DbStatus::Disconnected, r#""disconnected""#),
+                (
+                    DbStatus::Error("connection reset".into()),
+                    r#"{"error":"connection reset"}"#,
+                ),
+            ];
 
-        let err_status = DbStatus::Error("connection reset".into());
-        let err_json =
-            serde_json::to_string(&err_status).expect("Failed to serialize DbStatus::Error");
-        let err_deserialized: DbStatus =
-            serde_json::from_str(&err_json).expect("Failed to deserialize DbStatus::Error");
-        assert_eq!(err_deserialized, err_status);
+            for (status, expected_json) in variants {
+                let json = serde_json::to_string(&status).expect("Failed to serialize DbStatus");
+                assert_eq!(json, expected_json);
+
+                let deserialized: DbStatus =
+                    serde_json::from_str(&json).expect("Failed to deserialize DbStatus");
+                assert_eq!(deserialized, status);
+            }
+        }
     }
 
-    #[test]
-    fn test_health_status_serde() {
-        let status = HealthStatus::Ok;
-        let json = serde_json::to_string(&status).expect("Failed to serialize HealthStatus");
-        assert_eq!(json, r#""ok""#);
+    mod when_testing_engine_error {
+        use super::*;
 
-        let deserialized: HealthStatus =
-            serde_json::from_str(&json).expect("Failed to deserialize HealthStatus");
-        assert_eq!(deserialized, status);
+        #[test]
+        fn formats_display_strings_correctly() {
+            let err = EngineError::DatabaseError("disk I/O error".into());
+            assert_eq!(format!("{err}"), "Database error: disk I/O error");
+
+            let err = EngineError::MigrationError("syntax error".into());
+            assert_eq!(format!("{err}"), "Migration error: syntax error");
+
+            let err = EngineError::ConnectionFailed("timeout".into());
+            assert_eq!(format!("{err}"), "Connection failed: timeout");
+
+            let err = EngineError::NotFound("record 123".into());
+            assert_eq!(format!("{err}"), "Entity not found: record 123");
+        }
     }
 
-    #[test]
-    fn test_engine_error_display() {
-        let err = EngineError::DatabaseError("disk I/O error".into());
-        assert_eq!(format!("{err}"), "Database error: disk I/O error");
+    mod when_testing_edge_cases {
+        use super::*;
 
-        let err = EngineError::MigrationError("syntax error".into());
-        assert_eq!(format!("{err}"), "Migration error: syntax error");
-
-        let err = EngineError::ConnectionFailed("timeout".into());
-        assert_eq!(format!("{err}"), "Connection failed: timeout");
-
-        let err = EngineError::NotFound("record 123".into());
-        assert_eq!(format!("{err}"), "Entity not found: record 123");
-    }
-
-    #[test]
-    fn test_health_response_edge_cases() {
-        let response = HealthResponse {
-            status: "".into(),
-            database: "connected with special chars: {\"key\": \"value\"}".into(),
-            version: "0.0.0-alpha.1+build.123".into(),
-            uptime_seconds: u64::MAX,
-        };
-        let json =
-            serde_json::to_string(&response).expect("Failed to serialize HealthResponse edge case");
-        let deserialized: HealthResponse =
-            serde_json::from_str(&json).expect("Failed to deserialize HealthResponse edge case");
-        assert_eq!(response, deserialized);
+        #[test]
+        fn handles_extreme_uptime_and_special_chars() {
+            let response = HealthResponse {
+                status: HealthStatus::Degraded,
+                database: DbStatus::Error(
+                    "connected with special chars: {\"key\": \"value\"}".into(),
+                ),
+                version: "0.0.0-alpha.1+build.123".into(),
+                uptime_seconds: u64::MAX,
+            };
+            let json = serde_json::to_string(&response)
+                .expect("Failed to serialize HealthResponse edge case");
+            let deserialized: HealthResponse = serde_json::from_str(&json)
+                .expect("Failed to deserialize HealthResponse edge case");
+            assert_eq!(response, deserialized);
+        }
     }
 }
