@@ -113,7 +113,7 @@
             {
               "id": "T02",
               "title": "SQLite Storage Engine, Migrations & Trait Abstraction",
-              "status": "REVIEW",
+              "status": "PROPOSED",
               "depends_on": [
                 "T01"
               ],
