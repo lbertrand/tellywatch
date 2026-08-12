@@ -124,6 +124,7 @@
             {
               "id": "T03",
               "title": "Leptos WASM Frontend UI Shell & Midnight Theme Layout",
+              "status": "READY",
               "depends_on": [
                 "T01"
               ],
