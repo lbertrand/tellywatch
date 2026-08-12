@@ -125,4 +125,19 @@ mod tests {
         let err = EngineError::NotFound("record 123".into());
         assert_eq!(format!("{err}"), "Entity not found: record 123");
     }
+
+    #[test]
+    fn test_health_response_edge_cases() {
+        let response = HealthResponse {
+            status: "".into(),
+            database: "connected with special chars: {\"key\": \"value\"}".into(),
+            version: "0.0.0-alpha.1+build.123".into(),
+            uptime_seconds: u64::MAX,
+        };
+        let json =
+            serde_json::to_string(&response).expect("Failed to serialize HealthResponse edge case");
+        let deserialized: HealthResponse =
+            serde_json::from_str(&json).expect("Failed to deserialize HealthResponse edge case");
+        assert_eq!(response, deserialized);
+    }
 }
