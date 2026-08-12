@@ -77,9 +77,9 @@ mod tests {
     #[tokio::test]
     async fn test_mock_storage_engine_default_behavior() {
         let engine = MockStorageEngine::new();
-        assert_eq!(engine.is_initialized(), false);
+        assert!(!engine.is_initialized());
         assert!(engine.initialize().await.is_ok());
-        assert_eq!(engine.is_initialized(), true);
+        assert!(engine.is_initialized());
         assert_eq!(engine.check_health().await.unwrap(), DbStatus::Connected);
     }
 
@@ -103,6 +103,6 @@ mod tests {
     #[test]
     fn test_mock_storage_engine_default_trait() {
         let engine = MockStorageEngine::default();
-        assert_eq!(engine.is_initialized(), false);
+        assert!(!engine.is_initialized());
     }
 }

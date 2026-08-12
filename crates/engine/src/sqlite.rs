@@ -145,5 +145,52 @@ mod tests {
         let path = default_path.unwrap();
         assert!(path.to_string_lossy().contains(".warpstream"));
         assert!(path.to_string_lossy().ends_with("warpstream.db"));
+
+        let engine = SqliteEngine::new_default();
+        assert!(engine.is_ok());
+        assert_eq!(engine.unwrap().db_path(), path);
+    }
+
+    #[tokio::test]
+    async fn test_sqlite_engine_initialize_invalid_path_error() {
+        // Use a path that cannot be created as a directory (e.g., path under a file)
+        let temp_dir = tempfile::tempdir().unwrap();
+        let file_path = temp_dir.path().join("blocking_file");
+        tokio::fs::write(&file_path, b"data").await.unwrap();
+
+        let db_path = file_path.join("invalid_sub_dir").join("db.sqlite");
+        let engine = SqliteEngine::new(&db_path);
+
+        let res = engine.initialize().await;
+        assert!(res.is_err());
+        match res {
+            Err(EngineError::DatabaseError(msg)) => {
+                assert!(msg.contains("Failed to create database directory"));
+            }
+            _ => panic!("Expected EngineError::DatabaseError"),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_sqlite_engine_check_health_pool_closed() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("closed_pool.db");
+        let engine = SqliteEngine::new(&db_path);
+        engine.initialize().await.unwrap();
+
+        // Close the pool manually
+        if let Some(pool) = engine.pool().await {
+            pool.close().await;
+        }
+
+        let health = engine.check_health().await.unwrap();
+        match health {
+            DbStatus::Error(msg) => assert!(!msg.is_empty()),
+            DbStatus::Disconnected => {}
+            _ => panic!(
+                "Expected DbStatus::Error or Disconnected for closed pool, got {:?}",
+                health
+            ),
+        }
     }
 }
