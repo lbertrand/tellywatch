@@ -7,18 +7,49 @@
 ## 2. TECHNICAL DESIGN (RE-28, RE-29)
 
 ### 2.1 Architecture Overview
-The logic is decomposed into a Pure Core (traits for config storage and validation) and an Effectful Shell (HTTP validation via `reqwest` and filesystem via `toml`). A set of Axum endpoints connects the frontend modal to this core logic. The frontend uses Leptos to show a blocking modal if the key is missing.
+The logic maps to our `shared`, `engine`, `backend`, and `frontend` crate structure (RE-31).
+- `shared`: Defines `ConfigResponse` (DTO) and `TmdbKeyRequest` (DTO).
+- `engine`: Implements `ConfigStore` trait for TOML persistence and `TmdbValidator` trait for HTTP validation.
+- `backend`: Axum endpoints serving the frontend and handling the config REST API.
+- `frontend`: Leptos onboarding modal component blocking dashboard access until a key is valid.
 
 ### 2.2 Interface Contracts (RE-29)
-- `ConfigStore`: `async fn get_tmdb_api_key(&self) -> Result<Option<String>, ConfigError>` and `async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError>`.
-- `TmdbValidator`: `async fn validate_key(&self, key: &str) -> Result<bool, ValidatorError>`.
+- `shared::models::ConfigResponse`:
+  ```rust
+  #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+  pub struct ConfigResponse {
+      pub is_configured: bool,
+  }
+  ```
+- `shared::models::TmdbKeyRequest`:
+  ```rust
+  #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+  pub struct TmdbKeyRequest {
+      pub api_key: String,
+  }
+  ```
+- `engine::traits::ConfigStore`:
+  ```rust
+  #[async_trait]
+  pub trait ConfigStore: Send + Sync {
+      async fn get_tmdb_api_key(&self) -> Result<Option<String>, ConfigError>;
+      async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError>;
+  }
+  ```
+- `engine::traits::TmdbValidator`:
+  ```rust
+  #[async_trait]
+  pub trait TmdbValidator: Send + Sync {
+      async fn validate_key(&self, key: &str) -> Result<bool, ValidatorError>;
+  }
+  ```
 
 ### 2.3 I/O Boundary & Trait Abstractions (RE-28, RE-26)
-- Filesystem (Config): Trait: `ConfigStore` | Real impl: `warpstream-core/src/shell/fs_config.rs` | Test double: `MockConfigStore`
-- Network (TMDB API): Trait: `TmdbValidator` | Real impl: `warpstream-core/src/shell/tmdb_client.rs` | Test double: `MockTmdbValidator`
+- Filesystem (Config): Trait: `ConfigStore` | Real impl: `crates/engine/src/config/fs.rs` | Test double: `crates/engine/src/config/mock.rs`
+- Network (TMDB API): Trait: `TmdbValidator` | Real impl: `crates/engine/src/tmdb/client.rs` | Test double: `crates/engine/src/tmdb/mock.rs`
 
 ### 2.4 Hyrum's Law Awareness
-- Configuration persistence path `~/.warpstream/warpstream.toml` might be implicitly relied upon by external scripts; the format must remain stable.
+- Configuration persistence path `~/.warpstream/warpstream.toml` must remain stable.
 
 ### 2.5 External Dependencies (RE-35)
 - `reqwest`: For TMDB API calls (Already approved in stack).
@@ -36,6 +67,8 @@ The logic is decomposed into a Pure Core (traits for config storage and validati
 - P-2 (No Secret Logging): `TmdbValidator` errors SHALL NOT include the submitted API key string.
 
 ## 4. SUCCESS CRITERIA
-- `ConfigStore` reads/writes TOML.
-- `TmdbValidator` validates a key against TMDB.
-- Axum endpoints and Leptos modal are wired together.
+- Shared DTOs exist in `crates/shared`.
+- `ConfigStore` reads/writes TOML in `crates/engine`.
+- `TmdbValidator` validates a key against TMDB in `crates/engine`.
+- Axum config endpoints are exposed in `crates/backend`.
+- Leptos modal blocks UI until configured in `crates/frontend`.
