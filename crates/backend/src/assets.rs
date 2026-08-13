@@ -45,3 +45,32 @@ pub async fn static_asset_handler(uri: Uri) -> impl IntoResponse {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_static_asset_handler_empty_path() {
+        let response = static_asset_handler(Uri::from_static("/"))
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_static_asset_handler_existing_css() {
+        let response = static_asset_handler(Uri::from_static("/style/main.css"))
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn test_static_asset_handler_fallback_route() {
+        let response = static_asset_handler(Uri::from_static("/nonexistent/page"))
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+}

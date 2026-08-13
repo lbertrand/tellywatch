@@ -232,5 +232,35 @@ mod tests {
             let launched = launched_url_arc.lock().unwrap();
             assert_eq!(launched.as_deref(), Some(expected_url.as_str()));
         }
+
+        #[tokio::test]
+        async fn test_run_server_with_launcher_executes() {
+            let mock_engine =
+                Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
+            let state = ServerState::new(mock_engine);
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+
+            let handle = tokio::spawn(async move {
+                let _ = run_server_with_launcher(state, listener, NoopBrowserLauncher).await;
+            });
+
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            handle.abort();
+        }
+
+        #[tokio::test]
+        async fn test_run_server_executes() {
+            let mock_engine =
+                Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
+            let state = ServerState::new(mock_engine);
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+
+            let handle = tokio::spawn(async move {
+                let _ = run_server(state, listener).await;
+            });
+
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            handle.abort();
+        }
     }
 }

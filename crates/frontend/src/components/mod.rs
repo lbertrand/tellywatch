@@ -18,3 +18,14 @@ pub fn App() -> impl IntoView {
         </div>
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_component_view_instantiations() {
+        let _header_view = header::Header();
+        let _main_view = main_container::MainContainer();
+    }
+}

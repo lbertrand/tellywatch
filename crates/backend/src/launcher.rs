@@ -16,7 +16,7 @@ pub struct SystemBrowserLauncher;
 
 impl BrowserLauncher for SystemBrowserLauncher {
     fn open_url(&self, url: &str) -> Result<(), LauncherError> {
-        webbrowser::open(url).map_err(|e| LauncherError::OpenFailed(e.to_string()))?;
+        webbrowser::open(url).map_err(|err| LauncherError::OpenFailed(err.to_string()))?;
         Ok(())
     }
 }
@@ -42,6 +42,12 @@ mod tests {
             let launcher = NoopBrowserLauncher;
             let result = launcher.open_url("http://127.0.0.1:9090");
             assert!(result.is_ok());
+        }
+
+        #[test]
+        fn launcher_error_formats_correctly() {
+            let err = LauncherError::OpenFailed("test failure".into());
+            assert_eq!(err.to_string(), "Failed to open browser: test failure");
         }
     }
 }

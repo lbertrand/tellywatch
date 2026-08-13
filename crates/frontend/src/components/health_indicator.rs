@@ -45,7 +45,7 @@ pub fn HealthIndicator() -> impl IntoView {
                 if resp.ok() {
                     resp.json::<HealthResponse>()
                         .await
-                        .map_err(|e| e.to_string())
+                        .map_err(|err| err.to_string())
                 } else {
                     Err(format!("HTTP Error {}", resp.status()))
                 }
@@ -64,8 +64,8 @@ pub fn HealthIndicator() -> impl IntoView {
                         let inner_res = &*res;
                         let badge_cls = health_badge_class(Some(inner_res));
                         let text = match inner_res {
-                            Ok(h) => format_health_status(h),
-                            Err(e) => format!("Disconnected | {}", e),
+                            Ok(health_resp) => format_health_status(health_resp),
+                            Err(err) => format!("Disconnected | {err}"),
                         };
                         view! {
                             <span class=badge_cls>{text}</span>
