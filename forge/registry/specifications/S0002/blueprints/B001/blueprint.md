@@ -1,4 +1,4 @@
-# B002: First-Run Onboarding Modal & TMDB API Key Configuration
+# B001: First-Run Onboarding Modal & TMDB API Key Configuration
 
 ## 1. OBJECTIVE
 - INTENT: Implement TMDB API key validation, local configuration storage (`~/.warpstream/warpstream.toml`), backend REST endpoints, and the frontend Leptos onboarding modal to satisfy S0002.
