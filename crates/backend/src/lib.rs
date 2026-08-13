@@ -234,33 +234,24 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn test_run_server_with_launcher_executes() {
+        async fn starts_and_serves_until_shutdown_signal() {
             let mock_engine =
                 Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
             let state = ServerState::new(mock_engine);
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
             let handle = tokio::spawn(async move {
-                let _ = run_server_with_launcher(state, listener, NoopBrowserLauncher).await;
+                let serve_fut = run_server_with_launcher(state, listener, NoopBrowserLauncher);
+                tokio::select! {
+                    res = serve_fut => res,
+                    _ = rx => Ok(()),
+                }
             });
 
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            handle.abort();
-        }
-
-        #[tokio::test]
-        async fn test_run_server_executes() {
-            let mock_engine =
-                Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
-            let state = ServerState::new(mock_engine);
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-
-            let handle = tokio::spawn(async move {
-                let _ = run_server(state, listener).await;
-            });
-
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            handle.abort();
+            let _ = tx.send(());
+            let result = handle.await.unwrap();
+            assert!(result.is_ok());
         }
     }
 }

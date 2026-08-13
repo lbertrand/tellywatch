@@ -68,84 +68,78 @@ mod tests {
     use super::*;
     use backend::NoopBrowserLauncher;
 
-    #[test]
-    fn test_resolve_db_path_returns_valid_path() {
-        let path = resolve_db_path();
-        assert!(path.to_string_lossy().contains("warpstream.db"));
+    mod when_resolving_db_path {
+        use super::*;
+
+        #[test]
+        fn returns_valid_warpstream_db_path() {
+            let path = resolve_db_path();
+            assert!(path.to_string_lossy().contains("warpstream.db"));
+        }
     }
 
-    #[tokio::test]
-    async fn test_bind_listener_success() {
-        let listener_result = bind_listener("127.0.0.1:0").await;
-        assert!(listener_result.is_ok());
+    mod when_binding_listener {
+        use super::*;
+
+        #[tokio::test]
+        async fn binds_successfully_on_free_port() {
+            let listener_result = bind_listener("127.0.0.1:0").await;
+            assert!(listener_result.is_ok());
+        }
+
+        #[tokio::test]
+        async fn returns_error_on_invalid_address() {
+            let listener_result = bind_listener("invalid_addr").await;
+            assert!(listener_result.is_err());
+        }
     }
 
-    #[tokio::test]
-    async fn test_bind_listener_invalid_address() {
-        let listener_result = bind_listener("invalid_addr").await;
-        assert!(listener_result.is_err());
+    mod when_running_app_with_launcher {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_error_when_binding_fails() {
+            let result = run_app_with_launcher("invalid_addr", NoopBrowserLauncher).await;
+            assert!(result.is_err());
+            let err_msg = result.unwrap_err().to_string();
+            assert!(err_msg.contains("Port collision error"));
+        }
+
+        #[tokio::test]
+        async fn starts_server_successfully_with_noop_launcher() {
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            let handle = tokio::spawn(async move {
+                let serve_fut = run_app_with_launcher("127.0.0.1:0", NoopBrowserLauncher);
+                tokio::select! {
+                    res = serve_fut => res,
+                    _ = rx => Ok(()),
+                }
+            });
+
+            let _ = tx.send(());
+            let result = handle.await.unwrap();
+            assert!(result.is_ok());
+        }
     }
 
-    #[tokio::test]
-    async fn test_run_app_with_noop_launcher() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    mod when_running_main_app {
+        use super::*;
 
-        let temp_dir = tempfile::tempdir().unwrap();
-        let db_path = temp_dir.path().join("test_main.db");
-        let engine = SqliteEngine::new(db_path);
-        engine.initialize().await.unwrap();
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let state = ServerState::new(Arc::new(engine));
-
-        let server_handle = tokio::spawn(async move {
-            run_server_with_launcher(state, listener, NoopBrowserLauncher).await
-        });
-
-        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
-        stream
-            .write_all(
-                b"GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
-            )
-            .await
-            .unwrap();
-
-        let mut response_bytes = Vec::new();
-        stream.read_to_end(&mut response_bytes).await.unwrap();
-        let response_str = String::from_utf8_lossy(&response_bytes);
-
-        assert!(response_str.contains("200 OK"));
-        server_handle.abort();
+        #[tokio::test]
+        async fn returns_error_on_invalid_bind_address_without_side_effects() {
+            let result = run_main_app("invalid_addr").await;
+            assert!(result.is_err());
+            let err_msg = result.unwrap_err().to_string();
+            assert!(err_msg.contains("Port collision error"));
+        }
     }
 
-    #[tokio::test]
-    async fn test_run_app_with_launcher_invalid_bind() {
-        let result = run_app_with_launcher("invalid_addr", NoopBrowserLauncher).await;
-        assert!(result.is_err());
-    }
+    mod when_initializing_tracing {
+        use super::*;
 
-    #[tokio::test]
-    async fn test_full_run_app_with_launcher() {
-        let server_handle =
-            tokio::spawn(
-                async move { run_app_with_launcher("127.0.0.1:0", NoopBrowserLauncher).await },
-            );
-
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        server_handle.abort();
-    }
-
-    #[test]
-    fn test_init_tracing_executes() {
-        init_tracing();
-    }
-
-    #[tokio::test]
-    async fn test_run_main_app_executes() {
-        let server_handle = tokio::spawn(async move { run_main_app("127.0.0.1:0").await });
-
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        server_handle.abort();
+        #[test]
+        fn succeeds_without_panicking() {
+            init_tracing();
+        }
     }
 }

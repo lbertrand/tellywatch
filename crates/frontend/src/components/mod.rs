@@ -23,9 +23,13 @@ pub fn App() -> impl IntoView {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_component_view_instantiations() {
-        let _header_view = header::Header();
-        let _main_view = main_container::MainContainer();
+    mod when_instantiating_views {
+        use super::*;
+
+        #[test]
+        fn instantiates_pure_component_views() {
+            let _header_view = header::Header();
+            let _main_view = main_container::MainContainer();
+        }
     }
 }

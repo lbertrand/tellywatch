@@ -50,27 +50,39 @@ pub async fn static_asset_handler(uri: Uri) -> impl IntoResponse {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn test_static_asset_handler_empty_path() {
-        let response = static_asset_handler(Uri::from_static("/"))
-            .await
-            .into_response();
-        assert_eq!(response.status(), StatusCode::OK);
-    }
+    mod when_handling_static_assets {
+        use super::*;
 
-    #[tokio::test]
-    async fn test_static_asset_handler_existing_css() {
-        let response = static_asset_handler(Uri::from_static("/style/main.css"))
-            .await
-            .into_response();
-        assert_eq!(response.status(), StatusCode::OK);
-    }
+        #[tokio::test]
+        async fn serves_embedded_index_html_at_root() {
+            let response = static_asset_handler(Uri::from_static("/"))
+                .await
+                .into_response();
+            assert_eq!(response.status(), StatusCode::OK);
+        }
 
-    #[tokio::test]
-    async fn test_static_asset_handler_fallback_route() {
-        let response = static_asset_handler(Uri::from_static("/nonexistent/page"))
-            .await
-            .into_response();
-        assert_eq!(response.status(), StatusCode::OK);
+        #[tokio::test]
+        async fn serves_existing_static_css_asset() {
+            let response = static_asset_handler(Uri::from_static("/style/main.css"))
+                .await
+                .into_response();
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        #[tokio::test]
+        async fn serves_embedded_index_html_at_explicit_path() {
+            let response = static_asset_handler(Uri::from_static("/index.html"))
+                .await
+                .into_response();
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        #[tokio::test]
+        async fn falls_back_to_index_html_for_unknown_paths() {
+            let response = static_asset_handler(Uri::from_static("/nonexistent/page"))
+                .await
+                .into_response();
+            assert_eq!(response.status(), StatusCode::OK);
+        }
     }
 }
