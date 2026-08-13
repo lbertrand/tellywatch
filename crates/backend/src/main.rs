@@ -1,4 +1,4 @@
-use backend::{run_server, BrowserLauncher, ServerState, SystemBrowserLauncher};
+use backend::{run_server_with_launcher, ServerState, SystemBrowserLauncher};
 use engine::{SqliteEngine, StorageEngine};
 use std::sync::Arc;
 use tokio::net::TcpListener;
@@ -40,13 +40,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let state = ServerState::new(Arc::new(engine));
 
-    if std::env::var("NO_BROWSER").is_err() {
-        let launcher = SystemBrowserLauncher;
-        let url = format!("http://{bind_addr}");
-        if let Err(err) = launcher.open_url(&url) {
-            tracing::warn!("Failed to open system browser: {err}");
-        }
-    }
-
-    run_server(state, listener).await
+    run_server_with_launcher(state, listener, SystemBrowserLauncher).await
 }

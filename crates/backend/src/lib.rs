@@ -18,14 +18,33 @@ pub fn create_router(state: ServerState) -> Router {
         .with_state(state)
 }
 
-/// Runs the Axum HTTP server using the provided `TcpListener` and `ServerState`.
+/// Runs the Axum HTTP server with a dependency-injected `BrowserLauncher`.
+///
+/// WHEN server starts successfully, it SHALL invoke `BrowserLauncher::open_url(...)`
+/// with the bound HTTP address before serving web traffic.
+pub async fn run_server_with_launcher<L: BrowserLauncher>(
+    state: ServerState,
+    listener: tokio::net::TcpListener,
+    launcher: L,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let addr = listener.local_addr()?;
+    let url = format!("http://{addr}");
+
+    if let Err(err) = launcher.open_url(&url) {
+        tracing::warn!("Failed to open system browser: {err}");
+    }
+
+    let app = create_router(state);
+    axum::serve(listener, app).await?;
+    Ok(())
+}
+
+/// Runs the Axum HTTP server using the default `SystemBrowserLauncher`.
 pub async fn run_server(
     state: ServerState,
     listener: tokio::net::TcpListener,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let app = create_router(state);
-    axum::serve(listener, app).await?;
-    Ok(())
+    run_server_with_launcher(state, listener, SystemBrowserLauncher).await
 }
 
 #[cfg(test)]
@@ -179,6 +198,75 @@ mod tests {
 
             let res = client.get(&health_url).send().await.unwrap();
             assert_eq!(res.status(), reqwest::StatusCode::OK);
+
+            server_handle.abort();
+        }
+
+        #[derive(Default, Clone)]
+        struct TestBrowserLauncher {
+            launched_url: Arc<std::sync::Mutex<Option<String>>>,
+        }
+
+        impl BrowserLauncher for TestBrowserLauncher {
+            fn open_url(&self, url: &str) -> Result<(), LauncherError> {
+                let mut guard = self.launched_url.lock().unwrap();
+                *guard = Some(url.to_string());
+                Ok(())
+            }
+        }
+
+        #[tokio::test]
+        async fn binary_initialization_with_noop_browser_launcher_opens_no_system_browser() {
+            let mock_engine =
+                Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
+            let state = ServerState::new(mock_engine);
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+
+            let launcher = NoopBrowserLauncher;
+            let server_handle =
+                tokio::spawn(
+                    async move { run_server_with_launcher(state, listener, launcher).await },
+                );
+
+            let client = reqwest::Client::new();
+            let health_url = format!("http://{}/api/v1/health", addr);
+
+            let res = client.get(&health_url).send().await.unwrap();
+            assert_eq!(res.status(), reqwest::StatusCode::OK);
+
+            server_handle.abort();
+        }
+
+        #[tokio::test]
+        async fn binary_initialization_invokes_browser_launcher_with_bound_url() {
+            let mock_engine =
+                Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
+            let state = ServerState::new(mock_engine);
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let expected_url = format!("http://{addr}");
+
+            let launcher = TestBrowserLauncher::default();
+            let launched_url_arc = launcher.launched_url.clone();
+
+            let server_handle =
+                tokio::spawn(
+                    async move { run_server_with_launcher(state, listener, launcher).await },
+                );
+
+            let client = reqwest::Client::new();
+            let health_url = format!("http://{}/api/v1/health", addr);
+
+            let res = client.get(&health_url).send().await.unwrap();
+            assert_eq!(res.status(), reqwest::StatusCode::OK);
+
+            {
+                let launched = launched_url_arc.lock().unwrap();
+                assert_eq!(launched.as_deref(), Some(expected_url.as_str()));
+            }
 
             server_handle.abort();
         }
