@@ -135,6 +135,7 @@
             {
               "id": "T04",
               "title": "Axum HTTP Backend, Embedded Assets & Binary Orchestration",
+              "status": "READY",
               "depends_on": [
                 "T02",
                 "T03"
