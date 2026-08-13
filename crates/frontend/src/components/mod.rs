@@ -31,5 +31,15 @@ mod tests {
             let _header_view = header::Header();
             let _main_view = main_container::MainContainer();
         }
+
+        #[tokio::test]
+        async fn instantiates_health_indicator_sync_footer_and_app_views() {
+            let _ = any_spawner::Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+            let _health_view = health_indicator::HealthIndicator();
+            let _sync_footer_view = sync_footer::SyncFooter();
+            let _app_view = App();
+        }
     }
 }
