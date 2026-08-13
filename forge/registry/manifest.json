@@ -155,7 +155,7 @@
       "title": "First-Run Onboarding Modal & TMDB API Key Configuration",
       "blueprints": [
         {
-          "id": "B002",
+          "id": "B001",
           "title": "First-Run Onboarding Modal & TMDB API Key Configuration",
           "tasks": [
             {
