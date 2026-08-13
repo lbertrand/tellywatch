@@ -14,4 +14,6 @@ console_error_panic_hook = "0.1"
 [dev-dependencies]
 tokio = { version = "1.40", features = ["rt-multi-thread", "macros"] }
 any_spawner = { version = "0.2", features = ["tokio"] }
+leptos = { version = "0.7", features = ["ssr"] }
+
 
