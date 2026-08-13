@@ -145,6 +145,11 @@
               "id": "T05",
               "title": "Suppress Future Incompatible Warnings for Cargo Workspace",
               "status": "READY"
+            },
+            {
+              "id": "T06",
+              "title": "Frontend Build Orchestration & Correct Asset Embedding",
+              "status": "READY"
             }
           ]
         }
