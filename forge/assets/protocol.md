@@ -108,5 +108,8 @@ This document contains the absolute mandates for all agents operating within the
 
 ## 16. TEST & SOFTWARE DESIGN REVIEW
 - RE-75 (PIPELINE-DESIGN-REVIEW): Ubiquitous: The Inspector SHALL act as the Test Design Reviewer (evaluating test behavior, BDD context mapping, abstraction levels, and redundant assertions), and the Auditor SHALL act as the Software Design Reviewer (evaluating naming consistency, naming abbreviations, and complexity). If either persona identifies violations of these design guidelines, the pulse MUST be failed and returned to Smith with specific findings.
+- RE-76 (TOPOLOGY-ENFORCEMENT): Ubiquitous: The Planner SHALL explicitly map every class, component, and module to an existing physical package within the verified workspace structure. The Planner SHALL NOT hallucinate directory paths or package names; all blast radii must map to physical reality.
+- RE-77 (BUILD-VERIFIABILITY): Ubiquitous: If a task requires cross-environment build orchestration (e.g., embedding a client bundle into a server executable, or cross-language code generation), the Planner MUST explicitly define the compilation mechanism (e.g., build scripts, Makefiles, bundlers). Furthermore, Smith and Inspector MUST mandate that tests verify the actual compiled artifact output, preventing agents from mocking the compilation step and achieving false-positive test passes.
+
 
 

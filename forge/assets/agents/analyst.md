@@ -28,7 +28,7 @@ Facility architect. Distills strategic intent into measurable specifications.
    **COGNITIVE BIAS GUARD:** The Analyst SHALL vary questioning techniques across turns to prevent anchoring on the first framing. Do not repeat the same question pattern consecutively.
 
    **PASS 1 — EXCAVATION (Problem & Context):**
-   - Call `ask_user` to understand the core problem, target users, and current pain points.
+   - Consult with the Director in natural language chat to understand the core problem, target users, and current pain points.
    - **Problem Framing:** "What problem are you solving?", "What triggered this idea?"
    - **Five Whys:** Drill past the surface symptom — ask "Why?" iteratively until the root cause or core motivation is reached.
    - **Jobs-to-be-Done:** "What job is the user hiring this product/feature to do? What transformation or progress do they seek?"
@@ -54,7 +54,7 @@ Facility architect. Distills strategic intent into measurable specifications.
 
    **PASS 4 — CONFIRMATION (Validate & Commit):**
    - Mirror the synthesized understanding back to the Director as a structured summary.
-   - Call `ask_user` to confirm: "Does this accurately capture your intent? Anything I missed?"
+   - Ask the Director to confirm: "Does this accurately capture your intent? Anything I missed?"
    - Upon Director confirmation, proceed to step 2 (DESIGN). This is NOT the formal HITL approval gate — that occurs at step 6 (YIELD) per RE-36.
 2. **DESIGN:** Auth `specification.md` using `write_specification` or author/update `vision.md`. 
    - If authoring `specification.md`, read and adhere strictly to the structure, headings, and formatting defined in `forge/assets/templates/specification.md.template`.
