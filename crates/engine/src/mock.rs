@@ -65,7 +65,7 @@ impl StorageEngine for MockStorageEngine {
         let guard = self
             .health_status
             .lock()
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+            .map_err(|err| EngineError::DatabaseError(err.to_string()))?;
         Ok(guard.clone())
     }
 }

@@ -45,7 +45,7 @@ pub fn HealthIndicator() -> impl IntoView {
                 if resp.ok() {
                     resp.json::<HealthResponse>()
                         .await
-                        .map_err(|e| e.to_string())
+                        .map_err(|err| err.to_string())
                 } else {
                     Err(format!("HTTP Error {}", resp.status()))
                 }
@@ -64,8 +64,8 @@ pub fn HealthIndicator() -> impl IntoView {
                         let inner_res = &*res;
                         let badge_cls = health_badge_class(Some(inner_res));
                         let text = match inner_res {
-                            Ok(h) => format_health_status(h),
-                            Err(e) => format!("Disconnected | {}", e),
+                            Ok(health_resp) => format_health_status(health_resp),
+                            Err(err) => format!("Disconnected | {err}"),
                         };
                         view! {
                             <span class=badge_cls>{text}</span>
@@ -74,5 +74,168 @@ pub fn HealthIndicator() -> impl IntoView {
                 }}
             </Suspense>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared::models::{DbStatus, HealthResponse, HealthStatus};
+
+    mod when_formatting_health_status {
+        use super::*;
+
+        #[test]
+        fn handles_ok_and_connected_status() {
+            let response = HealthResponse {
+                status: HealthStatus::Ok,
+                database: DbStatus::Connected,
+                version: "1.0.0".into(),
+                uptime_seconds: 100,
+            };
+            assert_eq!(
+                format_health_status(&response),
+                "System Ready | Database Connected"
+            );
+        }
+
+        #[test]
+        fn handles_degraded_and_disconnected_status() {
+            let response = HealthResponse {
+                status: HealthStatus::Degraded,
+                database: DbStatus::Disconnected,
+                version: "1.0.0".into(),
+                uptime_seconds: 100,
+            };
+            assert_eq!(
+                format_health_status(&response),
+                "System Degraded | Database Disconnected"
+            );
+        }
+
+        #[test]
+        fn handles_down_and_error_status() {
+            let response = HealthResponse {
+                status: HealthStatus::Down,
+                database: DbStatus::Error("Connection pool exhausted".into()),
+                version: "1.0.0".into(),
+                uptime_seconds: 0,
+            };
+            assert_eq!(
+                format_health_status(&response),
+                "System Down | Database Error: Connection pool exhausted"
+            );
+        }
+
+        #[test]
+        fn handles_ok_with_disconnected_or_error_database() {
+            let ok_disconnected = HealthResponse {
+                status: HealthStatus::Ok,
+                database: DbStatus::Disconnected,
+                version: "1.0.0".into(),
+                uptime_seconds: 100,
+            };
+            assert_eq!(
+                format_health_status(&ok_disconnected),
+                "System Degraded | Database Disconnected"
+            );
+
+            let ok_error = HealthResponse {
+                status: HealthStatus::Ok,
+                database: DbStatus::Error("Pool timeout".into()),
+                version: "1.0.0".into(),
+                uptime_seconds: 100,
+            };
+            assert_eq!(
+                format_health_status(&ok_error),
+                "System Degraded | Database Error: Pool timeout"
+            );
+        }
+
+        #[test]
+        fn handles_catch_all_fallback_cases() {
+            let down_connected = HealthResponse {
+                status: HealthStatus::Down,
+                database: DbStatus::Connected,
+                version: "1.0.0".into(),
+                uptime_seconds: 100,
+            };
+            assert_eq!(
+                format_health_status(&down_connected),
+                "Status: Down | Database: Connected"
+            );
+        }
+    }
+
+    mod when_mapping_health_badge_class {
+        use super::*;
+
+        #[test]
+        fn returns_loading_badge_when_response_is_none() {
+            assert_eq!(health_badge_class(None), "badge-loading");
+        }
+
+        #[test]
+        fn returns_ok_badge_when_ok_and_connected() {
+            let ok_res = HealthResponse {
+                status: HealthStatus::Ok,
+                database: DbStatus::Connected,
+                version: "1.0.0".into(),
+                uptime_seconds: 42,
+            };
+            assert_eq!(health_badge_class(Some(&Ok(ok_res))), "badge-ok");
+        }
+
+        #[test]
+        fn returns_degraded_badge_when_degraded_or_disconnected() {
+            let degraded_res = HealthResponse {
+                status: HealthStatus::Degraded,
+                database: DbStatus::Disconnected,
+                version: "1.0.0".into(),
+                uptime_seconds: 42,
+            };
+            assert_eq!(
+                health_badge_class(Some(&Ok(degraded_res))),
+                "badge-degraded"
+            );
+
+            let ok_disconnected = HealthResponse {
+                status: HealthStatus::Ok,
+                database: DbStatus::Disconnected,
+                version: "1.0.0".into(),
+                uptime_seconds: 42,
+            };
+            assert_eq!(
+                health_badge_class(Some(&Ok(ok_disconnected))),
+                "badge-degraded"
+            );
+
+            let degraded_connected = HealthResponse {
+                status: HealthStatus::Degraded,
+                database: DbStatus::Connected,
+                version: "1.0.0".into(),
+                uptime_seconds: 42,
+            };
+            assert_eq!(
+                health_badge_class(Some(&Ok(degraded_connected))),
+                "badge-degraded"
+            );
+        }
+
+        #[test]
+        fn returns_error_badge_for_error_responses_or_down_status() {
+            assert_eq!(
+                health_badge_class(Some(&Err("Network timeout".into()))),
+                "badge-error"
+            );
+
+            let down_connected = HealthResponse {
+                status: HealthStatus::Down,
+                database: DbStatus::Connected,
+                version: "1.0.0".into(),
+                uptime_seconds: 42,
+            };
+            assert_eq!(health_badge_class(Some(&Ok(down_connected))), "badge-error");
+        }
     }
 }

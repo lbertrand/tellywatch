@@ -53,8 +53,8 @@ impl SqliteEngine {
 impl StorageEngine for SqliteEngine {
     async fn initialize(&self) -> Result<(), EngineError> {
         if let Some(parent) = self.db_path.parent() {
-            tokio::fs::create_dir_all(parent).await.map_err(|e| {
-                EngineError::DatabaseError(format!("Failed to create database directory: {e}"))
+            tokio::fs::create_dir_all(parent).await.map_err(|err| {
+                EngineError::DatabaseError(format!("Failed to create database directory: {err}"))
             })?;
         }
 
@@ -67,12 +67,16 @@ impl StorageEngine for SqliteEngine {
             .max_connections(5)
             .connect_with(opts)
             .await
-            .map_err(|e| EngineError::DatabaseError(format!("Failed to connect to SQLite: {e}")))?;
+            .map_err(|err| {
+                EngineError::DatabaseError(format!("Failed to connect to SQLite: {err}"))
+            })?;
 
         sqlx::migrate!("./migrations")
             .run(&pool)
             .await
-            .map_err(|e| EngineError::MigrationError(format!("Failed to run migrations: {e}")))?;
+            .map_err(|err| {
+                EngineError::MigrationError(format!("Failed to run migrations: {err}"))
+            })?;
 
         info!(path = %self.db_path.display(), "SQLite storage engine initialized with WAL mode");
 
@@ -85,7 +89,7 @@ impl StorageEngine for SqliteEngine {
     async fn check_health(&self) -> Result<DbStatus, EngineError> {
         let guard = self.pool.read().await;
         let pool = match guard.as_ref() {
-            Some(p) => p,
+            Some(pool) => pool,
             None => return Ok(DbStatus::Disconnected),
         };
 

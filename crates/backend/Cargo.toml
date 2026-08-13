@@ -6,3 +6,21 @@ edition = "2021"
 [dependencies]
 shared = { path = "../shared" }
 engine = { path = "../engine" }
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1.40", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "signal"] }
+rust-embed = "8.5"
+mime_guess = "2.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+async-trait = "0.1"
+thiserror = "2.0"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+webbrowser = "1.0"
+dirs = "5.0"
+
+[dev-dependencies]
+tempfile = "3.10"
+http-body-util = "0.1"
