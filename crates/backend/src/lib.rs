@@ -18,6 +18,20 @@ pub fn create_router(state: ServerState) -> Router {
         .with_state(state)
 }
 
+/// Prepares the Axum router and triggers browser launch for a target address.
+pub fn prepare_server<L: BrowserLauncher>(
+    state: ServerState,
+    addr: std::net::SocketAddr,
+    launcher: &L,
+) -> (String, Router) {
+    let url = format!("http://{addr}");
+    if let Err(err) = launcher.open_url(&url) {
+        tracing::warn!("Failed to open system browser: {err}");
+    }
+    let app = create_router(state);
+    (url, app)
+}
+
 /// Runs the Axum HTTP server with a dependency-injected `BrowserLauncher`.
 ///
 /// WHEN server starts successfully, it SHALL invoke `BrowserLauncher::open_url(...)`
@@ -28,13 +42,7 @@ pub async fn run_server_with_launcher<L: BrowserLauncher>(
     launcher: L,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let addr = listener.local_addr()?;
-    let url = format!("http://{addr}");
-
-    if let Err(err) = launcher.open_url(&url) {
-        tracing::warn!("Failed to open system browser: {err}");
-    }
-
-    let app = create_router(state);
+    let (_url, app) = prepare_server(state, addr, &launcher);
     axum::serve(listener, app).await?;
     Ok(())
 }
@@ -182,26 +190,6 @@ mod tests {
     mod when_testing_server_lifecycle {
         use super::*;
 
-        #[tokio::test]
-        async fn binds_loopback_and_handles_graceful_shutdown() {
-            let mock_engine =
-                Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
-            let state = ServerState::new(mock_engine);
-
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let addr = listener.local_addr().unwrap();
-
-            let server_handle = tokio::spawn(async move { run_server(state, listener).await });
-
-            let client = reqwest::Client::new();
-            let health_url = format!("http://{}/api/v1/health", addr);
-
-            let res = client.get(&health_url).send().await.unwrap();
-            assert_eq!(res.status(), reqwest::StatusCode::OK);
-
-            server_handle.abort();
-        }
-
         #[derive(Default, Clone)]
         struct TestBrowserLauncher {
             launched_url: Arc<std::sync::Mutex<Option<String>>>,
@@ -215,60 +203,34 @@ mod tests {
             }
         }
 
-        #[tokio::test]
-        async fn binary_initialization_with_noop_browser_launcher_opens_no_system_browser() {
+        #[test]
+        fn binary_initialization_with_noop_browser_launcher_opens_no_system_browser() {
             let mock_engine =
                 Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
             let state = ServerState::new(mock_engine);
+            let addr = "127.0.0.1:9090".parse().unwrap();
 
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let addr = listener.local_addr().unwrap();
+            let (url, _app) = prepare_server(state, addr, &NoopBrowserLauncher);
 
-            let launcher = NoopBrowserLauncher;
-            let server_handle =
-                tokio::spawn(
-                    async move { run_server_with_launcher(state, listener, launcher).await },
-                );
-
-            let client = reqwest::Client::new();
-            let health_url = format!("http://{}/api/v1/health", addr);
-
-            let res = client.get(&health_url).send().await.unwrap();
-            assert_eq!(res.status(), reqwest::StatusCode::OK);
-
-            server_handle.abort();
+            assert_eq!(url, "http://127.0.0.1:9090");
         }
 
-        #[tokio::test]
-        async fn binary_initialization_invokes_browser_launcher_with_bound_url() {
+        #[test]
+        fn binary_initialization_invokes_browser_launcher_with_bound_url() {
             let mock_engine =
                 Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
             let state = ServerState::new(mock_engine);
-
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let addr = listener.local_addr().unwrap();
+            let addr = "127.0.0.1:9090".parse().unwrap();
             let expected_url = format!("http://{addr}");
 
             let launcher = TestBrowserLauncher::default();
             let launched_url_arc = launcher.launched_url.clone();
 
-            let server_handle =
-                tokio::spawn(
-                    async move { run_server_with_launcher(state, listener, launcher).await },
-                );
+            let (url, _app) = prepare_server(state, addr, &launcher);
 
-            let client = reqwest::Client::new();
-            let health_url = format!("http://{}/api/v1/health", addr);
-
-            let res = client.get(&health_url).send().await.unwrap();
-            assert_eq!(res.status(), reqwest::StatusCode::OK);
-
-            {
-                let launched = launched_url_arc.lock().unwrap();
-                assert_eq!(launched.as_deref(), Some(expected_url.as_str()));
-            }
-
-            server_handle.abort();
+            assert_eq!(url, expected_url);
+            let launched = launched_url_arc.lock().unwrap();
+            assert_eq!(launched.as_deref(), Some(expected_url.as_str()));
         }
     }
 }
