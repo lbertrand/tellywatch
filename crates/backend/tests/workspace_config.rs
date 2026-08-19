@@ -12,8 +12,7 @@ fn cargo_config_toml_exists_and_suppresses_future_incompat_warnings() {
         ".cargo/config.toml must exist at workspace root"
     );
 
-    let content =
-        std::fs::read_to_string(&config_path).expect("Failed to read .cargo/config.toml");
+    let content = std::fs::read_to_string(&config_path).expect("Failed to read .cargo/config.toml");
     assert!(
         content.contains("[future-incompat-report]"),
         ".cargo/config.toml must contain [future-incompat-report]"
