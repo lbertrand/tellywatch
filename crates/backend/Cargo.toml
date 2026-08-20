@@ -3,6 +3,12 @@ name = "backend"
 version = "0.1.0"
 edition = "2021"
 
+[[bin]]
+name = "warpstream"
+path = "src/main.rs"
+
+
+
 [dependencies]
 shared = { path = "../shared" }
 engine = { path = "../engine" }
