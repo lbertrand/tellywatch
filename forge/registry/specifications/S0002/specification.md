@@ -23,7 +23,19 @@
 - P-1 (API Key Security Invariant): TMDB API key SHALL be stored strictly on local disk (`~/.warpstream/warpstream.toml`) and never logged in error traces.
 
 ## 4. BOUNDARIES & CONSTRAINTS
-- Non-Goal: Cloud user authentication or remote license servers.
+
+### 4.1 Out-of-Scope (Non-Goals)
+- Non-Goal: Cloud user authentication, multi-user accounts, or remote license servers.
+
+### 4.2 Technical Constraints (RE-35)
+- `reqwest`: For TMDB API HTTP calls.
+- `toml`: For serializing and deserializing `warpstream.toml`.
+- `serde`: For data serialization.
+
+### 4.3 Architectural Rationale
+- Selected Approach: Single-user local TOML configuration (`~/.warpstream/warpstream.toml`) paired with a blocking first-run modal dialog.
+- Alternatives Considered: Hardcoding API keys (insecure, not distributable); mandatory SQLite storage only (less accessible for direct power-user headless CLI edits).
+- Expected Consequences: Requires handling filesystem permissions and network validation error states gracefully.
 
 ## 5. TECHNICAL DEVIATIONS
 - N/A
