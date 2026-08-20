@@ -1,8 +1,8 @@
 # B001: Foundation Architecture & Standalone Application Scaffolding
 
 ## 1. OBJECTIVE
-- INTENT: Satisfy Specification S0001 by establishing the multi-crate Cargo workspace structure (`shared`, `engine`, `frontend`, `backend`), defining async SQLite database traits, crafting the Leptos WASM UI shell with Midnight theme, embedding WASM and brand image assets into the standalone Axum server binary, and integrating the WarpStream brand logo and icon.
-- GOAL: A single binary `warpstream` that initializes SQLite WAL storage at `~/.warpstream/warpstream.db`, launches Axum server on `127.0.0.1:9090` in < 500ms, serves Leptos Web UI with brand logo and favicon, and responds to `/api/v1/health` in < 5ms.
+- INTENT: Satisfy Specification S0001 by establishing the multi-crate Cargo workspace structure (`shared`, `engine`, `frontend`, `backend`), defining async SQLite database traits, crafting the Leptos WASM UI shell with Midnight theme, embedding WASM and brand image assets into the standalone Axum server binary, and integrating brand assets (logo, favicon) and UK TV Tracker layout polish.
+- GOAL: A single binary `warpstream` that initializes SQLite WAL storage at `~/.warpstream/warpstream.db`, launches Axum server on `127.0.0.1:9090` in < 500ms, serves Leptos Web UI with brand logo, navigation shell, zero-data welcome hero, and favicon, and responds to `/api/v1/health` in < 5ms.
 
 ## 2. TECHNICAL DESIGN (RE-28, RE-29)
 
@@ -10,7 +10,7 @@
 The system is structured as a Rust Cargo workspace containing four dedicated crates to maintain strict separation of concerns (RE-31):
 - `crates/shared`: Common Data Transfer Objects (DTOs), API models (`HealthResponse`, `HealthStatus`), and error types. Zero side effects.
 - `crates/engine`: Pure Core database domain logic, migration execution, and `StorageEngine` trait definitions. SQLite WAL initialization and pool management.
-- `crates/frontend`: Leptos WASM Web UI frontend shell rendering Midnight theme layout (`#121212` background, `#e50914` Netflix Red accent) with Header, Main Container, brand logo rendering (`docs/assets/warpstream-logo.png`), favicon linkage (`docs/assets/warpstream-icon.png`), and Sync Status Footer.
+- `crates/frontend`: Leptos WASM Web UI frontend shell rendering Midnight theme layout (`#121212` background, `#e50914` Netflix Red accent) with Header (brand logo `docs/assets/warpstream-logo.png`, UK TV Tracker tagline, search placeholder, navigation tabs `Discover`, `Schedule`, `Watchlist`, `Settings`), favicon linkage (`docs/assets/warpstream-icon.png`), Main Container (cinematic zero-data welcome hero), and Sync Status Footer.
 - `crates/backend`: Axum HTTP REST server, embedded asset router (`rust-embed`), `BrowserLauncher` trait, port collision handling, and CLI entrypoint binary `warpstream`.
 
 ### 2.2 Interface Contracts (RE-29)
@@ -64,6 +64,7 @@ The system is structured as a Rust Cargo workspace containing four dedicated cra
 - [Health Check API Verification]: GIVEN a running Axum backend, WHEN querying `GET /api/v1/health`, THEN the API SHALL respond with HTTP 200 and JSON payload `{"status":"ok","database":"connected"}` in < 5ms.
 - [Static WASM Asset Serving]: GIVEN a web browser requesting `http://127.0.0.1:9090/`, WHEN Axum processes the request, THEN it SHALL serve `index.html` and static Leptos WASM assets from embedded executable memory.
 - [Brand Asset Delivery]: GIVEN a web browser requesting brand assets, WHEN querying `GET /warpstream-logo.png` or `GET /warpstream-icon.png`, THEN Axum SHALL return HTTP 200 with `image/png` content-type.
+- [Zero-Data UI Shell Rendering]: GIVEN loaded Leptos WASM application, WHEN mounted in DOM, THEN it renders the Midnight header with brand logo, navigation tabs, UK TV tracker tagline, and zero-data welcome hero.
 
 ### 3.2 Provable Properties (Invariants)
 - P-1 (Single Binary Self-Containment): Running the compiled `warpstream` executable SHALL NOT require external Node.js, npm, or static file directory dependencies.
@@ -73,5 +74,5 @@ The system is structured as a Rust Cargo workspace containing four dedicated cra
 ## 4. SUCCESS CRITERIA
 - Cargo workspace compiles cleanly with zero warnings (`cargo clippy --all-targets -- -D warnings`).
 - Executable `warpstream` starts up in < 500ms and responds to `/api/v1/health` in < 5ms.
-- Leptos UI shell with Midnight theme renders cleanly at `http://127.0.0.1:9090` displaying brand logo and icon.
+- Leptos UI shell with Midnight theme renders cleanly at `http://127.0.0.1:9090` displaying brand logo, navigation bar, and zero-data welcome hero.
 - Automated test suite achieves > 90% line coverage and all style checks (`cargo fmt --check`) pass.
