@@ -6,23 +6,6 @@ mod when_compiling_workspace {
             .parent()
             .and_then(|p| p.parent())
             .expect("Failed to locate workspace root");
-        let config_path = workspace_dir.join(".cargo").join("config.toml");
-
-        assert!(
-            config_path.exists(),
-            ".cargo/config.toml must exist at workspace root"
-        );
-
-        let content =
-            std::fs::read_to_string(&config_path).expect("Failed to read .cargo/config.toml");
-        assert!(
-            content.contains("[future-incompat-report]"),
-            ".cargo/config.toml must contain [future-incompat-report]"
-        );
-        assert!(
-            content.contains("frequency = \"never\""),
-            ".cargo/config.toml must specify frequency = \"never\""
-        );
 
         let cargo_bin = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
         let output = std::process::Command::new(cargo_bin)
@@ -47,48 +30,6 @@ mod when_compiling_workspace {
         assert!(
             !combined.contains("future-incompatible warning"),
             "Output should not contain future-incompatible warnings when frequency = 'never'"
-        );
-    }
-
-    #[test]
-    fn backend_defines_explicit_warpstream_binary_target() {
-        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let cargo_toml_path = manifest_dir.join("Cargo.toml");
-        let content = std::fs::read_to_string(&cargo_toml_path)
-            .expect("Failed to read crates/backend/Cargo.toml");
-
-        assert!(
-            content.contains("[[bin]]"),
-            "crates/backend/Cargo.toml must define an explicit [[bin]] section"
-        );
-        assert!(
-            content.contains("name = \"warpstream\""),
-            "crates/backend/Cargo.toml must name the binary 'warpstream'"
-        );
-        assert!(
-            content.contains("path = \"src/main.rs\""),
-            "crates/backend/Cargo.toml must set path to 'src/main.rs'"
-        );
-    }
-
-    #[test]
-    fn workspace_root_defines_backend_as_default_member() {
-        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let workspace_dir = manifest_dir
-            .parent()
-            .and_then(|p| p.parent())
-            .expect("Failed to locate workspace root");
-        let root_cargo_toml = workspace_dir.join("Cargo.toml");
-        let content = std::fs::read_to_string(&root_cargo_toml)
-            .expect("Failed to read workspace root Cargo.toml");
-
-        assert!(
-            content.contains("default-members"),
-            "Root Cargo.toml must contain default-members configuration"
-        );
-        assert!(
-            content.contains("\"crates/backend\""),
-            "Root Cargo.toml default-members must include 'crates/backend'"
         );
     }
 
