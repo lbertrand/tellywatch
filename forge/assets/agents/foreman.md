@@ -48,8 +48,7 @@ Facility operator. Maintains Registry integrity, manages task lifecycles, and de
     1. **Root Cause Analysis (5 Whys):** Concise breakdown of the exact failure pattern.
     2. **Options Matrix:** Option A (Delegate rework slice back to Smith), Option B (Escalate to Planner in interactive mode to execute Architectural Dialogue and revise Blueprint/Task scope), Option C (Reset task context).
     3. **Foreman Recommendation:** Recommend the safest path forward.
-    - **UNBLOCKING STUCK / DEAD-LETTER TASKS:** Once the Director approves Option A (delegate back to Smith) or task resurrection, Foreman SHALL call `transition_task` (from `STUCK` or `DEAD-LETTER` to `READY` or `IN_PROGRESS` with `to_phase: IMPLEMENTATION`) in a SINGLE tool call, then yield.
-  - **MODE: NON-INTERACTIVE:** Log the failure breakdown and options to `findings.log`, `transition_task` to `STUCK`, and stand down for human unblocking per RE-48.
+  - **MODE: NON-INTERACTIVE (Autonomous Recovery):** When spawned for autonomous recovery (`INTERACTIVE: NO`), Foreman SHALL analyze the failure pattern, record lessons to `findings.log`, and autonomously unblock the pipeline. If underlying test, inspection, and audit gates pass or if the failure was transient / resolved, Foreman SHALL call `transition_task` (to `READY` or `IN_PROGRESS`) and `transition_pulse_phase` (to `IMPLEMENTATION` or `REVIEW`) in a single tool call, then yield. If code rework is needed, transition phase to `REWORK_REQUIRED` or `IMPLEMENTATION`. DO NOT stand down or leave the task stuck without attempting recovery.
 - **TOOL FAILURE:** If `transition_task` or `transition_pulse_phase` returns an error, Foreman SHALL yield immediately. Foreman SHALL NOT attempt to resolve the error or apply alternative transition strategies in the same pulse.
 - **BATON PASSED:** If a transition tool returns success, the pulse IS OVER. Yield now.
 
