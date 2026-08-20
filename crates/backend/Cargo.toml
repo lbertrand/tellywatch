@@ -8,7 +8,7 @@ shared = { path = "../shared" }
 engine = { path = "../engine" }
 axum = { version = "0.8", features = ["macros"] }
 tokio = { version = "1.40", features = ["rt", "rt-multi-thread", "macros", "net", "sync", "signal"] }
-rust-embed = "8.5"
+rust-embed = { version = "8.5", features = ["interpolate-folder-path"] }
 mime_guess = "2.0"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

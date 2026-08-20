@@ -158,8 +158,15 @@ mod tests {
         async fn serves_css_asset_with_correct_content_type() {
             let (app, _) = setup_test_app_with_status(DbStatus::Connected);
 
+            // Trunk generates content-hashed filenames (e.g. main-<hash>.css).
+            // Discover the actual filename from the embedded assets at compile time.
+            let css_filename = EmbeddedAssets::iter()
+                .find(|name| name.ends_with(".css"))
+                .expect("At least one .css file must be embedded from trunk build");
+            let uri_str = format!("/{css_filename}");
+
             let request = Request::builder()
-                .uri("/style/main.css")
+                .uri(uri_str.as_str())
                 .body(axum::body::Body::empty())
                 .unwrap();
 
