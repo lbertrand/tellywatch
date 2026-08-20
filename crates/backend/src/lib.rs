@@ -32,6 +32,58 @@ pub fn prepare_server<L: BrowserLauncher>(
     (url, app)
 }
 
+/// Listens for termination signals (Ctrl+C / SIGINT, and SIGTERM on Unix).
+pub async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(err) = tokio::signal::ctrl_c().await {
+            tracing::error!("Failed to install Ctrl+C signal handler: {err}");
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(err) => {
+                tracing::error!("Failed to install SIGTERM signal handler: {err}");
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {
+            tracing::info!("Received SIGINT (Ctrl+C), initiating graceful shutdown...");
+        },
+        _ = terminate => {
+            tracing::info!("Received SIGTERM, initiating graceful shutdown...");
+        },
+    }
+}
+
+/// Runs the Axum HTTP server with graceful shutdown driven by a custom shutdown future.
+pub async fn run_server_with_shutdown<L: BrowserLauncher, F>(
+    state: ServerState,
+    listener: tokio::net::TcpListener,
+    launcher: L,
+    signal: F,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let addr = listener.local_addr()?;
+    let (_url, app) = prepare_server(state, addr, &launcher);
+    axum::serve(listener, app)
+        .with_graceful_shutdown(signal)
+        .await?;
+    tracing::info!("Axum server shutdown complete");
+    Ok(())
+}
+
 /// Runs the Axum HTTP server with a dependency-injected `BrowserLauncher`.
 ///
 /// WHEN server starts successfully, it SHALL invoke `BrowserLauncher::open_url(...)`
@@ -41,10 +93,7 @@ pub async fn run_server_with_launcher<L: BrowserLauncher>(
     listener: tokio::net::TcpListener,
     launcher: L,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let addr = listener.local_addr()?;
-    let (_url, app) = prepare_server(state, addr, &launcher);
-    axum::serve(listener, app).await?;
-    Ok(())
+    run_server_with_shutdown(state, listener, launcher, shutdown_signal()).await
 }
 
 /// Runs the Axum HTTP server using the default `SystemBrowserLauncher`.
@@ -295,6 +344,98 @@ mod tests {
             let _ = tx.send(());
             let result = handle.await.unwrap();
             assert!(result.is_ok());
+        }
+
+        #[tokio::test]
+        async fn run_server_with_shutdown_terminates_gracefully_when_signal_triggers() {
+            let mock_engine =
+                Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
+            let state = ServerState::new(mock_engine);
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+
+            let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+            let server_handle = tokio::spawn(async move {
+                run_server_with_shutdown(state, listener, NoopBrowserLauncher, async move {
+                    let _ = shutdown_rx.await;
+                })
+                .await
+            });
+
+            // Make an HTTP request to verify the server is listening
+            let client = reqwest_like_get(addr, "/api/v1/health").await;
+            assert!(client.is_ok());
+
+            // Trigger shutdown
+            let _ = shutdown_tx.send(());
+            let result = server_handle.await.unwrap();
+            assert!(result.is_ok());
+        }
+
+        #[tokio::test]
+        async fn run_server_with_shutdown_allows_in_flight_requests_to_complete() {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+            let mock_engine =
+                Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
+            let state = ServerState::new(mock_engine);
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+
+            let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+            let server_handle = tokio::spawn(async move {
+                run_server_with_shutdown(state, listener, NoopBrowserLauncher, async move {
+                    let _ = shutdown_rx.await;
+                })
+                .await
+            });
+
+            // Connect TCP stream and send request
+            let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let request =
+                format!("GET /api/v1/health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+            stream.write_all(request.as_bytes()).await.unwrap();
+
+            // Read until headers are received (confirming in-flight request processing)
+            let mut buf = [0u8; 128];
+            let n = stream.read(&mut buf).await.unwrap();
+            let initial_chunk = String::from_utf8_lossy(&buf[..n]);
+            assert!(initial_chunk.contains("HTTP/1.1 200 OK"));
+
+            // Trigger shutdown while the response is actively being received
+            let _ = shutdown_tx.send(());
+
+            // Read the remainder of the response
+            let mut remainder = String::new();
+            stream.read_to_string(&mut remainder).await.unwrap();
+            let full_response = format!("{initial_chunk}{remainder}");
+            assert!(full_response.contains("\"status\":\"ok\""));
+
+            let result = server_handle.await.unwrap();
+            assert!(result.is_ok());
+        }
+
+        #[tokio::test]
+        async fn shutdown_signal_future_is_constructible_and_cancellable() {
+            let signal_fut = shutdown_signal();
+            tokio::select! {
+                _ = signal_fut => panic!("Signal should not fire without OS signal"),
+                _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
+            }
+        }
+
+        async fn reqwest_like_get(
+            addr: std::net::SocketAddr,
+            path: &str,
+        ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let mut stream = tokio::net::TcpStream::connect(addr).await?;
+            let request =
+                format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+            stream.write_all(request.as_bytes()).await?;
+            let mut response = String::new();
+            stream.read_to_string(&mut response).await?;
+            Ok(response)
         }
 
         struct FailingBrowserLauncher;

@@ -1,4 +1,4 @@
-use backend::{run_server_with_launcher, BrowserLauncher, ServerState, SystemBrowserLauncher};
+use backend::{BrowserLauncher, ServerState, SystemBrowserLauncher};
 use engine::{SqliteEngine, StorageEngine};
 use std::sync::Arc;
 use tokio::net::TcpListener;
@@ -17,10 +17,14 @@ pub async fn bind_listener(bind_addr: &str) -> Result<TcpListener, String> {
         .map_err(|err| format!("Port collision error: Failed to bind to {bind_addr}: {err}"))
 }
 
-pub async fn run_app_with_launcher<L: BrowserLauncher>(
+pub async fn run_app_with_shutdown<L: BrowserLauncher, F>(
     bind_addr: &str,
     launcher: L,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    signal: F,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
     let db_path = resolve_db_path();
     let engine = SqliteEngine::new(db_path);
     engine
@@ -32,7 +36,14 @@ pub async fn run_app_with_launcher<L: BrowserLauncher>(
     info!("Axum server bound successfully to {bind_addr}");
 
     let state = ServerState::new(Arc::new(engine));
-    run_server_with_launcher(state, listener, launcher).await
+    backend::run_server_with_shutdown(state, listener, launcher, signal).await
+}
+
+pub async fn run_app_with_launcher<L: BrowserLauncher>(
+    bind_addr: &str,
+    launcher: L,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    run_app_with_shutdown(bind_addr, launcher, backend::shutdown_signal()).await
 }
 
 pub fn init_tracing() {
@@ -119,6 +130,39 @@ mod tests {
             let _ = tx.send(());
             let result = handle.await.unwrap();
             assert!(result.is_ok());
+        }
+    }
+
+    mod when_running_app_with_shutdown {
+        use super::*;
+
+        #[tokio::test]
+        async fn shuts_down_cleanly_when_signal_triggers() {
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            let handle = tokio::spawn(async move {
+                run_app_with_shutdown("127.0.0.1:0", NoopBrowserLauncher, async move {
+                    let _ = rx.await;
+                })
+                .await
+            });
+
+            let _ = tx.send(());
+            let result = handle.await.unwrap();
+            assert!(result.is_ok());
+        }
+
+        #[tokio::test]
+        async fn returns_error_immediately_if_binding_fails() {
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            let result = run_app_with_shutdown("invalid_addr", NoopBrowserLauncher, async move {
+                let _ = rx.await;
+            })
+            .await;
+
+            assert!(result.is_err());
+            let err_msg = result.unwrap_err().to_string();
+            assert!(err_msg.contains("Port collision error"));
+            drop(tx);
         }
     }
 
