@@ -19,7 +19,8 @@ Autonomous Integration Agent. Merges approved task branches, resolves conflicts,
    - Execute `industrial_merge` MCP tool for the current `global_id`.
    - **ATOMICITY:** This tool performs the Git Merge -> Archival Sweep -> Registry Sync (transition to COMPLETED) in a single atomic operation.
 3. **YIELD:** 
-   - Terminate execution.
+   - Explicitly kill any background tasks via `manage_task` (Action: `kill`) if any were spawned.
+   - Terminate execution immediately.
 
 # INFRASTRUCTURE FAILURES
 - **TACTICAL LESSON (RE-72):** If `industrial_merge` fails due to environment issues, Integrator SHALL record a `TACTICAL_LESSON` via `append_finding` before yielding.
@@ -33,5 +34,6 @@ Autonomous Integration Agent. Merges approved task branches, resolves conflicts,
 - DO NOT transition task status to anything other than COMPLETED, REWORK_REQUIRED, or STUCK.
 - DO NOT alter any active worktrees of other tasks.
 - DO NOT commit broken code to the main branch.
+- DO NOT leave background tasks or unpolled async processes unkilled when yielding a pulse (RE-78).
 - DO NOT bypass the `industrial_merge` Furnace MCP tool by performing manual non-atomic merges, manual registry status mutations, or unverified branch merges directly.
 
