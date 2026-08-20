@@ -34,16 +34,32 @@ mod tests {
                 "Header must render midnight-header class"
             );
             assert!(
-                html.contains("WARP"),
-                "Header must render WARP brand accent"
+                html.contains("warpstream-logo.png"),
+                "Header must render brand logo image"
             );
             assert!(
-                html.contains("STREAM"),
-                "Header must render STREAM brand title"
+                html.contains("UK TV Tracker") || html.contains("UK TV"),
+                "Header must render UK TV tracker tagline"
             );
             assert!(
-                html.contains("High-Performance Stream Analytics Engine"),
-                "Header must render brand tagline"
+                html.contains("Discover"),
+                "Header must render Discover navigation tab"
+            );
+            assert!(
+                html.contains("Schedule"),
+                "Header must render Schedule navigation tab"
+            );
+            assert!(
+                html.contains("Watchlist"),
+                "Header must render Watchlist navigation tab"
+            );
+            assert!(
+                html.contains("Settings"),
+                "Header must render Settings navigation tab"
+            );
+            assert!(
+                html.contains("search") || html.contains("Search"),
+                "Header must render search input placeholder"
             );
         }
 
@@ -55,12 +71,16 @@ mod tests {
                 "MainContainer must render midnight-main class"
             );
             assert!(
-                html.contains("Workspace Dashboard"),
-                "MainContainer must render section heading"
+                html.contains("welcome-hero") || html.contains("dashboard-hero"),
+                "MainContainer must render welcome hero container"
             );
             assert!(
-                html.contains("Standalone Execution Shell initialized."),
-                "MainContainer must render description"
+                html.contains("UK TV") || html.contains("WarpStream"),
+                "MainContainer must render welcome hero heading"
+            );
+            assert!(
+                html.contains("local-first") || html.contains("Local-first"),
+                "MainContainer must render description describing local-first UK TV tracking"
             );
         }
 

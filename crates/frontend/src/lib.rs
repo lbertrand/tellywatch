@@ -60,6 +60,14 @@ mod tests {
                 html_content.contains("crates/frontend/style/main.css"),
                 "index.html must link to crates/frontend/style/main.css"
             );
+            assert!(
+                html_content.contains("docs/assets/warpstream-icon.png"),
+                "index.html must link to favicon warpstream-icon.png via Trunk"
+            );
+            assert!(
+                html_content.contains("docs/assets/warpstream-logo.png"),
+                "index.html must copy warpstream-logo.png via Trunk"
+            );
         }
     }
 }
