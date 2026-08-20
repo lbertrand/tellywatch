@@ -164,7 +164,7 @@
             {
               "id": "T09",
               "title": "Base UI Brand Assets Integration & Layout Polish",
-              "status": "REVIEW",
+              "status": "PROPOSED",
               "depends_on": [
                 "T03",
                 "T06"
