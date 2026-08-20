@@ -115,8 +115,8 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn returns_200_ok_and_down_status_when_engine_errors() {
-            let err_status = DbStatus::Error("connection failed".into());
+        async fn returns_200_ok_and_degraded_status_when_database_reports_error() {
+            let err_status = DbStatus::Error("connection reset".into());
             let (app, _) = setup_test_app_with_status(err_status.clone());
 
             let request = Request::builder()
@@ -132,6 +132,42 @@ mod tests {
             let health: HealthResponse = serde_json::from_slice(&body_bytes).unwrap();
             assert_eq!(health.status, HealthStatus::Degraded);
             assert_eq!(health.database, err_status);
+        }
+
+        #[tokio::test]
+        async fn returns_200_ok_and_down_status_when_engine_check_fails() {
+            struct FailingEngine;
+            #[async_trait::async_trait]
+            impl engine::StorageEngine for FailingEngine {
+                async fn initialize(&self) -> Result<(), shared::models::EngineError> {
+                    Ok(())
+                }
+                async fn check_health(&self) -> Result<DbStatus, shared::models::EngineError> {
+                    Err(shared::models::EngineError::DatabaseError(
+                        "pool exhausted".into(),
+                    ))
+                }
+            }
+
+            let state = ServerState::new(Arc::new(FailingEngine));
+            let app = create_router(state);
+
+            let request = Request::builder()
+                .uri("/api/v1/health")
+                .body(axum::body::Body::empty())
+                .unwrap();
+
+            let response = app.oneshot(request).await.unwrap();
+
+            assert_eq!(response.status(), StatusCode::OK);
+
+            let body_bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let health: HealthResponse = serde_json::from_slice(&body_bytes).unwrap();
+            assert_eq!(health.status, HealthStatus::Down);
+            assert_eq!(
+                health.database,
+                DbStatus::Error("Database error: pool exhausted".into())
+            );
         }
     }
 
