@@ -260,5 +260,24 @@ mod tests {
             let result = handle.await.unwrap();
             assert!(result.is_ok());
         }
+
+        struct FailingBrowserLauncher;
+        impl BrowserLauncher for FailingBrowserLauncher {
+            fn open_url(&self, _url: &str) -> Result<(), LauncherError> {
+                Err(LauncherError::OpenFailed(
+                    "simulated browser failure".into(),
+                ))
+            }
+        }
+
+        #[test]
+        fn prepare_server_handles_launcher_error_gracefully() {
+            let mock_engine =
+                Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
+            let state = ServerState::new(mock_engine);
+            let addr = "127.0.0.1:9090".parse().unwrap();
+            let (url, _app) = prepare_server(state, addr, &FailingBrowserLauncher);
+            assert_eq!(url, "http://127.0.0.1:9090");
+        }
     }
 }

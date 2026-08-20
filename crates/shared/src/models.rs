@@ -189,5 +189,23 @@ mod tests {
                 .expect("Failed to deserialize HealthResponse edge case");
             assert_eq!(response, deserialized);
         }
+
+        #[test]
+        fn covers_traits_for_health_response_and_errors() {
+            let resp = HealthResponse {
+                status: HealthStatus::Ok,
+                database: DbStatus::Connected,
+                version: "1.0.0".into(),
+                uptime_seconds: 10,
+            };
+            let cloned = resp.clone();
+            assert_eq!(resp, cloned);
+            assert!(format!("{resp:?}").contains("HealthResponse"));
+
+            let err = EngineError::DatabaseError("test".into());
+            let cloned_err = err.clone();
+            assert_eq!(err, cloned_err);
+            assert_eq!(format!("{err:?}"), "DatabaseError(\"test\")");
+        }
     }
 }
