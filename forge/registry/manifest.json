@@ -160,6 +160,15 @@
               "id": "T08",
               "title": "Axum Graceful Shutdown Hook & Signal Handling",
               "status": "READY"
+            },
+            {
+              "id": "T09",
+              "title": "Base UI Brand Assets Integration (Logo & Icon)",
+              "status": "READY",
+              "depends_on": [
+                "T03",
+                "T06"
+              ]
             }
           ]
         }
