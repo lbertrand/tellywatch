@@ -142,6 +142,62 @@ mod tests {
             );
         }
 
+        /// Verifies that trunk build produced and embedded the brand logo and icon.
+        #[test]
+        fn embedded_assets_contain_brand_logo_and_icon() {
+            let logo = EmbeddedAssets::get("warpstream-logo.png");
+            assert!(
+                logo.is_some(),
+                "EmbeddedAssets must contain warpstream-logo.png. Files found: {:?}",
+                EmbeddedAssets::iter().collect::<Vec<_>>()
+            );
+
+            let icon = EmbeddedAssets::get("warpstream-icon.png");
+            assert!(
+                icon.is_some(),
+                "EmbeddedAssets must contain warpstream-icon.png. Files found: {:?}",
+                EmbeddedAssets::iter().collect::<Vec<_>>()
+            );
+        }
+
+        /// Verifies that the brand logo can be served with image/png MIME type.
+        #[tokio::test]
+        async fn serves_brand_logo_with_image_png_content_type() {
+            let response = static_asset_handler(Uri::from_static("/warpstream-logo.png"))
+                .await
+                .into_response();
+
+            assert_eq!(response.status(), StatusCode::OK);
+            let content_type = response
+                .headers()
+                .get("content-type")
+                .expect("content-type header must be present");
+            assert!(
+                content_type.to_str().unwrap().contains("image/png"),
+                "Brand logo must be served with image/png content-type, got: {:?}",
+                content_type
+            );
+        }
+
+        /// Verifies that the brand icon / favicon can be served with image/png MIME type.
+        #[tokio::test]
+        async fn serves_brand_icon_with_image_png_content_type() {
+            let response = static_asset_handler(Uri::from_static("/warpstream-icon.png"))
+                .await
+                .into_response();
+
+            assert_eq!(response.status(), StatusCode::OK);
+            let content_type = response
+                .headers()
+                .get("content-type")
+                .expect("content-type header must be present");
+            assert!(
+                content_type.to_str().unwrap().contains("image/png"),
+                "Brand icon must be served with image/png content-type, got: {:?}",
+                content_type
+            );
+        }
+
         /// Verifies that the WASM binary can be served with the correct MIME type.
         #[tokio::test]
         async fn serves_wasm_binary_with_application_wasm_content_type() {

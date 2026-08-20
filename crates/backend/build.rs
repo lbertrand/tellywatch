@@ -41,6 +41,10 @@ fn main() {
         "cargo:rerun-if-changed={}",
         workspace.join("Trunk.toml").display()
     );
+    println!(
+        "cargo:rerun-if-changed={}",
+        workspace.join("docs/assets").display()
+    );
 
     // Locate the `trunk` binary. Override via TRUNK env variable (useful in CI).
     let trunk = std::env::var("TRUNK").unwrap_or_else(|_| "trunk".to_string());
