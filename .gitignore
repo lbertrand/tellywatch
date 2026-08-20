@@ -7,6 +7,8 @@
 Cargo.lock
 *.swp
 *.tmp
+*.profraw
+lcov.info
 
 # WarpStream local database & cache testing dir
 .warpstream/
