@@ -53,7 +53,11 @@ fn main() {
     let mut cmd = Command::new(&trunk);
     cmd.arg("build")
         .current_dir(&workspace)
-        .env("CARGO_TARGET_DIR", workspace.join("target/wasm"));
+        .env("CARGO_TARGET_DIR", workspace.join("target/wasm"))
+        .env_remove("RUSTFLAGS")
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .env_remove("RUSTC_WORKSPACE_WRAPPER")
+        .env_remove("RUSTC_WRAPPER");
 
     if std::env::var("PROFILE").as_deref() == Ok("release") {
         cmd.arg("--release");

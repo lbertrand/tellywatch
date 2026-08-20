@@ -12,6 +12,7 @@ pub trait BrowserLauncher: Send + Sync {
 }
 
 /// Production implementation of `BrowserLauncher` using the `webbrowser` crate.
+#[derive(Debug, Clone, Copy, Default)]
 pub struct SystemBrowserLauncher;
 
 impl BrowserLauncher for SystemBrowserLauncher {
@@ -22,6 +23,7 @@ impl BrowserLauncher for SystemBrowserLauncher {
 }
 
 /// Test double implementation of `BrowserLauncher` that performs no action.
+#[derive(Debug, Clone, Copy, Default)]
 pub struct NoopBrowserLauncher;
 
 impl BrowserLauncher for NoopBrowserLauncher {

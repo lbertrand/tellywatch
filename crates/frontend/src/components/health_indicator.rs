@@ -164,6 +164,28 @@ mod tests {
                 format_health_status(&down_connected),
                 "Status: Down | Database: Connected"
             );
+
+            let degraded_connected = HealthResponse {
+                status: HealthStatus::Degraded,
+                database: DbStatus::Connected,
+                version: "1.0.0".into(),
+                uptime_seconds: 100,
+            };
+            assert_eq!(
+                format_health_status(&degraded_connected),
+                "Status: Degraded | Database: Connected"
+            );
+
+            let down_disconnected = HealthResponse {
+                status: HealthStatus::Down,
+                database: DbStatus::Disconnected,
+                version: "1.0.0".into(),
+                uptime_seconds: 100,
+            };
+            assert_eq!(
+                format_health_status(&down_disconnected),
+                "Status: Down | Database: Disconnected"
+            );
         }
     }
 
@@ -220,6 +242,17 @@ mod tests {
                 health_badge_class(Some(&Ok(degraded_connected))),
                 "badge-degraded"
             );
+
+            let down_disconnected = HealthResponse {
+                status: HealthStatus::Down,
+                database: DbStatus::Disconnected,
+                version: "1.0.0".into(),
+                uptime_seconds: 42,
+            };
+            assert_eq!(
+                health_badge_class(Some(&Ok(down_disconnected))),
+                "badge-degraded"
+            );
         }
 
         #[test]
@@ -236,6 +269,22 @@ mod tests {
                 uptime_seconds: 42,
             };
             assert_eq!(health_badge_class(Some(&Ok(down_connected))), "badge-error");
+
+            let down_error = HealthResponse {
+                status: HealthStatus::Down,
+                database: DbStatus::Error("disk fault".into()),
+                version: "1.0.0".into(),
+                uptime_seconds: 42,
+            };
+            assert_eq!(health_badge_class(Some(&Ok(down_error))), "badge-error");
+
+            let ok_error = HealthResponse {
+                status: HealthStatus::Ok,
+                database: DbStatus::Error("db offline".into()),
+                version: "1.0.0".into(),
+                uptime_seconds: 42,
+            };
+            assert_eq!(health_badge_class(Some(&Ok(ok_error))), "badge-error");
         }
     }
 }
