@@ -155,6 +155,11 @@
               "id": "T07",
               "title": "Explicit warpstream Binary Target & Workspace Execution Configuration",
               "status": "READY"
+            },
+            {
+              "id": "T08",
+              "title": "Axum Graceful Shutdown Hook & Signal Handling",
+              "status": "READY"
             }
           ]
         }
