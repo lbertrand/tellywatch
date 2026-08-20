@@ -201,6 +201,7 @@
             {
               "id": "T03",
               "title": "Axum Endpoints for Config and Validation",
+              "status": "READY",
               "depends_on": [
                 "T01",
                 "T02"
