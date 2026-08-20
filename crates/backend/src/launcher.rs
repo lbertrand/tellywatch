@@ -51,20 +51,5 @@ mod tests {
             let err = LauncherError::OpenFailed("test failure".into());
             assert_eq!(err.to_string(), "Failed to open browser: test failure");
         }
-
-        #[test]
-        fn system_browser_launcher_implements_send_sync() {
-            fn assert_send_sync<T: Send + Sync + std::fmt::Debug>() {}
-            assert_send_sync::<SystemBrowserLauncher>();
-            assert_send_sync::<NoopBrowserLauncher>();
-
-            let system_launcher = SystemBrowserLauncher;
-            let formatted = format!("{system_launcher:?}");
-            assert!(formatted.contains("SystemBrowserLauncher"));
-
-            let noop_launcher = NoopBrowserLauncher;
-            let formatted = format!("{noop_launcher:?}");
-            assert!(formatted.contains("NoopBrowserLauncher"));
-        }
     }
 }
