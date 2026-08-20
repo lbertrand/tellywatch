@@ -5,8 +5,15 @@ use axum::{
 };
 use rust_embed::RustEmbed;
 
+/// Embeds the compiled Trunk WASM frontend distribution directory.
+///
+/// The `dist/` directory is produced by `trunk build` during the backend's
+/// Cargo build script (`build.rs`). The `WARPSTREAM_DIST_DIR` environment
+/// variable is set by the build script to the absolute path of that directory,
+/// ensuring rust-embed picks up the real Trunk output rather than any
+/// placeholder.
 #[derive(RustEmbed)]
-#[folder = "static/"]
+#[folder = "$WARPSTREAM_DIST_DIR"]
 pub struct EmbeddedAssets;
 
 /// Axum handler for serving embedded static assets with SPA fallback to `index.html`.
@@ -62,14 +69,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn serves_existing_static_css_asset() {
-            let response = static_asset_handler(Uri::from_static("/style/main.css"))
-                .await
-                .into_response();
-            assert_eq!(response.status(), StatusCode::OK);
-        }
-
-        #[tokio::test]
         async fn serves_embedded_index_html_at_explicit_path() {
             let response = static_asset_handler(Uri::from_static("/index.html"))
                 .await
@@ -83,6 +82,89 @@ mod tests {
                 .await
                 .into_response();
             assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        /// Verifies that trunk build produced and embedded a WASM binary artifact.
+        ///
+        /// GIVEN the backend binary is compiled via `cargo build`,
+        /// WHEN the build script executes `trunk build`,
+        /// THEN at least one `.wasm` file SHALL be discoverable in EmbeddedAssets,
+        /// proving the Trunk WASM frontend was compiled and embedded (RE-77).
+        #[test]
+        fn embedded_assets_contain_trunk_generated_wasm_binary() {
+            let wasm_files: Vec<_> = EmbeddedAssets::iter()
+                .filter(|name| name.ends_with(".wasm"))
+                .collect();
+            assert!(
+                !wasm_files.is_empty(),
+                "EmbeddedAssets must contain at least one .wasm file from trunk build; \
+                 found none. Trunk may not have run or dist/ may not have been embedded. \
+                 Files found: {:?}",
+                EmbeddedAssets::iter().collect::<Vec<_>>()
+            );
+        }
+
+        /// Verifies that trunk build produced and embedded the JS bindgen glue artifact.
+        ///
+        /// GIVEN the backend binary is compiled via `cargo build`,
+        /// WHEN the build script executes `trunk build`,
+        /// THEN at least one `.js` file SHALL be discoverable in EmbeddedAssets,
+        /// proving the wasm-bindgen JS glue was produced and embedded (RE-77).
+        #[test]
+        fn embedded_assets_contain_trunk_generated_js_glue() {
+            let js_files: Vec<_> = EmbeddedAssets::iter()
+                .filter(|name| name.ends_with(".js"))
+                .collect();
+            assert!(
+                !js_files.is_empty(),
+                "EmbeddedAssets must contain at least one .js file from trunk build; \
+                 found none. Files found: {:?}",
+                EmbeddedAssets::iter().collect::<Vec<_>>()
+            );
+        }
+
+        /// Verifies that trunk build produced and embedded the hashed CSS asset.
+        ///
+        /// GIVEN the backend binary is compiled via `cargo build`,
+        /// WHEN the build script executes `trunk build`,
+        /// THEN at least one `.css` file SHALL be discoverable in EmbeddedAssets,
+        /// proving the Midnight theme stylesheet was bundled by trunk (RE-77).
+        #[test]
+        fn embedded_assets_contain_trunk_generated_css_stylesheet() {
+            let css_files: Vec<_> = EmbeddedAssets::iter()
+                .filter(|name| name.ends_with(".css"))
+                .collect();
+            assert!(
+                !css_files.is_empty(),
+                "EmbeddedAssets must contain at least one .css file from trunk build; \
+                 found none. Files found: {:?}",
+                EmbeddedAssets::iter().collect::<Vec<_>>()
+            );
+        }
+
+        /// Verifies that the WASM binary can be served with the correct MIME type.
+        #[tokio::test]
+        async fn serves_wasm_binary_with_application_wasm_content_type() {
+            let wasm_name = EmbeddedAssets::iter()
+                .find(|name| name.ends_with(".wasm"))
+                .expect("At least one .wasm file must be embedded");
+
+            let uri_str = format!("/{wasm_name}");
+            let uri: Uri = uri_str.parse().expect("Valid URI from wasm filename");
+
+            let response = static_asset_handler(uri).await.into_response();
+
+            assert_eq!(response.status(), StatusCode::OK);
+            let content_type = response
+                .headers()
+                .get("content-type")
+                .expect("content-type header must be present");
+            assert!(
+                content_type.to_str().unwrap().contains("application/wasm"),
+                "WASM asset must be served with application/wasm content-type, \
+                 got: {:?}",
+                content_type
+            );
         }
     }
 }
