@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+pub use shared::models::ConfigError;
 use shared::models::{DbStatus, EngineError};
 
 /// Core storage engine interface providing database lifecycle and health operations.
@@ -9,4 +10,14 @@ pub trait StorageEngine: Send + Sync {
 
     /// Verifies database connectivity and operational health.
     async fn check_health(&self) -> Result<DbStatus, EngineError>;
+}
+
+/// Configuration persistence interface for reading and writing app configuration.
+#[async_trait]
+pub trait ConfigStore: Send + Sync {
+    /// Retrieves the stored TMDB API key, returning `Ok(None)` if no key is configured or file doesn't exist.
+    async fn get_tmdb_api_key(&self) -> Result<Option<String>, ConfigError>;
+
+    /// Persists the TMDB API key, creating required directories and file if needed.
+    async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError>;
 }

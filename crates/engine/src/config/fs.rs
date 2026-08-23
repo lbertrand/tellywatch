@@ -1,0 +1,326 @@
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use shared::models::ConfigError;
+use std::path::{Path, PathBuf};
+use tokio::fs;
+
+use crate::traits::ConfigStore;
+
+const CONFIG_DIR_NAME: &str = ".warpstream";
+const CONFIG_FILE_NAME: &str = "warpstream.toml";
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct WarpstreamConfig {
+    #[serde(default)]
+    pub tmdb_api_key: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FsConfigStore {
+    config_path: PathBuf,
+}
+
+impl FsConfigStore {
+    /// Creates a new `FsConfigStore` pointing to default `~/.warpstream/warpstream.toml`.
+    pub fn new() -> Result<Self, ConfigError> {
+        let home_dir = dirs::home_dir()
+            .ok_or_else(|| ConfigError::IoError("Unable to resolve home directory".into()))?;
+        let config_path = home_dir.join(CONFIG_DIR_NAME).join(CONFIG_FILE_NAME);
+        Ok(Self { config_path })
+    }
+
+    /// Creates a new `FsConfigStore` with an explicit configuration file path.
+    pub fn with_path<P: AsRef<Path>>(path: P) -> Self {
+        Self {
+            config_path: path.as_ref().to_path_buf(),
+        }
+    }
+
+    /// Returns the path to the configuration file.
+    pub fn config_path(&self) -> &Path {
+        &self.config_path
+    }
+}
+
+#[async_trait]
+impl ConfigStore for FsConfigStore {
+    async fn get_tmdb_api_key(&self) -> Result<Option<String>, ConfigError> {
+        if !self.config_path.exists() {
+            return Ok(None);
+        }
+
+        let content = fs::read_to_string(&self.config_path).await.map_err(|err| {
+            ConfigError::IoError(format!(
+                "Failed to read config file {}: {}",
+                self.config_path.display(),
+                err
+            ))
+        })?;
+
+        let config: WarpstreamConfig = toml::from_str(&content).map_err(|err| {
+            ConfigError::SerializationError(format!(
+                "Failed to deserialize config file {}: {}",
+                self.config_path.display(),
+                err
+            ))
+        })?;
+
+        let key = config
+            .tmdb_api_key
+            .map(|k| k.trim().to_string())
+            .filter(|k| !k.is_empty());
+
+        Ok(key)
+    }
+
+    async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError> {
+        if let Some(parent) = self.config_path.parent() {
+            fs::create_dir_all(parent).await.map_err(|err| {
+                ConfigError::IoError(format!(
+                    "Failed to create config directory {}: {}",
+                    parent.display(),
+                    err
+                ))
+            })?;
+        }
+
+        let mut config = if self.config_path.exists() {
+            let content = fs::read_to_string(&self.config_path).await.map_err(|err| {
+                ConfigError::IoError(format!(
+                    "Failed to read config file {}: {}",
+                    self.config_path.display(),
+                    err
+                ))
+            })?;
+            toml::from_str::<WarpstreamConfig>(&content).unwrap_or_default()
+        } else {
+            WarpstreamConfig::default()
+        };
+
+        config.tmdb_api_key = Some(key.to_string());
+
+        let serialized = toml::to_string_pretty(&config).map_err(|err| {
+            ConfigError::SerializationError(format!("Failed to serialize config: {}", err))
+        })?;
+
+        fs::write(&self.config_path, serialized)
+            .await
+            .map_err(|err| {
+                ConfigError::IoError(format!(
+                    "Failed to write config file {}: {}",
+                    self.config_path.display(),
+                    err
+                ))
+            })?;
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    mod when_instantiating_fs_config_store {
+        use super::*;
+
+        #[test]
+        fn with_path_sets_custom_config_path() {
+            let custom_path = PathBuf::from("/tmp/test_warpstream/config.toml");
+            let store = FsConfigStore::with_path(&custom_path);
+            assert_eq!(store.config_path(), custom_path.as_path());
+        }
+
+        #[test]
+        fn new_points_to_home_dot_warpstream() {
+            let store = FsConfigStore::new();
+            if dirs::home_dir().is_some() {
+                assert!(store.is_ok());
+                let store = store.unwrap();
+                assert!(store.config_path().ends_with(".warpstream/warpstream.toml"));
+            }
+        }
+    }
+
+    mod when_reading_non_existent_config {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_ok_none() {
+            let temp_dir = TempDir::new().expect("Failed to create temp dir");
+            let config_path = temp_dir.path().join("missing_dir").join("warpstream.toml");
+            let store = FsConfigStore::with_path(&config_path);
+
+            let result = store.get_tmdb_api_key().await;
+            assert!(result.is_ok());
+            assert_eq!(result.unwrap(), None);
+        }
+    }
+
+    mod when_writing_and_reading_config {
+        use super::*;
+
+        #[tokio::test]
+        async fn creates_directories_and_persists_key() {
+            let temp_dir = TempDir::new().expect("Failed to create temp dir");
+            let config_path = temp_dir
+                .path()
+                .join("nested")
+                .join("sub")
+                .join("warpstream.toml");
+            let store = FsConfigStore::with_path(&config_path);
+
+            assert!(!config_path.exists());
+
+            store
+                .set_tmdb_api_key("test_api_key_12345")
+                .await
+                .expect("Failed to set API key");
+
+            assert!(config_path.exists());
+
+            let loaded_key = store
+                .get_tmdb_api_key()
+                .await
+                .expect("Failed to get API key");
+            assert_eq!(loaded_key, Some("test_api_key_12345".to_string()));
+        }
+
+        #[tokio::test]
+        async fn overwrites_existing_key_successfully() {
+            let temp_dir = TempDir::new().expect("Failed to create temp dir");
+            let config_path = temp_dir.path().join("warpstream.toml");
+            let store = FsConfigStore::with_path(&config_path);
+
+            store
+                .set_tmdb_api_key("initial_key")
+                .await
+                .expect("Failed to set initial key");
+            assert_eq!(
+                store.get_tmdb_api_key().await.unwrap(),
+                Some("initial_key".to_string())
+            );
+
+            store
+                .set_tmdb_api_key("updated_key")
+                .await
+                .expect("Failed to update key");
+            assert_eq!(
+                store.get_tmdb_api_key().await.unwrap(),
+                Some("updated_key".to_string())
+            );
+        }
+    }
+
+    mod when_handling_edge_cases {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_none_when_key_is_empty_or_whitespace() {
+            let temp_dir = TempDir::new().expect("Failed to create temp dir");
+            let config_path = temp_dir.path().join("warpstream.toml");
+            tokio::fs::write(&config_path, "tmdb_api_key = \"   \"\n")
+                .await
+                .expect("Failed to write toml");
+
+            let store = FsConfigStore::with_path(&config_path);
+            let result = store.get_tmdb_api_key().await.unwrap();
+            assert_eq!(result, None);
+        }
+
+        #[tokio::test]
+        async fn returns_serialization_error_on_corrupt_toml() {
+            let temp_dir = TempDir::new().expect("Failed to create temp dir");
+            let config_path = temp_dir.path().join("warpstream.toml");
+            tokio::fs::write(&config_path, "invalid [ [ toml syntax :::")
+                .await
+                .expect("Failed to write invalid toml");
+
+            let store = FsConfigStore::with_path(&config_path);
+            let result = store.get_tmdb_api_key().await;
+            match result {
+                Err(ConfigError::SerializationError(_)) => {}
+                other => panic!("Expected ConfigError::SerializationError, got: {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn returns_io_error_when_reading_directory_as_file() {
+            let temp_dir = TempDir::new().expect("Failed to create temp dir");
+            let dir_as_file = temp_dir.path().join("directory_path");
+            tokio::fs::create_dir(&dir_as_file)
+                .await
+                .expect("Failed to create dir");
+
+            let store = FsConfigStore::with_path(&dir_as_file);
+            let result = store.get_tmdb_api_key().await;
+            match result {
+                Err(ConfigError::IoError(_)) => {}
+                other => panic!("Expected ConfigError::IoError, got: {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn returns_io_error_when_writing_to_directory_path() {
+            let temp_dir = TempDir::new().expect("Failed to create temp dir");
+            let dir_as_file = temp_dir.path().join("directory_path");
+            tokio::fs::create_dir(&dir_as_file)
+                .await
+                .expect("Failed to create dir");
+
+            let store = FsConfigStore::with_path(&dir_as_file);
+            let result = store.set_tmdb_api_key("some_key").await;
+            match result {
+                Err(ConfigError::IoError(_)) => {}
+                other => panic!("Expected ConfigError::IoError, got: {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn overwrites_corrupted_existing_file_when_setting_key() {
+            let temp_dir = TempDir::new().expect("Failed to create temp dir");
+            let config_path = temp_dir.path().join("warpstream.toml");
+            tokio::fs::write(&config_path, "not a valid toml = = =")
+                .await
+                .expect("Failed to write corrupt toml");
+
+            let store = FsConfigStore::with_path(&config_path);
+            store
+                .set_tmdb_api_key("recovered_key")
+                .await
+                .expect("Failed to set key");
+
+            assert_eq!(
+                store.get_tmdb_api_key().await.unwrap(),
+                Some("recovered_key".to_string())
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_io_error_when_parent_directory_creation_fails() {
+            let temp_dir = TempDir::new().expect("Failed to create temp dir");
+            let file_blocking_dir = temp_dir.path().join("file_parent");
+            tokio::fs::write(&file_blocking_dir, "blocking content")
+                .await
+                .expect("Failed to write blocking file");
+
+            let config_path = file_blocking_dir.join("sub").join("warpstream.toml");
+            let store = FsConfigStore::with_path(&config_path);
+            let result = store.set_tmdb_api_key("some_key").await;
+            match result {
+                Err(ConfigError::IoError(_)) => {}
+                other => panic!("Expected ConfigError::IoError, got: {other:?}"),
+            }
+        }
+
+        #[test]
+        fn warpstream_config_traits() {
+            let config = WarpstreamConfig::default();
+            assert_eq!(config.tmdb_api_key, None);
+            let cloned = config.clone();
+            assert_eq!(config, cloned);
+            assert!(format!("{config:?}").contains("WarpstreamConfig"));
+        }
+    }
+}
