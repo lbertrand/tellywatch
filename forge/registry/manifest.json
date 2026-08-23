@@ -185,7 +185,7 @@
             {
               "id": "T01",
               "title": "TMDB Validator",
-              "status": "PROPOSED",
+              "status": "APPROVED",
               "blocks": [
                 "T03"
               ]
