@@ -1,0 +1,102 @@
+use async_trait::async_trait;
+use shared::models::ConfigError;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use tokio::sync::RwLock;
+
+use crate::traits::ConfigStore;
+
+/// In-memory mock implementation of `ConfigStore` for testing.
+#[derive(Debug, Clone, Default)]
+pub struct MockConfigStore {
+    key: Arc<RwLock<Option<String>>>,
+    fail_get: Arc<AtomicBool>,
+    fail_set: Arc<AtomicBool>,
+}
+
+impl MockConfigStore {
+    /// Creates a new `MockConfigStore` with no key configured.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Creates a new `MockConfigStore` pre-configured with a specific key.
+    pub fn with_key<S: Into<String>>(key: S) -> Self {
+        Self {
+            key: Arc::new(RwLock::new(Some(key.into()))),
+            fail_get: Arc::new(AtomicBool::new(false)),
+            fail_set: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Configures whether `get_tmdb_api_key()` should return an error.
+    pub fn with_get_failure(self, fail: bool) -> Self {
+        self.fail_get.store(fail, Ordering::SeqCst);
+        self
+    }
+
+    /// Configures whether `set_tmdb_api_key()` should return an error.
+    pub fn with_set_failure(self, fail: bool) -> Self {
+        self.fail_set.store(fail, Ordering::SeqCst);
+        self
+    }
+}
+
+#[async_trait]
+impl ConfigStore for MockConfigStore {
+    async fn get_tmdb_api_key(&self) -> Result<Option<String>, ConfigError> {
+        if self.fail_get.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock get failure".to_string()));
+        }
+        let guard = self.key.read().await;
+        Ok(guard.clone())
+    }
+
+    async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError> {
+        if self.fail_set.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock set failure".to_string()));
+        }
+        let mut guard = self.key.write().await;
+        *guard = Some(key.to_string());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_mock_config_store_default_empty() {
+        let store = MockConfigStore::new();
+        assert_eq!(store.get_tmdb_api_key().await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn test_mock_config_store_with_key() {
+        let store = MockConfigStore::with_key("secret123");
+        assert_eq!(
+            store.get_tmdb_api_key().await.unwrap(),
+            Some("secret123".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn test_mock_config_store_set_key() {
+        let store = MockConfigStore::new();
+        store.set_tmdb_api_key("new_key").await.unwrap();
+        assert_eq!(
+            store.get_tmdb_api_key().await.unwrap(),
+            Some("new_key".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn test_mock_config_store_failures() {
+        let store = MockConfigStore::new()
+            .with_get_failure(true)
+            .with_set_failure(true);
+        assert!(store.get_tmdb_api_key().await.is_err());
+        assert!(store.set_tmdb_api_key("key").await.is_err());
+    }
+}

@@ -40,6 +40,29 @@ pub enum EngineError {
     NotFound(String),
 }
 
+/// Configuration status API response payload.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ConfigResponse {
+    pub is_configured: bool,
+}
+
+/// Request payload to set or update the TMDB API key.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TmdbKeyRequest {
+    pub api_key: String,
+}
+
+/// Configuration and persistence errors.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ConfigError {
+    #[error("I/O error: {0}")]
+    IoError(String),
+    #[error("Serialization error: {0}")]
+    SerializationError(String),
+    #[error("Invalid configuration: {0}")]
+    InvalidConfig(String),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,6 +211,56 @@ mod tests {
             let deserialized: HealthResponse = serde_json::from_str(&json)
                 .expect("Failed to deserialize HealthResponse edge case");
             assert_eq!(response, deserialized);
+        }
+    }
+
+    mod when_testing_config_response {
+        use super::*;
+
+        #[test]
+        fn serializes_and_deserializes_correctly() {
+            let config = ConfigResponse {
+                is_configured: true,
+            };
+            let json = serde_json::to_string(&config).expect("Failed to serialize ConfigResponse");
+            assert_eq!(json, r#"{"is_configured":true}"#);
+
+            let deserialized: ConfigResponse =
+                serde_json::from_str(&json).expect("Failed to deserialize ConfigResponse");
+            assert_eq!(deserialized, config);
+        }
+    }
+
+    mod when_testing_tmdb_key_request {
+        use super::*;
+
+        #[test]
+        fn serializes_and_deserializes_correctly() {
+            let req = TmdbKeyRequest {
+                api_key: "abc123tmdbkey".to_string(),
+            };
+            let json = serde_json::to_string(&req).expect("Failed to serialize TmdbKeyRequest");
+            assert_eq!(json, r#"{"api_key":"abc123tmdbkey"}"#);
+
+            let deserialized: TmdbKeyRequest =
+                serde_json::from_str(&json).expect("Failed to deserialize TmdbKeyRequest");
+            assert_eq!(deserialized, req);
+        }
+    }
+
+    mod when_testing_config_error {
+        use super::*;
+
+        #[test]
+        fn formats_display_strings_correctly() {
+            let io_err = ConfigError::IoError("permission denied".into());
+            assert_eq!(format!("{io_err}"), "I/O error: permission denied");
+
+            let ser_err = ConfigError::SerializationError("invalid syntax".into());
+            assert_eq!(format!("{ser_err}"), "Serialization error: invalid syntax");
+
+            let inv_err = ConfigError::InvalidConfig("missing key".into());
+            assert_eq!(format!("{inv_err}"), "Invalid configuration: missing key");
         }
     }
 }
