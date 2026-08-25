@@ -63,6 +63,21 @@ pub enum ConfigError {
     InvalidConfig(String),
 }
 
+/// TMDB API Key validation errors.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ValidatorError {
+    #[error("TMDB validation timed out")]
+    Timeout,
+    #[error("Network error during TMDB validation: {0}")]
+    Network(String),
+    #[error("TMDB API error ({status}): {message}")]
+    Api { status: u16, message: String },
+    #[error("Serialization error: {0}")]
+    Serialization(String),
+    #[error("Invalid response: {0}")]
+    InvalidResponse(String),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +276,37 @@ mod tests {
 
             let inv_err = ConfigError::InvalidConfig("missing key".into());
             assert_eq!(format!("{inv_err}"), "Invalid configuration: missing key");
+        }
+    }
+
+    mod when_testing_validator_error {
+        use super::*;
+
+        #[test]
+        fn formats_display_strings_correctly() {
+            let timeout_err = ValidatorError::Timeout;
+            assert_eq!(format!("{timeout_err}"), "TMDB validation timed out");
+
+            let net_err = ValidatorError::Network("connection refused".into());
+            assert_eq!(
+                format!("{net_err}"),
+                "Network error during TMDB validation: connection refused"
+            );
+
+            let api_err = ValidatorError::Api {
+                status: 401,
+                message: "Invalid API key".into(),
+            };
+            assert_eq!(
+                format!("{api_err}"),
+                "TMDB API error (401): Invalid API key"
+            );
+
+            let ser_err = ValidatorError::Serialization("failed to parse".into());
+            assert_eq!(format!("{ser_err}"), "Serialization error: failed to parse");
+
+            let resp_err = ValidatorError::InvalidResponse("empty body".into());
+            assert_eq!(format!("{resp_err}"), "Invalid response: empty body");
         }
     }
 }
