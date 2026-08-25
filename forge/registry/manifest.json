@@ -193,7 +193,7 @@
             {
               "id": "T02",
               "title": "ConfigStore",
-              "status": "REVIEW",
+              "status": "PROPOSED",
               "blocks": [
                 "T03"
               ]
