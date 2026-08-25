@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-pub use shared::models::ConfigError;
+pub use shared::models::{ConfigError, ValidatorError};
 use shared::models::{DbStatus, EngineError};
 
 /// Core storage engine interface providing database lifecycle and health operations.
@@ -20,4 +20,12 @@ pub trait ConfigStore: Send + Sync {
 
     /// Persists the TMDB API key, creating required directories and file if needed.
     async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError>;
+}
+
+/// TMDB API key validation interface.
+#[async_trait]
+pub trait TmdbValidator: Send + Sync {
+    /// Validates an API key against the TMDB API.
+    /// Returns `Ok(true)` if valid, `Ok(false)` if invalid/unauthorized, or `Err(ValidatorError)` on network/server failure.
+    async fn validate_key(&self, key: &str) -> Result<bool, ValidatorError>;
 }
