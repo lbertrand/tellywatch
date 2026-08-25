@@ -7,13 +7,17 @@ use axum::{routing::get, Router};
 
 pub use assets::{static_asset_handler, EmbeddedAssets};
 pub use launcher::{BrowserLauncher, LauncherError, NoopBrowserLauncher, SystemBrowserLauncher};
-pub use routes::health_handler;
+pub use routes::{get_config_handler, health_handler, set_config_handler, ConfigState};
 pub use state::ServerState;
 
-/// Constructs the Axum application router with health endpoint and static asset fallback.
+/// Constructs the Axum application router with health endpoint, config endpoints, and static asset fallback.
 pub fn create_router(state: ServerState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health_handler))
+        .route(
+            "/api/v1/config",
+            get(get_config_handler).post(set_config_handler),
+        )
         .fallback(static_asset_handler)
         .with_state(state)
 }
@@ -116,7 +120,7 @@ mod tests {
 
     fn setup_test_app_with_status(db_status: DbStatus) -> (Router, Arc<MockStorageEngine>) {
         let mock_engine = Arc::new(MockStorageEngine::new().with_health_status(db_status));
-        let state = ServerState::new(mock_engine.clone());
+        let state = ServerState::with_engine(mock_engine.clone());
         let app = create_router(state);
         (app, mock_engine)
     }
@@ -198,7 +202,7 @@ mod tests {
                 }
             }
 
-            let state = ServerState::new(Arc::new(FailingEngine));
+            let state = ServerState::with_engine(Arc::new(FailingEngine));
             let app = create_router(state);
 
             let request = Request::builder()
@@ -299,7 +303,7 @@ mod tests {
         fn binary_initialization_with_noop_browser_launcher_opens_no_system_browser() {
             let mock_engine =
                 Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
-            let state = ServerState::new(mock_engine);
+            let state = ServerState::with_engine(mock_engine);
             let addr = "127.0.0.1:9090".parse().unwrap();
 
             let (url, _app) = prepare_server(state, addr, &NoopBrowserLauncher);
@@ -311,7 +315,7 @@ mod tests {
         fn binary_initialization_invokes_browser_launcher_with_bound_url() {
             let mock_engine =
                 Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
-            let state = ServerState::new(mock_engine);
+            let state = ServerState::with_engine(mock_engine);
             let addr = "127.0.0.1:9090".parse().unwrap();
             let expected_url = format!("http://{addr}");
 
@@ -329,7 +333,7 @@ mod tests {
         async fn starts_and_serves_until_shutdown_signal() {
             let mock_engine =
                 Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
-            let state = ServerState::new(mock_engine);
+            let state = ServerState::with_engine(mock_engine);
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 
             let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -350,7 +354,7 @@ mod tests {
         async fn run_server_with_shutdown_terminates_gracefully_when_signal_triggers() {
             let mock_engine =
                 Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
-            let state = ServerState::new(mock_engine);
+            let state = ServerState::with_engine(mock_engine);
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
 
@@ -378,7 +382,7 @@ mod tests {
 
             let mock_engine =
                 Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
-            let state = ServerState::new(mock_engine);
+            let state = ServerState::with_engine(mock_engine);
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
 
@@ -451,7 +455,7 @@ mod tests {
         fn prepare_server_handles_launcher_error_gracefully() {
             let mock_engine =
                 Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
-            let state = ServerState::new(mock_engine);
+            let state = ServerState::with_engine(mock_engine);
             let addr = "127.0.0.1:9090".parse().unwrap();
             let (url, _app) = prepare_server(state, addr, &FailingBrowserLauncher);
             assert_eq!(url, "http://127.0.0.1:9090");
