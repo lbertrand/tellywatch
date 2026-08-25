@@ -280,7 +280,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn modal_reactive_dismissal_upon_valid_configuration_callback() {
+        async fn app_reactively_dismisses_modal_and_unlocks_dashboard_when_key_is_configured() {
             let local = tokio::task::LocalSet::new();
             local
                 .run_until(async {
@@ -293,37 +293,158 @@ mod tests {
                         is_configured.set(true);
                     });
 
-                    let initial_view_html = move || {
-                        if !is_configured.get() {
-                            view! { <OnboardingModal on_configured=on_configured_cb /> }.into_any()
-                        } else {
-                            view! { <div class="dashboard-unlocked">"Dashboard Active"</div> }
-                                .into_any()
+                    let is_submitting = RwSignal::new(false);
+                    let error_message = RwSignal::new(None::<String>);
+
+                    let render_app_view = move || {
+                        view! {
+                            <div class="app-shell">
+                                <Header />
+                                <MainContainer />
+                                <SyncFooter />
+                                {move || {
+                                    if !is_configured.get() {
+                                        view! {
+                                            <OnboardingModal on_configured=on_configured_cb />
+                                        }.into_any()
+                                    } else {
+                                        view! { <span class="onboarding-completed" /> }.into_any()
+                                    }
+                                }}
+                            </div>
                         }
                         .to_html()
                     };
 
-                    let html_before = initial_view_html();
+                    let html_before = render_app_view();
                     assert!(
                         html_before.contains("onboarding-overlay"),
-                        "Modal overlay must be visible before key submission"
+                        "Modal overlay must be visible and blocking before submission"
                     );
                     assert!(
-                        !html_before.contains("dashboard-unlocked"),
-                        "Dashboard must not be unlocked before key submission"
+                        html_before.contains("onboarding-card"),
+                        "Modal card must be visible before submission"
+                    );
+                    assert!(
+                        !html_before.contains("onboarding-completed"),
+                        "Onboarding must not be completed before submission"
                     );
 
-                    // Execute configuration callback (simulating successful TMDB key verification)
-                    on_configured_cb.run(());
+                    // Execute key submission through the actual form submission state machine
+                    let success = onboarding::execute_key_submission(
+                        "valid_test_tmdb_key",
+                        is_submitting,
+                        error_message,
+                        Some(on_configured_cb),
+                        |_req| async {
+                            onboarding::SubmitKeyResult::Success(ConfigResponse {
+                                is_configured: true,
+                            })
+                        },
+                    )
+                    .await;
 
-                    let html_after = initial_view_html();
+                    assert!(success, "Key submission must succeed");
+                    assert_eq!(
+                        is_configured.get(),
+                        true,
+                        "is_configured signal must become true"
+                    );
+
+                    let html_after = render_app_view();
                     assert!(
                         !html_after.contains("onboarding-overlay"),
-                        "Modal overlay must be dismissed after key submission"
+                        "Modal overlay must be dismissed after valid key submission"
                     );
                     assert!(
-                        html_after.contains("dashboard-unlocked"),
-                        "Dashboard must be accessible after key submission"
+                        !html_after.contains("onboarding-card"),
+                        "Modal card must not be present after valid key submission"
+                    );
+                    assert!(
+                        html_after.contains("onboarding-completed"),
+                        "Completed marker must be rendered after valid key submission"
+                    );
+                    assert!(
+                        html_after.contains("midnight-main"),
+                        "Main dashboard container must be accessible"
+                    );
+                    assert!(
+                        html_after.contains("welcome-hero")
+                            || html_after.contains("dashboard-hero"),
+                        "Dashboard hero must be accessible to the user"
+                    );
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn app_modal_remains_open_when_key_submission_fails_with_400() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let is_configured = RwSignal::new(false);
+                    let on_configured_cb = Callback::new(move |()| {
+                        is_configured.set(true);
+                    });
+
+                    let is_submitting = RwSignal::new(false);
+                    let error_message = RwSignal::new(None::<String>);
+
+                    let render_app_view = move || {
+                        view! {
+                            <div class="app-shell">
+                                <Header />
+                                <MainContainer />
+                                <SyncFooter />
+                                {move || {
+                                    if !is_configured.get() {
+                                        view! {
+                                            <OnboardingModal on_configured=on_configured_cb />
+                                        }.into_any()
+                                    } else {
+                                        view! { <span class="onboarding-completed" /> }.into_any()
+                                    }
+                                }}
+                            </div>
+                        }
+                        .to_html()
+                    };
+
+                    let html_before = render_app_view();
+                    assert!(html_before.contains("onboarding-overlay"));
+
+                    let success = onboarding::execute_key_submission(
+                        "invalid_test_key",
+                        is_submitting,
+                        error_message,
+                        Some(on_configured_cb),
+                        |_req| async { onboarding::SubmitKeyResult::ApiError(400, None) },
+                    )
+                    .await;
+
+                    assert!(!success, "Invalid key submission must fail");
+                    assert_eq!(
+                        is_configured.get(),
+                        false,
+                        "is_configured signal must remain false"
+                    );
+                    assert_eq!(
+                        error_message.get(),
+                        Some("Invalid TMDB API key, please verify".to_string())
+                    );
+
+                    let html_after = render_app_view();
+                    assert!(
+                        html_after.contains("onboarding-overlay"),
+                        "Modal overlay must remain visible after 400 Bad Request"
+                    );
+                    assert!(
+                        !html_after.contains("onboarding-completed"),
+                        "Onboarding must not be completed after failed submission"
                     );
                 })
                 .await;
