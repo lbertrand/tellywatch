@@ -33,7 +33,7 @@ pub fn App(#[prop(optional)] initial_configured: Option<bool>) -> impl IntoView 
 
     Effect::new(move |_| {
         if let Some(configured) = config_resource.get() {
-            is_configured.set(*configured);
+            is_configured.set(configured);
         }
     });
 

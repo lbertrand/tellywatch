@@ -23,9 +23,9 @@ serde_json = "1.0"
 async-trait = "0.1"
 thiserror = "2.0"
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["cors", "trace"] }
+tower-http = { version = "0.7", features = ["cors", "trace"] }
 webbrowser = "1.0"
-dirs = "5.0"
+dirs = "6.0"
 
 [dev-dependencies]
 tempfile = "3.10"
