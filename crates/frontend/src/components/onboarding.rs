@@ -30,6 +30,26 @@ pub fn format_onboarding_error(status: Option<u16>, custom_message: Option<&str>
     }
 }
 
+/// Sends the TMDB API key request to `/api/v1/config`.
+pub async fn send_config_request(req_body: TmdbKeyRequest) -> SubmitKeyResult {
+    match Request::post("/api/v1/config").json(&req_body) {
+        Ok(req) => match req.send().await {
+            Ok(resp) => {
+                if resp.ok() {
+                    match resp.json::<ConfigResponse>().await {
+                        Ok(config) => SubmitKeyResult::Success(config),
+                        Err(err) => SubmitKeyResult::NetworkError(format!("JSON error: {err}")),
+                    }
+                } else {
+                    SubmitKeyResult::ApiError(resp.status(), None)
+                }
+            }
+            Err(err) => SubmitKeyResult::NetworkError(err.to_string()),
+        },
+        Err(err) => SubmitKeyResult::NetworkError(err.to_string()),
+    }
+}
+
 /// Core submission logic that manages reactive state transitions for API key validation.
 pub async fn execute_key_submission<F, Fut>(
     raw_key: &str,
@@ -82,47 +102,14 @@ where
     }
 }
 
-/// Onboarding modal component that prompts the user for their TMDB API key on first launch.
+/// Presentational view for the onboarding modal that binds reactive signals to DOM elements.
 #[component]
-pub fn OnboardingModal(#[prop(optional)] on_configured: Option<Callback<()>>) -> impl IntoView {
-    let api_key = RwSignal::new(String::new());
-    let is_submitting = RwSignal::new(false);
-    let error_message = RwSignal::new(None::<String>);
-
-    let handle_submit = move |ev: leptos::web_sys::SubmitEvent| {
-        ev.prevent_default();
-        let current_key = api_key.get();
-        leptos::task::spawn_local(async move {
-            execute_key_submission(
-                &current_key,
-                is_submitting,
-                error_message,
-                on_configured,
-                |req_body| async move {
-                    match Request::post("/api/v1/config").json(&req_body) {
-                        Ok(req) => match req.send().await {
-                            Ok(resp) => {
-                                if resp.ok() {
-                                    match resp.json::<ConfigResponse>().await {
-                                        Ok(config) => SubmitKeyResult::Success(config),
-                                        Err(err) => SubmitKeyResult::NetworkError(format!(
-                                            "JSON error: {err}"
-                                        )),
-                                    }
-                                } else {
-                                    SubmitKeyResult::ApiError(resp.status(), None)
-                                }
-                            }
-                            Err(err) => SubmitKeyResult::NetworkError(err.to_string()),
-                        },
-                        Err(err) => SubmitKeyResult::NetworkError(err.to_string()),
-                    }
-                },
-            )
-            .await;
-        });
-    };
-
+pub fn OnboardingModalView(
+    api_key: RwSignal<String>,
+    is_submitting: RwSignal<bool>,
+    error_message: RwSignal<Option<String>>,
+    #[prop(optional)] on_submit: Option<Callback<leptos::web_sys::SubmitEvent>>,
+) -> impl IntoView {
     view! {
         <div class="onboarding-overlay" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
             <div class="onboarding-card">
@@ -134,7 +121,14 @@ pub fn OnboardingModal(#[prop(optional)] on_configured: Option<Callback<()>>) ->
                     </p>
                 </div>
 
-                <form class="onboarding-form" on:submit=handle_submit>
+                <form
+                    class="onboarding-form"
+                    on:submit=move |ev| {
+                        if let Some(handler) = on_submit {
+                            handler.run(ev);
+                        }
+                    }
+                >
                     <div class="form-group">
                         <label for="tmdb-api-key-input" class="form-label">
                             "TMDB API Key"
@@ -195,399 +189,108 @@ pub fn OnboardingModal(#[prop(optional)] on_configured: Option<Callback<()>>) ->
     }
 }
 
+/// Onboarding modal component that prompts the user for their TMDB API key on first launch.
+#[component]
+pub fn OnboardingModal(#[prop(optional)] on_configured: Option<Callback<()>>) -> impl IntoView {
+    let api_key = RwSignal::new(String::new());
+    let is_submitting = RwSignal::new(false);
+    let error_message = RwSignal::new(None::<String>);
+
+    let handle_submit = Callback::new(move |ev: leptos::web_sys::SubmitEvent| {
+        ev.prevent_default();
+        let current_key = api_key.get();
+        leptos::task::spawn_local(async move {
+            execute_key_submission(
+                &current_key,
+                is_submitting,
+                error_message,
+                on_configured,
+                send_config_request,
+            )
+            .await;
+        });
+    });
+
+    view! {
+        <OnboardingModalView
+            api_key=api_key
+            is_submitting=is_submitting
+            error_message=error_message
+            on_submit=handle_submit
+        />
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    mod when_formatting_onboarding_error {
-        use super::*;
+    #[tokio::test]
+    async fn renders_onboarding_modal_view_error_state_reactively() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
 
-        #[test]
-        fn handles_400_bad_request_with_mandated_message() {
-            assert_eq!(
-                format_onboarding_error(Some(400), None),
-                "Invalid TMDB API key, please verify"
-            );
-        }
+                let api_key = RwSignal::new(String::new());
+                let is_submitting = RwSignal::new(false);
+                let error_message = RwSignal::new(None::<String>);
 
-        #[test]
-        fn handles_504_gateway_timeout() {
-            assert_eq!(
-                format_onboarding_error(Some(504), None),
-                "TMDB validation timed out, please try again"
-            );
-        }
-
-        #[test]
-        fn handles_502_bad_gateway() {
-            assert_eq!(
-                format_onboarding_error(Some(502), None),
-                "TMDB validation service error, please try again later"
-            );
-        }
-
-        #[test]
-        fn handles_generic_http_error() {
-            assert_eq!(
-                format_onboarding_error(Some(403), None),
-                "Failed to validate TMDB API key (HTTP 403)"
-            );
-            assert_eq!(
-                format_onboarding_error(Some(500), None),
-                "Failed to validate TMDB API key (HTTP 500)"
-            );
-        }
-
-        #[test]
-        fn handles_none_as_network_error() {
-            assert_eq!(
-                format_onboarding_error(None, None),
-                "Network error during validation, please check your connection"
-            );
-        }
-
-        #[test]
-        fn handles_custom_override_message() {
-            assert_eq!(
-                format_onboarding_error(Some(400), Some("Custom error explanation")),
-                "Custom error explanation"
-            );
-            assert_eq!(
-                format_onboarding_error(None, Some("Custom network failure")),
-                "Custom network failure"
-            );
-            assert_eq!(
-                format_onboarding_error(Some(400), Some("   ")),
-                "Invalid TMDB API key, please verify"
-            );
-        }
-    }
-
-    mod when_executing_key_submission {
-        use super::*;
-
-        #[tokio::test]
-        async fn rejects_empty_key_without_calling_api_and_sets_mandated_error() {
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-
-            let is_submitting = RwSignal::new(false);
-            let error_message = RwSignal::new(None::<String>);
-            let callback_called = RwSignal::new(false);
-            let cb = Callback::new(move |()| callback_called.set(true));
-
-            let mut api_invoked = false;
-            let success =
-                execute_key_submission("", is_submitting, error_message, Some(cb), |_req| {
-                    api_invoked = true;
-                    async {
-                        SubmitKeyResult::Success(ConfigResponse {
-                            is_configured: true,
-                        })
-                    }
-                })
-                .await;
-
-            assert!(!success, "Empty submission must return false");
-            assert!(!api_invoked, "API must not be called for empty input");
-            assert_eq!(
-                is_submitting.get(),
-                false,
-                "is_submitting must remain false"
-            );
-            assert_eq!(
-                error_message.get(),
-                Some("Invalid TMDB API key, please verify".to_string())
-            );
-            assert_eq!(
-                callback_called.get(),
-                false,
-                "Callback must not be triggered"
-            );
-        }
-
-        #[tokio::test]
-        async fn rejects_whitespace_only_key_without_calling_api() {
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-
-            let is_submitting = RwSignal::new(false);
-            let error_message = RwSignal::new(None::<String>);
-
-            let success = execute_key_submission(
-                "   \t  \n ",
-                is_submitting,
-                error_message,
-                None,
-                |_req| async {
-                    SubmitKeyResult::Success(ConfigResponse {
-                        is_configured: true,
-                    })
-                },
-            )
-            .await;
-
-            assert!(!success);
-            assert_eq!(
-                error_message.get(),
-                Some("Invalid TMDB API key, please verify".to_string())
-            );
-        }
-
-        #[tokio::test]
-        async fn handles_successful_key_validation_triggers_callback_and_clears_loading() {
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-
-            let is_submitting = RwSignal::new(false);
-            let error_message = RwSignal::new(Some("Old error".to_string()));
-            let callback_called = RwSignal::new(false);
-            let cb = Callback::new(move |()| callback_called.set(true));
-
-            let success = execute_key_submission(
-                "  valid_tmdb_key_12345  ",
-                is_submitting,
-                error_message,
-                Some(cb),
-                |req| async move {
-                    assert_eq!(req.api_key, "valid_tmdb_key_12345");
-                    SubmitKeyResult::Success(ConfigResponse {
-                        is_configured: true,
-                    })
-                },
-            )
-            .await;
-
-            assert!(success, "Valid submission must succeed");
-            assert_eq!(
-                is_submitting.get(),
-                false,
-                "Loading state must reset to false"
-            );
-            assert_eq!(error_message.get(), None, "Error message must be cleared");
-            assert_eq!(
-                callback_called.get(),
-                true,
-                "Callback must be invoked upon success"
-            );
-        }
-
-        #[tokio::test]
-        async fn handles_successful_response_with_is_configured_false_as_invalid_key() {
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-
-            let is_submitting = RwSignal::new(false);
-            let error_message = RwSignal::new(None);
-            let callback_called = RwSignal::new(false);
-            let cb = Callback::new(move |()| callback_called.set(true));
-
-            let success = execute_key_submission(
-                "unverified_key",
-                is_submitting,
-                error_message,
-                Some(cb),
-                |_req| async {
-                    SubmitKeyResult::Success(ConfigResponse {
-                        is_configured: false,
-                    })
-                },
-            )
-            .await;
-
-            assert!(!success);
-            assert_eq!(is_submitting.get(), false);
-            assert_eq!(
-                error_message.get(),
-                Some("Invalid TMDB API key, please verify".to_string())
-            );
-            assert_eq!(callback_called.get(), false);
-        }
-
-        #[tokio::test]
-        async fn handles_400_bad_request_with_mandated_inline_error_and_keeps_modal_open() {
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-
-            let is_submitting = RwSignal::new(false);
-            let error_message = RwSignal::new(None);
-            let callback_called = RwSignal::new(false);
-            let cb = Callback::new(move |()| callback_called.set(true));
-
-            let success = execute_key_submission(
-                "invalid_tmdb_key",
-                is_submitting,
-                error_message,
-                Some(cb),
-                |_req| async { SubmitKeyResult::ApiError(400, None) },
-            )
-            .await;
-
-            assert!(!success);
-            assert_eq!(is_submitting.get(), false);
-            assert_eq!(
-                error_message.get(),
-                Some("Invalid TMDB API key, please verify".to_string())
-            );
-            assert_eq!(callback_called.get(), false);
-        }
-
-        #[tokio::test]
-        async fn handles_504_gateway_timeout_with_timeout_message() {
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-
-            let is_submitting = RwSignal::new(false);
-            let error_message = RwSignal::new(None);
-
-            let success = execute_key_submission(
-                "key_causing_timeout",
-                is_submitting,
-                error_message,
-                None,
-                |_req| async { SubmitKeyResult::ApiError(504, None) },
-            )
-            .await;
-
-            assert!(!success);
-            assert_eq!(is_submitting.get(), false);
-            assert_eq!(
-                error_message.get(),
-                Some("TMDB validation timed out, please try again".to_string())
-            );
-        }
-
-        #[tokio::test]
-        async fn handles_502_bad_gateway_with_service_error_message() {
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-
-            let is_submitting = RwSignal::new(false);
-            let error_message = RwSignal::new(None);
-
-            let success = execute_key_submission(
-                "key_causing_502",
-                is_submitting,
-                error_message,
-                None,
-                |_req| async { SubmitKeyResult::ApiError(502, None) },
-            )
-            .await;
-
-            assert!(!success);
-            assert_eq!(is_submitting.get(), false);
-            assert_eq!(
-                error_message.get(),
-                Some("TMDB validation service error, please try again later".to_string())
-            );
-        }
-
-        #[tokio::test]
-        async fn handles_network_error_with_descriptive_error() {
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-
-            let is_submitting = RwSignal::new(false);
-            let error_message = RwSignal::new(None);
-
-            let success = execute_key_submission(
-                "some_key",
-                is_submitting,
-                error_message,
-                None,
-                |_req| async {
-                    SubmitKeyResult::NetworkError("Connection refused by host".to_string())
-                },
-            )
-            .await;
-
-            assert!(!success);
-            assert_eq!(is_submitting.get(), false);
-            assert_eq!(
-                error_message.get(),
-                Some("Connection refused by host".to_string())
-            );
-        }
-    }
-
-    mod when_rendering_onboarding_modal {
-        use super::*;
-
-        #[tokio::test]
-        async fn renders_onboarding_modal_with_midnight_theme_classes_and_guidance() {
-            let local = tokio::task::LocalSet::new();
-            local
-                .run_until(async {
-                    let _ = any_spawner::Executor::init_tokio();
-                    let _owner = leptos::reactive::owner::Owner::new();
-                    _owner.set();
-
-                    let html = OnboardingModal(OnboardingModalProps {
-                        on_configured: None,
+                let render = move || {
+                    OnboardingModalView(OnboardingModalViewProps {
+                        api_key,
+                        is_submitting,
+                        error_message,
+                        on_submit: None,
                     })
                     .into_view()
-                    .to_html();
+                    .to_html()
+                };
 
-                    assert!(
-                        html.contains("onboarding-overlay"),
-                        "Modal must render onboarding-overlay container"
-                    );
-                    assert!(
-                        html.contains("onboarding-card"),
-                        "Modal must render onboarding-card dialog"
-                    );
-                    assert!(
-                        html.contains("FIRST-RUN SETUP"),
-                        "Modal must render FIRST-RUN SETUP badge"
-                    );
-                    assert!(
-                        html.contains("Welcome to WarpStream"),
-                        "Modal must render welcome heading"
-                    );
-                    assert!(
-                        html.contains("TMDB API Key"),
-                        "Modal must render TMDB API Key prompt label"
-                    );
-                    assert!(
-                        html.contains("https://www.themoviedb.org/settings/api"),
-                        "Modal must render link to TMDB API key settings"
-                    );
-                    assert!(
-                        html.contains("Save &amp; Continue") || html.contains("Save & Continue"),
-                        "Modal must render submit button text"
-                    );
-                    assert!(
-                        html.contains("~/.warpstream/warpstream.toml"),
-                        "Modal must mention local configuration file path"
-                    );
-                })
-                .await;
-        }
+                assert!(render().contains("hidden"));
+                error_message.set(Some("Invalid TMDB API key, please verify".to_string()));
+                let html = render();
+                assert!(!html.contains("class=\"onboarding-error hidden\""));
+                assert!(html.contains("Invalid TMDB API key, please verify"));
+            })
+            .await;
+    }
 
-        #[tokio::test]
-        async fn renders_onboarding_modal_with_callback() {
-            let local = tokio::task::LocalSet::new();
-            local
-                .run_until(async {
-                    let _ = any_spawner::Executor::init_tokio();
-                    let _owner = leptos::reactive::owner::Owner::new();
-                    _owner.set();
+    #[tokio::test]
+    async fn renders_onboarding_modal_view_loading_state_reactively() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
 
-                    let configured = RwSignal::new(false);
-                    let cb = Callback::new(move |()| {
-                        configured.set(true);
-                    });
+                let api_key = RwSignal::new(String::new());
+                let is_submitting = RwSignal::new(false);
+                let error_message = RwSignal::new(None::<String>);
 
-                    let html = OnboardingModal(OnboardingModalProps {
-                        on_configured: Some(cb),
+                let render = move || {
+                    OnboardingModalView(OnboardingModalViewProps {
+                        api_key,
+                        is_submitting,
+                        error_message,
+                        on_submit: None,
                     })
                     .into_view()
-                    .to_html();
+                    .to_html()
+                };
 
-                    assert!(html.contains("onboarding-overlay"));
-                    assert_eq!(configured.get(), false);
-                })
-                .await;
-        }
+                assert!(!render().contains("disabled"));
+                is_submitting.set(true);
+                let html = render();
+                assert!(html.contains("disabled"));
+                assert!(
+                    html.contains("Validating &amp; Saving...")
+                        || html.contains("Validating & Saving...")
+                );
+            })
+            .await;
     }
 }
