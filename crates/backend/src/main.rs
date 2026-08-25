@@ -1,5 +1,5 @@
 use backend::{BrowserLauncher, ServerState, SystemBrowserLauncher};
-use engine::{SqliteEngine, StorageEngine};
+use engine::{FsConfigStore, SqliteEngine, StorageEngine, TmdbClient};
 use std::sync::Arc;
 use tokio::net::TcpListener;
 #[allow(unused_imports)]
@@ -35,7 +35,19 @@ where
     let listener = bind_listener(bind_addr).await?;
     info!("Axum server bound successfully to {bind_addr}");
 
-    let state = ServerState::new(Arc::new(engine));
+    let config_store = FsConfigStore::new().unwrap_or_else(|_| {
+        let fallback_path = dirs::home_dir()
+            .map(|h| h.join(".warpstream").join("warpstream.toml"))
+            .unwrap_or_else(|| std::path::PathBuf::from("warpstream.toml"));
+        FsConfigStore::with_path(fallback_path)
+    });
+    let tmdb_client = TmdbClient::new();
+
+    let state = ServerState::new(
+        Arc::new(engine),
+        Arc::new(config_store),
+        Arc::new(tmdb_client),
+    );
     backend::run_server_with_shutdown(state, listener, launcher, signal).await
 }
 
