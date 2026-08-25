@@ -1,20 +1,60 @@
 pub mod header;
 pub mod health_indicator;
 pub mod main_container;
+pub mod onboarding;
 pub mod sync_footer;
 
+use gloo_net::http::Request;
 use header::Header;
 use leptos::prelude::*;
 use main_container::MainContainer;
+use onboarding::OnboardingModal;
+use shared::models::ConfigResponse;
 use sync_footer::SyncFooter;
 
 #[component]
 pub fn App() -> impl IntoView {
+    let is_configured = RwSignal::new(false);
+
+    let config_resource = LocalResource::new(move || async move {
+        match Request::get("/api/v1/config").send().await {
+            Ok(resp) if resp.ok() => {
+                let conf = resp
+                    .json::<ConfigResponse>()
+                    .await
+                    .unwrap_or(ConfigResponse {
+                        is_configured: false,
+                    });
+                conf.is_configured
+            }
+            _ => false,
+        }
+    });
+
+    Effect::new(move |_| {
+        if let Some(configured) = config_resource.get() {
+            is_configured.set(*configured);
+        }
+    });
+
+    let on_configured_cb = Callback::new(move |()| {
+        is_configured.set(true);
+    });
+
     view! {
         <div class="app-shell">
             <Header />
             <MainContainer />
             <SyncFooter />
+            {move || {
+                if !is_configured.get() {
+                    view! {
+                        <OnboardingModal on_configured=on_configured_cb />
+                    }.into_any()
+                } else {
+                    view! { <span class="onboarding-completed" /> }.into_any()
+                }
+            }}
         </div>
     }
 }
@@ -126,26 +166,39 @@ mod tests {
 
         #[tokio::test]
         async fn renders_app_view_with_all_subcomponents() {
-            let _ = any_spawner::Executor::init_tokio();
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-            let html = App().into_view().to_html();
-            assert!(
-                html.contains("app-shell"),
-                "App view must render app-shell wrapper"
-            );
-            assert!(
-                html.contains("midnight-header"),
-                "App view must render Header component"
-            );
-            assert!(
-                html.contains("midnight-main"),
-                "App view must render MainContainer component"
-            );
-            assert!(
-                html.contains("midnight-footer"),
-                "App view must render SyncFooter component"
-            );
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+                    let html = App().into_view().to_html();
+                    assert!(
+                        html.contains("app-shell"),
+                        "App view must render app-shell wrapper"
+                    );
+                    assert!(
+                        html.contains("midnight-header"),
+                        "App view must render Header component"
+                    );
+                    assert!(
+                        html.contains("midnight-main"),
+                        "App view must render MainContainer component"
+                    );
+                    assert!(
+                        html.contains("midnight-footer"),
+                        "App view must render SyncFooter component"
+                    );
+                    assert!(
+                        html.contains("onboarding-overlay"),
+                        "App view must render OnboardingModal overlay when unconfigured"
+                    );
+                    assert!(
+                        html.contains("onboarding-card"),
+                        "App view must render OnboardingModal card when unconfigured"
+                    );
+                })
+                .await;
         }
     }
 }

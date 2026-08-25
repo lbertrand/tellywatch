@@ -44,6 +44,14 @@ mod tests {
                 css_content.contains(".midnight-footer"),
                 "main.css must contain .midnight-footer class rule"
             );
+            assert!(
+                css_content.contains(".onboarding-overlay"),
+                "main.css must contain .onboarding-overlay class rule"
+            );
+            assert!(
+                css_content.contains(".onboarding-card"),
+                "main.css must contain .onboarding-card class rule"
+            );
         }
 
         #[test]
