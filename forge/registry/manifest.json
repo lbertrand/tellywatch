@@ -193,7 +193,7 @@
             {
               "id": "T02",
               "title": "ConfigStore",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "blocks": [
                 "T03"
               ]
