@@ -328,6 +328,11 @@ mod tests {
                     );
 
                     // Trigger configuration completion callback
+                    // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+                    // direct browser DOM events (`web_sys::SubmitEvent`) cannot be dispatched because there
+                    // is no live browser DOM window or web-sys event target in the native Tokio test runtime.
+                    // The App-level reactive transition from unconfigured to configured state is verified
+                    // by executing the `on_configured_cb` callback passed to `OnboardingModal`.
                     on_configured_cb.run(());
 
                     assert_eq!(

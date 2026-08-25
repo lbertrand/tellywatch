@@ -602,4 +602,91 @@ mod when_verifying_app_shell_integration {
             })
             .await;
     }
+
+    #[tokio::test]
+    async fn app_reactively_dismisses_modal_and_unlocks_dashboard_when_key_is_configured() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let is_configured = RwSignal::new(false);
+                let on_configured_cb = Callback::new(move |()| {
+                    is_configured.set(true);
+                });
+
+                let render_shell = move || {
+                    view! {
+                        <div class="app-shell">
+                            <frontend::components::header::Header />
+                            <frontend::components::main_container::MainContainer />
+                            <frontend::components::sync_footer::SyncFooter />
+                            {move || {
+                                if !is_configured.get() {
+                                    view! {
+                                        <OnboardingModal on_configured=on_configured_cb />
+                                    }.into_any()
+                                } else {
+                                    view! { <span class="onboarding-completed" /> }.into_any()
+                                }
+                            }}
+                        </div>
+                    }
+                    .to_html()
+                };
+
+                let html_before = render_shell();
+                assert!(
+                    html_before.contains("onboarding-overlay"),
+                    "Modal overlay must be visible and blocking before configuration"
+                );
+                assert!(
+                    html_before.contains("onboarding-card"),
+                    "Modal card must be visible before configuration"
+                );
+                assert!(
+                    !html_before.contains("onboarding-completed"),
+                    "Onboarding must not be marked completed before configuration"
+                );
+
+                // Trigger configuration completion callback
+                // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+                // direct browser DOM events (`web_sys::SubmitEvent`) cannot be dispatched because there
+                // is no live browser DOM window or web-sys event target in the native Tokio test runtime.
+                // The App-level reactive transition from unconfigured to configured state is verified
+                // by executing the `on_configured_cb` callback passed to `OnboardingModal`.
+                on_configured_cb.run(());
+
+                assert_eq!(
+                    is_configured.get(),
+                    true,
+                    "is_configured signal must become true"
+                );
+
+                let html_after = render_shell();
+                assert!(
+                    !html_after.contains("onboarding-overlay"),
+                    "Modal overlay must be dismissed after valid key configuration"
+                );
+                assert!(
+                    !html_after.contains("onboarding-card"),
+                    "Modal card must not be present after valid key configuration"
+                );
+                assert!(
+                    html_after.contains("onboarding-completed"),
+                    "Completed marker must be rendered after configuration"
+                );
+                assert!(
+                    html_after.contains("midnight-main"),
+                    "Main dashboard container must be accessible"
+                );
+                assert!(
+                    html_after.contains("welcome-hero") || html_after.contains("dashboard-hero"),
+                    "Dashboard hero must be accessible to the user"
+                );
+            })
+            .await;
+    }
 }

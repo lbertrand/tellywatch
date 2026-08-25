@@ -225,72 +225,76 @@ pub fn OnboardingModal(#[prop(optional)] on_configured: Option<Callback<()>>) ->
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn renders_onboarding_modal_view_error_state_reactively() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let _ = any_spawner::Executor::init_tokio();
-                let _owner = leptos::reactive::owner::Owner::new();
-                _owner.set();
+    mod when_rendering_onboarding_modal_view {
+        use super::*;
 
-                let api_key = RwSignal::new(String::new());
-                let is_submitting = RwSignal::new(false);
-                let error_message = RwSignal::new(None::<String>);
+        #[tokio::test]
+        async fn renders_onboarding_modal_view_error_state_reactively() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
 
-                let render = move || {
-                    OnboardingModalView(OnboardingModalViewProps {
-                        api_key,
-                        is_submitting,
-                        error_message,
-                        on_submit: None,
-                    })
-                    .into_view()
-                    .to_html()
-                };
+                    let api_key = RwSignal::new(String::new());
+                    let is_submitting = RwSignal::new(false);
+                    let error_message = RwSignal::new(None::<String>);
 
-                assert!(render().contains("hidden"));
-                error_message.set(Some("Invalid TMDB API key, please verify".to_string()));
-                let html = render();
-                assert!(!html.contains("class=\"onboarding-error hidden\""));
-                assert!(html.contains("Invalid TMDB API key, please verify"));
-            })
-            .await;
-    }
+                    let render = move || {
+                        OnboardingModalView(OnboardingModalViewProps {
+                            api_key,
+                            is_submitting,
+                            error_message,
+                            on_submit: None,
+                        })
+                        .into_view()
+                        .to_html()
+                    };
 
-    #[tokio::test]
-    async fn renders_onboarding_modal_view_loading_state_reactively() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let _ = any_spawner::Executor::init_tokio();
-                let _owner = leptos::reactive::owner::Owner::new();
-                _owner.set();
+                    assert!(render().contains("hidden"));
+                    error_message.set(Some("Invalid TMDB API key, please verify".to_string()));
+                    let html = render();
+                    assert!(!html.contains("class=\"onboarding-error hidden\""));
+                    assert!(html.contains("Invalid TMDB API key, please verify"));
+                })
+                .await;
+        }
 
-                let api_key = RwSignal::new(String::new());
-                let is_submitting = RwSignal::new(false);
-                let error_message = RwSignal::new(None::<String>);
+        #[tokio::test]
+        async fn renders_onboarding_modal_view_loading_state_reactively() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
 
-                let render = move || {
-                    OnboardingModalView(OnboardingModalViewProps {
-                        api_key,
-                        is_submitting,
-                        error_message,
-                        on_submit: None,
-                    })
-                    .into_view()
-                    .to_html()
-                };
+                    let api_key = RwSignal::new(String::new());
+                    let is_submitting = RwSignal::new(false);
+                    let error_message = RwSignal::new(None::<String>);
 
-                assert!(!render().contains("disabled"));
-                is_submitting.set(true);
-                let html = render();
-                assert!(html.contains("disabled"));
-                assert!(
-                    html.contains("Validating &amp; Saving...")
-                        || html.contains("Validating & Saving...")
-                );
-            })
-            .await;
+                    let render = move || {
+                        OnboardingModalView(OnboardingModalViewProps {
+                            api_key,
+                            is_submitting,
+                            error_message,
+                            on_submit: None,
+                        })
+                        .into_view()
+                        .to_html()
+                    };
+
+                    assert!(!render().contains("disabled"));
+                    is_submitting.set(true);
+                    let html = render();
+                    assert!(html.contains("disabled"));
+                    assert!(
+                        html.contains("Validating &amp; Saving...")
+                            || html.contains("Validating & Saving...")
+                    );
+                })
+                .await;
+        }
     }
 }
