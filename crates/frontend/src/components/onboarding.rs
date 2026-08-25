@@ -21,10 +21,15 @@ pub fn format_onboarding_error(status: Option<u16>, custom_message: Option<&str>
 
 /// Onboarding modal component that prompts the user for their TMDB API key on first launch.
 #[component]
-pub fn OnboardingModal(#[prop(optional)] on_configured: Option<Callback<()>>) -> impl IntoView {
-    let api_key = RwSignal::new(String::new());
-    let is_submitting = RwSignal::new(false);
-    let error_message = RwSignal::new(Option::<String>::None);
+pub fn OnboardingModal(
+    #[prop(optional)] on_configured: Option<Callback<()>>,
+    #[prop(optional)] initial_error: Option<String>,
+    #[prop(optional)] initial_submitting: Option<bool>,
+    #[prop(optional)] initial_key: Option<String>,
+) -> impl IntoView {
+    let api_key = RwSignal::new(initial_key.unwrap_or_default());
+    let is_submitting = RwSignal::new(initial_submitting.unwrap_or(false));
+    let error_message = RwSignal::new(initial_error);
 
     let handle_submit = move |ev: leptos::web_sys::SubmitEvent| {
         ev.prevent_default();
@@ -231,6 +236,9 @@ mod tests {
 
                     let html = OnboardingModal(OnboardingModalProps {
                         on_configured: None,
+                        initial_error: None,
+                        initial_submitting: None,
+                        initial_key: None,
                     })
                     .into_view()
                     .to_html();
@@ -272,6 +280,76 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn renders_onboarding_modal_with_inline_error_message_when_error_set() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let test_error = "Invalid TMDB API key, please verify".to_string();
+                    let html = OnboardingModal(OnboardingModalProps {
+                        on_configured: None,
+                        initial_error: Some(test_error.clone()),
+                        initial_submitting: None,
+                        initial_key: None,
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(
+                        html.contains("onboarding-error"),
+                        "Modal must render error container"
+                    );
+                    assert!(
+                        html.contains("⚠️"),
+                        "Modal error container must render alert icon"
+                    );
+                    assert!(
+                        html.contains(&test_error),
+                        "Modal must render inline error message text"
+                    );
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn renders_onboarding_modal_loading_state_when_submitting() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let html = OnboardingModal(OnboardingModalProps {
+                        on_configured: None,
+                        initial_error: None,
+                        initial_submitting: Some(true),
+                        initial_key: Some("valid_test_key_123".to_string()),
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(
+                        html.contains("Validating &amp; Saving...")
+                            || html.contains("Validating & Saving..."),
+                        "Modal must render loading indicator text"
+                    );
+                    assert!(
+                        html.contains("spinner"),
+                        "Modal must render spinner element in loading state"
+                    );
+                    assert!(
+                        html.contains("disabled"),
+                        "Modal must disable controls during submission"
+                    );
+                })
+                .await;
+        }
+
+        #[tokio::test]
         async fn renders_onboarding_modal_with_callback() {
             let local = tokio::task::LocalSet::new();
             local
@@ -287,6 +365,9 @@ mod tests {
 
                     let html = OnboardingModal(OnboardingModalProps {
                         on_configured: Some(cb),
+                        initial_error: None,
+                        initial_submitting: None,
+                        initial_key: None,
                     })
                     .into_view()
                     .to_html();

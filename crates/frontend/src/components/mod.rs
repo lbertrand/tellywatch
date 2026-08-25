@@ -13,8 +13,8 @@ use shared::models::ConfigResponse;
 use sync_footer::SyncFooter;
 
 #[component]
-pub fn App() -> impl IntoView {
-    let is_configured = RwSignal::new(false);
+pub fn App(#[prop(optional)] initial_configured: Option<bool>) -> impl IntoView {
+    let is_configured = RwSignal::new(initial_configured.unwrap_or(false));
 
     let config_resource = LocalResource::new(move || async move {
         match Request::get("/api/v1/config").send().await {
@@ -172,7 +172,11 @@ mod tests {
                     let _ = any_spawner::Executor::init_tokio();
                     let _owner = leptos::reactive::owner::Owner::new();
                     _owner.set();
-                    let html = App().into_view().to_html();
+                    let html = App(AppProps {
+                        initial_configured: None,
+                    })
+                    .into_view()
+                    .to_html();
                     assert!(
                         html.contains("app-shell"),
                         "App view must render app-shell wrapper"
@@ -196,6 +200,130 @@ mod tests {
                     assert!(
                         html.contains("onboarding-card"),
                         "App view must render OnboardingModal card when unconfigured"
+                    );
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn modal_blocks_dashboard_when_not_configured() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let html = App(AppProps {
+                        initial_configured: Some(false),
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(
+                        html.contains("onboarding-overlay"),
+                        "Modal overlay must be present blocking dashboard"
+                    );
+                    assert!(
+                        html.contains("onboarding-card"),
+                        "Modal card must be present blocking dashboard"
+                    );
+                    assert!(
+                        html.contains("FIRST-RUN SETUP"),
+                        "Setup badge must be visible in modal"
+                    );
+                    assert!(
+                        !html.contains("onboarding-completed"),
+                        "Completed marker must not be present when unconfigured"
+                    );
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn modal_dismisses_and_displays_dashboard_when_configured() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let html = App(AppProps {
+                        initial_configured: Some(true),
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(
+                        !html.contains("onboarding-overlay"),
+                        "Modal overlay must be dismissed when configured"
+                    );
+                    assert!(
+                        !html.contains("onboarding-card"),
+                        "Modal card must not be present when configured"
+                    );
+                    assert!(
+                        html.contains("onboarding-completed"),
+                        "Completed marker must be rendered when configured"
+                    );
+                    assert!(
+                        html.contains("midnight-main"),
+                        "Dashboard container must be rendered"
+                    );
+                    assert!(
+                        html.contains("welcome-hero") || html.contains("dashboard-hero"),
+                        "Dashboard hero must be accessible"
+                    );
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn modal_reactive_dismissal_upon_valid_configuration_callback() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let is_configured = RwSignal::new(false);
+                    let on_configured_cb = Callback::new(move |()| {
+                        is_configured.set(true);
+                    });
+
+                    let initial_view_html = move || {
+                        if !is_configured.get() {
+                            view! { <OnboardingModal on_configured=on_configured_cb /> }.into_any()
+                        } else {
+                            view! { <div class="dashboard-unlocked">"Dashboard Active"</div> }
+                                .into_any()
+                        }
+                        .to_html()
+                    };
+
+                    let html_before = initial_view_html();
+                    assert!(
+                        html_before.contains("onboarding-overlay"),
+                        "Modal overlay must be visible before key submission"
+                    );
+                    assert!(
+                        !html_before.contains("dashboard-unlocked"),
+                        "Dashboard must not be unlocked before key submission"
+                    );
+
+                    // Execute configuration callback (simulating successful TMDB key verification)
+                    on_configured_cb.run(());
+
+                    let html_after = initial_view_html();
+                    assert!(
+                        !html_after.contains("onboarding-overlay"),
+                        "Modal overlay must be dismissed after key submission"
+                    );
+                    assert!(
+                        html_after.contains("dashboard-unlocked"),
+                        "Dashboard must be accessible after key submission"
                     );
                 })
                 .await;
