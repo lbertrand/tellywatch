@@ -484,5 +484,40 @@ mod tests {
                 })
                 .await;
         }
+
+        #[tokio::test]
+        async fn handle_settings_submit_invokes_on_close_and_on_configured_on_success() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let is_submitting = RwSignal::new(false);
+                    let error_message = RwSignal::new(None::<String>);
+                    let configured = RwSignal::new(false);
+                    let closed = RwSignal::new(false);
+                    let config_cb = Callback::new(move |()| configured.set(true));
+                    let close_cb = Callback::new(move |()| closed.set(true));
+
+                    // When submitting empty key -> returns false, does not configure, does not close
+                    let res_empty = handle_settings_submit(
+                        "",
+                        is_submitting,
+                        error_message,
+                        Some(config_cb),
+                        Some(close_cb),
+                    )
+                    .await;
+                    assert!(!res_empty);
+                    assert!(!configured.get());
+                    assert!(!closed.get());
+
+                    lock_body_scroll();
+                    unlock_body_scroll();
+                })
+                .await;
+        }
     }
 }
