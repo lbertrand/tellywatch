@@ -42,6 +42,13 @@ WarpStream is a local-first, privacy-focused personal TV series tracker and disc
 * State Management: Local SQLite (`~/.warpstream/warpstream.db`) with WAL mode and Tier 1 FTS5 full-text search index.
 * Code Style: Idiomatic Rust enforced via `cargo fmt --check` and strict Clippy lints (`cargo clippy --all-targets -- -D warnings`).
 * Testing Strategy: `cargo test` unit and integration tests using `tempfile` isolated databases and `wiremock` external API stubs, verifying operational and interactive wiring (RE-81) and targeting 90% pure domain coverage.
+* UI/UX & Design System Principles:
+  * Theme & Palette: "Cinematic Midnight" dark theme with surface backgrounds (`#0B0F19`, `#111827`), high-contrast text (`#F9FAFB`), muted metadata (`#9CA3AF`), and indigo/cyan accent highlights (`#6366F1` / `#38BDF8`).
+  * Geometry & Aspect Ratios: Show poster cards SHALL strictly enforce 2:3 aspect ratio (`aspect-[2/3]`); backdrops, stills, and trailer modals SHALL enforce 16:9 aspect ratio (`aspect-video`).
+  * Micro-Interactions & Latency: Optimistic UI mutations (<16ms) with automatic rollback on error, 300ms search input debounce, 250ms hover zoom expansion delay, and screen boundary collision containment for expanded cards.
+  * Layout Stability: Shimmering skeleton loaders for all asynchronous data queries to ensure zero layout shift (CLS = 0); auto-dismissing toast notifications (4 seconds).
+  * Accessibility & Modal Isolation: Active modals SHALL trap keyboard focus, lock document body background scrolling, and close cleanly on `Escape` key or backdrop click.
+  * UK Localization Visuals: Official BBFC certification badges (U, PG, 12, 15, 18) and prominent UK provider badges distinguishing Free-to-Air vs Subscription services.
 * Quality Gates: Mandated `test`, `static_analysis`, `style`, and `coverage` quality gates in `forge/registry/manifest.json`.
 
 ## 6. SUCCESS CRITERIA
