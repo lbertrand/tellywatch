@@ -1,7 +1,28 @@
 use leptos::prelude::*;
 
 #[component]
-pub fn Header() -> impl IntoView {
+pub fn Header(
+    #[prop(optional)] active_tab: Option<RwSignal<String>>,
+    #[prop(optional)] on_tab_select: Option<Callback<String>>,
+) -> impl IntoView {
+    let current_tab = move || {
+        active_tab
+            .map(|sig| sig.get().to_lowercase())
+            .unwrap_or_else(|| "discover".to_string())
+    };
+
+    let make_tab_handler = move |tab_name: &'static str| {
+        move |ev: leptos::web_sys::MouseEvent| {
+            ev.prevent_default();
+            if let Some(sig) = active_tab {
+                sig.set(tab_name.to_string());
+            }
+            if let Some(cb) = on_tab_select {
+                cb.run(tab_name.to_string());
+            }
+        }
+    };
+
     view! {
         <header class="midnight-header">
             <div class="header-left">
@@ -16,10 +37,38 @@ pub fn Header() -> impl IntoView {
                     </div>
                 </div>
                 <nav class="nav-tabs" aria-label="Main Navigation">
-                    <a href="#discover" class="nav-tab active">"Discover"</a>
-                    <a href="#schedule" class="nav-tab">"Schedule"</a>
-                    <a href="#watchlist" class="nav-tab">"Watchlist"</a>
-                    <a href="#settings" class="nav-tab">"Settings"</a>
+                    <a
+                        href="#discover"
+                        class="nav-tab"
+                        class:active=move || current_tab() == "discover"
+                        on:click=make_tab_handler("discover")
+                    >
+                        "Discover"
+                    </a>
+                    <a
+                        href="#schedule"
+                        class="nav-tab"
+                        class:active=move || current_tab() == "schedule"
+                        on:click=make_tab_handler("schedule")
+                    >
+                        "Schedule"
+                    </a>
+                    <a
+                        href="#watchlist"
+                        class="nav-tab"
+                        class:active=move || current_tab() == "watchlist"
+                        on:click=make_tab_handler("watchlist")
+                    >
+                        "Watchlist"
+                    </a>
+                    <a
+                        href="#settings"
+                        class="nav-tab"
+                        class:active=move || current_tab() == "settings"
+                        on:click=make_tab_handler("settings")
+                    >
+                        "Settings"
+                    </a>
                 </nav>
             </div>
             <div class="header-right">
@@ -33,5 +82,71 @@ pub fn Header() -> impl IntoView {
                 </div>
             </div>
         </header>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    mod when_rendering_header_tabs {
+        use super::*;
+
+        #[test]
+        fn defaults_to_discover_active_when_signal_is_none() {
+            let html = Header(HeaderProps {
+                active_tab: None,
+                on_tab_select: None,
+            })
+            .into_view()
+            .to_html();
+
+            assert!(html.contains("href=\"#discover\" class=\"nav-tab active\""));
+        }
+
+        #[test]
+        fn highlights_schedule_tab_when_active() {
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+            let tab = RwSignal::new("schedule".to_string());
+            let html = Header(HeaderProps {
+                active_tab: Some(tab),
+                on_tab_select: None,
+            })
+            .into_view()
+            .to_html();
+
+            assert!(html.contains("href=\"#schedule\" class=\"nav-tab active\""));
+        }
+
+        #[test]
+        fn highlights_watchlist_tab_when_active() {
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+            let tab = RwSignal::new("watchlist".to_string());
+            let html = Header(HeaderProps {
+                active_tab: Some(tab),
+                on_tab_select: None,
+            })
+            .into_view()
+            .to_html();
+
+            assert!(html.contains("href=\"#watchlist\" class=\"nav-tab active\""));
+        }
+
+        #[test]
+        fn highlights_settings_tab_when_active() {
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+            let tab = RwSignal::new("settings".to_string());
+            let html = Header(HeaderProps {
+                active_tab: Some(tab),
+                on_tab_select: None,
+            })
+            .into_view()
+            .to_html();
+
+            assert!(html.contains("href=\"#settings\" class=\"nav-tab active\""));
+        }
     }
 }
