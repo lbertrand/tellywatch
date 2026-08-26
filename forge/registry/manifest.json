@@ -240,64 +240,31 @@
           "tasks": [
             {
               "id": "T01",
-              "title": "Shared DTOs & SQLite Subscription Schema Migration",
+              "title": "Navigation Router, Shell Mounting & Cinematic Midnight Theme Overhaul",
               "status": "READY",
               "blocks": [
                 "T02",
-                "T03",
-                "T04"
+                "T03"
               ]
             },
             {
               "id": "T02",
-              "title": "Storage Engine Subscription & Schedule Traits with SQLite Filtering",
+              "title": "UK Provider Subscriptions Management & Settings Grid Closed Loop",
               "status": "READY",
               "depends_on": [
                 "T01"
               ],
               "blocks": [
-                "T04"
+                "T03"
               ]
             },
             {
               "id": "T03",
-              "title": "TVMaze UK Schedule Client & Provider Adapter",
-              "status": "READY",
-              "depends_on": [
-                "T01"
-              ],
-              "blocks": [
-                "T04"
-              ]
-            },
-            {
-              "id": "T04",
-              "title": "Axum REST Endpoints for Subscriptions & Filtered Schedule",
+              "title": "TVMaze GB Aggregator & Filtered UK Schedule Guide Closed Loop",
               "status": "READY",
               "depends_on": [
                 "T01",
-                "T02",
-                "T03"
-              ],
-              "blocks": [
-                "T06"
-              ]
-            },
-            {
-              "id": "T05",
-              "title": "Leptos Navigation Router & Minimalist UI Theme Overhaul",
-              "status": "READY",
-              "blocks": [
-                "T06"
-              ]
-            },
-            {
-              "id": "T06",
-              "title": "Leptos Settings Provider Toggle Grid & Live Schedule View Integration",
-              "status": "READY",
-              "depends_on": [
-                "T04",
-                "T05"
+                "T02"
               ]
             }
           ]
