@@ -217,6 +217,14 @@
               "depends_on": [
                 "T03"
               ]
+            },
+            {
+              "id": "T05",
+              "title": "Settings Modal Trigger, Tab Navigation & Persistent TMDB Reconfiguration",
+              "status": "READY",
+              "depends_on": [
+                "T04"
+              ]
             }
           ]
         }
@@ -225,7 +233,54 @@
     {
       "id": "S0003",
       "title": "Multi-Provider UK Schedule Aggregator & Custom Subscription Filter",
-      "blueprints": []
+      "blueprints": [
+        {
+          "id": "B001",
+          "title": "Multi-Provider UK Schedule Aggregator & Custom Subscription Filter",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "Shared DTOs & SQLite Subscription Schema Migration",
+              "status": "READY",
+              "blocks": [
+                "T02",
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "SubscriptionStore Trait & SQLite Engine Implementation",
+              "status": "READY",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Axum REST Endpoints for Subscription Configuration",
+              "status": "READY",
+              "depends_on": [
+                "T01",
+                "T02"
+              ],
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Leptos Minimalist UK Provider Settings Grid & Sleek UI Overhaul",
+              "status": "READY",
+              "depends_on": [
+                "T03"
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "S0004",
