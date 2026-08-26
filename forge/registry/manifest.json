@@ -221,7 +221,7 @@
             {
               "id": "T05",
               "title": "Settings Modal Trigger, Tab Navigation & Persistent TMDB Reconfiguration",
-              "status": "PROPOSED",
+              "status": "APPROVED",
               "depends_on": [
                 "T04"
               ]
