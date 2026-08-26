@@ -213,7 +213,7 @@
             {
               "id": "T04",
               "title": "Leptos Onboarding Modal Component",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "depends_on": [
                 "T03"
               ]
