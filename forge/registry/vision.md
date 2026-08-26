@@ -34,14 +34,14 @@ WarpStream is a local-first, privacy-focused personal TV series tracker and disc
 
 ## 5. GLOBAL TECHNICAL ENVIRONMENT
 * Primary Language: Rust 2024 Edition (`unsafe_code = "forbid"`)
-* Architecture: Cargo Workspace layout comprising:
+* Architecture: Cargo Workspace layout structured as atomic vertical slices (RE-30) delivering closed user loops (RE-79), comprising:
   * `engine`: Core DB models, SQLite migrations, FTS5 queries, and TMDB/TVMaze API provider adapters (`trait MetadataProvider`).
   * `backend`: Axum HTTP REST server (`127.0.0.1:9090`), background sync tasks, and static asset embedding (`rust-embed`).
   * `frontend`: Leptos WebAssembly (WASM) Single Page Application Web UI.
   * `shared`: Shared domain models, DTOs, and serialization types.
 * State Management: Local SQLite (`~/.warpstream/warpstream.db`) with WAL mode and Tier 1 FTS5 full-text search index.
 * Code Style: Idiomatic Rust enforced via `cargo fmt --check` and strict Clippy lints (`cargo clippy --all-targets -- -D warnings`).
-* Testing Strategy: `cargo test` unit and integration tests using `tempfile` isolated databases and `wiremock` external API stubs, targeting 90% pure domain coverage.
+* Testing Strategy: `cargo test` unit and integration tests using `tempfile` isolated databases and `wiremock` external API stubs, verifying operational and interactive wiring (RE-81) and targeting 90% pure domain coverage.
 * Quality Gates: Mandated `test`, `static_analysis`, `style`, and `coverage` quality gates in `forge/registry/manifest.json`.
 
 ## 6. SUCCESS CRITERIA
