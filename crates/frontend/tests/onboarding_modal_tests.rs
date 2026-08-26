@@ -1,3 +1,5 @@
+#![cfg(not(target_arch = "wasm32"))]
+
 use any_spawner::Executor;
 use frontend::components::onboarding::{
     execute_key_submission, format_onboarding_error, OnboardingModal, OnboardingModalProps,
