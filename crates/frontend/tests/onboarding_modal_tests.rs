@@ -273,7 +273,7 @@ mod when_rendering_onboarding_modal {
                 .to_html();
 
                 assert!(html.contains("onboarding-overlay"));
-                assert_eq!(configured.get(), false);
+                assert!(!configured.get());
             })
             .await;
     }
@@ -305,20 +305,12 @@ mod when_executing_key_submission {
 
         assert!(!success, "Empty submission must return false");
         assert!(!api_invoked, "API must not be called for empty input");
-        assert_eq!(
-            is_submitting.get(),
-            false,
-            "is_submitting must remain false"
-        );
+        assert!(!is_submitting.get(), "is_submitting must remain false");
         assert_eq!(
             error_message.get(),
             Some("Invalid TMDB API key, please verify".to_string())
         );
-        assert_eq!(
-            callback_called.get(),
-            false,
-            "Callback must not be triggered"
-        );
+        assert!(!callback_called.get(), "Callback must not be triggered");
     }
 
     #[tokio::test]
@@ -375,15 +367,10 @@ mod when_executing_key_submission {
         .await;
 
         assert!(success, "Valid submission must succeed");
-        assert_eq!(
-            is_submitting.get(),
-            false,
-            "Loading state must reset to false"
-        );
+        assert!(!is_submitting.get(), "Loading state must reset to false");
         assert_eq!(error_message.get(), None, "Error message must be cleared");
-        assert_eq!(
+        assert!(
             callback_called.get(),
-            true,
             "Callback must be invoked upon success"
         );
     }
@@ -412,12 +399,12 @@ mod when_executing_key_submission {
         .await;
 
         assert!(!success);
-        assert_eq!(is_submitting.get(), false);
+        assert!(!is_submitting.get());
         assert_eq!(
             error_message.get(),
             Some("Invalid TMDB API key, please verify".to_string())
         );
-        assert_eq!(callback_called.get(), false);
+        assert!(!callback_called.get());
     }
 
     #[tokio::test]
@@ -440,12 +427,12 @@ mod when_executing_key_submission {
         .await;
 
         assert!(!success);
-        assert_eq!(is_submitting.get(), false);
+        assert!(!is_submitting.get());
         assert_eq!(
             error_message.get(),
             Some("Invalid TMDB API key, please verify".to_string())
         );
-        assert_eq!(callback_called.get(), false);
+        assert!(!callback_called.get());
     }
 
     #[tokio::test]
@@ -466,7 +453,7 @@ mod when_executing_key_submission {
         .await;
 
         assert!(!success);
-        assert_eq!(is_submitting.get(), false);
+        assert!(!is_submitting.get());
         assert_eq!(
             error_message.get(),
             Some("TMDB validation timed out, please try again".to_string())
@@ -491,7 +478,7 @@ mod when_executing_key_submission {
         .await;
 
         assert!(!success);
-        assert_eq!(is_submitting.get(), false);
+        assert!(!is_submitting.get());
         assert_eq!(
             error_message.get(),
             Some("TMDB validation service error, please try again later".to_string())
@@ -518,7 +505,7 @@ mod when_executing_key_submission {
         .await;
 
         assert!(!success);
-        assert_eq!(is_submitting.get(), false);
+        assert!(!is_submitting.get());
         assert_eq!(
             error_message.get(),
             Some("Connection refused by host".to_string())
@@ -659,11 +646,7 @@ mod when_verifying_app_shell_integration {
                 // by executing the `on_configured_cb` callback passed to `OnboardingModal`.
                 on_configured_cb.run(());
 
-                assert_eq!(
-                    is_configured.get(),
-                    true,
-                    "is_configured signal must become true"
-                );
+                assert!(is_configured.get(), "is_configured signal must become true");
 
                 let html_after = render_shell();
                 assert!(

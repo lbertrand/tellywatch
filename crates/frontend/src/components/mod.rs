@@ -335,11 +335,7 @@ mod tests {
                     // by executing the `on_configured_cb` callback passed to `OnboardingModal`.
                     on_configured_cb.run(());
 
-                    assert_eq!(
-                        is_configured.get(),
-                        true,
-                        "is_configured signal must become true"
-                    );
+                    assert!(is_configured.get(), "is_configured signal must become true");
 
                     let html_after = render_shell();
                     assert!(
