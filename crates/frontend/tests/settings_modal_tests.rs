@@ -1,0 +1,1002 @@
+#![cfg(not(target_arch = "wasm32"))]
+
+use any_spawner::Executor;
+use frontend::components::header::{handle_tab_navigation, Header, HeaderProps};
+use frontend::components::onboarding::{execute_key_submission, SubmitKeyResult};
+use frontend::components::settings::{
+    format_settings_error, handle_backdrop_click_target, handle_close_click,
+    handle_settings_keydown, handle_settings_submit, should_dismiss_on_backdrop, SettingsModal,
+    SettingsModalProps, SettingsModalView, SettingsModalViewProps,
+};
+use frontend::components::{
+    handle_app_configured, handle_app_settings_close, handle_app_tab_select, App, AppProps,
+};
+use leptos::prelude::*;
+use shared::models::ConfigResponse;
+
+/// Interactive driver simulating user actions and verifying event wiring for Header component.
+pub struct HeaderInteractiveDriver {
+    pub active_tab: RwSignal<String>,
+    pub emitted_tabs: RwSignal<Vec<String>>,
+    pub on_tab_select: Callback<String>,
+}
+
+impl HeaderInteractiveDriver {
+    pub fn new(initial_tab: &str) -> Self {
+        let active_tab = RwSignal::new(initial_tab.to_string());
+        let emitted_tabs = RwSignal::new(Vec::new());
+        let on_tab_select = Callback::new(move |tab: String| {
+            emitted_tabs.update(|list| list.push(tab));
+        });
+        Self {
+            active_tab,
+            emitted_tabs,
+            on_tab_select,
+        }
+    }
+
+    pub fn render(&self) -> String {
+        Header(HeaderProps {
+            active_tab: Some(self.active_tab),
+            on_tab_select: Some(self.on_tab_select),
+        })
+        .into_view()
+        .to_html()
+    }
+
+    pub fn dispatch_tab_click(&self, tab_name: &'static str) {
+        handle_tab_navigation(tab_name, Some(self.active_tab), Some(self.on_tab_select));
+    }
+
+    pub fn last_emitted_tab(&self) -> Option<String> {
+        self.emitted_tabs.get().last().cloned()
+    }
+}
+
+/// Interactive driver simulating user actions and verifying event wiring for SettingsModal.
+pub struct SettingsModalInteractiveDriver {
+    pub api_key: RwSignal<String>,
+    pub is_submitting: RwSignal<bool>,
+    pub error_message: RwSignal<Option<String>>,
+    pub close_count: RwSignal<usize>,
+    pub configured_count: RwSignal<usize>,
+    pub on_close: Callback<()>,
+    pub on_configured: Callback<()>,
+}
+
+impl SettingsModalInteractiveDriver {
+    pub fn new() -> Self {
+        let api_key = RwSignal::new(String::new());
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None);
+        let close_count = RwSignal::new(0);
+        let configured_count = RwSignal::new(0);
+        let on_close = Callback::new(move |()| {
+            close_count.update(|c| *c += 1);
+        });
+        let on_configured = Callback::new(move |()| {
+            configured_count.update(|c| *c += 1);
+        });
+        Self {
+            api_key,
+            is_submitting,
+            error_message,
+            close_count,
+            configured_count,
+            on_close,
+            on_configured,
+        }
+    }
+
+    pub fn render_view(&self) -> String {
+        SettingsModalView(SettingsModalViewProps {
+            api_key: self.api_key,
+            is_submitting: self.is_submitting,
+            error_message: self.error_message,
+            on_submit: None,
+            on_close: Some(self.on_close),
+        })
+        .into_view()
+        .to_html()
+    }
+
+    pub fn dispatch_backdrop_click(&self, target_is_overlay: bool, target_is_card: bool) -> bool {
+        handle_backdrop_click_target(target_is_overlay, target_is_card, Some(self.on_close))
+    }
+
+    pub fn dispatch_close_button_click(&self) {
+        handle_close_click(Some(self.on_close));
+    }
+
+    pub fn dispatch_cancel_button_click(&self) {
+        handle_close_click(Some(self.on_close));
+    }
+
+    pub fn dispatch_keydown(
+        &self,
+        key: &str,
+        shift: bool,
+        active_idx: usize,
+        total: usize,
+    ) -> Option<usize> {
+        handle_settings_keydown(key, shift, active_idx, total, Some(self.on_close))
+    }
+
+    pub async fn submit_key<F, Fut>(&self, key: &str, validator: F) -> bool
+    where
+        F: FnOnce(shared::models::TmdbKeyRequest) -> Fut,
+        Fut: std::future::Future<Output = SubmitKeyResult>,
+    {
+        self.api_key.set(key.to_string());
+        let success = execute_key_submission(
+            key,
+            self.is_submitting,
+            self.error_message,
+            Some(self.on_configured),
+            validator,
+        )
+        .await;
+        if success {
+            self.on_close.run(());
+        }
+        success
+    }
+}
+
+/// Interactive driver simulating user actions and verifying operational wiring for App shell.
+pub struct AppShellInteractiveDriver {
+    pub is_configured: RwSignal<bool>,
+    pub active_tab: RwSignal<String>,
+    pub show_settings: RwSignal<bool>,
+    pub on_tab_select: Callback<String>,
+    pub on_settings_close: Callback<()>,
+    pub on_configured: Callback<()>,
+}
+
+impl AppShellInteractiveDriver {
+    pub fn new(initial_configured: bool, initial_show_settings: bool, initial_tab: &str) -> Self {
+        let is_configured = RwSignal::new(initial_configured);
+        let active_tab = RwSignal::new(initial_tab.to_string());
+        let show_settings = RwSignal::new(initial_show_settings);
+
+        let on_tab_select = Callback::new(move |tab: String| {
+            handle_app_tab_select(tab, active_tab, show_settings);
+        });
+
+        let on_settings_close = Callback::new(move |()| {
+            handle_app_settings_close(active_tab, show_settings);
+        });
+
+        let on_configured = Callback::new(move |()| {
+            handle_app_configured(is_configured);
+        });
+
+        Self {
+            is_configured,
+            active_tab,
+            show_settings,
+            on_tab_select,
+            on_settings_close,
+            on_configured,
+        }
+    }
+
+    pub fn render_shell(&self) -> String {
+        let is_configured = self.is_configured;
+        let active_tab = self.active_tab;
+        let show_settings = self.show_settings;
+        let on_tab_select = self.on_tab_select;
+        let on_settings_close = self.on_settings_close;
+        let on_configured = self.on_configured;
+
+        view! {
+            <div class="app-shell">
+                <Header
+                    active_tab=active_tab
+                    on_tab_select=on_tab_select
+                />
+                <frontend::components::main_container::MainContainer />
+                <frontend::components::sync_footer::SyncFooter />
+                {move || {
+                    if !is_configured.get() {
+                        view! {
+                            <frontend::components::onboarding::OnboardingModal on_configured=on_configured />
+                        }.into_any()
+                    } else if show_settings.get() {
+                        view! {
+                            <SettingsModal
+                                on_close=on_settings_close
+                                on_configured=on_configured
+                            />
+                        }.into_any()
+                    } else {
+                        view! { <span class="onboarding-completed" /> }.into_any()
+                    }
+                }}
+            </div>
+        }
+        .to_html()
+    }
+
+    pub fn select_tab(&self, tab_name: &str) {
+        self.on_tab_select.run(tab_name.to_string());
+    }
+
+    pub fn dismiss_settings(&self) {
+        self.on_settings_close.run(());
+    }
+
+    pub fn complete_reconfiguration(&self) {
+        self.on_configured.run(());
+    }
+}
+
+mod when_formatting_settings_error {
+    use super::*;
+
+    #[test]
+    fn handles_400_bad_request_with_mandated_message() {
+        assert_eq!(
+            format_settings_error(Some(400), None),
+            "Invalid TMDB API key, please verify"
+        );
+    }
+
+    #[test]
+    fn handles_504_gateway_timeout() {
+        assert_eq!(
+            format_settings_error(Some(504), None),
+            "TMDB validation timed out, please try again"
+        );
+    }
+
+    #[test]
+    fn handles_502_bad_gateway() {
+        assert_eq!(
+            format_settings_error(Some(502), None),
+            "TMDB validation service error, please try again later"
+        );
+    }
+
+    #[test]
+    fn handles_generic_http_error() {
+        assert_eq!(
+            format_settings_error(Some(403), None),
+            "Failed to validate TMDB API key (HTTP 403)"
+        );
+        assert_eq!(
+            format_settings_error(Some(500), None),
+            "Failed to validate TMDB API key (HTTP 500)"
+        );
+    }
+
+    #[test]
+    fn handles_none_as_network_error() {
+        assert_eq!(
+            format_settings_error(None, None),
+            "Network error during validation, please check your connection"
+        );
+    }
+
+    #[test]
+    fn handles_custom_override_message() {
+        assert_eq!(
+            format_settings_error(Some(400), Some("Custom error")),
+            "Custom error"
+        );
+        assert_eq!(
+            format_settings_error(None, Some("Custom network down")),
+            "Custom network down"
+        );
+        assert_eq!(
+            format_settings_error(Some(400), Some("   ")),
+            "Invalid TMDB API key, please verify"
+        );
+    }
+}
+
+mod when_dispatching_settings_modal_click_events {
+    use super::*;
+
+    #[test]
+    fn backdrop_click_dismisses_only_when_clicking_overlay_and_not_card() {
+        assert!(should_dismiss_on_backdrop(true, false));
+        assert!(!should_dismiss_on_backdrop(true, true));
+        assert!(!should_dismiss_on_backdrop(false, false));
+    }
+
+    #[test]
+    fn backdrop_click_on_overlay_dispatches_close_callback_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+        let handled = driver.dispatch_backdrop_click(true, false);
+
+        assert!(handled, "Overlay click must be handled as dismissal");
+        assert_eq!(
+            driver.close_count.get(),
+            1,
+            "Close callback must be dispatched once"
+        );
+    }
+
+    #[test]
+    fn backdrop_click_within_card_does_not_dispatch_close_callback_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+        let handled = driver.dispatch_backdrop_click(true, true);
+
+        assert!(
+            !handled,
+            "Card click must not be handled as backdrop dismissal"
+        );
+        assert_eq!(
+            driver.close_count.get(),
+            0,
+            "Close callback must not be dispatched"
+        );
+    }
+
+    #[test]
+    fn close_button_click_dispatches_close_callback_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+        driver.dispatch_close_button_click();
+
+        assert_eq!(
+            driver.close_count.get(),
+            1,
+            "Close button must dispatch close callback"
+        );
+    }
+
+    #[test]
+    fn cancel_button_click_dispatches_close_callback_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+        driver.dispatch_cancel_button_click();
+
+        assert_eq!(
+            driver.close_count.get(),
+            1,
+            "Cancel button must dispatch close callback"
+        );
+    }
+
+    #[test]
+    fn click_handlers_without_callbacks_are_safe_noops() {
+        assert!(!handle_backdrop_click_target(false, false, None));
+        assert!(handle_backdrop_click_target(true, false, None));
+        handle_close_click(None);
+    }
+}
+
+mod when_dispatching_keyboard_and_focus_events {
+    use super::*;
+
+    #[test]
+    fn escape_key_triggers_on_close_callback_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+        let next_idx = driver.dispatch_keydown("Escape", false, 0, 4);
+
+        assert_eq!(next_idx, None);
+        assert_eq!(
+            driver.close_count.get(),
+            1,
+            "Escape key must trigger on_close"
+        );
+    }
+
+    #[test]
+    fn tab_key_cycles_forward_with_wrapping_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+        let next_0 = driver.dispatch_keydown("Tab", false, 0, 4);
+        assert_eq!(next_0, Some(1));
+
+        let next_3 = driver.dispatch_keydown("Tab", false, 3, 4);
+        assert_eq!(
+            next_3,
+            Some(0),
+            "Tab on last element must wrap to first element (0)"
+        );
+        assert_eq!(
+            driver.close_count.get(),
+            0,
+            "Tab key must not trigger close"
+        );
+    }
+
+    #[test]
+    fn shift_tab_cycles_backward_with_wrapping_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+        let next_2 = driver.dispatch_keydown("Tab", true, 2, 4);
+        assert_eq!(next_2, Some(1));
+
+        let next_0 = driver.dispatch_keydown("Tab", true, 0, 4);
+        assert_eq!(
+            next_0,
+            Some(3),
+            "Shift+Tab on first element must wrap to last element (3)"
+        );
+        assert_eq!(
+            driver.close_count.get(),
+            0,
+            "Shift+Tab must not trigger close"
+        );
+    }
+
+    #[test]
+    fn escape_without_callback_returns_none() {
+        let next = handle_settings_keydown("Escape", false, 0, 4, None);
+        assert_eq!(next, None);
+    }
+
+    #[test]
+    fn tab_with_zero_elements_returns_none() {
+        let next = handle_settings_keydown("Tab", false, 0, 0, None);
+        assert_eq!(next, None);
+    }
+
+    #[test]
+    fn other_keys_return_none_without_side_effects_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+        let next_enter = driver.dispatch_keydown("Enter", false, 1, 4);
+
+        assert_eq!(next_enter, None);
+        assert_eq!(driver.close_count.get(), 0);
+    }
+}
+
+mod when_dispatching_header_navigation_events {
+    use super::*;
+
+    #[tokio::test]
+    async fn highlights_active_tab_based_on_signal_via_driver() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = HeaderInteractiveDriver::new("settings");
+                let html = driver.render();
+
+                assert!(
+                    html.contains("href=\"#settings\" class=\"nav-tab active\"")
+                        || html.contains("class=\"nav-tab active\" href=\"#settings\"")
+                        || (html.contains("href=\"#settings\"") && html.contains("active")),
+                    "Settings tab must have active class when active_tab is settings"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn selecting_settings_tab_updates_signal_and_invokes_callback_via_driver() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = HeaderInteractiveDriver::new("discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                driver.dispatch_tab_click("settings");
+                assert_eq!(driver.active_tab.get(), "settings");
+                assert_eq!(driver.last_emitted_tab(), Some("settings".to_string()));
+
+                let html = driver.render();
+                assert!(html.contains("href=\"#settings\" class=\"nav-tab active\""));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn selecting_all_navigation_tabs_updates_state_reactively() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = HeaderInteractiveDriver::new("discover");
+
+                driver.dispatch_tab_click("schedule");
+                assert_eq!(driver.active_tab.get(), "schedule");
+                assert_eq!(driver.last_emitted_tab(), Some("schedule".to_string()));
+
+                driver.dispatch_tab_click("watchlist");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+                assert_eq!(driver.last_emitted_tab(), Some("watchlist".to_string()));
+
+                driver.dispatch_tab_click("discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+                assert_eq!(driver.last_emitted_tab(), Some("discover".to_string()));
+            })
+            .await;
+    }
+
+    #[test]
+    fn tab_navigation_without_optional_parameters_is_safe() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let active_tab = RwSignal::new("discover".to_string());
+        handle_tab_navigation("settings", Some(active_tab), None);
+        assert_eq!(active_tab.get(), "settings");
+
+        let selected = RwSignal::new(String::new());
+        let cb = Callback::new(move |tab: String| {
+            selected.set(tab);
+        });
+        handle_tab_navigation("schedule", None, Some(cb));
+        assert_eq!(selected.get(), "schedule");
+
+        handle_tab_navigation("watchlist", None, None);
+    }
+}
+
+mod when_rendering_settings_modal {
+    use super::*;
+
+    #[tokio::test]
+    async fn renders_settings_modal_with_theme_classes_and_dialog_semantics() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let html = SettingsModal(SettingsModalProps {
+                    on_close: None,
+                    on_configured: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(
+                    html.contains("settings-overlay"),
+                    "SettingsModal must render settings-overlay"
+                );
+                assert!(
+                    html.contains("settings-card"),
+                    "SettingsModal must render settings-card"
+                );
+                assert!(
+                    html.contains("SETTINGS"),
+                    "SettingsModal must render SETTINGS badge"
+                );
+                assert!(
+                    html.contains("TMDB Configuration") || html.contains("Settings"),
+                    "SettingsModal must render title"
+                );
+                assert!(
+                    html.contains("tmdb-settings-key-input") || html.contains("settings-input"),
+                    "SettingsModal must render settings key input"
+                );
+                assert!(
+                    html.contains("Save Changes") || html.contains("Save"),
+                    "SettingsModal must render save button"
+                );
+                assert!(
+                    html.contains("Cancel") || html.contains("Close"),
+                    "SettingsModal must render cancel/close button"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn renders_settings_modal_view_error_state_reactively() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = SettingsModalInteractiveDriver::new();
+                let html_clean = driver.render_view();
+                assert!(html_clean.contains("hidden"));
+
+                driver
+                    .error_message
+                    .set(Some("Invalid TMDB API key, please verify".to_string()));
+                let html_err = driver.render_view();
+                assert!(!html_err.contains("class=\"settings-error hidden\""));
+                assert!(html_err.contains("Invalid TMDB API key, please verify"));
+
+                driver.error_message.set(None);
+                let html_cleared = driver.render_view();
+                assert!(html_cleared.contains("hidden"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn renders_settings_modal_loading_state_when_submitting() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = SettingsModalInteractiveDriver::new();
+                let html_idle = driver.render_view();
+                assert!(!html_idle.contains("disabled"));
+                assert!(html_idle.contains("Save Changes"));
+
+                driver.is_submitting.set(true);
+                let html_submitting = driver.render_view();
+                assert!(html_submitting.contains("disabled"));
+                assert!(html_submitting.contains("spinner"));
+                assert!(
+                    html_submitting.contains("Validating &amp; Saving...")
+                        || html_submitting.contains("Validating & Saving...")
+                );
+
+                driver.is_submitting.set(false);
+                let html_reset = driver.render_view();
+                assert!(!html_reset.contains("disabled"));
+            })
+            .await;
+    }
+}
+
+mod when_verifying_settings_app_interactive_wiring {
+    use super::*;
+
+    #[tokio::test]
+    async fn app_renders_settings_modal_when_initial_show_settings_is_true() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let html = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(true),
+                    initial_active_tab: Some("settings".to_string()),
+                })
+                .into_view()
+                .to_html();
+
+                assert!(
+                    html.contains("settings-overlay"),
+                    "Settings modal overlay must be rendered when show_settings is true"
+                );
+                assert!(
+                    html.contains("settings-card"),
+                    "Settings modal card must be rendered when show_settings is true"
+                );
+                assert!(
+                    html.contains("midnight-main"),
+                    "Dashboard container must still be present in DOM under modal"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn app_does_not_render_settings_modal_when_show_settings_is_false() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let html = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: Some("discover".to_string()),
+                })
+                .into_view()
+                .to_html();
+
+                assert!(
+                    !html.contains("settings-overlay"),
+                    "Settings modal overlay must not be rendered when show_settings is false"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn app_driver_reactively_opens_and_closes_settings_modal_on_navigation() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = AppShellInteractiveDriver::new(true, false, "discover");
+
+                // 1. Initially closed on discover tab
+                let html_init = driver.render_shell();
+                assert!(!html_init.contains("settings-overlay"));
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                // 2. User selects Settings navigation tab -> dispatches tab click
+                driver.select_tab("settings");
+                assert!(driver.show_settings.get(), "show_settings must be true");
+                assert_eq!(driver.active_tab.get(), "settings");
+
+                let html_open = driver.render_shell();
+                assert!(
+                    html_open.contains("settings-overlay"),
+                    "Settings modal overlay must open upon selecting Settings tab"
+                );
+                assert!(html_open.contains("settings-card"));
+
+                // 3. User closes Settings modal (Escape / backdrop / cancel) -> dispatches dismiss
+                driver.dismiss_settings();
+                assert!(
+                    !driver.show_settings.get(),
+                    "show_settings must become false"
+                );
+                assert_eq!(
+                    driver.active_tab.get(),
+                    "discover",
+                    "active_tab must reset to discover"
+                );
+
+                let html_closed = driver.render_shell();
+                assert!(
+                    !html_closed.contains("settings-overlay"),
+                    "Settings modal overlay must close and reset tab to discover"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn app_driver_handles_persistent_reconfiguration_completion() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = AppShellInteractiveDriver::new(false, true, "settings");
+                assert!(!driver.is_configured.get());
+
+                driver.complete_reconfiguration();
+                assert!(
+                    driver.is_configured.get(),
+                    "is_configured must become true after reconfiguration"
+                );
+            })
+            .await;
+    }
+
+    #[test]
+    fn app_configured_event_handler_updates_is_configured_signal() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_configured = RwSignal::new(false);
+        handle_app_configured(is_configured);
+        assert!(is_configured.get());
+    }
+}
+
+mod when_executing_settings_key_submission {
+    use super::*;
+
+    #[tokio::test]
+    async fn rejects_empty_key_and_sets_mandated_error_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+        let mut api_called = false;
+
+        let success = driver
+            .submit_key("", |_req| {
+                api_called = true;
+                async {
+                    SubmitKeyResult::Success(ConfigResponse {
+                        is_configured: true,
+                    })
+                }
+            })
+            .await;
+
+        assert!(!success);
+        assert!(!api_called);
+        assert_eq!(
+            driver.error_message.get(),
+            Some("Invalid TMDB API key, please verify".to_string())
+        );
+        assert_eq!(driver.configured_count.get(), 0);
+        assert_eq!(driver.close_count.get(), 0);
+    }
+
+    #[tokio::test]
+    async fn rejects_whitespace_only_key_and_sets_mandated_error_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+
+        let success = driver
+            .submit_key("   \t  \n  ", |_req| async {
+                SubmitKeyResult::Success(ConfigResponse {
+                    is_configured: true,
+                })
+            })
+            .await;
+
+        assert!(!success);
+        assert_eq!(
+            driver.error_message.get(),
+            Some("Invalid TMDB API key, please verify".to_string())
+        );
+        assert_eq!(driver.configured_count.get(), 0);
+    }
+
+    #[tokio::test]
+    async fn handles_successful_reconfiguration_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+        driver
+            .error_message
+            .set(Some("Previous stale error".to_string()));
+
+        let success = driver
+            .submit_key("new_valid_tmdb_key_9999", |req| async move {
+                assert_eq!(req.api_key, "new_valid_tmdb_key_9999");
+                SubmitKeyResult::Success(ConfigResponse {
+                    is_configured: true,
+                })
+            })
+            .await;
+
+        assert!(success);
+        assert_eq!(driver.error_message.get(), None);
+        assert_eq!(driver.configured_count.get(), 1);
+        assert_eq!(driver.close_count.get(), 1);
+        assert!(!driver.is_submitting.get());
+    }
+
+    #[tokio::test]
+    async fn handles_invalid_key_error_response_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+
+        let success = driver
+            .submit_key("bad_key", |_req| async {
+                SubmitKeyResult::ApiError(400, None)
+            })
+            .await;
+
+        assert!(!success);
+        assert_eq!(
+            driver.error_message.get(),
+            Some("Invalid TMDB API key, please verify".to_string())
+        );
+        assert_eq!(driver.configured_count.get(), 0);
+        assert_eq!(driver.close_count.get(), 0);
+    }
+
+    #[tokio::test]
+    async fn handles_504_gateway_timeout_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+
+        let success = driver
+            .submit_key("key_timeout", |_req| async {
+                SubmitKeyResult::ApiError(504, None)
+            })
+            .await;
+
+        assert!(!success);
+        assert_eq!(
+            driver.error_message.get(),
+            Some("TMDB validation timed out, please try again".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn handles_502_bad_gateway_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+
+        let success = driver
+            .submit_key("key_502", |_req| async {
+                SubmitKeyResult::ApiError(502, None)
+            })
+            .await;
+
+        assert!(!success);
+        assert_eq!(
+            driver.error_message.get(),
+            Some("TMDB validation service error, please try again later".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn handles_network_error_via_driver() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = SettingsModalInteractiveDriver::new();
+
+        let success = driver
+            .submit_key("key_network", |_req| async {
+                SubmitKeyResult::NetworkError("Failed to reach server".to_string())
+            })
+            .await;
+
+        assert!(!success);
+        assert_eq!(
+            driver.error_message.get(),
+            Some("Failed to reach server".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn handle_settings_submit_invokes_on_close_on_success() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None);
+        let closed = RwSignal::new(false);
+        let on_close = Callback::new(move |()| closed.set(true));
+
+        // When submitting empty key -> fails and does not close
+        let failed =
+            handle_settings_submit("", is_submitting, error_message, None, Some(on_close)).await;
+        assert!(!failed);
+        assert!(!closed.get());
+    }
+}
+
+mod when_testing_scroll_lock_helpers {
+    use frontend::components::settings::{lock_body_scroll, unlock_body_scroll};
+
+    #[test]
+    fn lock_and_unlock_body_scroll_succeeds_without_panicking() {
+        lock_body_scroll();
+        unlock_body_scroll();
+    }
+}

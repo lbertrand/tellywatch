@@ -11,7 +11,7 @@ pub fn mount_app() {
     mount_to_body(|| view! { <App /> });
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use std::fs;
 
@@ -107,6 +107,62 @@ mod tests {
             assert!(
                 css_content.contains(".hidden"),
                 "main.css must contain .hidden"
+            );
+        }
+
+        #[test]
+        fn css_contains_settings_modal_styling_rules() {
+            let css_path = concat!(env!("CARGO_MANIFEST_DIR"), "/style/main.css");
+            let css_content =
+                fs::read_to_string(css_path).expect("Failed to read Midnight theme main.css file");
+
+            assert!(
+                css_content.contains(".settings-overlay"),
+                "main.css must contain .settings-overlay"
+            );
+            assert!(
+                css_content.contains(".settings-card"),
+                "main.css must contain .settings-card"
+            );
+            assert!(
+                css_content.contains(".settings-badge"),
+                "main.css must contain .settings-badge"
+            );
+            assert!(
+                css_content.contains(".settings-title"),
+                "main.css must contain .settings-title"
+            );
+            assert!(
+                css_content.contains(".settings-subtitle"),
+                "main.css must contain .settings-subtitle"
+            );
+            assert!(
+                css_content.contains(".settings-form"),
+                "main.css must contain .settings-form"
+            );
+            assert!(
+                css_content.contains(".settings-input"),
+                "main.css must contain .settings-input"
+            );
+            assert!(
+                css_content.contains(".settings-error"),
+                "main.css must contain .settings-error"
+            );
+            assert!(
+                css_content.contains(".settings-btn"),
+                "main.css must contain .settings-btn"
+            );
+            assert!(
+                css_content.contains(".settings-btn-primary"),
+                "main.css must contain .settings-btn-primary"
+            );
+            assert!(
+                css_content.contains(".settings-btn-secondary"),
+                "main.css must contain .settings-btn-secondary"
+            );
+            assert!(
+                css_content.contains(".settings-close-btn"),
+                "main.css must contain .settings-close-btn"
             );
         }
 

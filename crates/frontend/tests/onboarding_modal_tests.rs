@@ -1,3 +1,5 @@
+#![cfg(not(target_arch = "wasm32"))]
+
 use any_spawner::Executor;
 use frontend::components::onboarding::{
     execute_key_submission, format_onboarding_error, OnboardingModal, OnboardingModalProps,
@@ -527,6 +529,8 @@ mod when_verifying_app_shell_integration {
 
                 let html = App(AppProps {
                     initial_configured: Some(false),
+                    initial_show_settings: None,
+                    initial_active_tab: None,
                 })
                 .into_view()
                 .to_html();
@@ -562,6 +566,8 @@ mod when_verifying_app_shell_integration {
 
                 let html = App(AppProps {
                     initial_configured: Some(true),
+                    initial_show_settings: None,
+                    initial_active_tab: None,
                 })
                 .into_view()
                 .to_html();

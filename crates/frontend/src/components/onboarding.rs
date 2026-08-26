@@ -221,7 +221,7 @@ pub fn OnboardingModal(#[prop(optional)] on_configured: Option<Callback<()>>) ->
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 

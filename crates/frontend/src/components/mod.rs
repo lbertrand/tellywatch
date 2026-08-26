@@ -2,6 +2,7 @@ pub mod header;
 pub mod health_indicator;
 pub mod main_container;
 pub mod onboarding;
+pub mod settings;
 pub mod sync_footer;
 
 use gloo_net::http::Request;
@@ -9,12 +10,44 @@ use header::Header;
 use leptos::prelude::*;
 use main_container::MainContainer;
 use onboarding::OnboardingModal;
+use settings::SettingsModal;
 use shared::models::ConfigResponse;
 use sync_footer::SyncFooter;
 
+/// Handles tab selection inside the main App shell.
+pub fn handle_app_tab_select(
+    tab: String,
+    active_tab: RwSignal<String>,
+    show_settings: RwSignal<bool>,
+) {
+    active_tab.set(tab.clone());
+    if tab.to_lowercase() == "settings" {
+        show_settings.set(true);
+    }
+}
+
+/// Handles closing the settings modal and resetting active tab if currently on settings.
+pub fn handle_app_settings_close(active_tab: RwSignal<String>, show_settings: RwSignal<bool>) {
+    show_settings.set(false);
+    if active_tab.get().to_lowercase() == "settings" {
+        active_tab.set("discover".to_string());
+    }
+}
+
+/// Handles configuration completion inside the App shell.
+pub fn handle_app_configured(is_configured: RwSignal<bool>) {
+    is_configured.set(true);
+}
+
 #[component]
-pub fn App(#[prop(optional)] initial_configured: Option<bool>) -> impl IntoView {
+pub fn App(
+    #[prop(optional)] initial_configured: Option<bool>,
+    #[prop(optional)] initial_show_settings: Option<bool>,
+    #[prop(optional)] initial_active_tab: Option<String>,
+) -> impl IntoView {
     let is_configured = RwSignal::new(initial_configured.unwrap_or(false));
+    let active_tab = RwSignal::new(initial_active_tab.unwrap_or_else(|| "discover".to_string()));
+    let show_settings = RwSignal::new(initial_show_settings.unwrap_or(false));
 
     let config_resource = LocalResource::new(move || async move {
         match Request::get("/api/v1/config").send().await {
@@ -38,18 +71,40 @@ pub fn App(#[prop(optional)] initial_configured: Option<bool>) -> impl IntoView 
     });
 
     let on_configured_cb = Callback::new(move |()| {
-        is_configured.set(true);
+        handle_app_configured(is_configured);
+    });
+
+    let on_tab_select_cb = Callback::new(move |tab: String| {
+        handle_app_tab_select(tab, active_tab, show_settings);
+    });
+
+    let on_settings_close_cb = Callback::new(move |()| {
+        handle_app_settings_close(active_tab, show_settings);
+    });
+
+    let on_settings_configured_cb = Callback::new(move |()| {
+        handle_app_configured(is_configured);
     });
 
     view! {
         <div class="app-shell">
-            <Header />
+            <Header
+                active_tab=active_tab
+                on_tab_select=on_tab_select_cb
+            />
             <MainContainer />
             <SyncFooter />
             {move || {
                 if !is_configured.get() {
                     view! {
                         <OnboardingModal on_configured=on_configured_cb />
+                    }.into_any()
+                } else if show_settings.get() {
+                    view! {
+                        <SettingsModal
+                            on_close=on_settings_close_cb
+                            on_configured=on_settings_configured_cb
+                        />
                     }.into_any()
                 } else {
                     view! { <span class="onboarding-completed" /> }.into_any()
@@ -59,7 +114,7 @@ pub fn App(#[prop(optional)] initial_configured: Option<bool>) -> impl IntoView 
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 
@@ -68,7 +123,12 @@ mod tests {
 
         #[test]
         fn renders_header_view_with_brand_and_tagline() {
-            let html = header::Header().into_view().to_html();
+            let html = header::Header(header::HeaderProps {
+                active_tab: None,
+                on_tab_select: None,
+            })
+            .into_view()
+            .to_html();
             assert!(
                 html.contains("midnight-header"),
                 "Header must render midnight-header class"
@@ -174,6 +234,8 @@ mod tests {
                     _owner.set();
                     let html = App(AppProps {
                         initial_configured: None,
+                        initial_show_settings: None,
+                        initial_active_tab: None,
                     })
                     .into_view()
                     .to_html();
@@ -216,6 +278,8 @@ mod tests {
 
                     let html = App(AppProps {
                         initial_configured: Some(false),
+                        initial_show_settings: None,
+                        initial_active_tab: None,
                     })
                     .into_view()
                     .to_html();
@@ -251,6 +315,8 @@ mod tests {
 
                     let html = App(AppProps {
                         initial_configured: Some(true),
+                        initial_show_settings: None,
+                        initial_active_tab: None,
                     })
                     .into_view()
                     .to_html();
@@ -328,11 +394,6 @@ mod tests {
                     );
 
                     // Trigger configuration completion callback
-                    // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
-                    // direct browser DOM events (`web_sys::SubmitEvent`) cannot be dispatched because there
-                    // is no live browser DOM window or web-sys event target in the native Tokio test runtime.
-                    // The App-level reactive transition from unconfigured to configured state is verified
-                    // by executing the `on_configured_cb` callback passed to `OnboardingModal`.
                     on_configured_cb.run(());
 
                     assert!(is_configured.get(), "is_configured signal must become true");
@@ -374,6 +435,8 @@ mod tests {
 
                     let html = App(AppProps {
                         initial_configured: Some(false),
+                        initial_show_settings: None,
+                        initial_active_tab: None,
                     })
                     .into_view()
                     .to_html();
