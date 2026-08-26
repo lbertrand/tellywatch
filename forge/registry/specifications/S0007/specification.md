@@ -4,18 +4,25 @@
 - INTENT: Provide automated UK release drop detection, in-app "Dropping Today" header banner alerts, non-intrusive toast notifications, and native OS desktop alerts.
 - SCOPE: Release drop calculation engine, `GET /api/v1/dashboard` alert banner feed, native desktop notification integration (`notify-rust`), and Leptos header alert banner & toast component.
 - GOAL: Highlight new UK episode drops on app launch and notify users instantly when tracked shows drop new episodes on enabled UK subscriptions.
+- CLOSED LOOP (RE-79): Sync worker detects today's UK episode release -> Evaluate show tracking status and active user UK subscriptions in SQLite -> Filter drop count and payload -> Mount "Dropping Today" header banner in Leptos UI and dispatch desktop notification.
 
 ## 2. FUNCTIONAL REQUIREMENTS (EARS) (RE-19)
 
-### 2.1 In-App Header Alerts & Toast Notifications
-- Ubiquitous: The engine SHALL evaluate upcoming UK episode air dates (`air_date_uk`) against tracked shows and user subscriptions on application launch.
+### 2.1 Core Capabilities
+- Ubiquitous: The engine SHALL evaluate upcoming UK episode air dates (`air_date_uk`) against tracked shows and user subscriptions on application launch and after sync cycles.
 - Event-driven: WHEN a tracked show drops a new episode today in the UK on an enabled user provider, the Leptos UI SHALL render a prominent "Dropping Today" alert banner in the header with total drop count badge.
-- Event-driven: WHEN a background delta sync completes, the UI SHALL display a brief toast notification (e.g. "Library Updated: 3 new episodes added") that auto-dismisses after 4 seconds.
+- Event-driven: WHEN `warpstream` launches and detects new episode drops for the current date (`GB` region), the backend SHALL trigger native OS desktop notifications via system notification services.
+- Optional: WHERE the user disables native desktop alerts in `/settings`, the system SHALL suppress OS notification triggers while preserving in-app header alerts.
 - Unwanted: IF no tracked shows drop episodes today, the system SHALL suppress the "Dropping Today" header banner without rendering empty placeholder elements.
 
-### 2.2 Native OS Desktop Alerts
-- Event-driven: WHEN `warpstream` launches and detects new episode drops for the current date (`GB` region), the backend SHALL trigger native OS desktop notifications (macOS / Linux / Windows) via system notification services.
-- Optional: WHERE the user disables native desktop alerts in `/settings`, the system SHALL suppress OS notification triggers while preserving in-app header alerts.
+### 2.2 Operational Lifecycle (RE-80)
+- Event-driven: WHEN the user first launches the application, the system SHALL prompt for desktop notification permissions if supported by the host OS.
+- Ubiquitous: The system SHALL provide persistent access in `/settings` to toggle desktop notifications, quiet hours, and alert sound preferences.
+- State-driven: WHILE viewing the top header, the system SHALL display an interactive bell notification badge indicating the number of unread drop alerts.
+- Unwanted: IF the user dismisses an alert banner or clears all notifications, the system SHALL persist dismissal state in SQLite and avoid re-alerting for the same episode drop.
+
+### 2.3 Observable Presentation / Consumer Interface (RE-79)
+- Event-driven: WHEN a background delta sync completes, the UI SHALL display a brief toast notification (e.g. "Library Updated: 3 new episodes added") that auto-dismisses after 4 seconds.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 
@@ -23,10 +30,11 @@
 - [Dropping Today Alert Calculation]: GIVEN a tracked show dropping S02E01 today on BBC iPlayer (enabled in settings), WHEN app launches, THEN header SHALL display "Dropping Today: 1 Show" banner and trigger desktop notification.
 - [Disabled Subscription Suppression]: GIVEN a show dropping S01E01 today on NOW (disabled in settings), WHEN app launches, THEN "Dropping Today" banner SHALL NOT count or display the NOW release drop.
 - [Toast Auto-Dismissal]: GIVEN a sync completion toast rendered in UI, WHEN 4 seconds elapse, THEN the toast component SHALL smoothly fade out and unmount.
+- [Alert Notification Dismissal]: GIVEN an active "Dropping Today" header alert, WHEN user clicks "Dismiss All", THEN the banner SHALL unmount and badge count SHALL reset to zero.
 
 ### 3.2 Provable Properties (Invariants)
 - P-1 (Alert Accuracy Invariant): Total count in "Dropping Today" banner SHALL equal the exact number of distinct tracked shows dropping episodes on active user subscriptions for today's UK date.
-- P-2 (Desktop Alert Idempotency): Native OS desktop alerts SHALL be triggered at most once per calendar day per release drop to prevent notification spam.
+- P-2 (Desktop Alert Idempotency): Native OS desktop alerts SHALL be triggered at most once per calendar day per release drop.
 
 ## 4. BOUNDARIES & CONSTRAINTS
 
@@ -38,7 +46,7 @@
 - Leptos reactive signals for toast queue management.
 
 ### 4.3 Architectural Rationale
-- Selected Approach: End-to-end vertical thin slice connecting backend release calculation engine, native desktop notification integration, and Leptos UI header alert banner + toast system.
+- Selected Approach: Local notification evaluation during background sync paired with Leptos header alert banner and native OS notifications.
 - Alternatives Considered: Persistent popup modal (discarded due to intrusive user disruption).
 - Expected Consequences: Requires OS-level notification permission on macOS/Windows.
 
