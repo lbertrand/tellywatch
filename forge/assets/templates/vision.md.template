@@ -22,12 +22,12 @@
 
 
 ## 5. GLOBAL TECHNICAL ENVIRONMENT
-* Primary Language: [e.g., Rust, TypeScript]
-* Architecture: [e.g., Microservices, CLI, Monolith]
-* State Management: [e.g., Registry, SQL, NoSQL]
+* Primary Language: [e.g., Rust, TypeScript, Python, Go]
+* Architecture: [e.g., Microservices, CLI, Monolith, Full-Stack Web — structured as vertical spikes (RE-30) and closed user loops (RE-79)]
+* State Management: [e.g., Registry, SQL, NoSQL, In-Memory Store]
 * Project Structure: [Core directory layout and module responsibilities]
 * Code Style: [Global conventions and formatting rules]
-* Testing Strategy: [Frameworks, test locations, coverage target]
+* Testing Strategy: [Frameworks, test locations, interactive wiring verification (RE-81), coverage target]
 * Quality Gates: [Mandated tools for risk analysis, mutation testing, formal verification, etc.]
 
 ## 6. SUCCESS CRITERIA

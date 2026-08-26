@@ -3,6 +3,7 @@
 ## 1. TECHNICAL DISTILLATE (RE-55)
 > **Goal:** [One sentence technical objective]
 > **Primary Types/Traits:** [e.g., IndustrialMergeService, GitExecutor]
+> **Entrypoint / Mount Point (RE-81, RE-82):** [e.g., Application router, Navigation shell, CLI command dispatcher, Event bus subscriber]
 > **Key BDD Scenarios:** [The critical path scenarios to implement]
 > **Blast Radius:** [List of files likely to be modified]
 

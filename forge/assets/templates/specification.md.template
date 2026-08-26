@@ -4,15 +4,25 @@
 - INTENT: [One sentence — what this spec achieves.]
 - SCOPE: [What is covered.]
 - GOAL: [Measurable outcome.]
+- CLOSED LOOP (RE-79): [Describe the end-to-end feedback loop: Trigger/Input -> State/Storage -> Transformation -> Consumer Display / Observable Output.]
 
 ## 2. FUNCTIONAL REQUIREMENTS (EARS) (RE-19)
 
-### 2.1 [Requirement Category]
+### 2.1 Core Capabilities
 - Ubiquitous: The [system] SHALL [behavior].
 - Event-driven: WHEN [trigger], the [system] SHALL [behavior].
 - State-driven: WHILE [condition], the [system] SHALL [behavior].
 - Unwanted: IF [failure condition], the [system] SHALL [mitigation].
 - Optional: WHERE [condition], the [system] SHALL [behavior] (if enabled).
+
+### 2.2 Operational Lifecycle (RE-80)
+- Event-driven: WHEN [first-run / unconfigured], the [system] SHALL [prompt / initialize / provision].
+- Ubiquitous: The [system] SHALL provide persistent access via [navigation / command / menu] to inspect and modify [configuration / state].
+- State-driven: WHILE [active / operational], the [system] SHALL display [status / health / state indicator].
+- Unwanted: IF [invalid configuration / error], the [system] SHALL [display actionable error and provide reset / recovery flow].
+
+### 2.3 Observable Presentation / Consumer Interface (RE-79)
+- Event-driven: WHEN [data / state updates], the [system] SHALL immediately reflect the change in [target consumer view / output stream / observable display].
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 

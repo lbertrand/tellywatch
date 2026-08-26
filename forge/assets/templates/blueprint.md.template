@@ -17,10 +17,14 @@
 [Identify every I/O boundary (process spawning, network, filesystem). Mandate trait + test double for each.]
 - [Boundary Name]: Trait: `[TraitName]` | Real impl: `[file]` | Test double: `[MockName]`
 
-### 2.4 Hyrum's Law Awareness
+### 2.4 Integration, Mounting & Routing Architecture (RE-81, RE-82)
+[Define entrypoint registration, shell mounting, routing/command table, and event dispatching to ensure no orphan components or dead-end handlers.]
+- [Component/Handler]: Mount point: `[Shell/Container/Dispatcher]` | Route/Command: `[Path/Subcommand]` | Event/Trigger: `[Action]`
+
+### 2.5 Hyrum's Law Awareness
 [Document observable behaviors NOT part of the public contract — warns future Smiths against accidental dependencies.]
 
-### 2.5 External Dependencies (RE-35)
+### 2.6 External Dependencies (RE-35)
 - [Library/Binary]: [Human-approved justification]
 
 ## 3. BDD SCENARIOS (RE-20)
@@ -35,8 +39,9 @@
 - [Measurable results at the blueprint level.]
 
 <!-- 
-PLANNER WARNING: 
-When generating tasks from this blueprint, they MUST be Thin Vertical Slices. 
-Tasks should implement testable functionality from interface out to the core. 
-Avoid horizontal, component-only task boundaries. 
+PLANNER WARNING (RE-30, RE-79, RE-81): 
+When generating tasks from this blueprint, they MUST be Atomic Vertical Slices. 
+Each task should deliver an integrated, testable capability increment spanning from interface/entrypoint to core and presentation. 
+Strictly avoid horizontal layer-only or crate-only tasks (e.g. DTO-only, DB-only, or isolated unmounted views). 
 -->
+
