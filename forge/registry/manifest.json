@@ -244,27 +244,27 @@
               "status": "READY",
               "blocks": [
                 "T02",
-                "T03"
+                "T03",
+                "T04"
               ]
             },
             {
               "id": "T02",
-              "title": "SubscriptionStore Trait & SQLite Engine Implementation",
+              "title": "Storage Engine Subscription & Schedule Traits with SQLite Filtering",
               "status": "READY",
               "depends_on": [
                 "T01"
               ],
               "blocks": [
-                "T03"
+                "T04"
               ]
             },
             {
               "id": "T03",
-              "title": "Axum REST Endpoints for Subscription Configuration",
+              "title": "TVMaze UK Schedule Client & Provider Adapter",
               "status": "READY",
               "depends_on": [
-                "T01",
-                "T02"
+                "T01"
               ],
               "blocks": [
                 "T04"
@@ -272,10 +272,32 @@
             },
             {
               "id": "T04",
-              "title": "Leptos Minimalist UK Provider Settings Grid & Sleek UI Overhaul",
+              "title": "Axum REST Endpoints for Subscriptions & Filtered Schedule",
               "status": "READY",
               "depends_on": [
+                "T01",
+                "T02",
                 "T03"
+              ],
+              "blocks": [
+                "T06"
+              ]
+            },
+            {
+              "id": "T05",
+              "title": "Leptos Navigation Router & Minimalist UI Theme Overhaul",
+              "status": "READY",
+              "blocks": [
+                "T06"
+              ]
+            },
+            {
+              "id": "T06",
+              "title": "Leptos Settings Provider Toggle Grid & Live Schedule View Integration",
+              "status": "READY",
+              "depends_on": [
+                "T04",
+                "T05"
               ]
             }
           ]
