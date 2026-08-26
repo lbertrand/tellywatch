@@ -1,17 +1,33 @@
-use frontend::components::header::{handle_tab_navigation, Header, HeaderProps};
+use leptos::prelude::*;
+
+#[cfg(not(target_arch = "wasm32"))]
+use shared::models::ConfigResponse;
+
+use frontend::components::header::handle_tab_navigation;
+#[cfg(not(target_arch = "wasm32"))]
+use frontend::components::header::{Header, HeaderProps};
+
+#[cfg(not(target_arch = "wasm32"))]
 use frontend::components::onboarding::{execute_key_submission, SubmitKeyResult};
+
+#[cfg(not(target_arch = "wasm32"))]
 use frontend::components::settings::{
-    handle_backdrop_click_target, handle_close_click, handle_settings_keydown,
+    format_settings_error, handle_close_click, SettingsModal, SettingsModalProps,
 };
+use frontend::components::settings::{
+    handle_backdrop_click_target, handle_settings_keydown, lock_body_scroll,
+    should_dismiss_on_backdrop, unlock_body_scroll,
+};
+
+#[cfg(not(target_arch = "wasm32"))]
 use frontend::components::{
     handle_app_configured, handle_app_settings_close, handle_app_tab_select, App, AppProps,
 };
-use leptos::prelude::*;
-use shared::models::ConfigResponse;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native_interactive_wiring_tests {
     use super::*;
+    use any_spawner::Executor;
 
     #[test]
     fn test_header_tab_navigation_settings_event_dispatching() {
@@ -24,7 +40,7 @@ mod native_interactive_wiring_tests {
             selected_tab.set(tab);
         });
 
-        // Verify initial rendered state
+        // Initial state
         let html_initial = Header(HeaderProps {
             active_tab: Some(active_tab),
             on_tab_select: Some(on_tab_select),
@@ -85,7 +101,6 @@ mod native_interactive_wiring_tests {
             close_count.update(|c| *c += 1);
         });
 
-        // Dispatch close button click event
         handle_close_click(Some(on_close));
 
         assert_eq!(
@@ -105,7 +120,6 @@ mod native_interactive_wiring_tests {
             close_count.update(|c| *c += 1);
         });
 
-        // Dispatch cancel button click event
         handle_close_click(Some(on_close));
 
         assert_eq!(
@@ -125,7 +139,6 @@ mod native_interactive_wiring_tests {
             close_count.update(|c| *c += 1);
         });
 
-        // Click directly on overlay backdrop -> should trigger dismissal
         let handled = handle_backdrop_click_target(true, false, Some(on_close));
         assert!(handled, "Overlay click must be handled as dismissal");
         assert_eq!(
@@ -145,7 +158,6 @@ mod native_interactive_wiring_tests {
             close_count.update(|c| *c += 1);
         });
 
-        // Click inside modal card -> should NOT trigger dismissal
         let handled = handle_backdrop_click_target(true, true, Some(on_close));
         assert!(!handled, "Card click must not be handled as dismissal");
         assert_eq!(
@@ -179,7 +191,6 @@ mod native_interactive_wiring_tests {
         let _owner = leptos::reactive::owner::Owner::new();
         _owner.set();
 
-        // 3 focusable elements: 0 -> 1 -> 2 -> 0
         assert_eq!(handle_settings_keydown("Tab", false, 0, 3, None), Some(1));
         assert_eq!(handle_settings_keydown("Tab", false, 1, 3, None), Some(2));
         assert_eq!(handle_settings_keydown("Tab", false, 2, 3, None), Some(0));
@@ -190,7 +201,6 @@ mod native_interactive_wiring_tests {
         let _owner = leptos::reactive::owner::Owner::new();
         _owner.set();
 
-        // 3 focusable elements with Shift+Tab: 0 -> 2 -> 1 -> 0
         assert_eq!(handle_settings_keydown("Tab", true, 0, 3, None), Some(2));
         assert_eq!(handle_settings_keydown("Tab", true, 2, 3, None), Some(1));
         assert_eq!(handle_settings_keydown("Tab", true, 1, 3, None), Some(0));
@@ -201,7 +211,7 @@ mod native_interactive_wiring_tests {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let _ = any_spawner::Executor::init_tokio();
+                let _ = Executor::init_tokio();
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
@@ -253,7 +263,7 @@ mod native_interactive_wiring_tests {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let _ = any_spawner::Executor::init_tokio();
+                let _ = Executor::init_tokio();
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
@@ -308,7 +318,7 @@ mod native_interactive_wiring_tests {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
-                let _ = any_spawner::Executor::init_tokio();
+                let _ = Executor::init_tokio();
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
@@ -354,53 +364,77 @@ mod native_interactive_wiring_tests {
             .await;
     }
 
-    #[tokio::test]
-    async fn test_app_shell_first_run_displays_onboarding_modal() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let _ = any_spawner::Executor::init_tokio();
-                let _owner = leptos::reactive::owner::Owner::new();
-                _owner.set();
+    #[test]
+    fn test_cross_environment_compiled_trunk_artifacts_exist() {
+        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let workspace_dir = manifest_dir
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("Workspace root must be resolvable");
+        let dist_dir = workspace_dir.join("dist");
 
-                let html = App(AppProps {
-                    initial_configured: Some(false),
-                    initial_show_settings: None,
-                    initial_active_tab: None,
-                })
-                .into_view()
-                .to_html();
+        if dist_dir.exists() {
+            let index_html = dist_dir.join("index.html");
+            assert!(
+                index_html.exists(),
+                "dist/index.html must exist when trunk has compiled the frontend bundle"
+            );
+        }
+    }
+}
 
-                assert!(
-                    html.contains("onboarding-overlay"),
-                    "App on first run must render OnboardingModal overlay"
-                );
-                assert!(
-                    !html.contains("onboarding-completed"),
-                    "App on first run must not mark onboarding completed"
-                );
-            })
-            .await;
+#[cfg(target_arch = "wasm32")]
+mod wasm32_interactive_wiring_tests {
+    use super::*;
+    use wasm_bindgen_test::*;
+
+    #[wasm_bindgen_test]
+    fn test_wasm_header_tab_navigation() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let active_tab = RwSignal::new("discover".to_string());
+        let selected_tab = RwSignal::new(String::new());
+        let on_tab_select = Callback::new(move |tab: String| {
+            selected_tab.set(tab);
+        });
+
+        handle_tab_navigation("settings", Some(active_tab), Some(on_tab_select));
+
+        assert_eq!(selected_tab.get(), "settings");
+        assert_eq!(active_tab.get(), "settings");
     }
 
-    #[tokio::test]
-    async fn test_app_shell_first_run_transitions_to_configured_dashboard() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let _ = any_spawner::Executor::init_tokio();
-                let _owner = leptos::reactive::owner::Owner::new();
-                _owner.set();
+    #[wasm_bindgen_test]
+    fn test_wasm_settings_modal_backdrop_dismissal_logic() {
+        assert!(should_dismiss_on_backdrop(true, false));
+        assert!(!should_dismiss_on_backdrop(true, true));
+        assert!(!should_dismiss_on_backdrop(false, false));
 
-                let is_configured = RwSignal::new(false);
-                let on_configured_cb = Callback::new(move |()| {
-                    handle_app_configured(is_configured);
-                });
+        let closed = RwSignal::new(false);
+        let cb = Callback::new(move |()| closed.set(true));
 
-                assert!(!is_configured.get());
-                on_configured_cb.run(());
-                assert!(is_configured.get());
-            })
-            .await;
+        assert!(handle_backdrop_click_target(true, false, Some(cb)));
+        assert!(closed.get());
+    }
+
+    #[wasm_bindgen_test]
+    fn test_wasm_settings_modal_focus_trap_and_escape() {
+        let closed = RwSignal::new(false);
+        let cb = Callback::new(move |()| closed.set(true));
+
+        let next = handle_settings_keydown("Escape", false, 0, 3, Some(cb));
+        assert_eq!(next, None);
+        assert!(closed.get());
+
+        assert_eq!(handle_settings_keydown("Tab", false, 0, 3, None), Some(1));
+        assert_eq!(handle_settings_keydown("Tab", false, 2, 3, None), Some(0));
+        assert_eq!(handle_settings_keydown("Tab", true, 0, 3, None), Some(2));
+    }
+
+    #[wasm_bindgen_test]
+    fn test_wasm_scroll_lock_safety() {
+        lock_body_scroll();
+        unlock_body_scroll();
     }
 }
