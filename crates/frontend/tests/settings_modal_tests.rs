@@ -5,9 +5,8 @@ use frontend::components::header::{handle_tab_navigation, Header, HeaderProps};
 use frontend::components::onboarding::{execute_key_submission, SubmitKeyResult};
 use frontend::components::settings::{
     format_settings_error, handle_backdrop_click_target, handle_close_click,
-    handle_settings_keydown, handle_settings_submit, lock_body_scroll, should_dismiss_on_backdrop,
-    unlock_body_scroll, SettingsModal, SettingsModalProps, SettingsModalView,
-    SettingsModalViewProps,
+    handle_settings_keydown, handle_settings_submit, should_dismiss_on_backdrop, SettingsModal,
+    SettingsModalProps, SettingsModalView, SettingsModalViewProps,
 };
 use frontend::components::{
     handle_app_configured, handle_app_settings_close, handle_app_tab_select, App, AppProps,
