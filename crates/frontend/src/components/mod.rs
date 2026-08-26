@@ -14,6 +14,31 @@ use settings::SettingsModal;
 use shared::models::ConfigResponse;
 use sync_footer::SyncFooter;
 
+/// Handles tab selection inside the main App shell.
+pub fn handle_app_tab_select(
+    tab: String,
+    active_tab: RwSignal<String>,
+    show_settings: RwSignal<bool>,
+) {
+    active_tab.set(tab.clone());
+    if tab.to_lowercase() == "settings" {
+        show_settings.set(true);
+    }
+}
+
+/// Handles closing the settings modal and resetting active tab if currently on settings.
+pub fn handle_app_settings_close(active_tab: RwSignal<String>, show_settings: RwSignal<bool>) {
+    show_settings.set(false);
+    if active_tab.get().to_lowercase() == "settings" {
+        active_tab.set("discover".to_string());
+    }
+}
+
+/// Handles configuration completion inside the App shell.
+pub fn handle_app_configured(is_configured: RwSignal<bool>) {
+    is_configured.set(true);
+}
+
 #[component]
 pub fn App(
     #[prop(optional)] initial_configured: Option<bool>,
@@ -46,25 +71,19 @@ pub fn App(
     });
 
     let on_configured_cb = Callback::new(move |()| {
-        is_configured.set(true);
+        handle_app_configured(is_configured);
     });
 
     let on_tab_select_cb = Callback::new(move |tab: String| {
-        active_tab.set(tab.clone());
-        if tab.to_lowercase() == "settings" {
-            show_settings.set(true);
-        }
+        handle_app_tab_select(tab, active_tab, show_settings);
     });
 
     let on_settings_close_cb = Callback::new(move |()| {
-        show_settings.set(false);
-        if active_tab.get().to_lowercase() == "settings" {
-            active_tab.set("discover".to_string());
-        }
+        handle_app_settings_close(active_tab, show_settings);
     });
 
     let on_settings_configured_cb = Callback::new(move |()| {
-        is_configured.set(true);
+        handle_app_configured(is_configured);
     });
 
     view! {

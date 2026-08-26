@@ -9,6 +9,61 @@ pub fn format_settings_error(status: Option<u16>, custom_message: Option<&str>) 
     format_onboarding_error(status, custom_message)
 }
 
+/// Determines if a click event on an element should trigger modal backdrop dismissal.
+/// Backdrop dismissal only occurs when the click target has the `settings-overlay` class
+/// and not the inner `settings-card`.
+pub fn should_dismiss_on_backdrop(has_overlay_class: bool, is_within_card: bool) -> bool {
+    has_overlay_class && !is_within_card
+}
+
+/// Handles backdrop click events for modal dismissal.
+pub fn handle_backdrop_click_target(
+    has_overlay_class: bool,
+    is_within_card: bool,
+    on_close: Option<Callback<()>>,
+) -> bool {
+    if should_dismiss_on_backdrop(has_overlay_class, is_within_card) {
+        if let Some(cb) = on_close {
+            cb.run(());
+        }
+        true
+    } else {
+        false
+    }
+}
+
+/// Handles close / cancel button click actions.
+pub fn handle_close_click(on_close: Option<Callback<()>>) {
+    if let Some(cb) = on_close {
+        cb.run(());
+    }
+}
+
+/// Handles settings form submission asynchronously.
+pub async fn handle_settings_submit(
+    api_key: &str,
+    is_submitting: RwSignal<bool>,
+    error_message: RwSignal<Option<String>>,
+    on_configured: Option<Callback<()>>,
+    on_close: Option<Callback<()>>,
+) -> bool {
+    let success = execute_key_submission(
+        api_key,
+        is_submitting,
+        error_message,
+        on_configured,
+        send_config_request,
+    )
+    .await;
+
+    if success {
+        if let Some(cb) = on_close {
+            cb.run(());
+        }
+    }
+    success
+}
+
 /// Helper to lock document body scrolling when a modal dialog is mounted.
 pub fn lock_body_scroll() {
     #[cfg(target_arch = "wasm32")]
@@ -82,11 +137,9 @@ pub fn SettingsModalView(
         // If the user clicked directly on the overlay backdrop
         if let Some(target) = ev.target() {
             if let Ok(el) = target.dyn_into::<leptos::web_sys::HtmlElement>() {
-                if el.class_list().contains("settings-overlay") {
-                    if let Some(cb) = on_close {
-                        cb.run(());
-                    }
-                }
+                let has_overlay = el.class_list().contains("settings-overlay");
+                let in_card = el.closest(".settings-card").ok().flatten().is_some();
+                handle_backdrop_click_target(has_overlay, in_card, on_close);
             }
         }
     };
@@ -112,11 +165,7 @@ pub fn SettingsModalView(
                             type="button"
                             class="settings-close-btn"
                             aria-label="Close Settings"
-                            on:click=move |_| {
-                                if let Some(cb) = on_close {
-                                    cb.run(());
-                                }
-                            }
+                            on:click=move |_| handle_close_click(on_close)
                         >
                             "✕"
                         </button>
@@ -179,11 +228,7 @@ pub fn SettingsModalView(
                             type="button"
                             class="settings-btn settings-btn-secondary"
                             disabled=move || is_submitting.get()
-                            on:click=move |_| {
-                                if let Some(cb) = on_close {
-                                    cb.run(());
-                                }
-                            }
+                            on:click=move |_| handle_close_click(on_close)
                         >
                             "Cancel"
                         </button>
@@ -246,20 +291,14 @@ pub fn SettingsModal(
         ev.prevent_default();
         let current_key = api_key.get();
         leptos::task::spawn_local(async move {
-            let success = execute_key_submission(
+            handle_settings_submit(
                 &current_key,
                 is_submitting,
                 error_message,
                 on_configured,
-                send_config_request,
+                on_close,
             )
             .await;
-
-            if success {
-                if let Some(cb) = on_close {
-                    cb.run(());
-                }
-            }
         });
     });
 
@@ -355,6 +394,33 @@ mod tests {
                 format_settings_error(None, None),
                 "Network error during validation, please check your connection"
             );
+        }
+
+        #[test]
+        fn handles_backdrop_and_close_clicks_purely() {
+            assert!(should_dismiss_on_backdrop(true, false));
+            assert!(!should_dismiss_on_backdrop(true, true));
+            assert!(!should_dismiss_on_backdrop(false, false));
+
+            let closed = RwSignal::new(false);
+            let cb = Callback::new(move |()| closed.set(true));
+
+            // Overlay click dismisses
+            assert!(handle_backdrop_click_target(true, false, Some(cb)));
+            assert!(closed.get());
+
+            closed.set(false);
+            // Card click does not dismiss
+            assert!(!handle_backdrop_click_target(true, true, Some(cb)));
+            assert!(!closed.get());
+
+            // Close button click dismisses
+            handle_close_click(Some(cb));
+            assert!(closed.get());
+
+            // No-op without callback
+            assert!(!handle_backdrop_click_target(false, false, None));
+            handle_close_click(None);
         }
 
         #[tokio::test]

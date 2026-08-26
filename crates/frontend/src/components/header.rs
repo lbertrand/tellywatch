@@ -1,5 +1,19 @@
 use leptos::prelude::*;
 
+/// Pure handler for tab click navigation.
+pub fn handle_tab_navigation(
+    tab_name: &str,
+    active_tab: Option<RwSignal<String>>,
+    on_tab_select: Option<Callback<String>>,
+) {
+    if let Some(sig) = active_tab {
+        sig.set(tab_name.to_string());
+    }
+    if let Some(cb) = on_tab_select {
+        cb.run(tab_name.to_string());
+    }
+}
+
 #[component]
 pub fn Header(
     #[prop(optional)] active_tab: Option<RwSignal<String>>,
@@ -14,12 +28,7 @@ pub fn Header(
     let make_tab_handler = move |tab_name: &'static str| {
         move |ev: leptos::web_sys::MouseEvent| {
             ev.prevent_default();
-            if let Some(sig) = active_tab {
-                sig.set(tab_name.to_string());
-            }
-            if let Some(cb) = on_tab_select {
-                cb.run(tab_name.to_string());
-            }
+            handle_tab_navigation(tab_name, active_tab, on_tab_select);
         }
     };
 
@@ -147,6 +156,23 @@ mod tests {
             .to_html();
 
             assert!(html.contains("href=\"#settings\" class=\"nav-tab active\""));
+        }
+
+        #[test]
+        fn handle_tab_navigation_updates_signal_and_invokes_callback() {
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let tab_sig = RwSignal::new("discover".to_string());
+            let emitted = RwSignal::new(String::new());
+            let cb = Callback::new(move |t: String| emitted.set(t));
+
+            handle_tab_navigation("settings", Some(tab_sig), Some(cb));
+            assert_eq!(tab_sig.get(), "settings");
+            assert_eq!(emitted.get(), "settings");
+
+            // Safe without optional params
+            handle_tab_navigation("schedule", None, None);
         }
     }
 }

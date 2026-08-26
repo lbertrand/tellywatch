@@ -1,11 +1,17 @@
 use any_spawner::Executor;
-use frontend::components::header::{Header, HeaderProps};
+use frontend::components::header::{handle_tab_navigation, Header, HeaderProps};
+use frontend::components::onboarding::{execute_key_submission, SubmitKeyResult};
 use frontend::components::settings::{
-    format_settings_error, SettingsModal, SettingsModalProps, SettingsModalView,
+    format_settings_error, handle_backdrop_click_target, handle_close_click,
+    handle_settings_keydown, handle_settings_submit, lock_body_scroll, should_dismiss_on_backdrop,
+    unlock_body_scroll, SettingsModal, SettingsModalProps, SettingsModalView,
     SettingsModalViewProps,
 };
-use frontend::components::{App, AppProps};
+use frontend::components::{
+    handle_app_configured, handle_app_settings_close, handle_app_tab_select, App, AppProps,
+};
 use leptos::prelude::*;
+use shared::models::ConfigResponse;
 
 mod when_formatting_settings_error {
     use super::*;
@@ -40,6 +46,10 @@ mod when_formatting_settings_error {
             format_settings_error(Some(403), None),
             "Failed to validate TMDB API key (HTTP 403)"
         );
+        assert_eq!(
+            format_settings_error(Some(500), None),
+            "Failed to validate TMDB API key (HTTP 500)"
+        );
     }
 
     #[test]
@@ -56,10 +66,142 @@ mod when_formatting_settings_error {
             format_settings_error(Some(400), Some("Custom error")),
             "Custom error"
         );
+        assert_eq!(
+            format_settings_error(None, Some("Custom network down")),
+            "Custom network down"
+        );
+        assert_eq!(
+            format_settings_error(Some(400), Some("   ")),
+            "Invalid TMDB API key, please verify"
+        );
     }
 }
 
-mod when_interacting_with_header_navigation {
+mod when_dispatching_settings_modal_click_events {
+    use super::*;
+
+    #[test]
+    fn backdrop_click_dismisses_only_when_clicking_overlay_and_not_card() {
+        // True when clicked on overlay and not card
+        assert!(should_dismiss_on_backdrop(true, false));
+        // False when clicked inside card
+        assert!(!should_dismiss_on_backdrop(true, true));
+        // False when clicked outside overlay
+        assert!(!should_dismiss_on_backdrop(false, false));
+    }
+
+    #[test]
+    fn backdrop_click_on_overlay_dispatches_close_callback() {
+        let closed = RwSignal::new(false);
+        let cb = Callback::new(move |()| closed.set(true));
+
+        let handled = handle_backdrop_click_target(true, false, Some(cb));
+        assert!(handled, "Overlay click must be handled as dismissal");
+        assert!(closed.get(), "Close callback must be dispatched");
+    }
+
+    #[test]
+    fn backdrop_click_within_card_does_not_dispatch_close_callback() {
+        let closed = RwSignal::new(false);
+        let cb = Callback::new(move |()| closed.set(true));
+
+        let handled = handle_backdrop_click_target(true, true, Some(cb));
+        assert!(
+            !handled,
+            "Card click must not be handled as backdrop dismissal"
+        );
+        assert!(!closed.get(), "Close callback must not be dispatched");
+    }
+
+    #[test]
+    fn close_button_click_dispatches_close_callback() {
+        let closed = RwSignal::new(false);
+        let cb = Callback::new(move |()| closed.set(true));
+
+        handle_close_click(Some(cb));
+        assert!(closed.get(), "Close button must dispatch close callback");
+    }
+
+    #[test]
+    fn cancel_button_click_dispatches_close_callback() {
+        let closed = RwSignal::new(false);
+        let cb = Callback::new(move |()| closed.set(true));
+
+        handle_close_click(Some(cb));
+        assert!(closed.get(), "Cancel button must dispatch close callback");
+    }
+
+    #[test]
+    fn click_handlers_without_callbacks_are_safe_noops() {
+        assert!(!handle_backdrop_click_target(false, false, None));
+        assert!(handle_backdrop_click_target(true, false, None));
+        handle_close_click(None);
+    }
+}
+
+mod when_dispatching_keyboard_and_focus_events {
+    use super::*;
+
+    #[test]
+    fn escape_key_triggers_on_close_callback() {
+        let closed = RwSignal::new(false);
+        let cb = Callback::new(move |()| closed.set(true));
+
+        let next_idx = handle_settings_keydown("Escape", false, 0, 4, Some(cb));
+        assert_eq!(next_idx, None);
+        assert!(closed.get(), "Escape key must trigger on_close");
+    }
+
+    #[test]
+    fn tab_key_cycles_forward_with_wrapping() {
+        let next_0 = handle_settings_keydown("Tab", false, 0, 4, None);
+        assert_eq!(next_0, Some(1));
+
+        let next_3 = handle_settings_keydown("Tab", false, 3, 4, None);
+        assert_eq!(
+            next_3,
+            Some(0),
+            "Tab on last element must wrap to first element (0)"
+        );
+    }
+
+    #[test]
+    fn shift_tab_cycles_backward_with_wrapping() {
+        let next_2 = handle_settings_keydown("Tab", true, 2, 4, None);
+        assert_eq!(next_2, Some(1));
+
+        let next_0 = handle_settings_keydown("Tab", true, 0, 4, None);
+        assert_eq!(
+            next_0,
+            Some(3),
+            "Shift+Tab on first element must wrap to last element (3)"
+        );
+    }
+
+    #[test]
+    fn escape_without_callback_returns_none() {
+        let next = handle_settings_keydown("Escape", false, 0, 4, None);
+        assert_eq!(next, None);
+    }
+
+    #[test]
+    fn tab_with_zero_elements_returns_none() {
+        let next = handle_settings_keydown("Tab", false, 0, 0, None);
+        assert_eq!(next, None);
+    }
+
+    #[test]
+    fn other_keys_return_none_without_side_effects() {
+        let closed = RwSignal::new(false);
+        let cb = Callback::new(move |()| closed.set(true));
+
+        let next_enter = handle_settings_keydown("Enter", false, 1, 4, Some(cb));
+        assert_eq!(next_enter, None);
+        assert!(!closed.get());
+    }
+}
+
+mod when_dispatching_header_navigation_events {
     use super::*;
 
     #[tokio::test]
@@ -89,24 +231,63 @@ mod when_interacting_with_header_navigation {
             .await;
     }
 
-    #[tokio::test]
-    async fn invokes_callback_when_tab_selected() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let _ = Executor::init_tokio();
-                let _owner = leptos::reactive::owner::Owner::new();
-                _owner.set();
+    #[test]
+    fn selecting_settings_tab_updates_signal_and_invokes_callback() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
 
-                let selected = RwSignal::new(String::new());
-                let cb = Callback::new(move |tab: String| {
-                    selected.set(tab);
-                });
+        let active_tab = RwSignal::new("discover".to_string());
+        let selected = RwSignal::new(String::new());
+        let cb = Callback::new(move |tab: String| {
+            selected.set(tab);
+        });
 
-                cb.run("settings".to_string());
-                assert_eq!(selected.get(), "settings");
-            })
-            .await;
+        handle_tab_navigation("settings", Some(active_tab), Some(cb));
+        assert_eq!(active_tab.get(), "settings");
+        assert_eq!(selected.get(), "settings");
+    }
+
+    #[test]
+    fn selecting_other_tabs_updates_signal_and_invokes_callback() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let active_tab = RwSignal::new("settings".to_string());
+        let selected = RwSignal::new(String::new());
+        let cb = Callback::new(move |tab: String| {
+            selected.set(tab);
+        });
+
+        handle_tab_navigation("schedule", Some(active_tab), Some(cb));
+        assert_eq!(active_tab.get(), "schedule");
+        assert_eq!(selected.get(), "schedule");
+
+        handle_tab_navigation("watchlist", Some(active_tab), Some(cb));
+        assert_eq!(active_tab.get(), "watchlist");
+        assert_eq!(selected.get(), "watchlist");
+
+        handle_tab_navigation("discover", Some(active_tab), Some(cb));
+        assert_eq!(active_tab.get(), "discover");
+        assert_eq!(selected.get(), "discover");
+    }
+
+    #[test]
+    fn tab_navigation_without_optional_parameters_is_safe() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let active_tab = RwSignal::new("discover".to_string());
+        handle_tab_navigation("settings", Some(active_tab), None);
+        assert_eq!(active_tab.get(), "settings");
+
+        let selected = RwSignal::new(String::new());
+        let cb = Callback::new(move |tab: String| {
+            selected.set(tab);
+        });
+        handle_tab_navigation("schedule", None, Some(cb));
+        assert_eq!(selected.get(), "schedule");
+
+        handle_tab_navigation("watchlist", None, None);
     }
 }
 
@@ -299,7 +480,7 @@ mod when_verifying_settings_app_integration {
     }
 
     #[tokio::test]
-    async fn app_reactively_opens_and_closes_settings_modal_on_tab_navigation() {
+    async fn app_reactively_opens_and_closes_settings_modal_via_event_handlers() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
@@ -311,26 +492,12 @@ mod when_verifying_settings_app_integration {
                 let active_tab = RwSignal::new("discover".to_string());
                 let show_settings = RwSignal::new(false);
 
-                let on_tab_select_cb = Callback::new(move |tab: String| {
-                    active_tab.set(tab.clone());
-                    if tab.to_lowercase() == "settings" {
-                        show_settings.set(true);
-                    }
-                });
-
-                let on_settings_close_cb = Callback::new(move |()| {
-                    show_settings.set(false);
-                    if active_tab.get().to_lowercase() == "settings" {
-                        active_tab.set("discover".to_string());
-                    }
-                });
-
                 let render_shell = move || {
                     view! {
                         <div class="app-shell">
                             <Header
                                 active_tab=active_tab
-                                on_tab_select=on_tab_select_cb
+                                on_tab_select=Callback::new(move |t| handle_app_tab_select(t, active_tab, show_settings))
                             />
                             <frontend::components::main_container::MainContainer />
                             <frontend::components::sync_footer::SyncFooter />
@@ -342,7 +509,7 @@ mod when_verifying_settings_app_integration {
                                 } else if show_settings.get() {
                                     view! {
                                         <SettingsModal
-                                            on_close=on_settings_close_cb
+                                            on_close=Callback::new(move |()| handle_app_settings_close(active_tab, show_settings))
                                         />
                                     }.into_any()
                                 } else {
@@ -354,13 +521,14 @@ mod when_verifying_settings_app_integration {
                     .to_html()
                 };
 
-                // Initially closed
+                // 1. Initially closed on discover tab
                 let html_init = render_shell();
                 assert!(!html_init.contains("settings-overlay"));
+                assert_eq!(active_tab.get(), "discover");
 
-                // User navigates to Settings tab
-                on_tab_select_cb.run("settings".to_string());
-                assert!(show_settings.get());
+                // 2. User selects Settings navigation tab -> triggers handle_app_tab_select
+                handle_app_tab_select("settings".to_string(), active_tab, show_settings);
+                assert!(show_settings.get(), "show_settings must be true");
                 assert_eq!(active_tab.get(), "settings");
 
                 let html_open = render_shell();
@@ -370,10 +538,10 @@ mod when_verifying_settings_app_integration {
                 );
                 assert!(html_open.contains("settings-card"));
 
-                // User closes Settings modal (e.g. Cancel / Escape / Backdrop click)
-                on_settings_close_cb.run(());
-                assert!(!show_settings.get());
-                assert_eq!(active_tab.get(), "discover");
+                // 3. User closes Settings modal (Escape / backdrop / cancel) -> triggers handle_app_settings_close
+                handle_app_settings_close(active_tab, show_settings);
+                assert!(!show_settings.get(), "show_settings must be false");
+                assert_eq!(active_tab.get(), "discover", "active_tab must reset to discover");
 
                 let html_closed = render_shell();
                 assert!(
@@ -383,12 +551,20 @@ mod when_verifying_settings_app_integration {
             })
             .await;
     }
+
+    #[test]
+    fn app_configured_event_handler_updates_is_configured_signal() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_configured = RwSignal::new(false);
+        handle_app_configured(is_configured);
+        assert!(is_configured.get());
+    }
 }
 
 mod when_executing_settings_key_submission {
     use super::*;
-    use frontend::components::onboarding::{execute_key_submission, SubmitKeyResult};
-    use shared::models::ConfigResponse;
 
     #[tokio::test]
     async fn rejects_empty_key_and_sets_mandated_error() {
@@ -418,6 +594,34 @@ mod when_executing_settings_key_submission {
             Some("Invalid TMDB API key, please verify".to_string())
         );
         assert!(!configured.get());
+    }
+
+    #[tokio::test]
+    async fn rejects_whitespace_only_key_and_sets_mandated_error() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+
+        let success = execute_key_submission(
+            "   \t  \n  ",
+            is_submitting,
+            error_message,
+            None,
+            |_req| async {
+                SubmitKeyResult::Success(ConfigResponse {
+                    is_configured: true,
+                })
+            },
+        )
+        .await;
+
+        assert!(!success);
+        assert_eq!(
+            error_message.get(),
+            Some("Invalid TMDB API key, please verify".to_string())
+        );
     }
 
     #[tokio::test]
@@ -475,6 +679,78 @@ mod when_executing_settings_key_submission {
             Some("Invalid TMDB API key, please verify".to_string())
         );
         assert!(!configured.get());
+    }
+
+    #[tokio::test]
+    async fn handles_504_gateway_timeout() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None);
+
+        let success = execute_key_submission(
+            "key_timeout",
+            is_submitting,
+            error_message,
+            None,
+            |_req| async { SubmitKeyResult::ApiError(504, None) },
+        )
+        .await;
+
+        assert!(!success);
+        assert_eq!(
+            error_message.get(),
+            Some("TMDB validation timed out, please try again".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn handles_502_bad_gateway() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None);
+
+        let success = execute_key_submission(
+            "key_502",
+            is_submitting,
+            error_message,
+            None,
+            |_req| async { SubmitKeyResult::ApiError(502, None) },
+        )
+        .await;
+
+        assert!(!success);
+        assert_eq!(
+            error_message.get(),
+            Some("TMDB validation service error, please try again later".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn handles_network_error() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None);
+
+        let success = execute_key_submission(
+            "key_network",
+            is_submitting,
+            error_message,
+            None,
+            |_req| async { SubmitKeyResult::NetworkError("Failed to reach server".to_string()) },
+        )
+        .await;
+
+        assert!(!success);
+        assert_eq!(
+            error_message.get(),
+            Some("Failed to reach server".to_string())
+        );
     }
 }
 
