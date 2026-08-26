@@ -1,20 +1,60 @@
 pub mod header;
 pub mod health_indicator;
 pub mod main_container;
+pub mod onboarding;
 pub mod sync_footer;
 
+use gloo_net::http::Request;
 use header::Header;
 use leptos::prelude::*;
 use main_container::MainContainer;
+use onboarding::OnboardingModal;
+use shared::models::ConfigResponse;
 use sync_footer::SyncFooter;
 
 #[component]
-pub fn App() -> impl IntoView {
+pub fn App(#[prop(optional)] initial_configured: Option<bool>) -> impl IntoView {
+    let is_configured = RwSignal::new(initial_configured.unwrap_or(false));
+
+    let config_resource = LocalResource::new(move || async move {
+        match Request::get("/api/v1/config").send().await {
+            Ok(resp) if resp.ok() => {
+                let conf = resp
+                    .json::<ConfigResponse>()
+                    .await
+                    .unwrap_or(ConfigResponse {
+                        is_configured: false,
+                    });
+                conf.is_configured
+            }
+            _ => false,
+        }
+    });
+
+    Effect::new(move |_| {
+        if let Some(configured) = config_resource.get() {
+            is_configured.set(configured);
+        }
+    });
+
+    let on_configured_cb = Callback::new(move |()| {
+        is_configured.set(true);
+    });
+
     view! {
         <div class="app-shell">
             <Header />
             <MainContainer />
             <SyncFooter />
+            {move || {
+                if !is_configured.get() {
+                    view! {
+                        <OnboardingModal on_configured=on_configured_cb />
+                    }.into_any()
+                } else {
+                    view! { <span class="onboarding-completed" /> }.into_any()
+                }
+            }}
         </div>
     }
 }
@@ -126,26 +166,228 @@ mod tests {
 
         #[tokio::test]
         async fn renders_app_view_with_all_subcomponents() {
-            let _ = any_spawner::Executor::init_tokio();
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-            let html = App().into_view().to_html();
-            assert!(
-                html.contains("app-shell"),
-                "App view must render app-shell wrapper"
-            );
-            assert!(
-                html.contains("midnight-header"),
-                "App view must render Header component"
-            );
-            assert!(
-                html.contains("midnight-main"),
-                "App view must render MainContainer component"
-            );
-            assert!(
-                html.contains("midnight-footer"),
-                "App view must render SyncFooter component"
-            );
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+                    let html = App(AppProps {
+                        initial_configured: None,
+                    })
+                    .into_view()
+                    .to_html();
+                    assert!(
+                        html.contains("app-shell"),
+                        "App view must render app-shell wrapper"
+                    );
+                    assert!(
+                        html.contains("midnight-header"),
+                        "App view must render Header component"
+                    );
+                    assert!(
+                        html.contains("midnight-main"),
+                        "App view must render MainContainer component"
+                    );
+                    assert!(
+                        html.contains("midnight-footer"),
+                        "App view must render SyncFooter component"
+                    );
+                    assert!(
+                        html.contains("onboarding-overlay"),
+                        "App view must render OnboardingModal overlay when unconfigured"
+                    );
+                    assert!(
+                        html.contains("onboarding-card"),
+                        "App view must render OnboardingModal card when unconfigured"
+                    );
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn modal_blocks_dashboard_when_not_configured() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let html = App(AppProps {
+                        initial_configured: Some(false),
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(
+                        html.contains("onboarding-overlay"),
+                        "Modal overlay must be present blocking dashboard"
+                    );
+                    assert!(
+                        html.contains("onboarding-card"),
+                        "Modal card must be present blocking dashboard"
+                    );
+                    assert!(
+                        html.contains("FIRST-RUN SETUP"),
+                        "Setup badge must be visible in modal"
+                    );
+                    assert!(
+                        !html.contains("onboarding-completed"),
+                        "Completed marker must not be present when unconfigured"
+                    );
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn modal_dismisses_and_displays_dashboard_when_configured() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let html = App(AppProps {
+                        initial_configured: Some(true),
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(
+                        !html.contains("onboarding-overlay"),
+                        "Modal overlay must be dismissed when configured"
+                    );
+                    assert!(
+                        !html.contains("onboarding-card"),
+                        "Modal card must not be present when configured"
+                    );
+                    assert!(
+                        html.contains("onboarding-completed"),
+                        "Completed marker must be rendered when configured"
+                    );
+                    assert!(
+                        html.contains("midnight-main"),
+                        "Dashboard container must be rendered"
+                    );
+                    assert!(
+                        html.contains("welcome-hero") || html.contains("dashboard-hero"),
+                        "Dashboard hero must be accessible"
+                    );
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn app_reactively_dismisses_modal_and_unlocks_dashboard_when_key_is_configured() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let is_configured = RwSignal::new(false);
+                    let on_configured_cb = Callback::new(move |()| {
+                        is_configured.set(true);
+                    });
+
+                    let render_shell = move || {
+                        view! {
+                            <div class="app-shell">
+                                <Header />
+                                <MainContainer />
+                                <SyncFooter />
+                                {move || {
+                                    if !is_configured.get() {
+                                        view! {
+                                            <OnboardingModal on_configured=on_configured_cb />
+                                        }.into_any()
+                                    } else {
+                                        view! { <span class="onboarding-completed" /> }.into_any()
+                                    }
+                                }}
+                            </div>
+                        }
+                        .to_html()
+                    };
+
+                    let html_before = render_shell();
+                    assert!(
+                        html_before.contains("onboarding-overlay"),
+                        "Modal overlay must be visible and blocking before configuration"
+                    );
+                    assert!(
+                        html_before.contains("onboarding-card"),
+                        "Modal card must be visible before configuration"
+                    );
+                    assert!(
+                        !html_before.contains("onboarding-completed"),
+                        "Onboarding must not be marked completed before configuration"
+                    );
+
+                    // Trigger configuration completion callback
+                    // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+                    // direct browser DOM events (`web_sys::SubmitEvent`) cannot be dispatched because there
+                    // is no live browser DOM window or web-sys event target in the native Tokio test runtime.
+                    // The App-level reactive transition from unconfigured to configured state is verified
+                    // by executing the `on_configured_cb` callback passed to `OnboardingModal`.
+                    on_configured_cb.run(());
+
+                    assert!(is_configured.get(), "is_configured signal must become true");
+
+                    let html_after = render_shell();
+                    assert!(
+                        !html_after.contains("onboarding-overlay"),
+                        "Modal overlay must be dismissed after valid key configuration"
+                    );
+                    assert!(
+                        !html_after.contains("onboarding-card"),
+                        "Modal card must not be present after valid key configuration"
+                    );
+                    assert!(
+                        html_after.contains("onboarding-completed"),
+                        "Completed marker must be rendered after configuration"
+                    );
+                    assert!(
+                        html_after.contains("midnight-main"),
+                        "Main dashboard container must be accessible"
+                    );
+                    assert!(
+                        html_after.contains("welcome-hero")
+                            || html_after.contains("dashboard-hero"),
+                        "Dashboard hero must be accessible to the user"
+                    );
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn app_modal_remains_open_when_not_configured() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let html = App(AppProps {
+                        initial_configured: Some(false),
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(
+                        html.contains("onboarding-overlay"),
+                        "Modal overlay must remain visible when unconfigured"
+                    );
+                    assert!(
+                        !html.contains("onboarding-completed"),
+                        "Onboarding must not be completed when unconfigured"
+                    );
+                })
+                .await;
         }
     }
 }

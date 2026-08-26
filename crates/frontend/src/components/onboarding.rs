@@ -1,0 +1,300 @@
+use gloo_net::http::Request;
+use leptos::prelude::*;
+use shared::models::{ConfigResponse, TmdbKeyRequest};
+
+/// Result of sending a TMDB API key configuration request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubmitKeyResult {
+    /// Server accepted the key and confirmed configuration.
+    Success(ConfigResponse),
+    /// Server responded with an HTTP error status code.
+    ApiError(u16, Option<String>),
+    /// Network or serialization error occurred.
+    NetworkError(String),
+}
+
+/// Formats API or network errors into human-readable messages for the onboarding modal.
+pub fn format_onboarding_error(status: Option<u16>, custom_message: Option<&str>) -> String {
+    if let Some(msg) = custom_message {
+        let trimmed = msg.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    match status {
+        Some(400) => "Invalid TMDB API key, please verify".to_string(),
+        Some(504) => "TMDB validation timed out, please try again".to_string(),
+        Some(502) => "TMDB validation service error, please try again later".to_string(),
+        Some(code) => format!("Failed to validate TMDB API key (HTTP {code})"),
+        None => "Network error during validation, please check your connection".to_string(),
+    }
+}
+
+/// Sends the TMDB API key request to `/api/v1/config`.
+pub async fn send_config_request(req_body: TmdbKeyRequest) -> SubmitKeyResult {
+    match Request::post("/api/v1/config").json(&req_body) {
+        Ok(req) => match req.send().await {
+            Ok(resp) => {
+                if resp.ok() {
+                    match resp.json::<ConfigResponse>().await {
+                        Ok(config) => SubmitKeyResult::Success(config),
+                        Err(err) => SubmitKeyResult::NetworkError(format!("JSON error: {err}")),
+                    }
+                } else {
+                    SubmitKeyResult::ApiError(resp.status(), None)
+                }
+            }
+            Err(err) => SubmitKeyResult::NetworkError(err.to_string()),
+        },
+        Err(err) => SubmitKeyResult::NetworkError(err.to_string()),
+    }
+}
+
+/// Core submission logic that manages reactive state transitions for API key validation.
+pub async fn execute_key_submission<F, Fut>(
+    raw_key: &str,
+    is_submitting: RwSignal<bool>,
+    error_message: RwSignal<Option<String>>,
+    on_configured: Option<Callback<()>>,
+    api_post: F,
+) -> bool
+where
+    F: FnOnce(TmdbKeyRequest) -> Fut,
+    Fut: std::future::Future<Output = SubmitKeyResult>,
+{
+    let key_val = raw_key.trim().to_string();
+    if key_val.is_empty() {
+        error_message.set(Some("Invalid TMDB API key, please verify".to_string()));
+        return false;
+    }
+
+    is_submitting.set(true);
+    error_message.set(None);
+
+    let result = api_post(TmdbKeyRequest { api_key: key_val }).await;
+    is_submitting.set(false);
+
+    match result {
+        SubmitKeyResult::Success(config) => {
+            if config.is_configured {
+                if let Some(cb) = on_configured {
+                    cb.run(());
+                }
+                true
+            } else {
+                error_message.set(Some("Invalid TMDB API key, please verify".to_string()));
+                false
+            }
+        }
+        SubmitKeyResult::ApiError(status, custom_msg) => {
+            let msg = if status == 400 {
+                "Invalid TMDB API key, please verify".to_string()
+            } else {
+                format_onboarding_error(Some(status), custom_msg.as_deref())
+            };
+            error_message.set(Some(msg));
+            false
+        }
+        SubmitKeyResult::NetworkError(err) => {
+            error_message.set(Some(format_onboarding_error(None, Some(&err))));
+            false
+        }
+    }
+}
+
+/// Presentational view for the onboarding modal that binds reactive signals to DOM elements.
+#[component]
+pub fn OnboardingModalView(
+    api_key: RwSignal<String>,
+    is_submitting: RwSignal<bool>,
+    error_message: RwSignal<Option<String>>,
+    #[prop(optional)] on_submit: Option<Callback<leptos::web_sys::SubmitEvent>>,
+) -> impl IntoView {
+    view! {
+        <div class="onboarding-overlay" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+            <div class="onboarding-card">
+                <div class="onboarding-header">
+                    <div class="onboarding-badge">"FIRST-RUN SETUP"</div>
+                    <h2 id="onboarding-title" class="onboarding-title">"Welcome to WarpStream"</h2>
+                    <p class="onboarding-subtitle">
+                        "WarpStream requires a free TMDB API key to search UK programmes, fetch cast details, and track broadcast schedules with rich metadata."
+                    </p>
+                </div>
+
+                <form
+                    class="onboarding-form"
+                    on:submit=move |ev| {
+                        if let Some(handler) = on_submit {
+                            handler.run(ev);
+                        }
+                    }
+                >
+                    <div class="form-group">
+                        <label for="tmdb-api-key-input" class="form-label">
+                            "TMDB API Key"
+                        </label>
+                        <input
+                            id="tmdb-api-key-input"
+                            type="text"
+                            class="form-input onboarding-input"
+                            placeholder="Enter your TMDB API Key (v3 auth)..."
+                            autocomplete="off"
+                            disabled=move || is_submitting.get()
+                            prop:value=move || api_key.get()
+                            on:input=move |ev| api_key.set(event_target_value(&ev))
+                        />
+                        <span class="form-hint">
+                            "Don't have a key? "
+                            <a
+                                href="https://www.themoviedb.org/settings/api"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="form-link"
+                            >
+                                "Get a free TMDB API key"
+                            </a>
+                            " (stored locally in ~/.warpstream/warpstream.toml)."
+                        </span>
+                    </div>
+
+                    <div
+                        class="onboarding-error"
+                        class:hidden=move || error_message.get().is_none()
+                        role="alert"
+                    >
+                        <span class="error-icon">"⚠️"</span>
+                        <span class="error-text">
+                            {move || error_message.get().unwrap_or_default()}
+                        </span>
+                    </div>
+
+                    <div class="form-actions">
+                        <button
+                            type="submit"
+                            class="onboarding-btn onboarding-btn-primary"
+                            disabled=move || is_submitting.get()
+                        >
+                            <span class="btn-text" class:hidden=move || is_submitting.get()>
+                                "Save & Continue"
+                            </span>
+                            <span class="btn-loading-content" class:hidden=move || !is_submitting.get()>
+                                <span class="spinner"></span>
+                                "Validating & Saving..."
+                            </span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
+}
+
+/// Onboarding modal component that prompts the user for their TMDB API key on first launch.
+#[component]
+pub fn OnboardingModal(#[prop(optional)] on_configured: Option<Callback<()>>) -> impl IntoView {
+    let api_key = RwSignal::new(String::new());
+    let is_submitting = RwSignal::new(false);
+    let error_message = RwSignal::new(None::<String>);
+
+    let handle_submit = Callback::new(move |ev: leptos::web_sys::SubmitEvent| {
+        ev.prevent_default();
+        let current_key = api_key.get();
+        leptos::task::spawn_local(async move {
+            execute_key_submission(
+                &current_key,
+                is_submitting,
+                error_message,
+                on_configured,
+                send_config_request,
+            )
+            .await;
+        });
+    });
+
+    view! {
+        <OnboardingModalView
+            api_key=api_key
+            is_submitting=is_submitting
+            error_message=error_message
+            on_submit=handle_submit
+        />
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    mod when_rendering_onboarding_modal_view {
+        use super::*;
+
+        #[tokio::test]
+        async fn renders_onboarding_modal_view_error_state_reactively() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let api_key = RwSignal::new(String::new());
+                    let is_submitting = RwSignal::new(false);
+                    let error_message = RwSignal::new(None::<String>);
+
+                    let render = move || {
+                        OnboardingModalView(OnboardingModalViewProps {
+                            api_key,
+                            is_submitting,
+                            error_message,
+                            on_submit: None,
+                        })
+                        .into_view()
+                        .to_html()
+                    };
+
+                    assert!(render().contains("hidden"));
+                    error_message.set(Some("Invalid TMDB API key, please verify".to_string()));
+                    let html = render();
+                    assert!(!html.contains("class=\"onboarding-error hidden\""));
+                    assert!(html.contains("Invalid TMDB API key, please verify"));
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn renders_onboarding_modal_view_loading_state_reactively() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let api_key = RwSignal::new(String::new());
+                    let is_submitting = RwSignal::new(false);
+                    let error_message = RwSignal::new(None::<String>);
+
+                    let render = move || {
+                        OnboardingModalView(OnboardingModalViewProps {
+                            api_key,
+                            is_submitting,
+                            error_message,
+                            on_submit: None,
+                        })
+                        .into_view()
+                        .to_html()
+                    };
+
+                    assert!(!render().contains("disabled"));
+                    is_submitting.set(true);
+                    let html = render();
+                    assert!(html.contains("disabled"));
+                    assert!(
+                        html.contains("Validating &amp; Saving...")
+                            || html.contains("Validating & Saving...")
+                    );
+                })
+                .await;
+        }
+    }
+}

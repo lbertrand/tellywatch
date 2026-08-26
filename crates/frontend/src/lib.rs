@@ -44,6 +44,70 @@ mod tests {
                 css_content.contains(".midnight-footer"),
                 "main.css must contain .midnight-footer class rule"
             );
+            assert!(
+                css_content.contains(".onboarding-overlay"),
+                "main.css must contain .onboarding-overlay class rule"
+            );
+            assert!(
+                css_content.contains(".onboarding-card"),
+                "main.css must contain .onboarding-card class rule"
+            );
+        }
+
+        #[test]
+        fn css_contains_onboarding_modal_styling_rules() {
+            let css_path = concat!(env!("CARGO_MANIFEST_DIR"), "/style/main.css");
+            let css_content =
+                fs::read_to_string(css_path).expect("Failed to read Midnight theme main.css file");
+
+            assert!(
+                css_content.contains(".onboarding-overlay"),
+                "main.css must contain .onboarding-overlay"
+            );
+            assert!(
+                css_content.contains(".onboarding-card"),
+                "main.css must contain .onboarding-card"
+            );
+            assert!(
+                css_content.contains(".onboarding-badge"),
+                "main.css must contain .onboarding-badge"
+            );
+            assert!(
+                css_content.contains(".onboarding-title"),
+                "main.css must contain .onboarding-title"
+            );
+            assert!(
+                css_content.contains(".onboarding-subtitle"),
+                "main.css must contain .onboarding-subtitle"
+            );
+            assert!(
+                css_content.contains(".onboarding-form"),
+                "main.css must contain .onboarding-form"
+            );
+            assert!(
+                css_content.contains(".onboarding-input"),
+                "main.css must contain .onboarding-input"
+            );
+            assert!(
+                css_content.contains(".onboarding-error"),
+                "main.css must contain .onboarding-error"
+            );
+            assert!(
+                css_content.contains(".onboarding-btn"),
+                "main.css must contain .onboarding-btn"
+            );
+            assert!(
+                css_content.contains(".onboarding-btn-primary"),
+                "main.css must contain .onboarding-btn-primary"
+            );
+            assert!(
+                css_content.contains(".spinner"),
+                "main.css must contain .spinner"
+            );
+            assert!(
+                css_content.contains(".hidden"),
+                "main.css must contain .hidden"
+            );
         }
 
         #[test]

@@ -61,7 +61,7 @@ pub fn HealthIndicator() -> impl IntoView {
             }>
                 {move || {
                     health_resource.get().map(|res| {
-                        let inner_res = &*res;
+                        let inner_res = &res;
                         let badge_cls = health_badge_class(Some(inner_res));
                         let text = match inner_res {
                             Ok(health_resp) => format_health_status(health_resp),

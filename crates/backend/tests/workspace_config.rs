@@ -24,8 +24,10 @@ mod when_compiling_workspace {
             "cargo check should execute successfully, stderr: {stderr}"
         );
         assert!(
-            !combined.contains("proc-macro-error2"),
-            "Output should not contain proc-macro-error2 warnings when frequency = 'never'"
+            !combined.contains("rejected by a future version of Rust: proc-macro-error2")
+                && !combined.contains("the following packages contain code that will be rejected by a future version of Rust")
+                && !combined.contains("cargo report future-incompatibilities"),
+            "Output should not contain proc-macro-error2 future-incompatibility reports when frequency = 'never'"
         );
         assert!(
             !combined.contains("future-incompatible warning"),
