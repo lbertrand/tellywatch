@@ -266,22 +266,20 @@ pub fn SettingsModal(
     lock_body_scroll();
 
     // Listen for Escape key on window to dismiss modal
-    Effect::new(move |_| {
-        #[cfg(target_arch = "wasm32")]
-        {
-            let handle = window_event_listener(
-                leptos::ev::keydown,
-                move |ev: leptos::web_sys::KeyboardEvent| {
-                    if ev.key() == "Escape" {
-                        if let Some(cb) = on_close {
-                            cb.run(());
-                        }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let handle = window_event_listener(
+            leptos::ev::keydown,
+            move |ev: leptos::web_sys::KeyboardEvent| {
+                if ev.key() == "Escape" {
+                    if let Some(cb) = on_close {
+                        cb.run(());
                     }
-                },
-            );
-            on_cleanup(move || drop(handle));
-        }
-    });
+                }
+            },
+        );
+        on_cleanup(move || drop(handle));
+    }
 
     on_cleanup(move || {
         unlock_body_scroll();

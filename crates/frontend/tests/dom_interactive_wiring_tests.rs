@@ -1,33 +1,23 @@
 use leptos::prelude::*;
+use leptos::wasm_bindgen::JsCast;
 
-#[cfg(not(target_arch = "wasm32"))]
-use shared::models::ConfigResponse;
-
-use frontend::components::header::handle_tab_navigation;
-#[cfg(not(target_arch = "wasm32"))]
-use frontend::components::header::{Header, HeaderProps};
-
-#[cfg(not(target_arch = "wasm32"))]
-use frontend::components::onboarding::{execute_key_submission, SubmitKeyResult};
-
-#[cfg(not(target_arch = "wasm32"))]
-use frontend::components::settings::{
-    format_settings_error, handle_close_click, SettingsModal, SettingsModalProps,
-};
-use frontend::components::settings::{
-    handle_backdrop_click_target, handle_settings_keydown, lock_body_scroll,
-    should_dismiss_on_backdrop, unlock_body_scroll,
-};
-
-#[cfg(not(target_arch = "wasm32"))]
-use frontend::components::{
-    handle_app_configured, handle_app_settings_close, handle_app_tab_select, App, AppProps,
-};
+use frontend::components::header::Header;
+use frontend::components::settings::{SettingsModal, SettingsModalView};
+use frontend::components::{handle_app_settings_close, handle_app_tab_select};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native_interactive_wiring_tests {
     use super::*;
     use any_spawner::Executor;
+    use frontend::components::header::{handle_tab_navigation, HeaderProps};
+    use frontend::components::onboarding::{execute_key_submission, SubmitKeyResult};
+    use frontend::components::settings::{
+        format_settings_error, handle_backdrop_click_target, handle_close_click,
+        handle_settings_keydown, lock_body_scroll, should_dismiss_on_backdrop, unlock_body_scroll,
+        SettingsModalProps, SettingsModalViewProps,
+    };
+    use frontend::components::{handle_app_configured, App, AppProps};
+    use shared::models::ConfigResponse;
 
     #[test]
     fn test_header_tab_navigation_settings_event_dispatching() {
@@ -388,10 +378,54 @@ mod wasm32_interactive_wiring_tests {
     use super::*;
     use wasm_bindgen_test::*;
 
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    fn create_test_container() -> leptos::web_sys::HtmlElement {
+        let window = leptos::web_sys::window().expect("Window must exist in browser test");
+        let document = window
+            .document()
+            .expect("Document must exist in browser test");
+        let body = document.body().expect("Body must exist in browser test");
+        let container = document.create_element("div").expect("Create div");
+        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let count = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        container
+            .set_attribute("id", &format!("test-container-{}", count))
+            .expect("Set attribute");
+        let html_el = container
+            .dyn_into::<leptos::web_sys::HtmlElement>()
+            .expect("Must be HtmlElement");
+        body.append_child(&html_el).expect("Append child");
+        html_el
+    }
+
+    fn dispatch_click(el: &leptos::web_sys::Element) {
+        let init = leptos::web_sys::MouseEventInit::new();
+        init.set_bubbles(true);
+        init.set_cancelable(true);
+        let event = leptos::web_sys::MouseEvent::new_with_mouse_event_init_dict("click", &init)
+            .expect("Create MouseEvent");
+        el.dispatch_event(&event)
+            .expect("Dispatch click event on DOM element");
+    }
+
+    fn dispatch_keydown_on_window(key: &str) {
+        let window = leptos::web_sys::window().expect("Window must exist");
+        let init = leptos::web_sys::KeyboardEventInit::new();
+        init.set_key(key);
+        init.set_bubbles(true);
+        init.set_cancelable(true);
+        let event =
+            leptos::web_sys::KeyboardEvent::new_with_keyboard_event_init_dict("keydown", &init)
+                .expect("Create KeyboardEvent");
+        window
+            .dispatch_event(&event)
+            .expect("Dispatch keydown on window");
+    }
+
     #[wasm_bindgen_test]
-    fn test_wasm_header_tab_navigation() {
-        let _owner = leptos::reactive::owner::Owner::new();
-        _owner.set();
+    fn test_wasm_header_tab_navigation_dom_click_events() {
+        let container = create_test_container();
 
         let active_tab = RwSignal::new("discover".to_string());
         let selected_tab = RwSignal::new(String::new());
@@ -399,42 +433,274 @@ mod wasm32_interactive_wiring_tests {
             selected_tab.set(tab);
         });
 
-        handle_tab_navigation("settings", Some(active_tab), Some(on_tab_select));
+        let handle = leptos::mount::mount_to(container.clone(), move || {
+            view! {
+                <Header
+                    active_tab=active_tab
+                    on_tab_select=on_tab_select
+                />
+            }
+        });
 
-        assert_eq!(selected_tab.get(), "settings");
-        assert_eq!(active_tab.get(), "settings");
+        // 1. Dispatch DOM click on Settings tab
+        let settings_tab_el = container
+            .query_selector("a[href=\"#settings\"]")
+            .expect("Query selector failed")
+            .expect("Settings tab link must be rendered in DOM");
+        dispatch_click(&settings_tab_el);
+
+        assert_eq!(
+            active_tab.get_untracked(),
+            "settings",
+            "Clicking #settings link in DOM must update active_tab signal"
+        );
+        assert_eq!(
+            selected_tab.get_untracked(),
+            "settings",
+            "Clicking #settings link in DOM must invoke on_tab_select callback"
+        );
+
+        // 2. Dispatch DOM click on Schedule tab
+        let schedule_tab_el = container
+            .query_selector("a[href=\"#schedule\"]")
+            .expect("Query selector failed")
+            .expect("Schedule tab link must be rendered in DOM");
+        dispatch_click(&schedule_tab_el);
+
+        assert_eq!(active_tab.get_untracked(), "schedule");
+        assert_eq!(selected_tab.get_untracked(), "schedule");
+
+        // 3. Dispatch DOM click on Watchlist tab
+        let watchlist_tab_el = container
+            .query_selector("a[href=\"#watchlist\"]")
+            .expect("Query selector failed")
+            .expect("Watchlist tab link must be rendered in DOM");
+        dispatch_click(&watchlist_tab_el);
+
+        assert_eq!(active_tab.get_untracked(), "watchlist");
+        assert_eq!(selected_tab.get_untracked(), "watchlist");
+
+        // 4. Dispatch DOM click on Discover tab
+        let discover_tab_el = container
+            .query_selector("a[href=\"#discover\"]")
+            .expect("Query selector failed")
+            .expect("Discover tab link must be rendered in DOM");
+        dispatch_click(&discover_tab_el);
+
+        assert_eq!(active_tab.get_untracked(), "discover");
+        assert_eq!(selected_tab.get_untracked(), "discover");
+
+        drop(handle);
     }
 
     #[wasm_bindgen_test]
-    fn test_wasm_settings_modal_backdrop_dismissal_logic() {
-        assert!(should_dismiss_on_backdrop(true, false));
-        assert!(!should_dismiss_on_backdrop(true, true));
-        assert!(!should_dismiss_on_backdrop(false, false));
+    fn test_wasm_settings_modal_dom_click_and_backdrop_events() {
+        let container = create_test_container();
+
+        let api_key = RwSignal::new(String::new());
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+        let close_count = RwSignal::new(0usize);
+        let on_close = Callback::new(move |()| {
+            close_count.update(|c| *c += 1);
+        });
+
+        let handle = leptos::mount::mount_to(container.clone(), move || {
+            view! {
+                <SettingsModalView
+                    api_key=api_key
+                    is_submitting=is_submitting
+                    error_message=error_message
+                    on_close=on_close
+                />
+            }
+        });
+
+        // 1. Dispatch click on close button element
+        let close_btn = container
+            .query_selector(".settings-close-btn")
+            .expect("Query selector")
+            .expect(".settings-close-btn must exist in DOM");
+        dispatch_click(&close_btn);
+        assert_eq!(
+            close_count.get_untracked(),
+            1,
+            "Clicking close button in DOM must invoke on_close callback"
+        );
+
+        // 2. Dispatch click on cancel button element
+        let cancel_btn = container
+            .query_selector(".settings-btn-secondary")
+            .expect("Query selector")
+            .expect(".settings-btn-secondary must exist in DOM");
+        dispatch_click(&cancel_btn);
+        assert_eq!(
+            close_count.get_untracked(),
+            2,
+            "Clicking cancel button in DOM must invoke on_close callback"
+        );
+
+        // 3. Dispatch click on card itself (propagation stopped, does not dismiss)
+        let card = container
+            .query_selector(".settings-card")
+            .expect("Query selector")
+            .expect(".settings-card must exist in DOM");
+        dispatch_click(&card);
+        assert_eq!(
+            close_count.get_untracked(),
+            2,
+            "Clicking inside .settings-card in DOM must NOT trigger modal dismissal"
+        );
+
+        // 4. Dispatch click on outer overlay backdrop
+        let overlay = container
+            .query_selector(".settings-overlay")
+            .expect("Query selector")
+            .expect(".settings-overlay must exist in DOM");
+        dispatch_click(&overlay);
+        assert_eq!(
+            close_count.get_untracked(),
+            3,
+            "Clicking on .settings-overlay backdrop in DOM must trigger modal dismissal"
+        );
+
+        drop(handle);
+    }
+
+    #[wasm_bindgen_test]
+    fn test_wasm_settings_modal_escape_key_and_body_scroll_lock() {
+        let container = create_test_container();
 
         let closed = RwSignal::new(false);
-        let cb = Callback::new(move |()| closed.set(true));
+        let on_close = Callback::new(move |()| {
+            closed.set(true);
+        });
 
-        assert!(handle_backdrop_click_target(true, false, Some(cb)));
-        assert!(closed.get());
+        let handle = leptos::mount::mount_to(container.clone(), move || {
+            view! {
+                <SettingsModal
+                    on_close=on_close
+                />
+            }
+        });
+
+        // Verify body scroll locked
+        let document = leptos::web_sys::window().unwrap().document().unwrap();
+        let body = document.body().unwrap();
+        assert_eq!(
+            body.style()
+                .get_property_value("overflow")
+                .unwrap_or_default(),
+            "hidden",
+            "Mounting SettingsModal must lock document body scroll via overflow: hidden"
+        );
+
+        // Dispatch Escape keydown on window
+        dispatch_keydown_on_window("Escape");
+
+        assert!(
+            closed.get_untracked(),
+            "Dispatching Escape keydown event on window must invoke on_close callback"
+        );
+
+        drop(handle);
     }
 
     #[wasm_bindgen_test]
-    fn test_wasm_settings_modal_focus_trap_and_escape() {
-        let closed = RwSignal::new(false);
-        let cb = Callback::new(move |()| closed.set(true));
+    async fn test_wasm_app_shell_dom_interactive_trigger_and_modal_lifecycle() {
+        let container = create_test_container();
 
-        let next = handle_settings_keydown("Escape", false, 0, 3, Some(cb));
-        assert_eq!(next, None);
-        assert!(closed.get());
+        let is_configured = RwSignal::new(true);
+        let active_tab = RwSignal::new("discover".to_string());
+        let show_settings = RwSignal::new(false);
 
-        assert_eq!(handle_settings_keydown("Tab", false, 0, 3, None), Some(1));
-        assert_eq!(handle_settings_keydown("Tab", false, 2, 3, None), Some(0));
-        assert_eq!(handle_settings_keydown("Tab", true, 0, 3, None), Some(2));
-    }
+        let on_tab_select = Callback::new(move |tab: String| {
+            handle_app_tab_select(tab, active_tab, show_settings);
+        });
+        let on_settings_close = Callback::new(move |()| {
+            handle_app_settings_close(active_tab, show_settings);
+        });
 
-    #[wasm_bindgen_test]
-    fn test_wasm_scroll_lock_safety() {
-        lock_body_scroll();
-        unlock_body_scroll();
+        let handle = leptos::mount::mount_to(container.clone(), move || {
+            view! {
+                <div class="app-shell">
+                    <Header
+                        active_tab=active_tab
+                        on_tab_select=on_tab_select
+                    />
+                    <main class="main-content">
+                        <p>"App Content"</p>
+                    </main>
+                    {move || {
+                        if !is_configured.get() {
+                            view! { <div class="onboarding-overlay" /> }.into_any()
+                        } else if show_settings.get() {
+                            view! {
+                                <SettingsModal
+                                    on_close=on_settings_close
+                                />
+                            }
+                            .into_any()
+                        } else {
+                            view! { <span class="onboarding-completed" /> }.into_any()
+                        }
+                    }}
+                </div>
+            }
+        });
+
+        // Verify settings modal is NOT initially mounted in DOM
+        assert!(
+            container
+                .query_selector(".settings-overlay")
+                .unwrap()
+                .is_none(),
+            "Settings modal overlay must not be present in initial configured state"
+        );
+
+        // 1. Click Settings nav tab in DOM
+        let settings_tab = container
+            .query_selector("a[href=\"#settings\"]")
+            .unwrap()
+            .expect("Settings nav tab link must exist");
+        dispatch_click(&settings_tab);
+
+        // Yield to browser event loop / Leptos reactive tick
+        leptos::task::tick().await;
+
+        // Verify Settings modal is now mounted in DOM
+        let modal = container
+            .query_selector(".settings-overlay")
+            .unwrap()
+            .expect("Settings modal overlay must be mounted in DOM after Settings tab click");
+        assert!(modal.class_list().contains("settings-overlay"));
+        assert_eq!(active_tab.get_untracked(), "settings");
+        assert!(show_settings.get_untracked());
+
+        // 2. Click Close button in Settings modal DOM
+        let close_btn = container
+            .query_selector(".settings-close-btn")
+            .unwrap()
+            .expect("Settings close button must exist in mounted modal");
+        dispatch_click(&close_btn);
+
+        leptos::task::tick().await;
+
+        // Verify Settings modal is unmounted from DOM and active tab reset
+        assert!(
+            container
+                .query_selector(".settings-overlay")
+                .unwrap()
+                .is_none(),
+            "Settings modal overlay must be unmounted from DOM after clicking close button"
+        );
+        assert_eq!(
+            active_tab.get_untracked(),
+            "discover",
+            "Closing settings modal must reset active_tab to 'discover'"
+        );
+        assert!(!show_settings.get_untracked());
+
+        drop(handle);
     }
 }
