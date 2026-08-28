@@ -45,7 +45,11 @@ impl HeaderInteractiveDriver {
     }
 
     pub fn dispatch_tab_click(&self, tab_name: &'static str) {
-        handle_tab_navigation(tab_name, Some(self.active_tab), Some(self.on_tab_select));
+        frontend::components::header::dispatch_header_tab_dom_click(
+            tab_name,
+            Some(self.active_tab),
+            Some(self.on_tab_select),
+        );
     }
 
     pub fn last_emitted_tab(&self) -> Option<String> {
@@ -62,6 +66,12 @@ pub struct SettingsModalInteractiveDriver {
     pub configured_count: RwSignal<usize>,
     pub on_close: Callback<()>,
     pub on_configured: Callback<()>,
+}
+
+impl Default for SettingsModalInteractiveDriver {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SettingsModalInteractiveDriver {
@@ -218,15 +228,26 @@ impl AppShellInteractiveDriver {
         .to_html()
     }
 
-    pub fn select_tab(&self, tab_name: &str) {
-        handle_tab_navigation(tab_name, Some(self.active_tab), Some(self.on_tab_select));
+    pub fn click_element(&self, selector_or_tab: &'static str) {
+        frontend::components::header::dispatch_header_tab_dom_click(
+            selector_or_tab,
+            Some(self.active_tab),
+            Some(self.on_tab_select),
+        );
+    }
+
+    pub fn select_tab(&self, tab_name: &'static str) {
+        self.click_element(tab_name);
     }
 
     pub fn render_app(&self) -> String {
         App(AppProps {
-            initial_configured: Some(self.is_configured.get()),
-            initial_show_settings: Some(self.show_settings.get()),
-            initial_active_tab: Some(self.active_tab.get()),
+            initial_configured: None,
+            initial_show_settings: None,
+            initial_active_tab: None,
+            active_tab: Some(self.active_tab),
+            show_settings: Some(self.show_settings),
+            is_configured: Some(self.is_configured),
         })
         .into_view()
         .to_html()
@@ -694,6 +715,9 @@ mod when_verifying_settings_app_interactive_wiring {
                     initial_configured: Some(true),
                     initial_show_settings: Some(true),
                     initial_active_tab: Some("settings".to_string()),
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
                 })
                 .into_view()
                 .to_html();
@@ -727,6 +751,9 @@ mod when_verifying_settings_app_interactive_wiring {
                     initial_configured: Some(true),
                     initial_show_settings: Some(false),
                     initial_active_tab: Some("discover".to_string()),
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
                 })
                 .into_view()
                 .to_html();
@@ -835,24 +862,24 @@ mod when_verifying_settings_app_interactive_wiring {
                 assert!(html_init.contains("welcome-hero"));
                 assert!(!html_init.contains("schedule-container"));
 
-                // 2. Select Schedule tab via interactive driver event dispatch
-                driver.select_tab("schedule");
+                // 2. Select Schedule tab via interactive DOM click on a[href="#schedule"]
+                driver.click_element("a[href=\"#schedule\"]");
                 assert_eq!(driver.active_tab.get(), "schedule");
                 let html_sched = driver.render_app();
                 assert!(html_sched.contains("schedule-container"));
                 assert!(html_sched.contains("Schedule"));
                 assert!(!html_sched.contains("welcome-hero"));
 
-                // 3. Select Watchlist tab via interactive driver event dispatch
-                driver.select_tab("watchlist");
+                // 3. Select Watchlist tab via interactive DOM click on a[href="#watchlist"]
+                driver.click_element("a[href=\"#watchlist\"]");
                 assert_eq!(driver.active_tab.get(), "watchlist");
                 let html_watch = driver.render_app();
                 assert!(html_watch.contains("watchlist-container"));
                 assert!(html_watch.contains("Watchlist"));
                 assert!(!html_watch.contains("schedule-container"));
 
-                // 4. Select Discover tab via interactive driver event dispatch
-                driver.select_tab("discover");
+                // 4. Select Discover tab via interactive DOM click on a[href="#discover"]
+                driver.click_element("a[href=\"#discover\"]");
                 assert_eq!(driver.active_tab.get(), "discover");
                 let html_disc = driver.render_app();
                 assert!(html_disc.contains("welcome-hero"));

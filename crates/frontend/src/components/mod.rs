@@ -39,15 +39,99 @@ pub fn handle_app_configured(is_configured: RwSignal<bool>) {
     is_configured.set(true);
 }
 
+/// Interactive test driver for simulating UI actions and DOM events on the App shell.
+pub struct AppInteractiveDriver {
+    pub is_configured: RwSignal<bool>,
+    pub active_tab: RwSignal<String>,
+    pub show_settings: RwSignal<bool>,
+    pub on_tab_select: Callback<String>,
+    pub on_settings_close: Callback<()>,
+    pub on_configured: Callback<()>,
+}
+
+impl AppInteractiveDriver {
+    pub fn new(initial_configured: bool, initial_show_settings: bool, initial_tab: &str) -> Self {
+        let is_configured = RwSignal::new(initial_configured);
+        let active_tab = RwSignal::new(initial_tab.to_string());
+        let show_settings = RwSignal::new(initial_show_settings);
+
+        let on_tab_select = Callback::new(move |tab: String| {
+            handle_app_tab_select(tab, active_tab, show_settings);
+        });
+
+        let on_settings_close = Callback::new(move |()| {
+            handle_app_settings_close(active_tab, show_settings);
+        });
+
+        let on_configured = Callback::new(move |()| {
+            handle_app_configured(is_configured);
+        });
+
+        Self {
+            is_configured,
+            active_tab,
+            show_settings,
+            on_tab_select,
+            on_settings_close,
+            on_configured,
+        }
+    }
+
+    /// Dispatches an interactive DOM click event on the specified navigation tab link in the Header.
+    pub fn dispatch_tab_click(&self, selector_or_tab: &'static str) {
+        header::dispatch_header_tab_dom_click(
+            selector_or_tab,
+            Some(self.active_tab),
+            Some(self.on_tab_select),
+        );
+    }
+
+    /// Simulates clicking a DOM element selector (e.g. `a[href="#schedule"]`) in the Header.
+    pub fn click_element(&self, selector: &'static str) {
+        self.dispatch_tab_click(selector);
+    }
+
+    /// Dispatches a close modal event from settings.
+    pub fn dispatch_settings_close(&self) {
+        self.on_settings_close.run(());
+    }
+
+    /// Dispatches a configuration complete event.
+    pub fn dispatch_configured(&self) {
+        self.on_configured.run(());
+    }
+
+    /// Renders the App component view to HTML bound to the driver's reactive signals.
+    pub fn render(&self) -> String {
+        App(AppProps {
+            initial_configured: None,
+            initial_show_settings: None,
+            initial_active_tab: None,
+            active_tab: Some(self.active_tab),
+            show_settings: Some(self.show_settings),
+            is_configured: Some(self.is_configured),
+        })
+        .into_view()
+        .to_html()
+    }
+}
+
 #[component]
 pub fn App(
     #[prop(optional)] initial_configured: Option<bool>,
     #[prop(optional)] initial_show_settings: Option<bool>,
     #[prop(optional)] initial_active_tab: Option<String>,
+    #[prop(optional)] active_tab: Option<RwSignal<String>>,
+    #[prop(optional)] show_settings: Option<RwSignal<bool>>,
+    #[prop(optional)] is_configured: Option<RwSignal<bool>>,
 ) -> impl IntoView {
-    let is_configured = RwSignal::new(initial_configured.unwrap_or(false));
-    let active_tab = RwSignal::new(initial_active_tab.unwrap_or_else(|| "discover".to_string()));
-    let show_settings = RwSignal::new(initial_show_settings.unwrap_or(false));
+    let is_configured =
+        is_configured.unwrap_or_else(|| RwSignal::new(initial_configured.unwrap_or(false)));
+    let active_tab = active_tab.unwrap_or_else(|| {
+        RwSignal::new(initial_active_tab.unwrap_or_else(|| "discover".to_string()))
+    });
+    let show_settings =
+        show_settings.unwrap_or_else(|| RwSignal::new(initial_show_settings.unwrap_or(false)));
 
     let config_resource = LocalResource::new(move || async move {
         match Request::get("/api/v1/config").send().await {
@@ -281,6 +365,9 @@ mod tests {
                         initial_configured: None,
                         initial_show_settings: None,
                         initial_active_tab: None,
+                        active_tab: None,
+                        show_settings: None,
+                        is_configured: None,
                     })
                     .into_view()
                     .to_html();
@@ -325,6 +412,9 @@ mod tests {
                         initial_configured: Some(false),
                         initial_show_settings: None,
                         initial_active_tab: None,
+                        active_tab: None,
+                        show_settings: None,
+                        is_configured: None,
                     })
                     .into_view()
                     .to_html();
@@ -362,6 +452,9 @@ mod tests {
                         initial_configured: Some(true),
                         initial_show_settings: None,
                         initial_active_tab: None,
+                        active_tab: None,
+                        show_settings: None,
+                        is_configured: None,
                     })
                     .into_view()
                     .to_html();
@@ -482,6 +575,9 @@ mod tests {
                         initial_configured: Some(false),
                         initial_show_settings: None,
                         initial_active_tab: None,
+                        active_tab: None,
+                        show_settings: None,
+                        is_configured: None,
                     })
                     .into_view()
                     .to_html();
@@ -511,6 +607,9 @@ mod tests {
                         initial_configured: Some(true),
                         initial_show_settings: Some(false),
                         initial_active_tab: Some("schedule".to_string()),
+                        active_tab: None,
+                        show_settings: None,
+                        is_configured: None,
                     })
                     .into_view()
                     .to_html();
@@ -544,6 +643,9 @@ mod tests {
                         initial_configured: Some(true),
                         initial_show_settings: Some(false),
                         initial_active_tab: Some("watchlist".to_string()),
+                        active_tab: None,
+                        show_settings: None,
+                        is_configured: None,
                     })
                     .into_view()
                     .to_html();
