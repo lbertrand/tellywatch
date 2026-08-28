@@ -35,9 +35,9 @@ mod native_interactive_wiring_tests {
         .to_html();
         assert!(html_initial.contains("href=\"#settings\" class=\"nav-tab\""));
 
-        // Dispatch simulated DOM click event on a[href="#settings"] element
-        frontend::components::header::dispatch_header_tab_dom_click(
-            "a[href=\"#settings\"]",
+        // Dispatch tab navigation
+        frontend::components::header::handle_tab_navigation(
+            "settings",
             Some(active_tab),
             Some(on_tab_select),
         );
@@ -74,21 +74,14 @@ mod native_interactive_wiring_tests {
             selected_tab.set(tab);
         });
 
-        for target in &[
-            "a[href=\"#schedule\"]",
-            "a[href=\"#watchlist\"]",
-            "a[href=\"#discover\"]",
-        ] {
-            frontend::components::header::dispatch_header_tab_dom_click(
+        for target in &["schedule", "watchlist", "discover"] {
+            frontend::components::header::handle_tab_navigation(
                 target,
                 Some(active_tab),
                 Some(on_tab_select),
             );
-            let expected_tab = target
-                .trim_start_matches("a[href=\"#")
-                .trim_end_matches("\"]");
-            assert_eq!(selected_tab.get(), expected_tab);
-            assert_eq!(active_tab.get(), expected_tab);
+            assert_eq!(selected_tab.get(), *target);
+            assert_eq!(active_tab.get(), *target);
         }
     }
 
@@ -411,18 +404,14 @@ mod native_interactive_wiring_tests {
                     "Watchlist container must not be mounted initially"
                 );
 
-                // 2. Dispatch simulated DOM click event on <a href="#schedule"> element in Header
-                frontend::components::header::dispatch_header_tab_dom_click(
-                    "a[href=\"#schedule\"]",
-                    Some(active_tab),
-                    Some(on_tab_select_cb),
-                );
+                // 2. User selects Schedule tab
+                on_tab_select_cb.run("schedule".to_string());
                 assert_eq!(active_tab.get(), "schedule");
 
                 let html2 = render_app_view();
                 assert!(
                     html2.contains("schedule-container"),
-                    "Schedule container must be mounted after clicking a[href=\"#schedule\"]"
+                    "Schedule container must be mounted after selecting schedule tab"
                 );
                 assert!(
                     html2.contains("UK TV Broadcast &amp; Streaming Schedule")
@@ -435,18 +424,14 @@ mod native_interactive_wiring_tests {
                     "Welcome hero must be unmounted when on schedule tab"
                 );
 
-                // 3. Dispatch simulated DOM click event on <a href="#watchlist"> element in Header
-                frontend::components::header::dispatch_header_tab_dom_click(
-                    "a[href=\"#watchlist\"]",
-                    Some(active_tab),
-                    Some(on_tab_select_cb),
-                );
+                // 3. User selects Watchlist tab
+                on_tab_select_cb.run("watchlist".to_string());
                 assert_eq!(active_tab.get(), "watchlist");
 
                 let html3 = render_app_view();
                 assert!(
                     html3.contains("watchlist-container"),
-                    "Watchlist container must be mounted after clicking a[href=\"#watchlist\"]"
+                    "Watchlist container must be mounted after selecting watchlist tab"
                 );
                 assert!(
                     html3.contains("Your Watchlist"),
@@ -457,30 +442,22 @@ mod native_interactive_wiring_tests {
                     "Schedule container must be unmounted when on watchlist tab"
                 );
 
-                // 4. Dispatch simulated DOM click event on <a href="#discover"> element in Header
-                frontend::components::header::dispatch_header_tab_dom_click(
-                    "a[href=\"#discover\"]",
-                    Some(active_tab),
-                    Some(on_tab_select_cb),
-                );
+                // 4. User selects Discover tab
+                on_tab_select_cb.run("discover".to_string());
                 assert_eq!(active_tab.get(), "discover");
 
                 let html4 = render_app_view();
                 assert!(
                     html4.contains("welcome-hero"),
-                    "Welcome hero must be restored after clicking a[href=\"#discover\"]"
+                    "Welcome hero must be restored after selecting discover tab"
                 );
                 assert!(
                     !html4.contains("watchlist-container"),
                     "Watchlist container must be unmounted when on discover tab"
                 );
 
-                // 5. Dispatch simulated DOM click event on <a href="#settings"> element in Header
-                frontend::components::header::dispatch_header_tab_dom_click(
-                    "a[href=\"#settings\"]",
-                    Some(active_tab),
-                    Some(on_tab_select_cb),
-                );
+                // 5. User selects Settings tab
+                on_tab_select_cb.run("settings".to_string());
                 assert_eq!(active_tab.get(), "settings");
                 assert!(show_settings.get(), "Settings modal must be opened");
 

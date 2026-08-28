@@ -100,63 +100,6 @@ pub fn handle_tab_navigation(
     }
 }
 
-/// Simulated DOM click event targeting a navigation element.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DomTabClickEvent {
-    pub selector: &'static str,
-    pub tab_name: &'static str,
-}
-
-impl DomTabClickEvent {
-    pub fn new(tab_name: &'static str) -> Self {
-        let selector = match tab_name.to_lowercase().as_str() {
-            "schedule" => "a[href=\"#schedule\"]",
-            "watchlist" => "a[href=\"#watchlist\"]",
-            "settings" => "a[href=\"#settings\"]",
-            _ => "a[href=\"#discover\"]",
-        };
-        Self { selector, tab_name }
-    }
-
-    pub fn from_selector(selector: &'static str) -> Self {
-        let tab_name = match selector {
-            "a[href=\"#schedule\"]" | "#schedule" | "schedule" => "schedule",
-            "a[href=\"#watchlist\"]" | "#watchlist" | "watchlist" => "watchlist",
-            "a[href=\"#settings\"]" | "#settings" | "settings" => "settings",
-            _ => "discover",
-        };
-        Self { selector, tab_name }
-    }
-
-    /// Dispatches this click event to the target element's click handler.
-    pub fn dispatch(
-        &self,
-        active_tab: Option<RwSignal<String>>,
-        on_tab_select: Option<Callback<String>>,
-    ) {
-        handle_tab_navigation(self.tab_name, active_tab, on_tab_select);
-    }
-}
-
-/// Dispatches a simulated DOM click event on a header navigation tab element by selector or tab name.
-pub fn dispatch_header_tab_dom_click(
-    selector_or_tab: &'static str,
-    active_tab: Option<RwSignal<String>>,
-    on_tab_select: Option<Callback<String>>,
-) {
-    let event = DomTabClickEvent::from_selector(selector_or_tab);
-    event.dispatch(active_tab, on_tab_select);
-}
-
-/// Dispatches a tab click event for the given tab name, simulating the on:click DOM event.
-pub fn dispatch_header_tab_click(
-    tab_name: &str,
-    active_tab: Option<RwSignal<String>>,
-    on_tab_select: Option<Callback<String>>,
-) {
-    handle_tab_navigation(tab_name, active_tab, on_tab_select);
-}
-
 #[component]
 pub fn Header(
     #[prop(optional)] active_tab: Option<RwSignal<String>>,
@@ -171,7 +114,7 @@ pub fn Header(
     let make_tab_handler = move |tab_name: &'static str| {
         move |ev: leptos::web_sys::MouseEvent| {
             ev.prevent_default();
-            dispatch_header_tab_dom_click(tab_name, active_tab, on_tab_select);
+            handle_tab_navigation(tab_name, active_tab, on_tab_select);
         }
     };
 
@@ -317,40 +260,6 @@ mod tests {
 
             // Safe without optional params
             handle_tab_navigation("schedule", None, None);
-        }
-
-        #[test]
-        fn dom_tab_click_event_dispatching_and_selectors() {
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-
-            let tab_sig = RwSignal::new("discover".to_string());
-            let emitted = RwSignal::new(String::new());
-            let cb = Callback::new(move |t: String| emitted.set(t));
-
-            dispatch_header_tab_dom_click("a[href=\"#schedule\"]", Some(tab_sig), Some(cb));
-            assert_eq!(tab_sig.get(), "schedule");
-            assert_eq!(emitted.get(), "schedule");
-
-            dispatch_header_tab_dom_click("a[href=\"#watchlist\"]", Some(tab_sig), Some(cb));
-            assert_eq!(tab_sig.get(), "watchlist");
-            assert_eq!(emitted.get(), "watchlist");
-
-            dispatch_header_tab_dom_click("a[href=\"#settings\"]", Some(tab_sig), Some(cb));
-            assert_eq!(tab_sig.get(), "settings");
-            assert_eq!(emitted.get(), "settings");
-
-            dispatch_header_tab_dom_click("a[href=\"#discover\"]", Some(tab_sig), Some(cb));
-            assert_eq!(tab_sig.get(), "discover");
-            assert_eq!(emitted.get(), "discover");
-
-            let ev_sched = DomTabClickEvent::new("schedule");
-            assert_eq!(ev_sched.selector, "a[href=\"#schedule\"]");
-            assert_eq!(ev_sched.tab_name, "schedule");
-
-            let ev_watch = DomTabClickEvent::from_selector("a[href=\"#watchlist\"]");
-            assert_eq!(ev_watch.selector, "a[href=\"#watchlist\"]");
-            assert_eq!(ev_watch.tab_name, "watchlist");
         }
 
         #[test]

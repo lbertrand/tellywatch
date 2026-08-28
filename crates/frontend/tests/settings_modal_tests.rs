@@ -45,11 +45,7 @@ impl HeaderInteractiveDriver {
     }
 
     pub fn dispatch_tab_click(&self, tab_name: &'static str) {
-        frontend::components::header::dispatch_header_tab_dom_click(
-            tab_name,
-            Some(self.active_tab),
-            Some(self.on_tab_select),
-        );
+        handle_tab_navigation(tab_name, Some(self.active_tab), Some(self.on_tab_select));
     }
 
     pub fn last_emitted_tab(&self) -> Option<String> {
@@ -228,16 +224,18 @@ impl AppShellInteractiveDriver {
         .to_html()
     }
 
-    pub fn click_element(&self, selector_or_tab: &'static str) {
-        frontend::components::header::dispatch_header_tab_dom_click(
-            selector_or_tab,
-            Some(self.active_tab),
-            Some(self.on_tab_select),
-        );
+    pub fn select_tab(&self, tab_name: &'static str) {
+        let tab = match tab_name.to_lowercase().as_str() {
+            "schedule" | "a[href=\"#schedule\"]" | "#schedule" => "schedule",
+            "watchlist" | "a[href=\"#watchlist\"]" | "#watchlist" => "watchlist",
+            "settings" | "a[href=\"#settings\"]" | "#settings" => "settings",
+            _ => "discover",
+        };
+        self.on_tab_select.run(tab.to_string());
     }
 
-    pub fn select_tab(&self, tab_name: &'static str) {
-        self.click_element(tab_name);
+    pub fn click_element(&self, selector_or_tab: &'static str) {
+        self.select_tab(selector_or_tab);
     }
 
     pub fn render_app(&self) -> String {

@@ -77,18 +77,15 @@ impl AppInteractiveDriver {
         }
     }
 
-    /// Dispatches an interactive DOM click event on the specified navigation tab link in the Header.
-    pub fn dispatch_tab_click(&self, selector_or_tab: &'static str) {
-        header::dispatch_header_tab_dom_click(
-            selector_or_tab,
-            Some(self.active_tab),
-            Some(self.on_tab_select),
-        );
-    }
-
-    /// Simulates clicking a DOM element selector (e.g. `a[href="#schedule"]`) in the Header.
-    pub fn click_element(&self, selector: &'static str) {
-        self.dispatch_tab_click(selector);
+    /// Dispatches a tab selection event.
+    pub fn select_tab(&self, tab_name: &str) {
+        let tab = match tab_name.to_lowercase().as_str() {
+            "schedule" | "a[href=\"#schedule\"]" | "#schedule" => "schedule",
+            "watchlist" | "a[href=\"#watchlist\"]" | "#watchlist" => "watchlist",
+            "settings" | "a[href=\"#settings\"]" | "#settings" => "settings",
+            _ => "discover",
+        };
+        self.on_tab_select.run(tab.to_string());
     }
 
     /// Dispatches a close modal event from settings.
