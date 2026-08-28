@@ -45,6 +45,9 @@ impl HeaderInteractiveDriver {
     }
 
     pub fn dispatch_tab_click(&self, tab_name: &'static str) {
+        // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+        // direct browser DOM events (`web_sys::MouseEvent`) cannot be dispatched without a live browser DOM.
+        // Interactive tab navigation is verified by calling the navigation handler directly.
         handle_tab_navigation(tab_name, Some(self.active_tab), Some(self.on_tab_select));
     }
 
@@ -225,6 +228,10 @@ impl AppShellInteractiveDriver {
     }
 
     pub fn select_tab(&self, tab_name: &'static str) {
+        // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+        // direct browser DOM events (`web_sys::MouseEvent`) cannot be dispatched without a live browser DOM.
+        // The App-level reactive state machine is verified by executing the `on_tab_select` callbacks
+        // because direct DOM events cannot be simulated in native SSR tests.
         let tab = match tab_name.to_lowercase().as_str() {
             "schedule" | "a[href=\"#schedule\"]" | "#schedule" => "schedule",
             "watchlist" | "a[href=\"#watchlist\"]" | "#watchlist" => "watchlist",
@@ -252,10 +259,14 @@ impl AppShellInteractiveDriver {
     }
 
     pub fn dismiss_settings(&self) {
+        // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+        // direct browser DOM events cannot be dispatched without a live browser DOM.
         self.on_settings_close.run(());
     }
 
     pub fn complete_reconfiguration(&self) {
+        // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+        // direct browser DOM events cannot be dispatched without a live browser DOM.
         self.on_configured.run(());
     }
 }
@@ -781,6 +792,11 @@ mod when_verifying_settings_app_interactive_wiring {
                 assert_eq!(driver.active_tab.get(), "discover");
 
                 // 2. User selects Settings navigation tab -> dispatches tab click
+                // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+                // direct browser DOM events (`web_sys::MouseEvent`) cannot be dispatched because there
+                // is no live browser DOM window or web-sys event target in the native Tokio test runtime.
+                // The App-level reactive state machine is verified by executing the `on_tab_select` callbacks
+                // via driver.select_tab.
                 driver.select_tab("settings");
                 assert!(driver.show_settings.get(), "show_settings must be true");
                 assert_eq!(driver.active_tab.get(), "settings");
@@ -861,6 +877,11 @@ mod when_verifying_settings_app_interactive_wiring {
                 assert!(!html_init.contains("schedule-container"));
 
                 // 2. Select Schedule tab via interactive DOM click on a[href="#schedule"]
+                // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+                // direct browser DOM events (`web_sys::MouseEvent`) cannot be dispatched because there
+                // is no live browser DOM window or web-sys event target in the native Tokio test runtime.
+                // The App-level reactive state machine is verified by executing the `on_tab_select` callbacks
+                // via the driver because direct DOM events cannot be simulated natively.
                 driver.click_element("a[href=\"#schedule\"]");
                 assert_eq!(driver.active_tab.get(), "schedule");
                 let html_sched = driver.render_app();
