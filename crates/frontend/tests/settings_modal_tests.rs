@@ -219,7 +219,17 @@ impl AppShellInteractiveDriver {
     }
 
     pub fn select_tab(&self, tab_name: &str) {
-        self.on_tab_select.run(tab_name.to_string());
+        handle_tab_navigation(tab_name, Some(self.active_tab), Some(self.on_tab_select));
+    }
+
+    pub fn render_app(&self) -> String {
+        App(AppProps {
+            initial_configured: Some(self.is_configured.get()),
+            initial_show_settings: Some(self.show_settings.get()),
+            initial_active_tab: Some(self.active_tab.get()),
+        })
+        .into_view()
+        .to_html()
     }
 
     pub fn dismiss_settings(&self) {
@@ -807,6 +817,48 @@ mod when_verifying_settings_app_interactive_wiring {
         let is_configured = RwSignal::new(false);
         handle_app_configured(is_configured);
         assert!(is_configured.get());
+    }
+
+    #[tokio::test]
+    async fn app_driver_reactively_switches_views_on_interactive_tab_navigation() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = AppShellInteractiveDriver::new(true, false, "discover");
+
+                // 1. Initial Discover view
+                let html_init = driver.render_app();
+                assert!(html_init.contains("welcome-hero"));
+                assert!(!html_init.contains("schedule-container"));
+
+                // 2. Select Schedule tab via interactive driver event dispatch
+                driver.select_tab("schedule");
+                assert_eq!(driver.active_tab.get(), "schedule");
+                let html_sched = driver.render_app();
+                assert!(html_sched.contains("schedule-container"));
+                assert!(html_sched.contains("Schedule"));
+                assert!(!html_sched.contains("welcome-hero"));
+
+                // 3. Select Watchlist tab via interactive driver event dispatch
+                driver.select_tab("watchlist");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+                let html_watch = driver.render_app();
+                assert!(html_watch.contains("watchlist-container"));
+                assert!(html_watch.contains("Watchlist"));
+                assert!(!html_watch.contains("schedule-container"));
+
+                // 4. Select Discover tab via interactive driver event dispatch
+                driver.select_tab("discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+                let html_disc = driver.render_app();
+                assert!(html_disc.contains("welcome-hero"));
+                assert!(!html_disc.contains("watchlist-container"));
+            })
+            .await;
     }
 }
 

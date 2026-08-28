@@ -759,4 +759,132 @@ mod wasm32_interactive_wiring_tests {
 
         drop(handle);
     }
+
+    #[wasm_bindgen_test]
+    async fn test_wasm_app_shell_interactive_tab_navigation_switches_view_containers_via_dom_clicks(
+    ) {
+        let container = create_test_container();
+
+        let handle = leptos::mount::mount_to(container.clone(), move || {
+            view! {
+                <App
+                    initial_configured=Some(true)
+                    initial_show_settings=Some(false)
+                    initial_active_tab=Some("discover".to_string())
+                />
+            }
+        });
+
+        // 1. Initially Discover view is rendered
+        assert!(
+            container.query_selector(".welcome-hero").unwrap().is_some()
+                || container
+                    .query_selector(".dashboard-hero")
+                    .unwrap()
+                    .is_some()
+                || container
+                    .query_selector(".midnight-main")
+                    .unwrap()
+                    .is_some(),
+            "Discover view must be rendered initially"
+        );
+        assert!(
+            container
+                .query_selector(".schedule-container")
+                .unwrap()
+                .is_none(),
+            "Schedule container must not be present initially"
+        );
+        assert!(
+            container
+                .query_selector(".watchlist-container")
+                .unwrap()
+                .is_none(),
+            "Watchlist container must not be present initially"
+        );
+
+        // 2. Click Schedule nav tab in DOM
+        let schedule_tab = container
+            .query_selector("a[href=\"#schedule\"]")
+            .unwrap()
+            .expect("Schedule tab link must exist in DOM");
+        dispatch_click(&schedule_tab);
+        leptos::task::tick().await;
+
+        assert!(
+            container
+                .query_selector(".schedule-container")
+                .unwrap()
+                .is_some(),
+            "Schedule container must be mounted in DOM after clicking Schedule tab"
+        );
+        assert!(
+            container.query_selector(".welcome-hero").unwrap().is_none(),
+            "Welcome hero must not be rendered when Schedule tab is active"
+        );
+
+        // 3. Click Watchlist nav tab in DOM
+        let watchlist_tab = container
+            .query_selector("a[href=\"#watchlist\"]")
+            .unwrap()
+            .expect("Watchlist tab link must exist in DOM");
+        dispatch_click(&watchlist_tab);
+        leptos::task::tick().await;
+
+        assert!(
+            container
+                .query_selector(".watchlist-container")
+                .unwrap()
+                .is_some(),
+            "Watchlist container must be mounted in DOM after clicking Watchlist tab"
+        );
+        assert!(
+            container
+                .query_selector(".schedule-container")
+                .unwrap()
+                .is_none(),
+            "Schedule container must be unmounted when Watchlist tab is active"
+        );
+
+        // 4. Click Discover nav tab in DOM
+        let discover_tab = container
+            .query_selector("a[href=\"#discover\"]")
+            .unwrap()
+            .expect("Discover tab link must exist in DOM");
+        dispatch_click(&discover_tab);
+        leptos::task::tick().await;
+
+        assert!(
+            container
+                .query_selector(".midnight-main")
+                .unwrap()
+                .is_some(),
+            "Discover view must be mounted in DOM after clicking Discover tab"
+        );
+        assert!(
+            container
+                .query_selector(".watchlist-container")
+                .unwrap()
+                .is_none(),
+            "Watchlist container must be unmounted when Discover tab is active"
+        );
+
+        // 5. Click Settings nav tab in DOM
+        let settings_tab = container
+            .query_selector("a[href=\"#settings\"]")
+            .unwrap()
+            .expect("Settings tab link must exist in DOM");
+        dispatch_click(&settings_tab);
+        leptos::task::tick().await;
+
+        assert!(
+            container
+                .query_selector(".settings-overlay")
+                .unwrap()
+                .is_some(),
+            "Settings modal must be mounted in DOM after clicking Settings tab"
+        );
+
+        drop(handle);
+    }
 }
