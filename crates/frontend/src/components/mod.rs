@@ -113,6 +113,117 @@ impl AppInteractiveDriver {
     }
 }
 
+/// Renders the active tab's view container.
+pub fn render_app_tab_content(tab: &str) -> impl IntoView {
+    match tab.to_lowercase().as_str() {
+        "schedule" => view! {
+            <main class="midnight-main schedule-container">
+                <section class="schedule-hero">
+                    <div class="schedule-hero-content">
+                        <h1 class="hero-title">"UK TV Broadcast & Streaming Schedule"</h1>
+                        <p class="hero-subtitle">
+                            "Live electronic programme guide and daily release tracking across UK free-to-air networks and streaming platforms."
+                        </p>
+                    </div>
+                    <div class="schedule-content">
+                        <div class="schedule-grid" aria-label="UK TV Schedule Grid">
+                            <div class="schedule-empty-state">
+                                <p class="empty-title">"Schedule Aggregation Active"</p>
+                                <p class="empty-desc">"Aggregating UK broadcast schedules..."</p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </main>
+        }.into_any(),
+        "watchlist" => view! {
+            <main class="midnight-main watchlist-container">
+                <section class="watchlist-hero">
+                    <div class="watchlist-hero-content">
+                        <h1 class="hero-title">"Your Watchlist"</h1>
+                        <p class="hero-subtitle">
+                            "Tracked shows, upcoming season premieres, and customized broadcast alerts."
+                        </p>
+                    </div>
+                    <div class="watchlist-content">
+                        <div class="watchlist-empty-state">
+                            <p class="empty-title">"No Shows in Watchlist"</p>
+                            <p class="empty-desc">"Discover UK shows and add them to your watchlist to track upcoming episodes."</p>
+                        </div>
+                    </div>
+                </section>
+            </main>
+        }.into_any(),
+        _ => view! {
+            <MainContainer />
+        }.into_any(),
+    }
+}
+
+/// Renders either the onboarding modal, settings modal, or completed state marker.
+pub fn render_app_modal(
+    is_configured: bool,
+    show_settings: bool,
+    on_configured: Callback<()>,
+    on_settings_close: Callback<()>,
+    on_settings_configured: Callback<()>,
+) -> impl IntoView {
+    if !is_configured {
+        view! {
+            <OnboardingModal on_configured=on_configured />
+        }
+        .into_any()
+    } else if show_settings {
+        view! {
+            <SettingsModal
+                on_close=on_settings_close
+                on_configured=on_settings_configured
+            />
+        }
+        .into_any()
+    } else {
+        view! { <span class="onboarding-completed" /> }.into_any()
+    }
+}
+
+/// Encapsulates event callback closures passed to child components in the App shell.
+pub struct AppCallbacks {
+    pub on_configured: Callback<()>,
+    pub on_tab_select: Callback<String>,
+    pub on_settings_close: Callback<()>,
+    pub on_settings_configured: Callback<()>,
+}
+
+/// Constructs the reactive event callbacks used across the App shell.
+pub fn create_app_callbacks(
+    is_configured: RwSignal<bool>,
+    active_tab: RwSignal<String>,
+    show_settings: RwSignal<bool>,
+) -> AppCallbacks {
+    let on_configured = Callback::new(move |()| {
+        handle_app_configured(is_configured);
+    });
+
+    let on_tab_select = Callback::new(move |tab: String| {
+        handle_app_tab_select(tab, active_tab, show_settings);
+    });
+
+    let on_settings_close = Callback::new(move |()| {
+        handle_app_settings_close(active_tab, show_settings);
+    });
+
+    let on_settings_configured = Callback::new(move |()| {
+        handle_app_configured(is_configured);
+    });
+
+    AppCallbacks {
+        on_configured,
+        on_tab_select,
+        on_settings_close,
+        on_settings_configured,
+    }
+}
+
 #[component]
 pub fn App(
     #[prop(optional)] initial_configured: Option<bool>,
@@ -151,96 +262,31 @@ pub fn App(
         }
     });
 
-    let on_configured_cb = Callback::new(move |()| {
-        handle_app_configured(is_configured);
-    });
-
-    let on_tab_select_cb = Callback::new(move |tab: String| {
-        handle_app_tab_select(tab, active_tab, show_settings);
-    });
-
-    let on_settings_close_cb = Callback::new(move |()| {
-        handle_app_settings_close(active_tab, show_settings);
-    });
-
-    let on_settings_configured_cb = Callback::new(move |()| {
-        handle_app_configured(is_configured);
-    });
+    let callbacks = create_app_callbacks(is_configured, active_tab, show_settings);
 
     view! {
         <div class="app-shell">
             <Header
                 active_tab=active_tab
-                on_tab_select=on_tab_select_cb
+                on_tab_select=callbacks.on_tab_select
             />
-            {move || {
-                let tab = active_tab.get().to_lowercase();
-                match tab.as_str() {
-                    "schedule" => view! {
-                        <main class="midnight-main schedule-container">
-                            <section class="schedule-hero">
-                                <div class="schedule-hero-content">
-                                    <h1 class="hero-title">"UK TV Broadcast & Streaming Schedule"</h1>
-                                    <p class="hero-subtitle">
-                                        "Live electronic programme guide and daily release tracking across UK free-to-air networks and streaming platforms."
-                                    </p>
-                                </div>
-                                <div class="schedule-content">
-                                    <div class="schedule-grid" aria-label="UK TV Schedule Grid">
-                                        <div class="schedule-empty-state">
-                                            <p class="empty-title">"Schedule Aggregation Active"</p>
-                                            <p class="empty-desc">"Aggregating UK broadcast schedules..."</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </section>
-                        </main>
-                    }.into_any(),
-                    "watchlist" => view! {
-                        <main class="midnight-main watchlist-container">
-                            <section class="watchlist-hero">
-                                <div class="watchlist-hero-content">
-                                    <h1 class="hero-title">"Your Watchlist"</h1>
-                                    <p class="hero-subtitle">
-                                        "Tracked shows, upcoming season premieres, and customized broadcast alerts."
-                                    </p>
-                                </div>
-                                <div class="watchlist-content">
-                                    <div class="watchlist-empty-state">
-                                        <p class="empty-title">"No Shows in Watchlist"</p>
-                                        <p class="empty-desc">"Discover UK shows and add them to your watchlist to track upcoming episodes."</p>
-                                    </div>
-                                </div>
-                            </section>
-                        </main>
-                    }.into_any(),
-                    _ => view! {
-                        <MainContainer />
-                    }.into_any(),
-                }
-            }}
+            {move || render_app_tab_content(&active_tab.get())}
             <SyncFooter />
             {move || {
-                if !is_configured.get() {
-                    view! {
-                        <OnboardingModal on_configured=on_configured_cb />
-                    }.into_any()
-                } else if show_settings.get() {
-                    view! {
-                        <SettingsModal
-                            on_close=on_settings_close_cb
-                            on_configured=on_settings_configured_cb
-                        />
-                    }.into_any()
-                } else {
-                    view! { <span class="onboarding-completed" /> }.into_any()
-                }
+                render_app_modal(
+                    is_configured.get(),
+                    show_settings.get(),
+                    callbacks.on_configured,
+                    callbacks.on_settings_close,
+                    callbacks.on_settings_configured,
+                )
             }}
         </div>
     }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
+
 mod tests {
     use super::*;
 
@@ -659,6 +705,99 @@ mod tests {
                         !html.contains("welcome-hero"),
                         "Welcome hero must not be rendered when on watchlist tab"
                     );
+                })
+                .await;
+        }
+
+        #[test]
+        fn test_render_app_tab_content_all_variants() {
+            let html_schedule = render_app_tab_content("schedule").into_view().to_html();
+            assert!(html_schedule.contains("schedule-container"));
+
+            let html_watchlist = render_app_tab_content("watchlist").into_view().to_html();
+            assert!(html_watchlist.contains("watchlist-container"));
+
+            let html_discover = render_app_tab_content("discover").into_view().to_html();
+            assert!(html_discover.contains("welcome-hero"));
+
+            let html_unknown = render_app_tab_content("unknown").into_view().to_html();
+            assert!(html_unknown.contains("welcome-hero"));
+        }
+
+        #[tokio::test]
+        async fn test_render_app_modal_all_variants() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let on_configured = Callback::new(|()| ());
+                    let on_close = Callback::new(|()| ());
+                    let on_settings_configured = Callback::new(|()| ());
+
+                    let html_unconfigured = render_app_modal(
+                        false,
+                        false,
+                        on_configured,
+                        on_close,
+                        on_settings_configured,
+                    )
+                    .into_view()
+                    .to_html();
+                    assert!(html_unconfigured.contains("onboarding-overlay"));
+
+                    let html_settings = render_app_modal(
+                        true,
+                        true,
+                        on_configured,
+                        on_close,
+                        on_settings_configured,
+                    )
+                    .into_view()
+                    .to_html();
+                    assert!(html_settings.contains("settings-overlay"));
+
+                    let html_completed = render_app_modal(
+                        true,
+                        false,
+                        on_configured,
+                        on_close,
+                        on_settings_configured,
+                    )
+                    .into_view()
+                    .to_html();
+                    assert!(html_completed.contains("onboarding-completed"));
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn test_create_app_callbacks_all_invocations() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let is_configured = RwSignal::new(false);
+                    let active_tab = RwSignal::new("discover".to_string());
+                    let show_settings = RwSignal::new(false);
+
+                    let cbs = create_app_callbacks(is_configured, active_tab, show_settings);
+                    cbs.on_configured.run(());
+                    assert!(is_configured.get());
+
+                    cbs.on_tab_select.run("schedule".to_string());
+                    assert_eq!(active_tab.get(), "schedule");
+
+                    cbs.on_settings_close.run(());
+                    assert!(!show_settings.get());
+
+                    cbs.on_settings_configured.run(());
+                    assert!(is_configured.get());
                 })
                 .await;
         }

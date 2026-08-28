@@ -257,12 +257,21 @@ mod tests {
                     let html = render();
                     assert!(!html.contains("class=\"onboarding-error hidden\""));
                     assert!(html.contains("Invalid TMDB API key, please verify"));
+
+                    // Test submitting state
+                    is_submitting.set(true);
+                    let html_submitting = render();
+                    assert!(html_submitting.contains("disabled"));
+                    assert!(
+                        html_submitting.contains("Validating &amp; Saving...")
+                            || html_submitting.contains("Validating & Saving...")
+                    );
                 })
                 .await;
         }
 
         #[tokio::test]
-        async fn renders_onboarding_modal_view_loading_state_reactively() {
+        async fn renders_onboarding_modal_component() {
             let local = tokio::task::LocalSet::new();
             local
                 .run_until(async {
@@ -270,29 +279,147 @@ mod tests {
                     let _owner = leptos::reactive::owner::Owner::new();
                     _owner.set();
 
-                    let api_key = RwSignal::new(String::new());
+                    let configured = RwSignal::new(false);
+                    let cb = Callback::new(move |()| configured.set(true));
+
+                    let html = OnboardingModal(OnboardingModalProps {
+                        on_configured: Some(cb),
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(html.contains("onboarding-overlay"));
+                    assert!(html.contains("onboarding-card"));
+                    assert!(html.contains("FIRST-RUN SETUP"));
+                })
+                .await;
+        }
+
+        #[test]
+        fn test_format_onboarding_error_cases() {
+            assert_eq!(
+                format_onboarding_error(Some(400), None),
+                "Invalid TMDB API key, please verify"
+            );
+            assert_eq!(
+                format_onboarding_error(Some(504), None),
+                "TMDB validation timed out, please try again"
+            );
+            assert_eq!(
+                format_onboarding_error(Some(502), None),
+                "TMDB validation service error, please try again later"
+            );
+            assert_eq!(
+                format_onboarding_error(Some(403), None),
+                "Failed to validate TMDB API key (HTTP 403)"
+            );
+            assert_eq!(
+                format_onboarding_error(None, None),
+                "Network error during validation, please check your connection"
+            );
+            assert_eq!(
+                format_onboarding_error(None, Some("Custom error")),
+                "Custom error"
+            );
+            assert_eq!(
+                format_onboarding_error(Some(500), Some("   ")),
+                "Failed to validate TMDB API key (HTTP 500)"
+            );
+        }
+
+        #[tokio::test]
+        async fn test_execute_key_submission_all_results() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
                     let is_submitting = RwSignal::new(false);
-                    let error_message = RwSignal::new(None::<String>);
+                    let error_msg = RwSignal::new(None::<String>);
+                    let configured = RwSignal::new(false);
+                    let cb = Callback::new(move |()| configured.set(true));
 
-                    let render = move || {
-                        OnboardingModalView(OnboardingModalViewProps {
-                            api_key,
-                            is_submitting,
-                            error_message,
-                            on_submit: None,
+                    // Empty key
+                    let res = execute_key_submission(
+                        "   ",
+                        is_submitting,
+                        error_msg,
+                        Some(cb),
+                        |_| async {
+                            SubmitKeyResult::Success(ConfigResponse {
+                                is_configured: true,
+                            })
+                        },
+                    )
+                    .await;
+                    assert!(!res);
+                    assert!(!is_submitting.get());
+                    assert!(error_msg.get().is_some());
+
+                    // Success is_configured = true
+                    let res = execute_key_submission(
+                        "valid_key",
+                        is_submitting,
+                        error_msg,
+                        Some(cb),
+                        |_| async {
+                            SubmitKeyResult::Success(ConfigResponse {
+                                is_configured: true,
+                            })
+                        },
+                    )
+                    .await;
+                    assert!(res);
+                    assert!(configured.get());
+
+                    // Success is_configured = false
+                    let res =
+                        execute_key_submission("key", is_submitting, error_msg, None, |_| async {
+                            SubmitKeyResult::Success(ConfigResponse {
+                                is_configured: false,
+                            })
                         })
-                        .into_view()
-                        .to_html()
-                    };
+                        .await;
+                    assert!(!res);
 
-                    assert!(!render().contains("disabled"));
-                    is_submitting.set(true);
-                    let html = render();
-                    assert!(html.contains("disabled"));
-                    assert!(
-                        html.contains("Validating &amp; Saving...")
-                            || html.contains("Validating & Saving...")
-                    );
+                    // ApiError 400
+                    let res = execute_key_submission(
+                        "bad_key",
+                        is_submitting,
+                        error_msg,
+                        None,
+                        |_| async { SubmitKeyResult::ApiError(400, None) },
+                    )
+                    .await;
+                    assert!(!res);
+
+                    // ApiError 500
+                    let res = execute_key_submission(
+                        "err_key",
+                        is_submitting,
+                        error_msg,
+                        None,
+                        |_| async {
+                            SubmitKeyResult::ApiError(500, Some("Server Error".to_string()))
+                        },
+                    )
+                    .await;
+                    assert!(!res);
+
+                    // NetworkError
+                    let res = execute_key_submission(
+                        "net_key",
+                        is_submitting,
+                        error_msg,
+                        None,
+                        |_| async {
+                            SubmitKeyResult::NetworkError("Connection refused".to_string())
+                        },
+                    )
+                    .await;
+                    assert!(!res);
                 })
                 .await;
         }

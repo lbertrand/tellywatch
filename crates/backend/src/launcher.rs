@@ -50,6 +50,20 @@ mod tests {
         fn launcher_error_formats_correctly() {
             let err = LauncherError::OpenFailed("test failure".into());
             assert_eq!(err.to_string(), "Failed to open browser: test failure");
+            assert_eq!(err, LauncherError::OpenFailed("test failure".into()));
+        }
+
+        #[test]
+        fn system_launcher_instantiates_default() {
+            let launcher = SystemBrowserLauncher;
+            let cloned = launcher;
+            let _ = format!("{cloned:?}");
+        }
+
+        #[test]
+        fn system_launcher_open_url_executes() {
+            let launcher = SystemBrowserLauncher;
+            let _ = launcher.open_url("http://127.0.0.1:9090");
         }
     }
 }

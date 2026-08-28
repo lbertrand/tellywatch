@@ -490,6 +490,166 @@ mod native_interactive_wiring_tests {
             .await;
     }
 
+    #[tokio::test]
+    async fn test_app_interactive_driver_full_state_and_navigation_suite() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver =
+                    frontend::components::AppInteractiveDriver::new(false, false, "discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+                assert!(!driver.show_settings.get());
+                assert!(!driver.is_configured.get());
+
+                // Test all selector variations in select_tab
+                driver.select_tab("schedule");
+                assert_eq!(driver.active_tab.get(), "schedule");
+
+                driver.select_tab("a[href=\"#schedule\"]");
+                assert_eq!(driver.active_tab.get(), "schedule");
+
+                driver.select_tab("#schedule");
+                assert_eq!(driver.active_tab.get(), "schedule");
+
+                driver.select_tab("watchlist");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+
+                driver.select_tab("a[href=\"#watchlist\"]");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+
+                driver.select_tab("#watchlist");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+
+                driver.select_tab("settings");
+                assert_eq!(driver.active_tab.get(), "settings");
+                assert!(driver.show_settings.get());
+
+                driver.select_tab("a[href=\"#settings\"]");
+                assert_eq!(driver.active_tab.get(), "settings");
+
+                driver.select_tab("#settings");
+                assert_eq!(driver.active_tab.get(), "settings");
+
+                driver.select_tab("discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                driver.select_tab("a[href=\"#discover\"]");
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                driver.select_tab("#discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                driver.select_tab("unknown_fallback");
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                // Dispatch settings close
+                driver.select_tab("settings");
+                assert!(driver.show_settings.get());
+
+                driver.dispatch_settings_close();
+                assert!(!driver.show_settings.get());
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                // Dispatch configured
+                driver.dispatch_configured();
+                assert!(driver.is_configured.get());
+
+                // Test render output
+                let html = driver.render();
+                assert!(html.contains("app-shell"));
+                assert!(html.contains("midnight-header"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_handle_app_state_functions_edge_cases() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let tab = RwSignal::new("discover".to_string());
+                let show_settings = RwSignal::new(false);
+                let is_configured = RwSignal::new(false);
+
+                // handle_app_tab_select with case insensitivity
+                handle_app_tab_select("SETTINGS".to_string(), tab, show_settings);
+                assert_eq!(tab.get(), "SETTINGS");
+                assert!(show_settings.get());
+
+                handle_app_tab_select("SCHEDULE".to_string(), tab, show_settings);
+                assert_eq!(tab.get(), "SCHEDULE");
+
+                handle_app_tab_select("WATCHLIST".to_string(), tab, show_settings);
+                assert_eq!(tab.get(), "WATCHLIST");
+
+                // handle_app_settings_close when active_tab is uppercase SETTINGS
+                tab.set("SETTINGS".to_string());
+                show_settings.set(true);
+                handle_app_settings_close(tab, show_settings);
+                assert!(!show_settings.get());
+                assert_eq!(tab.get(), "discover");
+
+                // handle_app_settings_close when active_tab is schedule
+                tab.set("schedule".to_string());
+                show_settings.set(true);
+                handle_app_settings_close(tab, show_settings);
+                assert!(!show_settings.get());
+                assert_eq!(tab.get(), "schedule");
+
+                // handle_app_configured
+                handle_app_configured(is_configured);
+                assert!(is_configured.get());
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_app_shell_mounting_all_prop_permutations() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                // Settings modal mounted when configured and show_settings is true
+                let html_settings = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(true),
+                    initial_active_tab: Some("settings".to_string()),
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
+                })
+                .into_view()
+                .to_html();
+                assert!(html_settings.contains("settings-overlay"));
+                assert!(html_settings.contains("settings-card"));
+
+                // Fallback default view when tab is unknown or discover
+                let html_unknown = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: Some("unknown_tab".to_string()),
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
+                })
+                .into_view()
+                .to_html();
+                assert!(html_unknown.contains("welcome-hero"));
+            })
+            .await;
+    }
+
     #[test]
     fn test_cross_environment_compiled_trunk_artifacts_exist() {
         let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));

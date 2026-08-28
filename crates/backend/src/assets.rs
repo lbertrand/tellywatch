@@ -217,8 +217,51 @@ mod tests {
                 .expect("content-type header must be present");
             assert!(
                 content_type.to_str().unwrap().contains("application/wasm"),
-                "WASM asset must be served with application/wasm content-type, \
-                 got: {:?}",
+                "WASM asset must be served with application/wasm content-type, got: {:?}",
+                content_type
+            );
+        }
+
+        /// Verifies that the CSS stylesheet can be served with text/css MIME type.
+        #[tokio::test]
+        async fn serves_css_stylesheet_with_text_css_content_type() {
+            let css_name = EmbeddedAssets::iter()
+                .find(|name| name.ends_with(".css"))
+                .expect("At least one .css file must be embedded");
+
+            let uri: Uri = format!("/{css_name}").parse().unwrap();
+            let response = static_asset_handler(uri).await.into_response();
+
+            assert_eq!(response.status(), StatusCode::OK);
+            let content_type = response
+                .headers()
+                .get("content-type")
+                .expect("content-type header must be present");
+            assert!(
+                content_type.to_str().unwrap().contains("text/css"),
+                "CSS asset must be served with text/css content-type, got: {:?}",
+                content_type
+            );
+        }
+
+        /// Verifies that the JS glue script can be served with application/javascript or text/javascript MIME type.
+        #[tokio::test]
+        async fn serves_js_glue_with_javascript_content_type() {
+            let js_name = EmbeddedAssets::iter()
+                .find(|name| name.ends_with(".js"))
+                .expect("At least one .js file must be embedded");
+
+            let uri: Uri = format!("/{js_name}").parse().unwrap();
+            let response = static_asset_handler(uri).await.into_response();
+
+            assert_eq!(response.status(), StatusCode::OK);
+            let content_type = response
+                .headers()
+                .get("content-type")
+                .expect("content-type header must be present");
+            assert!(
+                content_type.to_str().unwrap().contains("javascript"),
+                "JS asset must be served with javascript content-type, got: {:?}",
                 content_type
             );
         }

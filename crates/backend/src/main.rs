@@ -75,15 +75,7 @@ pub async fn run_main_app(bind_addr: &str) -> Result<(), Box<dyn std::error::Err
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     init_tracing();
-    info!("Starting WarpStream single-binary server...");
-    let bind_addr = "127.0.0.1:9090";
-
-    if let Err(err) = run_main_app(bind_addr).await {
-        error!("{err}");
-        std::process::exit(1);
-    }
-
-    Ok(())
+    run_main_app("127.0.0.1:9090").await
 }
 
 #[cfg(test)]
@@ -179,6 +171,7 @@ mod tests {
     }
 
     mod when_running_main_app {
+
         use super::*;
 
         #[tokio::test]

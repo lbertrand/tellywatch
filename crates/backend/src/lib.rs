@@ -460,5 +460,22 @@ mod tests {
             let (url, _app) = prepare_server(state, addr, &FailingBrowserLauncher);
             assert_eq!(url, "http://127.0.0.1:9090");
         }
+
+        #[tokio::test]
+        async fn run_server_with_launcher_starts_and_serves() {
+            let mock_engine =
+                Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
+            let state = ServerState::with_engine(mock_engine);
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+
+            let serve_handle = tokio::spawn(async move {
+                let _ = run_server_with_launcher(state, listener, NoopBrowserLauncher).await;
+            });
+
+            let resp = reqwest_like_get(addr, "/api/v1/health").await.unwrap();
+            assert!(resp.contains("200 OK"));
+            serve_handle.abort();
+        }
     }
 }

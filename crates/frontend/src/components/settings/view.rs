@@ -129,3 +129,90 @@ pub fn SettingsModalView(
         </div>
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn renders_settings_modal_view_all_states() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let api_key = RwSignal::new("test_key".to_string());
+                let is_submitting = RwSignal::new(false);
+                let error_message = RwSignal::new(None::<String>);
+                let closed = RwSignal::new(false);
+                let close_cb = Callback::new(move |()| closed.set(true));
+
+                let html_normal = SettingsModalView(SettingsModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: None,
+                    on_close: Some(close_cb),
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html_normal.contains("settings-overlay"));
+                assert!(html_normal.contains("settings-card"));
+                assert!(html_normal.contains("TMDB Configuration"));
+                assert!(html_normal.contains("settings-error hidden"));
+                assert!(html_normal.contains("Save Changes"));
+                assert!(!html_normal.contains("disabled"));
+
+                // Error state
+                error_message.set(Some("Invalid API key entered".to_string()));
+                let html_error = SettingsModalView(SettingsModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: None,
+                    on_close: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html_error.contains("Invalid API key entered"));
+                assert!(!html_error.contains("settings-error hidden"));
+
+                // Submitting / loading state
+                is_submitting.set(true);
+                let html_submitting = SettingsModalView(SettingsModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: None,
+                    on_close: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html_submitting.contains("disabled"));
+                assert!(
+                    html_submitting.contains("Validating &amp; Saving...")
+                        || html_submitting.contains("Validating & Saving...")
+                );
+
+                // Form with on_submit handler
+                let submitted = RwSignal::new(false);
+                let submit_cb = Callback::new(move |_| submitted.set(true));
+                let html_with_submit = SettingsModalView(SettingsModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: Some(submit_cb),
+                    on_close: Some(close_cb),
+                })
+                .into_view()
+                .to_html();
+                assert!(html_with_submit.contains("settings-form"));
+            })
+            .await;
+    }
+}

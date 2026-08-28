@@ -37,6 +37,18 @@ pub fn health_badge_class(response: Option<&Result<HealthResponse, String>>) -> 
     }
 }
 
+/// Renders the health badge element from a Result<HealthResponse, String>.
+pub fn render_health_badge(res: &Result<HealthResponse, String>) -> impl IntoView {
+    let badge_cls = health_badge_class(Some(res));
+    let text = match res {
+        Ok(health_resp) => format_health_status(health_resp),
+        Err(err) => format!("Disconnected | {err}"),
+    };
+    view! {
+        <span class=badge_cls>{text}</span>
+    }
+}
+
 #[component]
 pub fn HealthIndicator() -> impl IntoView {
     let health_resource = LocalResource::new(|| async move {
@@ -60,17 +72,7 @@ pub fn HealthIndicator() -> impl IntoView {
                 <span class="badge-loading">"Checking health status..."</span>
             }>
                 {move || {
-                    health_resource.get().map(|res| {
-                        let inner_res = &res;
-                        let badge_cls = health_badge_class(Some(inner_res));
-                        let text = match inner_res {
-                            Ok(health_resp) => format_health_status(health_resp),
-                            Err(err) => format!("Disconnected | {err}"),
-                        };
-                        view! {
-                            <span class=badge_cls>{text}</span>
-                        }
-                    })
+                    health_resource.get().map(|res| render_health_badge(&res))
                 }}
             </Suspense>
         </div>
@@ -78,6 +80,7 @@ pub fn HealthIndicator() -> impl IntoView {
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
+
 mod tests {
     use super::*;
     use shared::models::{DbStatus, HealthResponse, HealthStatus};
@@ -285,6 +288,38 @@ mod tests {
                 uptime_seconds: 42,
             };
             assert_eq!(health_badge_class(Some(&Ok(ok_error))), "badge-error");
+        }
+
+        #[tokio::test]
+        async fn renders_health_indicator_in_local_set() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let html = HealthIndicator().into_view().to_html();
+                    assert!(html.contains("health-indicator"));
+                    assert!(html.contains("badge-loading"));
+
+                    let ok_resp = HealthResponse {
+                        status: HealthStatus::Ok,
+                        database: DbStatus::Connected,
+                        version: "1.0.0".into(),
+                        uptime_seconds: 10,
+                    };
+                    let ok_html = render_health_badge(&Ok(ok_resp)).into_view().to_html();
+                    assert!(ok_html.contains("badge-ok"));
+                    assert!(ok_html.contains("System Ready | Database Connected"));
+
+                    let err_html = render_health_badge(&Err("Timeout".to_string()))
+                        .into_view()
+                        .to_html();
+                    assert!(err_html.contains("badge-error"));
+                    assert!(err_html.contains("Disconnected | Timeout"));
+                })
+                .await;
         }
     }
 }
