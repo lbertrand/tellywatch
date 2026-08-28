@@ -1,8 +1,6 @@
 use leptos::prelude::*;
-use leptos::wasm_bindgen::JsCast;
 
 use frontend::components::header::Header;
-use frontend::components::settings::{SettingsModal, SettingsModalView};
 use frontend::components::{handle_app_settings_close, handle_app_tab_select};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -12,9 +10,7 @@ mod native_interactive_wiring_tests {
     use frontend::components::header::{handle_tab_navigation, HeaderProps};
     use frontend::components::onboarding::{execute_key_submission, SubmitKeyResult};
     use frontend::components::settings::{
-        format_settings_error, handle_backdrop_click_target, handle_close_click,
-        handle_settings_keydown, lock_body_scroll, should_dismiss_on_backdrop, unlock_body_scroll,
-        SettingsModalProps, SettingsModalViewProps,
+        handle_backdrop_click_target, handle_close_click, handle_settings_keydown,
     };
     use frontend::components::{handle_app_configured, App, AppProps};
     use shared::models::ConfigResponse;
@@ -350,6 +346,66 @@ mod native_interactive_wiring_tests {
                 on_settings_close_cb.run(());
                 assert!(!show_settings.get(), "Settings modal must close on success");
                 assert_eq!(active_tab.get(), "discover");
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_app_shell_interactive_tab_navigation_switches_view_containers() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let active_tab = RwSignal::new("discover".to_string());
+                let show_settings = RwSignal::new(false);
+                let on_tab_select_cb = Callback::new(move |tab: String| {
+                    handle_app_tab_select(tab, active_tab, show_settings);
+                });
+
+                let render_view = move || {
+                    let tab = active_tab.get();
+                    App(AppProps {
+                        initial_configured: Some(true),
+                        initial_show_settings: Some(false),
+                        initial_active_tab: Some(tab),
+                    })
+                    .into_view()
+                    .to_html()
+                };
+
+                // Initial: Discover view
+                let html1 = render_view();
+                assert!(html1.contains("welcome-hero"));
+                assert!(!html1.contains("schedule-container"));
+
+                // Navigate to Schedule
+                handle_tab_navigation("schedule", Some(active_tab), Some(on_tab_select_cb));
+                assert_eq!(active_tab.get(), "schedule");
+
+                let html2 = render_view();
+                assert!(html2.contains("schedule-container"));
+                assert!(html2.contains("Schedule"));
+                assert!(!html2.contains("welcome-hero"));
+
+                // Navigate to Watchlist
+                handle_tab_navigation("watchlist", Some(active_tab), Some(on_tab_select_cb));
+                assert_eq!(active_tab.get(), "watchlist");
+
+                let html3 = render_view();
+                assert!(html3.contains("watchlist-container"));
+                assert!(html3.contains("Watchlist"));
+                assert!(!html3.contains("schedule-container"));
+
+                // Navigate back to Discover
+                handle_tab_navigation("discover", Some(active_tab), Some(on_tab_select_cb));
+                assert_eq!(active_tab.get(), "discover");
+
+                let html4 = render_view();
+                assert!(html4.contains("welcome-hero"));
+                assert!(!html4.contains("watchlist-container"));
             })
             .await;
     }
