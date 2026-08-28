@@ -92,7 +92,52 @@ pub fn App(
                 active_tab=active_tab
                 on_tab_select=on_tab_select_cb
             />
-            <MainContainer />
+            {move || {
+                let tab = active_tab.get().to_lowercase();
+                match tab.as_str() {
+                    "schedule" => view! {
+                        <main class="midnight-main schedule-container">
+                            <section class="schedule-hero">
+                                <div class="schedule-hero-content">
+                                    <h1 class="hero-title">"UK TV Broadcast & Streaming Schedule"</h1>
+                                    <p class="hero-subtitle">
+                                        "Live electronic programme guide and daily release tracking across UK free-to-air networks and streaming platforms."
+                                    </p>
+                                </div>
+                                <div class="schedule-content">
+                                    <div class="schedule-grid" aria-label="UK TV Schedule Grid">
+                                        <div class="schedule-empty-state">
+                                            <p class="empty-title">"Schedule Aggregation Active"</p>
+                                            <p class="empty-desc">"Aggregating UK broadcast schedules..."</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+                        </main>
+                    }.into_any(),
+                    "watchlist" => view! {
+                        <main class="midnight-main watchlist-container">
+                            <section class="watchlist-hero">
+                                <div class="watchlist-hero-content">
+                                    <h1 class="hero-title">"Your Watchlist"</h1>
+                                    <p class="hero-subtitle">
+                                        "Tracked shows, upcoming season premieres, and customized broadcast alerts."
+                                    </p>
+                                </div>
+                                <div class="watchlist-content">
+                                    <div class="watchlist-empty-state">
+                                        <p class="empty-title">"No Shows in Watchlist"</p>
+                                        <p class="empty-desc">"Discover UK shows and add them to your watchlist to track upcoming episodes."</p>
+                                    </div>
+                                </div>
+                            </section>
+                        </main>
+                    }.into_any(),
+                    _ => view! {
+                        <MainContainer />
+                    }.into_any(),
+                }
+            }}
             <SyncFooter />
             {move || {
                 if !is_configured.get() {
@@ -448,6 +493,72 @@ mod tests {
                     assert!(
                         !html.contains("onboarding-completed"),
                         "Onboarding must not be completed when unconfigured"
+                    );
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn app_mounts_schedule_view_container_when_active_tab_is_schedule() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let html = App(AppProps {
+                        initial_configured: Some(true),
+                        initial_show_settings: Some(false),
+                        initial_active_tab: Some("schedule".to_string()),
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(
+                        html.contains("schedule-container"),
+                        "App must mount schedule-container when active_tab is schedule"
+                    );
+                    assert!(
+                        html.contains("Schedule"),
+                        "App must display Schedule view content"
+                    );
+                    assert!(
+                        !html.contains("welcome-hero"),
+                        "Welcome hero must not be rendered when on schedule tab"
+                    );
+                })
+                .await;
+        }
+
+        #[tokio::test]
+        async fn app_mounts_watchlist_view_container_when_active_tab_is_watchlist() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let html = App(AppProps {
+                        initial_configured: Some(true),
+                        initial_show_settings: Some(false),
+                        initial_active_tab: Some("watchlist".to_string()),
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(
+                        html.contains("watchlist-container"),
+                        "App must mount watchlist-container when active_tab is watchlist"
+                    );
+                    assert!(
+                        html.contains("Watchlist"),
+                        "App must display Watchlist view content"
+                    );
+                    assert!(
+                        !html.contains("welcome-hero"),
+                        "Welcome hero must not be rendered when on watchlist tab"
                     );
                 })
                 .await;

@@ -1,8 +1,7 @@
-//! Frontend Leptos WASM Web UI crate.
-
+pub mod app;
 pub mod components;
 
-use components::App;
+pub use app::App;
 use leptos::prelude::*;
 
 /// Mounts the Leptos WASM application shell.
