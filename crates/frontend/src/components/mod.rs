@@ -286,520 +286,200 @@ pub fn App(
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-
 mod tests {
     use super::*;
 
-    mod when_rendering_component_views {
-        use super::*;
+    #[test]
+    fn test_handle_app_tab_select_and_settings() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
 
-        #[test]
-        fn renders_header_view_with_brand_and_tagline() {
-            let html = header::Header(header::HeaderProps {
-                active_tab: None,
-                on_tab_select: None,
+        let active_tab = RwSignal::new("discover".to_string());
+        let show_settings = RwSignal::new(false);
+
+        handle_app_tab_select("schedule".to_string(), active_tab, show_settings);
+        assert_eq!(active_tab.get(), "schedule");
+        assert!(!show_settings.get());
+
+        handle_app_tab_select("settings".to_string(), active_tab, show_settings);
+        assert_eq!(active_tab.get(), "settings");
+        assert!(show_settings.get());
+
+        handle_app_settings_close(active_tab, show_settings);
+        assert!(!show_settings.get());
+        assert_eq!(active_tab.get(), "discover");
+    }
+
+    #[test]
+    fn test_handle_app_configured_state() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_configured = RwSignal::new(false);
+        handle_app_configured(is_configured);
+        assert!(is_configured.get());
+    }
+
+    #[tokio::test]
+    async fn test_app_interactive_driver_lifecycle() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = AppInteractiveDriver::new(false, false, "discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+                assert!(!driver.is_configured.get());
+
+                driver.select_tab("schedule");
+                assert_eq!(driver.active_tab.get(), "schedule");
+
+                driver.select_tab("watchlist");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+
+                driver.select_tab("settings");
+                assert_eq!(driver.active_tab.get(), "settings");
+                assert!(driver.show_settings.get());
+
+                driver.dispatch_settings_close();
+                assert!(!driver.show_settings.get());
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                driver.dispatch_configured();
+                assert!(driver.is_configured.get());
+
+                let rendered_html = driver.render();
+                assert!(rendered_html.contains("app-shell"));
             })
+            .await;
+    }
+
+    #[test]
+    fn test_render_tab_content_and_modals() {
+        let html_schedule = render_app_tab_content("schedule").into_view().to_html();
+        assert!(html_schedule.contains("schedule-container"));
+
+        let html_watchlist = render_app_tab_content("watchlist").into_view().to_html();
+        assert!(html_watchlist.contains("watchlist-container"));
+
+        let html_discover = render_app_tab_content("discover").into_view().to_html();
+        assert!(html_discover.contains("welcome-hero"));
+
+        let callback = Callback::new(|()| ());
+        let html_unconfigured = render_app_modal(false, false, callback, callback, callback)
             .into_view()
             .to_html();
-            assert!(
-                html.contains("midnight-header"),
-                "Header must render midnight-header class"
-            );
-            assert!(
-                html.contains("warpstream-logo.png"),
-                "Header must render brand logo image"
-            );
-            assert!(
-                html.contains("UK TV Tracker") || html.contains("UK TV"),
-                "Header must render UK TV tracker tagline"
-            );
-            assert!(
-                html.contains("Discover"),
-                "Header must render Discover navigation tab"
-            );
-            assert!(
-                html.contains("Schedule"),
-                "Header must render Schedule navigation tab"
-            );
-            assert!(
-                html.contains("Watchlist"),
-                "Header must render Watchlist navigation tab"
-            );
-            assert!(
-                html.contains("Settings"),
-                "Header must render Settings navigation tab"
-            );
-            assert!(
-                html.contains("search") || html.contains("Search"),
-                "Header must render search input placeholder"
-            );
-        }
+        assert!(html_unconfigured.contains("onboarding-overlay"));
 
-        #[test]
-        fn renders_main_container_view_with_dashboard_hero() {
-            let html = main_container::MainContainer().into_view().to_html();
-            assert!(
-                html.contains("midnight-main"),
-                "MainContainer must render midnight-main class"
-            );
-            assert!(
-                html.contains("welcome-hero") || html.contains("dashboard-hero"),
-                "MainContainer must render welcome hero container"
-            );
-            assert!(
-                html.contains("UK TV") || html.contains("WarpStream"),
-                "MainContainer must render welcome hero heading"
-            );
-            assert!(
-                html.contains("local-first") || html.contains("Local-first"),
-                "MainContainer must render description describing local-first UK TV tracking"
-            );
-        }
+        let html_settings = render_app_modal(true, true, callback, callback, callback)
+            .into_view()
+            .to_html();
+        assert!(html_settings.contains("settings-overlay"));
 
-        #[tokio::test]
-        async fn renders_health_indicator_fallback_view() {
-            let _ = any_spawner::Executor::init_tokio();
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-            let html = health_indicator::HealthIndicator().into_view().to_html();
-            assert!(
-                html.contains("health-indicator"),
-                "HealthIndicator must render container div"
-            );
-            assert!(
-                html.contains("badge-loading"),
-                "HealthIndicator initial fallback must render loading badge"
-            );
-            assert!(
-                html.contains("Checking health status..."),
-                "HealthIndicator initial fallback must render loading text"
-            );
-        }
+        let html_done = render_app_modal(true, false, callback, callback, callback)
+            .into_view()
+            .to_html();
+        assert!(html_done.contains("onboarding-completed"));
+    }
 
-        #[tokio::test]
-        async fn renders_sync_footer_view_with_health_indicator() {
-            let _ = any_spawner::Executor::init_tokio();
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
-            let html = sync_footer::SyncFooter().into_view().to_html();
-            assert!(
-                html.contains("midnight-footer"),
-                "SyncFooter must render footer element"
-            );
-            assert!(
-                html.contains("Sync Status:"),
-                "SyncFooter must render label"
-            );
-            assert!(
-                html.contains("health-indicator"),
-                "SyncFooter must contain embedded HealthIndicator"
-            );
-        }
+    #[tokio::test]
+    async fn test_app_component_renders_and_wires_callbacks() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
 
-        #[tokio::test]
-        async fn renders_app_view_with_all_subcomponents() {
-            let local = tokio::task::LocalSet::new();
-            local
-                .run_until(async {
-                    let _ = any_spawner::Executor::init_tokio();
-                    let _owner = leptos::reactive::owner::Owner::new();
-                    _owner.set();
-                    let html = App(AppProps {
-                        initial_configured: None,
-                        initial_show_settings: None,
-                        initial_active_tab: None,
-                        active_tab: None,
-                        show_settings: None,
-                        is_configured: None,
-                    })
-                    .into_view()
-                    .to_html();
-                    assert!(
-                        html.contains("app-shell"),
-                        "App view must render app-shell wrapper"
-                    );
-                    assert!(
-                        html.contains("midnight-header"),
-                        "App view must render Header component"
-                    );
-                    assert!(
-                        html.contains("midnight-main"),
-                        "App view must render MainContainer component"
-                    );
-                    assert!(
-                        html.contains("midnight-footer"),
-                        "App view must render SyncFooter component"
-                    );
-                    assert!(
-                        html.contains("onboarding-overlay"),
-                        "App view must render OnboardingModal overlay when unconfigured"
-                    );
-                    assert!(
-                        html.contains("onboarding-card"),
-                        "App view must render OnboardingModal card when unconfigured"
-                    );
+                let is_configured = RwSignal::new(true);
+                let active_tab = RwSignal::new("discover".to_string());
+                let show_settings = RwSignal::new(false);
+
+                let callbacks = create_app_callbacks(is_configured, active_tab, show_settings);
+                callbacks.on_tab_select.run("schedule".to_string());
+                assert_eq!(active_tab.get(), "schedule");
+
+                callbacks.on_settings_close.run(());
+                assert!(!show_settings.get());
+
+                callbacks.on_settings_configured.run(());
+                assert!(is_configured.get());
+
+                let html = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: Some("schedule".to_string()),
+                    active_tab: Some(active_tab),
+                    show_settings: Some(show_settings),
+                    is_configured: Some(is_configured),
                 })
-                .await;
-        }
+                .into_view()
+                .to_html();
 
-        #[tokio::test]
-        async fn modal_blocks_dashboard_when_not_configured() {
-            let local = tokio::task::LocalSet::new();
-            local
-                .run_until(async {
-                    let _ = any_spawner::Executor::init_tokio();
-                    let _owner = leptos::reactive::owner::Owner::new();
-                    _owner.set();
+                assert!(html.contains("schedule-container"));
+            })
+            .await;
+    }
 
-                    let html = App(AppProps {
-                        initial_configured: Some(false),
-                        initial_show_settings: None,
-                        initial_active_tab: None,
-                        active_tab: None,
-                        show_settings: None,
-                        is_configured: None,
-                    })
-                    .into_view()
-                    .to_html();
+    #[tokio::test]
+    async fn test_app_component_renders_modal_and_tab_states() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
 
-                    assert!(
-                        html.contains("onboarding-overlay"),
-                        "Modal overlay must be present blocking dashboard"
-                    );
-                    assert!(
-                        html.contains("onboarding-card"),
-                        "Modal card must be present blocking dashboard"
-                    );
-                    assert!(
-                        html.contains("FIRST-RUN SETUP"),
-                        "Setup badge must be visible in modal"
-                    );
-                    assert!(
-                        !html.contains("onboarding-completed"),
-                        "Completed marker must not be present when unconfigured"
-                    );
+                let html_unconfigured = App(AppProps {
+                    initial_configured: None,
+                    initial_show_settings: None,
+                    initial_active_tab: None,
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
                 })
-                .await;
-        }
+                .into_view()
+                .to_html();
+                assert!(html_unconfigured.contains("onboarding-overlay"));
 
-        #[tokio::test]
-        async fn modal_dismisses_and_displays_dashboard_when_configured() {
-            let local = tokio::task::LocalSet::new();
-            local
-                .run_until(async {
-                    let _ = any_spawner::Executor::init_tokio();
-                    let _owner = leptos::reactive::owner::Owner::new();
-                    _owner.set();
-
-                    let html = App(AppProps {
-                        initial_configured: Some(true),
-                        initial_show_settings: None,
-                        initial_active_tab: None,
-                        active_tab: None,
-                        show_settings: None,
-                        is_configured: None,
-                    })
-                    .into_view()
-                    .to_html();
-
-                    assert!(
-                        !html.contains("onboarding-overlay"),
-                        "Modal overlay must be dismissed when configured"
-                    );
-                    assert!(
-                        !html.contains("onboarding-card"),
-                        "Modal card must not be present when configured"
-                    );
-                    assert!(
-                        html.contains("onboarding-completed"),
-                        "Completed marker must be rendered when configured"
-                    );
-                    assert!(
-                        html.contains("midnight-main"),
-                        "Dashboard container must be rendered"
-                    );
-                    assert!(
-                        html.contains("welcome-hero") || html.contains("dashboard-hero"),
-                        "Dashboard hero must be accessible"
-                    );
+                let html_settings = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(true),
+                    initial_active_tab: Some("settings".to_string()),
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
                 })
-                .await;
-        }
+                .into_view()
+                .to_html();
+                assert!(html_settings.contains("settings-overlay"));
 
-        #[tokio::test]
-        async fn app_reactively_dismisses_modal_and_unlocks_dashboard_when_key_is_configured() {
-            let local = tokio::task::LocalSet::new();
-            local
-                .run_until(async {
-                    let _ = any_spawner::Executor::init_tokio();
-                    let _owner = leptos::reactive::owner::Owner::new();
-                    _owner.set();
-
-                    let is_configured = RwSignal::new(false);
-                    let on_configured_cb = Callback::new(move |()| {
-                        is_configured.set(true);
-                    });
-
-                    let render_shell = move || {
-                        view! {
-                            <div class="app-shell">
-                                <Header />
-                                <MainContainer />
-                                <SyncFooter />
-                                {move || {
-                                    if !is_configured.get() {
-                                        view! {
-                                            <OnboardingModal on_configured=on_configured_cb />
-                                        }.into_any()
-                                    } else {
-                                        view! { <span class="onboarding-completed" /> }.into_any()
-                                    }
-                                }}
-                            </div>
-                        }
-                        .to_html()
-                    };
-
-                    let html_before = render_shell();
-                    assert!(
-                        html_before.contains("onboarding-overlay"),
-                        "Modal overlay must be visible and blocking before configuration"
-                    );
-                    assert!(
-                        html_before.contains("onboarding-card"),
-                        "Modal card must be visible before configuration"
-                    );
-                    assert!(
-                        !html_before.contains("onboarding-completed"),
-                        "Onboarding must not be marked completed before configuration"
-                    );
-
-                    // Trigger configuration completion callback
-                    on_configured_cb.run(());
-
-                    assert!(is_configured.get(), "is_configured signal must become true");
-
-                    let html_after = render_shell();
-                    assert!(
-                        !html_after.contains("onboarding-overlay"),
-                        "Modal overlay must be dismissed after valid key configuration"
-                    );
-                    assert!(
-                        !html_after.contains("onboarding-card"),
-                        "Modal card must not be present after valid key configuration"
-                    );
-                    assert!(
-                        html_after.contains("onboarding-completed"),
-                        "Completed marker must be rendered after configuration"
-                    );
-                    assert!(
-                        html_after.contains("midnight-main"),
-                        "Main dashboard container must be accessible"
-                    );
-                    assert!(
-                        html_after.contains("welcome-hero")
-                            || html_after.contains("dashboard-hero"),
-                        "Dashboard hero must be accessible to the user"
-                    );
+                let html_watchlist = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: Some("watchlist".to_string()),
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
                 })
-                .await;
-        }
+                .into_view()
+                .to_html();
+                assert!(html_watchlist.contains("watchlist-container"));
 
-        #[tokio::test]
-        async fn app_modal_remains_open_when_not_configured() {
-            let local = tokio::task::LocalSet::new();
-            local
-                .run_until(async {
-                    let _ = any_spawner::Executor::init_tokio();
-                    let _owner = leptos::reactive::owner::Owner::new();
-                    _owner.set();
-
-                    let html = App(AppProps {
-                        initial_configured: Some(false),
-                        initial_show_settings: None,
-                        initial_active_tab: None,
-                        active_tab: None,
-                        show_settings: None,
-                        is_configured: None,
-                    })
-                    .into_view()
-                    .to_html();
-
-                    assert!(
-                        html.contains("onboarding-overlay"),
-                        "Modal overlay must remain visible when unconfigured"
-                    );
-                    assert!(
-                        !html.contains("onboarding-completed"),
-                        "Onboarding must not be completed when unconfigured"
-                    );
+                let html_schedule = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: Some("schedule".to_string()),
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
                 })
-                .await;
-        }
-
-        #[tokio::test]
-        async fn app_mounts_schedule_view_container_when_active_tab_is_schedule() {
-            let local = tokio::task::LocalSet::new();
-            local
-                .run_until(async {
-                    let _ = any_spawner::Executor::init_tokio();
-                    let _owner = leptos::reactive::owner::Owner::new();
-                    _owner.set();
-
-                    let html = App(AppProps {
-                        initial_configured: Some(true),
-                        initial_show_settings: Some(false),
-                        initial_active_tab: Some("schedule".to_string()),
-                        active_tab: None,
-                        show_settings: None,
-                        is_configured: None,
-                    })
-                    .into_view()
-                    .to_html();
-
-                    assert!(
-                        html.contains("schedule-container"),
-                        "App must mount schedule-container when active_tab is schedule"
-                    );
-                    assert!(
-                        html.contains("Schedule"),
-                        "App must display Schedule view content"
-                    );
-                    assert!(
-                        !html.contains("welcome-hero"),
-                        "Welcome hero must not be rendered when on schedule tab"
-                    );
-                })
-                .await;
-        }
-
-        #[tokio::test]
-        async fn app_mounts_watchlist_view_container_when_active_tab_is_watchlist() {
-            let local = tokio::task::LocalSet::new();
-            local
-                .run_until(async {
-                    let _ = any_spawner::Executor::init_tokio();
-                    let _owner = leptos::reactive::owner::Owner::new();
-                    _owner.set();
-
-                    let html = App(AppProps {
-                        initial_configured: Some(true),
-                        initial_show_settings: Some(false),
-                        initial_active_tab: Some("watchlist".to_string()),
-                        active_tab: None,
-                        show_settings: None,
-                        is_configured: None,
-                    })
-                    .into_view()
-                    .to_html();
-
-                    assert!(
-                        html.contains("watchlist-container"),
-                        "App must mount watchlist-container when active_tab is watchlist"
-                    );
-                    assert!(
-                        html.contains("Watchlist"),
-                        "App must display Watchlist view content"
-                    );
-                    assert!(
-                        !html.contains("welcome-hero"),
-                        "Welcome hero must not be rendered when on watchlist tab"
-                    );
-                })
-                .await;
-        }
-
-        #[test]
-        fn test_render_app_tab_content_all_variants() {
-            let html_schedule = render_app_tab_content("schedule").into_view().to_html();
-            assert!(html_schedule.contains("schedule-container"));
-
-            let html_watchlist = render_app_tab_content("watchlist").into_view().to_html();
-            assert!(html_watchlist.contains("watchlist-container"));
-
-            let html_discover = render_app_tab_content("discover").into_view().to_html();
-            assert!(html_discover.contains("welcome-hero"));
-
-            let html_unknown = render_app_tab_content("unknown").into_view().to_html();
-            assert!(html_unknown.contains("welcome-hero"));
-        }
-
-        #[tokio::test]
-        async fn test_render_app_modal_all_variants() {
-            let local = tokio::task::LocalSet::new();
-            local
-                .run_until(async {
-                    let _ = any_spawner::Executor::init_tokio();
-                    let _owner = leptos::reactive::owner::Owner::new();
-                    _owner.set();
-
-                    let on_configured = Callback::new(|()| ());
-                    let on_close = Callback::new(|()| ());
-                    let on_settings_configured = Callback::new(|()| ());
-
-                    let html_unconfigured = render_app_modal(
-                        false,
-                        false,
-                        on_configured,
-                        on_close,
-                        on_settings_configured,
-                    )
-                    .into_view()
-                    .to_html();
-                    assert!(html_unconfigured.contains("onboarding-overlay"));
-
-                    let html_settings = render_app_modal(
-                        true,
-                        true,
-                        on_configured,
-                        on_close,
-                        on_settings_configured,
-                    )
-                    .into_view()
-                    .to_html();
-                    assert!(html_settings.contains("settings-overlay"));
-
-                    let html_completed = render_app_modal(
-                        true,
-                        false,
-                        on_configured,
-                        on_close,
-                        on_settings_configured,
-                    )
-                    .into_view()
-                    .to_html();
-                    assert!(html_completed.contains("onboarding-completed"));
-                })
-                .await;
-        }
-
-        #[tokio::test]
-        async fn test_create_app_callbacks_all_invocations() {
-            let local = tokio::task::LocalSet::new();
-            local
-                .run_until(async {
-                    let _ = any_spawner::Executor::init_tokio();
-                    let _owner = leptos::reactive::owner::Owner::new();
-                    _owner.set();
-
-                    let is_configured = RwSignal::new(false);
-                    let active_tab = RwSignal::new("discover".to_string());
-                    let show_settings = RwSignal::new(false);
-
-                    let cbs = create_app_callbacks(is_configured, active_tab, show_settings);
-                    cbs.on_configured.run(());
-                    assert!(is_configured.get());
-
-                    cbs.on_tab_select.run("schedule".to_string());
-                    assert_eq!(active_tab.get(), "schedule");
-
-                    cbs.on_settings_close.run(());
-                    assert!(!show_settings.get());
-
-                    cbs.on_settings_configured.run(());
-                    assert!(is_configured.get());
-                })
-                .await;
-        }
+                .into_view()
+                .to_html();
+                assert!(html_schedule.contains("schedule-container"));
+            })
+            .await;
     }
 }

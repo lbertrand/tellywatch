@@ -95,8 +95,8 @@ pub fn handle_tab_navigation(
     if let Some(sig) = active_tab {
         sig.set(tab_name.to_string());
     }
-    if let Some(cb) = on_tab_select {
-        cb.run(tab_name.to_string());
+    if let Some(callback) = on_tab_select {
+        callback.run(tab_name.to_string());
     }
 }
 
@@ -265,9 +265,9 @@ mod tests {
 
             let tab_sig = RwSignal::new("discover".to_string());
             let emitted = RwSignal::new(String::new());
-            let cb = Callback::new(move |t: String| emitted.set(t));
+            let callback = Callback::new(move |t: String| emitted.set(t));
 
-            handle_tab_navigation("settings", Some(tab_sig), Some(cb));
+            handle_tab_navigation("settings", Some(tab_sig), Some(callback));
             assert_eq!(tab_sig.get(), "settings");
             assert_eq!(emitted.get(), "settings");
 
@@ -389,14 +389,14 @@ mod tests {
 
             let sig = RwSignal::new("init".to_string());
             let emitted = RwSignal::new(String::new());
-            let cb = Callback::new(move |s: String| emitted.set(s));
+            let callback = Callback::new(move |s: String| emitted.set(s));
 
             // Only signal
             handle_tab_navigation("schedule", Some(sig), None);
             assert_eq!(sig.get(), "schedule");
 
             // Only callback
-            handle_tab_navigation("watchlist", None, Some(cb));
+            handle_tab_navigation("watchlist", None, Some(callback));
             assert_eq!(emitted.get(), "watchlist");
 
             // Neither
@@ -427,11 +427,11 @@ mod tests {
 
             let sig = RwSignal::new("discover".to_string());
             let emitted = RwSignal::new(String::new());
-            let cb = Callback::new(move |s: String| emitted.set(s));
+            let callback = Callback::new(move |s: String| emitted.set(s));
 
-            let _handler = make_tab_click_handler("schedule", Some(sig), Some(cb));
+            let _handler = make_tab_click_handler("schedule", Some(sig), Some(callback));
             // Verify handle_tab_navigation is called
-            handle_tab_navigation("schedule", Some(sig), Some(cb));
+            handle_tab_navigation("schedule", Some(sig), Some(callback));
             assert_eq!(sig.get(), "schedule");
             assert_eq!(emitted.get(), "schedule");
         }

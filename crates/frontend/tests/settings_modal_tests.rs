@@ -589,10 +589,10 @@ mod when_dispatching_header_navigation_events {
         assert_eq!(active_tab.get(), "settings");
 
         let selected = RwSignal::new(String::new());
-        let cb = Callback::new(move |tab: String| {
+        let callback = Callback::new(move |tab: String| {
             selected.set(tab);
         });
-        handle_tab_navigation("schedule", None, Some(cb));
+        handle_tab_navigation("schedule", None, Some(callback));
         assert_eq!(selected.get(), "schedule");
 
         handle_tab_navigation("watchlist", None, None);

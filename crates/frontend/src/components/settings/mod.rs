@@ -26,8 +26,8 @@ pub fn SettingsModal(
             leptos::ev::keydown,
             move |ev: leptos::web_sys::KeyboardEvent| {
                 if ev.key() == "Escape" {
-                    if let Some(cb) = on_close {
-                        cb.run(());
+                    if let Some(callback) = on_close {
+                        callback.run(());
                     }
                 }
             },
@@ -54,7 +54,7 @@ pub fn SettingsModal(
         });
     });
 
-    let close_cb = on_close.unwrap_or_else(|| Callback::new(|()| ()));
+    let close_callback = on_close.unwrap_or_else(|| Callback::new(|()| ()));
 
     view! {
         <SettingsModalView
@@ -62,7 +62,7 @@ pub fn SettingsModal(
             is_submitting=is_submitting
             error_message=error_message
             on_submit=handle_submit
-            on_close=close_cb
+            on_close=close_callback
         />
     }
 }
@@ -72,7 +72,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn settings_modal_view_renders_and_triggers_close_cb() {
+    async fn settings_modal_view_renders_and_triggers_close_callback() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
@@ -84,14 +84,14 @@ mod tests {
                 let is_submitting = RwSignal::new(false);
                 let error_message = RwSignal::new(None::<String>);
                 let closed = RwSignal::new(false);
-                let close_cb = Callback::new(move |()| closed.set(true));
+                let close_callback = Callback::new(move |()| closed.set(true));
 
                 let html = SettingsModalView(SettingsModalViewProps {
                     api_key,
                     is_submitting,
                     error_message,
                     on_submit: None,
-                    on_close: Some(close_cb),
+                    on_close: Some(close_callback),
                 })
                 .into_view()
                 .to_html();
@@ -100,7 +100,7 @@ mod tests {
                 assert!(html.contains("settings-card"));
                 assert!(html.contains("settings-close-btn"));
 
-                close_cb.run(());
+                close_callback.run(());
                 assert!(closed.get());
             })
             .await;
@@ -116,13 +116,13 @@ mod tests {
                 _owner.set();
 
                 let closed = RwSignal::new(false);
-                let close_cb = Callback::new(move |()| closed.set(true));
+                let close_callback = Callback::new(move |()| closed.set(true));
                 let configured = RwSignal::new(false);
-                let config_cb = Callback::new(move |()| configured.set(true));
+                let configure_callback = Callback::new(move |()| configured.set(true));
 
                 let html = SettingsModal(SettingsModalProps {
-                    on_close: Some(close_cb),
-                    on_configured: Some(config_cb),
+                    on_close: Some(close_callback),
+                    on_configured: Some(configure_callback),
                 })
                 .into_view()
                 .to_html();
@@ -146,18 +146,18 @@ mod tests {
                 let error_message = RwSignal::new(None::<String>);
                 let configured = RwSignal::new(false);
                 let closed = RwSignal::new(false);
-                let config_cb = Callback::new(move |()| configured.set(true));
-                let close_cb = Callback::new(move |()| closed.set(true));
+                let configure_callback = Callback::new(move |()| configured.set(true));
+                let close_callback = Callback::new(move |()| closed.set(true));
 
-                let res_empty = handle_settings_submit(
+                let result_empty = handle_settings_submit(
                     "",
                     is_submitting,
                     error_message,
-                    Some(config_cb),
-                    Some(close_cb),
+                    Some(configure_callback),
+                    Some(close_callback),
                 )
                 .await;
-                assert!(!res_empty);
+                assert!(!result_empty);
                 assert!(!configured.get());
                 assert!(!closed.get());
 

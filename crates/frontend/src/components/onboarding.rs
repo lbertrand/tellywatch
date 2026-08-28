@@ -77,8 +77,8 @@ where
     match result {
         SubmitKeyResult::Success(config) => {
             if config.is_configured {
-                if let Some(cb) = on_configured {
-                    cb.run(());
+                if let Some(callback) = on_configured {
+                    callback.run(());
                 }
                 true
             } else {
@@ -280,10 +280,10 @@ mod tests {
                     _owner.set();
 
                     let configured = RwSignal::new(false);
-                    let cb = Callback::new(move |()| configured.set(true));
+                    let callback = Callback::new(move |()| configured.set(true));
 
                     let html = OnboardingModal(OnboardingModalProps {
-                        on_configured: Some(cb),
+                        on_configured: Some(callback),
                     })
                     .into_view()
                     .to_html();
@@ -337,16 +337,16 @@ mod tests {
                     _owner.set();
 
                     let is_submitting = RwSignal::new(false);
-                    let error_msg = RwSignal::new(None::<String>);
+                    let error_message = RwSignal::new(None::<String>);
                     let configured = RwSignal::new(false);
-                    let cb = Callback::new(move |()| configured.set(true));
+                    let callback = Callback::new(move |()| configured.set(true));
 
                     // Empty key
-                    let res = execute_key_submission(
+                    let result = execute_key_submission(
                         "   ",
                         is_submitting,
-                        error_msg,
-                        Some(cb),
+                        error_message,
+                        Some(callback),
                         |_| async {
                             SubmitKeyResult::Success(ConfigResponse {
                                 is_configured: true,
@@ -354,16 +354,16 @@ mod tests {
                         },
                     )
                     .await;
-                    assert!(!res);
+                    assert!(!result);
                     assert!(!is_submitting.get());
-                    assert!(error_msg.get().is_some());
+                    assert!(error_message.get().is_some());
 
                     // Success is_configured = true
-                    let res = execute_key_submission(
+                    let result = execute_key_submission(
                         "valid_key",
                         is_submitting,
-                        error_msg,
-                        Some(cb),
+                        error_message,
+                        Some(callback),
                         |_| async {
                             SubmitKeyResult::Success(ConfigResponse {
                                 is_configured: true,
@@ -371,55 +371,60 @@ mod tests {
                         },
                     )
                     .await;
-                    assert!(res);
+                    assert!(result);
                     assert!(configured.get());
 
                     // Success is_configured = false
-                    let res =
-                        execute_key_submission("key", is_submitting, error_msg, None, |_| async {
+                    let result = execute_key_submission(
+                        "key",
+                        is_submitting,
+                        error_message,
+                        None,
+                        |_| async {
                             SubmitKeyResult::Success(ConfigResponse {
                                 is_configured: false,
                             })
-                        })
-                        .await;
-                    assert!(!res);
+                        },
+                    )
+                    .await;
+                    assert!(!result);
 
                     // ApiError 400
-                    let res = execute_key_submission(
+                    let result = execute_key_submission(
                         "bad_key",
                         is_submitting,
-                        error_msg,
+                        error_message,
                         None,
                         |_| async { SubmitKeyResult::ApiError(400, None) },
                     )
                     .await;
-                    assert!(!res);
+                    assert!(!result);
 
                     // ApiError 500
-                    let res = execute_key_submission(
+                    let result = execute_key_submission(
                         "err_key",
                         is_submitting,
-                        error_msg,
+                        error_message,
                         None,
                         |_| async {
                             SubmitKeyResult::ApiError(500, Some("Server Error".to_string()))
                         },
                     )
                     .await;
-                    assert!(!res);
+                    assert!(!result);
 
                     // NetworkError
-                    let res = execute_key_submission(
+                    let result = execute_key_submission(
                         "net_key",
                         is_submitting,
-                        error_msg,
+                        error_message,
                         None,
                         |_| async {
                             SubmitKeyResult::NetworkError("Connection refused".to_string())
                         },
                     )
                     .await;
-                    assert!(!res);
+                    assert!(!result);
                 })
                 .await;
         }

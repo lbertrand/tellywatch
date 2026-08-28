@@ -334,11 +334,11 @@ mod native_interactive_wiring_tests {
                 let is_submitting = RwSignal::new(false);
                 let error_message = RwSignal::new(None);
 
-                let on_settings_close_cb = Callback::new(move |()| {
+                let on_settings_close_callback = Callback::new(move |()| {
                     handle_app_settings_close(active_tab, show_settings);
                 });
 
-                let on_settings_configured_cb = Callback::new(move |()| {
+                let on_settings_configured_callback = Callback::new(move |()| {
                     handle_app_configured(is_configured);
                 });
 
@@ -346,7 +346,7 @@ mod native_interactive_wiring_tests {
                     "new_valid_tmdb_key_12345",
                     is_submitting,
                     error_message,
-                    Some(on_settings_configured_cb),
+                    Some(on_settings_configured_callback),
                     |key| async move {
                         if key.api_key.starts_with("new_valid") {
                             SubmitKeyResult::Success(ConfigResponse {
@@ -365,8 +365,8 @@ mod native_interactive_wiring_tests {
                 // Trigger close on reconfiguration success
                 // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
                 // direct browser DOM events cannot be dispatched without a live browser DOM.
-                // Reconfiguration lifecycle is verified by executing the `on_settings_close_cb` callback.
-                on_settings_close_cb.run(());
+                // Reconfiguration lifecycle is verified by executing the `on_settings_close_callback` callback.
+                on_settings_close_callback.run(());
                 assert!(!show_settings.get(), "Settings modal must close on success");
                 assert_eq!(active_tab.get(), "discover");
             })
@@ -386,7 +386,7 @@ mod native_interactive_wiring_tests {
                 let show_settings = RwSignal::new(false);
                 let is_configured = RwSignal::new(true);
 
-                let on_tab_select_cb = Callback::new(move |tab: String| {
+                let on_tab_select_callback = Callback::new(move |tab: String| {
                     handle_app_tab_select(tab, active_tab, show_settings);
                 });
 
@@ -424,8 +424,8 @@ mod native_interactive_wiring_tests {
                 // direct browser DOM events (`web_sys::MouseEvent`) cannot be dispatched because there
                 // is no live browser DOM window or web-sys event target in the native Tokio test runtime.
                 // The App-level reactive state machine and view container switching are verified
-                // by executing the `on_tab_select_cb` callbacks passed to the Header / App shell navigation.
-                on_tab_select_cb.run("schedule".to_string());
+                // by executing the `on_tab_select_callback` callbacks passed to the Header / App shell navigation.
+                on_tab_select_callback.run("schedule".to_string());
                 assert_eq!(active_tab.get(), "schedule");
 
                 let html2 = render_app_view();
@@ -445,7 +445,7 @@ mod native_interactive_wiring_tests {
                 );
 
                 // 3. User selects Watchlist tab
-                on_tab_select_cb.run("watchlist".to_string());
+                on_tab_select_callback.run("watchlist".to_string());
                 assert_eq!(active_tab.get(), "watchlist");
 
                 let html3 = render_app_view();
@@ -463,7 +463,7 @@ mod native_interactive_wiring_tests {
                 );
 
                 // 4. User selects Discover tab
-                on_tab_select_cb.run("discover".to_string());
+                on_tab_select_callback.run("discover".to_string());
                 assert_eq!(active_tab.get(), "discover");
 
                 let html4 = render_app_view();
@@ -477,7 +477,7 @@ mod native_interactive_wiring_tests {
                 );
 
                 // 5. User selects Settings tab
-                on_tab_select_cb.run("settings".to_string());
+                on_tab_select_callback.run("settings".to_string());
                 assert_eq!(active_tab.get(), "settings");
                 assert!(show_settings.get(), "Settings modal must be opened");
 

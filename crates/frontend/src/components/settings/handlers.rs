@@ -22,8 +22,8 @@ pub fn handle_backdrop_click_target(
     on_close: Option<Callback<()>>,
 ) -> bool {
     if should_dismiss_on_backdrop(has_overlay_class, is_within_card) {
-        if let Some(cb) = on_close {
-            cb.run(());
+        if let Some(callback) = on_close {
+            callback.run(());
         }
         true
     } else {
@@ -33,8 +33,8 @@ pub fn handle_backdrop_click_target(
 
 /// Handles close / cancel button click actions.
 pub fn handle_close_click(on_close: Option<Callback<()>>) {
-    if let Some(cb) = on_close {
-        cb.run(());
+    if let Some(callback) = on_close {
+        callback.run(());
     }
 }
 
@@ -56,8 +56,8 @@ pub async fn handle_settings_submit(
     .await;
 
     if success {
-        if let Some(cb) = on_close {
-            cb.run(());
+        if let Some(callback) = on_close {
+            callback.run(());
         }
     }
     success
@@ -100,8 +100,8 @@ pub fn handle_settings_keydown(
     on_close: Option<Callback<()>>,
 ) -> Option<usize> {
     if key == "Escape" {
-        if let Some(cb) = on_close {
-            cb.run(());
+        if let Some(callback) = on_close {
+            callback.run(());
         }
         return None;
     }
@@ -130,9 +130,9 @@ mod tests {
     #[test]
     fn escape_key_triggers_on_close_callback() {
         let closed = RwSignal::new(false);
-        let cb = Callback::new(move |()| closed.set(true));
+        let close_callback = Callback::new(move |()| closed.set(true));
 
-        let next_idx = handle_settings_keydown("Escape", false, 0, 4, Some(cb));
+        let next_idx = handle_settings_keydown("Escape", false, 0, 4, Some(close_callback));
         assert_eq!(next_idx, None);
         assert!(closed.get(), "Escape key must trigger on_close");
     }
@@ -178,9 +178,9 @@ mod tests {
     #[test]
     fn other_keys_return_none_without_side_effects() {
         let closed = RwSignal::new(false);
-        let cb = Callback::new(move |()| closed.set(true));
+        let close_callback = Callback::new(move |()| closed.set(true));
 
-        let next_enter = handle_settings_keydown("Enter", false, 1, 4, Some(cb));
+        let next_enter = handle_settings_keydown("Enter", false, 1, 4, Some(close_callback));
         assert_eq!(next_enter, None);
         assert!(!closed.get());
     }
@@ -208,19 +208,27 @@ mod tests {
         assert!(!should_dismiss_on_backdrop(false, false));
 
         let closed = RwSignal::new(false);
-        let cb = Callback::new(move |()| closed.set(true));
+        let close_callback = Callback::new(move |()| closed.set(true));
 
         // Overlay click dismisses
-        assert!(handle_backdrop_click_target(true, false, Some(cb)));
+        assert!(handle_backdrop_click_target(
+            true,
+            false,
+            Some(close_callback)
+        ));
         assert!(closed.get());
 
         closed.set(false);
         // Card click does not dismiss
-        assert!(!handle_backdrop_click_target(true, true, Some(cb)));
+        assert!(!handle_backdrop_click_target(
+            true,
+            true,
+            Some(close_callback)
+        ));
         assert!(!closed.get());
 
         // Close button click dismisses
-        handle_close_click(Some(cb));
+        handle_close_click(Some(close_callback));
         assert!(closed.get());
 
         // No-op without callback

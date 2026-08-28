@@ -264,12 +264,12 @@ mod when_rendering_onboarding_modal {
                 _owner.set();
 
                 let configured = RwSignal::new(false);
-                let cb = Callback::new(move |()| {
+                let callback = Callback::new(move |()| {
                     configured.set(true);
                 });
 
                 let html = OnboardingModal(OnboardingModalProps {
-                    on_configured: Some(cb),
+                    on_configured: Some(callback),
                 })
                 .into_view()
                 .to_html();
@@ -292,18 +292,19 @@ mod when_executing_key_submission {
         let is_submitting = RwSignal::new(false);
         let error_message = RwSignal::new(None::<String>);
         let callback_called = RwSignal::new(false);
-        let cb = Callback::new(move |()| callback_called.set(true));
+        let callback = Callback::new(move |()| callback_called.set(true));
 
         let mut api_invoked = false;
-        let success = execute_key_submission("", is_submitting, error_message, Some(cb), |_req| {
-            api_invoked = true;
-            async {
-                SubmitKeyResult::Success(ConfigResponse {
-                    is_configured: true,
-                })
-            }
-        })
-        .await;
+        let success =
+            execute_key_submission("", is_submitting, error_message, Some(callback), |_req| {
+                api_invoked = true;
+                async {
+                    SubmitKeyResult::Success(ConfigResponse {
+                        is_configured: true,
+                    })
+                }
+            })
+            .await;
 
         assert!(!success, "Empty submission must return false");
         assert!(!api_invoked, "API must not be called for empty input");
@@ -352,13 +353,13 @@ mod when_executing_key_submission {
         let is_submitting = RwSignal::new(false);
         let error_message = RwSignal::new(Some("Old error".to_string()));
         let callback_called = RwSignal::new(false);
-        let cb = Callback::new(move |()| callback_called.set(true));
+        let callback = Callback::new(move |()| callback_called.set(true));
 
         let success = execute_key_submission(
             "  valid_tmdb_key_12345  ",
             is_submitting,
             error_message,
-            Some(cb),
+            Some(callback),
             |req| async move {
                 assert_eq!(req.api_key, "valid_tmdb_key_12345");
                 SubmitKeyResult::Success(ConfigResponse {
@@ -385,13 +386,13 @@ mod when_executing_key_submission {
         let is_submitting = RwSignal::new(false);
         let error_message = RwSignal::new(None);
         let callback_called = RwSignal::new(false);
-        let cb = Callback::new(move |()| callback_called.set(true));
+        let callback = Callback::new(move |()| callback_called.set(true));
 
         let success = execute_key_submission(
             "unverified_key",
             is_submitting,
             error_message,
-            Some(cb),
+            Some(callback),
             |_req| async {
                 SubmitKeyResult::Success(ConfigResponse {
                     is_configured: false,
@@ -417,13 +418,13 @@ mod when_executing_key_submission {
         let is_submitting = RwSignal::new(false);
         let error_message = RwSignal::new(None);
         let callback_called = RwSignal::new(false);
-        let cb = Callback::new(move |()| callback_called.set(true));
+        let callback = Callback::new(move |()| callback_called.set(true));
 
         let success = execute_key_submission(
             "invalid_tmdb_key",
             is_submitting,
             error_message,
-            Some(cb),
+            Some(callback),
             |_req| async { SubmitKeyResult::ApiError(400, None) },
         )
         .await;

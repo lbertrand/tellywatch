@@ -36,3 +36,19 @@ pub fn MainContainer() -> impl IntoView {
         </main>
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_main_container_elements() {
+        let html = MainContainer().into_view().to_html();
+        assert!(html.contains("midnight-main"));
+        assert!(html.contains("welcome-hero"));
+        assert!(html.contains("Track UK TV Without Compromise"));
+        assert!(html.contains("Freeview, Freesat"));
+        assert!(html.contains("Local-First Privacy"));
+        assert!(html.contains("Instant Search"));
+    }
+}

@@ -147,14 +147,14 @@ mod tests {
                 let is_submitting = RwSignal::new(false);
                 let error_message = RwSignal::new(None::<String>);
                 let closed = RwSignal::new(false);
-                let close_cb = Callback::new(move |()| closed.set(true));
+                let close_callback = Callback::new(move |()| closed.set(true));
 
                 let html_normal = SettingsModalView(SettingsModalViewProps {
                     api_key,
                     is_submitting,
                     error_message,
                     on_submit: None,
-                    on_close: Some(close_cb),
+                    on_close: Some(close_callback),
                 })
                 .into_view()
                 .to_html();
@@ -201,13 +201,13 @@ mod tests {
 
                 // Form with on_submit handler
                 let submitted = RwSignal::new(false);
-                let submit_cb = Callback::new(move |_| submitted.set(true));
+                let submit_callback = Callback::new(move |_| submitted.set(true));
                 let html_with_submit = SettingsModalView(SettingsModalViewProps {
                     api_key,
                     is_submitting,
                     error_message,
-                    on_submit: Some(submit_cb),
-                    on_close: Some(close_cb),
+                    on_submit: Some(submit_callback),
+                    on_close: Some(close_callback),
                 })
                 .into_view()
                 .to_html();
