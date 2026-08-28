@@ -974,8 +974,8 @@ mod when_executing_settings_key_submission {
             .set(Some("Previous stale error".to_string()));
 
         let success = driver
-            .submit_key("new_valid_tmdb_key_9999", |req| async move {
-                assert_eq!(req.api_key, "new_valid_tmdb_key_9999");
+            .submit_key("new_valid_tmdb_key_9999", |request| async move {
+                assert_eq!(request.api_key, "new_valid_tmdb_key_9999");
                 SubmitKeyResult::Success(ConfigResponse {
                     is_configured: true,
                 })

@@ -360,8 +360,8 @@ mod when_executing_key_submission {
             is_submitting,
             error_message,
             Some(callback),
-            |req| async move {
-                assert_eq!(req.api_key, "valid_tmdb_key_12345");
+            |request| async move {
+                assert_eq!(request.api_key, "valid_tmdb_key_12345");
                 SubmitKeyResult::Success(ConfigResponse {
                     is_configured: true,
                 })
@@ -613,7 +613,7 @@ mod when_verifying_app_shell_integration {
                 _owner.set();
 
                 let is_configured = RwSignal::new(false);
-                let on_configured_cb = Callback::new(move |()| {
+                let on_configured_callback = Callback::new(move |()| {
                     is_configured.set(true);
                 });
 
@@ -626,7 +626,7 @@ mod when_verifying_app_shell_integration {
                             {move || {
                                 if !is_configured.get() {
                                     view! {
-                                        <OnboardingModal on_configured=on_configured_cb />
+                                        <OnboardingModal on_configured=on_configured_callback />
                                     }.into_any()
                                 } else {
                                     view! { <span class="onboarding-completed" /> }.into_any()
@@ -656,8 +656,8 @@ mod when_verifying_app_shell_integration {
                 // direct browser DOM events (`web_sys::SubmitEvent`) cannot be dispatched because there
                 // is no live browser DOM window or web-sys event target in the native Tokio test runtime.
                 // The App-level reactive transition from unconfigured to configured state is verified
-                // by executing the `on_configured_cb` callback passed to `OnboardingModal`.
-                on_configured_cb.run(());
+                // by executing the `on_configured_callback` callback passed to `OnboardingModal`.
+                on_configured_callback.run(());
 
                 assert!(is_configured.get(), "is_configured signal must become true");
 
