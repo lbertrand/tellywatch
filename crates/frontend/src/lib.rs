@@ -24,12 +24,28 @@ mod tests {
                 fs::read_to_string(css_path).expect("Failed to read Midnight theme main.css file");
 
             assert!(
-                css_content.contains("#121212"),
-                "main.css must contain mandated #121212 background color"
+                css_content.contains("#0B0F19") || css_content.contains("#0b0f19"),
+                "main.css must contain mandated #0B0F19 background color"
             );
             assert!(
-                css_content.contains("#e50914"),
-                "main.css must contain mandated #e50914 Netflix Red accent color"
+                css_content.contains("#111827"),
+                "main.css must contain mandated #111827 surface dark color"
+            );
+            assert!(
+                css_content.contains("#6366F1") || css_content.contains("#6366f1"),
+                "main.css must contain mandated #6366F1 Indigo accent color"
+            );
+            assert!(
+                css_content.contains("#38BDF8") || css_content.contains("#38bdf8"),
+                "main.css must contain mandated #38BDF8 Cyan accent color"
+            );
+            assert!(
+                css_content.contains("#F9FAFB") || css_content.contains("#f9fafb"),
+                "main.css must contain mandated #F9FAFB primary text color"
+            );
+            assert!(
+                css_content.contains("#9CA3AF") || css_content.contains("#9ca3af"),
+                "main.css must contain mandated #9CA3AF secondary text color"
             );
             assert!(
                 css_content.contains(".app-shell"),
@@ -44,12 +60,12 @@ mod tests {
                 "main.css must contain .midnight-footer class rule"
             );
             assert!(
-                css_content.contains(".onboarding-overlay"),
-                "main.css must contain .onboarding-overlay class rule"
+                css_content.contains(".schedule-container"),
+                "main.css must contain .schedule-container class rule"
             );
             assert!(
-                css_content.contains(".onboarding-card"),
-                "main.css must contain .onboarding-card class rule"
+                css_content.contains(".brand-icon"),
+                "main.css must contain .brand-icon class rule"
             );
         }
 
