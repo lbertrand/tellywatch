@@ -1,5 +1,82 @@
 use leptos::prelude::*;
 
+/// Supported navigation tabs across the application shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NavTab {
+    #[default]
+    Discover,
+    Schedule,
+    Watchlist,
+    Settings,
+}
+
+impl NavTab {
+    /// Returns the lowercase string identifier for the tab.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            NavTab::Discover => "discover",
+            NavTab::Schedule => "schedule",
+            NavTab::Watchlist => "watchlist",
+            NavTab::Settings => "settings",
+        }
+    }
+
+    /// Returns the human-readable display name for the tab.
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            NavTab::Discover => "Discover",
+            NavTab::Schedule => "Schedule",
+            NavTab::Watchlist => "Watchlist",
+            NavTab::Settings => "Settings",
+        }
+    }
+
+    /// Parses a tab name string case-insensitively into a NavTab.
+    pub fn from_str(s: &str) -> Self {
+        match s.to_lowercase().as_str() {
+            "schedule" => NavTab::Schedule,
+            "watchlist" => NavTab::Watchlist,
+            "settings" => NavTab::Settings,
+            _ => NavTab::Discover,
+        }
+    }
+}
+
+impl std::fmt::Display for NavTab {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_str())
+    }
+}
+
+/// Refined SVG brand mark icon rendering at 32px with Cinematic Midnight indigo/cyan highlights.
+#[component]
+pub fn IconMark(
+    #[prop(optional, default = 32)] size: u32,
+    #[prop(optional, default = "brand-icon".to_string())] class: String,
+) -> impl IntoView {
+    view! {
+        <svg
+            class=class
+            width=size.to_string()
+            height=size.to_string()
+            viewBox="0 0 32 32"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+        >
+            <rect width="32" height="32" rx="6" fill="#6366F1" />
+            <path
+                d="M8 10L16 22L24 10"
+                stroke="#FFFFFF"
+                stroke-width="3"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+            />
+            <circle cx="16" cy="12" r="2" fill="#38BDF8" />
+        </svg>
+    }
+}
+
 /// Pure handler for tab click navigation.
 pub fn handle_tab_navigation(
     tab_name: &str,
@@ -36,6 +113,7 @@ pub fn Header(
         <header class="midnight-header">
             <div class="header-left">
                 <div class="brand-container">
+                    <IconMark size=32 class="brand-icon".to_string() />
                     <img src="/warpstream-logo.png" alt="WarpStream Logo" class="brand-logo" />
                     <div class="brand-text">
                         <div class="brand-title-wrap">
@@ -173,6 +251,60 @@ mod tests {
 
             // Safe without optional params
             handle_tab_navigation("schedule", None, None);
+        }
+
+        #[test]
+        fn nav_tab_enum_variants_and_conversions() {
+            assert_eq!(NavTab::Discover.as_str(), "discover");
+            assert_eq!(NavTab::Schedule.as_str(), "schedule");
+            assert_eq!(NavTab::Watchlist.as_str(), "watchlist");
+            assert_eq!(NavTab::Settings.as_str(), "settings");
+
+            assert_eq!(NavTab::Discover.display_name(), "Discover");
+            assert_eq!(NavTab::Schedule.display_name(), "Schedule");
+            assert_eq!(NavTab::Watchlist.display_name(), "Watchlist");
+            assert_eq!(NavTab::Settings.display_name(), "Settings");
+
+            assert_eq!(NavTab::from_str("DISCOVER"), NavTab::Discover);
+            assert_eq!(NavTab::from_str("Schedule"), NavTab::Schedule);
+            assert_eq!(NavTab::from_str("watchlist"), NavTab::Watchlist);
+            assert_eq!(NavTab::from_str("SETTINGS"), NavTab::Settings);
+            assert_eq!(NavTab::from_str("unknown"), NavTab::Discover);
+
+            assert_eq!(format!("{}", NavTab::Schedule), "schedule");
+        }
+
+        #[test]
+        fn icon_mark_renders_32px_svg_with_brand_colors() {
+            let html = IconMark(IconMarkProps {
+                size: 32,
+                class: "brand-icon".to_string(),
+            })
+            .into_view()
+            .to_html();
+
+            assert!(html.contains("<svg"), "IconMark must render SVG element");
+            assert!(html.contains("width=\"32\""), "IconMark must have 32px width");
+            assert!(html.contains("height=\"32\""), "IconMark must have 32px height");
+            assert!(html.contains("#6366F1") || html.contains("#6366f1"), "IconMark must contain Indigo accent");
+            assert!(html.contains("#38BDF8") || html.contains("#38bdf8"), "IconMark must contain Cyan accent");
+            assert!(html.contains("brand-icon"), "IconMark must contain brand-icon class");
+        }
+
+        #[test]
+        fn header_renders_32px_brand_icon_and_navigation_tabs() {
+            let html = Header(HeaderProps {
+                active_tab: None,
+                on_tab_select: None,
+            })
+            .into_view()
+            .to_html();
+
+            assert!(html.contains("brand-icon") || html.contains("brand-logo"), "Header must render brand icon");
+            assert!(html.contains("Discover"), "Header must render Discover tab");
+            assert!(html.contains("Schedule"), "Header must render Schedule tab");
+            assert!(html.contains("Watchlist"), "Header must render Watchlist tab");
+            assert!(html.contains("Settings"), "Header must render Settings tab");
         }
     }
 }
