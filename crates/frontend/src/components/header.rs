@@ -284,11 +284,26 @@ mod tests {
             .to_html();
 
             assert!(html.contains("<svg"), "IconMark must render SVG element");
-            assert!(html.contains("width=\"32\""), "IconMark must have 32px width");
-            assert!(html.contains("height=\"32\""), "IconMark must have 32px height");
-            assert!(html.contains("#6366F1") || html.contains("#6366f1"), "IconMark must contain Indigo accent");
-            assert!(html.contains("#38BDF8") || html.contains("#38bdf8"), "IconMark must contain Cyan accent");
-            assert!(html.contains("brand-icon"), "IconMark must contain brand-icon class");
+            assert!(
+                html.contains("width=\"32\""),
+                "IconMark must have 32px width"
+            );
+            assert!(
+                html.contains("height=\"32\""),
+                "IconMark must have 32px height"
+            );
+            assert!(
+                html.contains("#6366F1") || html.contains("#6366f1"),
+                "IconMark must contain Indigo accent"
+            );
+            assert!(
+                html.contains("#38BDF8") || html.contains("#38bdf8"),
+                "IconMark must contain Cyan accent"
+            );
+            assert!(
+                html.contains("brand-icon"),
+                "IconMark must contain brand-icon class"
+            );
         }
 
         #[test]
@@ -300,10 +315,16 @@ mod tests {
             .into_view()
             .to_html();
 
-            assert!(html.contains("brand-icon") || html.contains("brand-logo"), "Header must render brand icon");
+            assert!(
+                html.contains("brand-icon") || html.contains("brand-logo"),
+                "Header must render brand icon"
+            );
             assert!(html.contains("Discover"), "Header must render Discover tab");
             assert!(html.contains("Schedule"), "Header must render Schedule tab");
-            assert!(html.contains("Watchlist"), "Header must render Watchlist tab");
+            assert!(
+                html.contains("Watchlist"),
+                "Header must render Watchlist tab"
+            );
             assert!(html.contains("Settings"), "Header must render Settings tab");
         }
     }
