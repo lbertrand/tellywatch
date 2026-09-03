@@ -295,6 +295,31 @@ mod tests {
                 .await;
         }
 
+        #[tokio::test]
+        async fn renders_onboarding_modal_component_without_callback() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let html = OnboardingModal(OnboardingModalProps {
+                        on_configured: None,
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(html.contains("onboarding-overlay"));
+                    assert!(html.contains("onboarding-card"));
+                    assert!(html.contains("FIRST-RUN SETUP"));
+                    assert!(
+                        html.contains("Save &amp; Continue") || html.contains("Save & Continue")
+                    );
+                })
+                .await;
+        }
+
         #[test]
         fn test_format_onboarding_error_cases() {
             assert_eq!(

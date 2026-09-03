@@ -104,7 +104,7 @@ mod tests {
     use axum::http::{header, Request, StatusCode};
     use axum::routing::get;
     use axum::Router;
-    use engine::{MockConfigStore, MockTmdbValidator};
+    use engine::{MockConfigStore, MockTmdbValidator, TmdbValidator};
     use http_body_util::BodyExt;
     use std::sync::Arc;
     use tower::ServiceExt;
@@ -452,6 +452,47 @@ mod tests {
             let subsequent_config: ConfigResponse =
                 serde_json::from_slice(&subsequent_response_body).unwrap();
             assert!(subsequent_config.is_configured);
+        }
+
+        #[tokio::test]
+        async fn returns_500_internal_server_error_when_validator_reports_serialization_error() {
+            struct FailingValidator;
+
+            #[async_trait::async_trait]
+            impl TmdbValidator for FailingValidator {
+                async fn validate_key(&self, _api_key: &str) -> Result<bool, ValidatorError> {
+                    Err(ValidatorError::Serialization(
+                        "Corrupted response payload".to_string(),
+                    ))
+                }
+            }
+
+            let config_state = ConfigState {
+                config_store: Arc::new(MockConfigStore::new()),
+                tmdb_validator: Arc::new(FailingValidator),
+            };
+
+            let app = Router::new()
+                .route(
+                    "/api/v1/config",
+                    get(get_config_handler).post(set_config_handler),
+                )
+                .with_state(config_state);
+
+            let request = Request::builder()
+                .method("POST")
+                .uri("/api/v1/config")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(axum::body::Body::from(
+                    serde_json::to_string(&TmdbKeyRequest {
+                        api_key: "valid_key_123".into(),
+                    })
+                    .unwrap(),
+                ))
+                .unwrap();
+
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         }
     }
 }

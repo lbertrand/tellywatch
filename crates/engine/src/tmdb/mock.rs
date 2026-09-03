@@ -131,5 +131,14 @@ mod tests {
                 })
             );
         }
+
+        #[tokio::test]
+        async fn mock_tmdb_validator_clone_and_debug() {
+            let mock = MockTmdbValidator::new(true);
+            let cloned = mock.clone();
+            assert_eq!(cloned.validate_key("test").await, Ok(true));
+            let debug_str = format!("{cloned:?}");
+            assert!(debug_str.contains("MockTmdbValidator"));
+        }
     }
 }

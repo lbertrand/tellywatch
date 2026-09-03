@@ -477,5 +477,9 @@ mod tests {
             assert!(response.contains("200 OK"));
             serve_handle.abort();
         }
+
+        // Pragmatic Exclusion (Effectful OS Process): `run_server` defaults to `SystemBrowserLauncher`
+        // which triggers `webbrowser::open()`. Top-level server serving and request dispatching is verified
+        // headlessly above using `NoopBrowserLauncher` in `run_server_with_launcher_starts_and_serves`.
     }
 }

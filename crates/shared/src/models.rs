@@ -309,4 +309,141 @@ mod tests {
             assert_eq!(format!("{resp_err}"), "Invalid response: empty body");
         }
     }
+
+    mod when_testing_clones_and_equality {
+        use super::*;
+
+        #[test]
+        fn tests_clone_and_partial_eq_for_all_types() {
+            let health_response = HealthResponse {
+                status: HealthStatus::Ok,
+                database: DbStatus::Connected,
+                version: "1.0.0".into(),
+                uptime_seconds: 123,
+            };
+            let cloned_health = health_response.clone();
+            assert_eq!(health_response, cloned_health);
+
+            let engine_error = EngineError::DatabaseError("error".into());
+            let cloned_engine_error = engine_error.clone();
+            assert_eq!(engine_error, cloned_engine_error);
+
+            let config_error = ConfigError::IoError("io".into());
+            let cloned_config_error = config_error.clone();
+            assert_eq!(config_error, cloned_config_error);
+
+            let validator_error = ValidatorError::Timeout;
+            let cloned_validator_error = validator_error.clone();
+            assert_eq!(validator_error, cloned_validator_error);
+
+            let config_response = ConfigResponse {
+                is_configured: true,
+            };
+            let cloned_config_response = config_response.clone();
+            assert_eq!(config_response, cloned_config_response);
+
+            let key_request = TmdbKeyRequest {
+                api_key: "abc".into(),
+            };
+            let cloned_key_request = key_request.clone();
+            assert_eq!(key_request, cloned_key_request);
+        }
+
+        #[test]
+        fn tests_debug_and_formatting_for_all_types() {
+            let health_response = HealthResponse {
+                status: HealthStatus::Degraded,
+                database: DbStatus::Disconnected,
+                version: "2.0.0".into(),
+                uptime_seconds: 999,
+            };
+            let debug_string = format!("{health_response:?}");
+            assert!(debug_string.contains("Degraded"));
+            assert!(debug_string.contains("Disconnected"));
+
+            let engine_error = EngineError::MigrationError("failed table creation".into());
+            assert_eq!(
+                format!("{engine_error}"),
+                "Migration error: failed table creation"
+            );
+
+            let connection_error = EngineError::ConnectionFailed("pool timeout".into());
+            assert_eq!(
+                format!("{connection_error}"),
+                "Connection failed: pool timeout"
+            );
+
+            let not_found_error = EngineError::NotFound("item 42".into());
+            assert_eq!(format!("{not_found_error}"), "Entity not found: item 42");
+
+            let io_error = ConfigError::IoError("disk full".into());
+            assert_eq!(format!("{io_error}"), "I/O error: disk full");
+
+            let ser_error = ConfigError::SerializationError("bad toml".into());
+            assert_eq!(format!("{ser_error}"), "Serialization error: bad toml");
+
+            let inv_error = ConfigError::InvalidConfig("missing section".into());
+            assert_eq!(
+                format!("{inv_error}"),
+                "Invalid configuration: missing section"
+            );
+
+            let req = TmdbKeyRequest {
+                api_key: "my_tmdb_key".to_string(),
+            };
+            let req_debug = format!("{req:?}");
+            assert!(req_debug.contains("my_tmdb_key"));
+
+            let resp = ConfigResponse {
+                is_configured: false,
+            };
+            let resp_debug = format!("{resp:?}");
+            assert!(resp_debug.contains("is_configured: false"));
+        }
+
+        #[test]
+        fn tests_json_value_serialization_roundtrips() {
+            let health_down = HealthResponse {
+                status: HealthStatus::Down,
+                database: DbStatus::Error("disk corrupted".into()),
+                version: "3.1.0".into(),
+                uptime_seconds: 5,
+            };
+            let json_str = serde_json::to_string(&health_down).unwrap();
+            let parsed: HealthResponse = serde_json::from_str(&json_str).unwrap();
+            assert_eq!(health_down, parsed);
+
+            let key_req = TmdbKeyRequest {
+                api_key: "bearer_token_xyz".into(),
+            };
+            let req_json = serde_json::to_string(&key_req).unwrap();
+            let parsed_req: TmdbKeyRequest = serde_json::from_str(&req_json).unwrap();
+            assert_eq!(key_req, parsed_req);
+
+            let config_resp = ConfigResponse {
+                is_configured: true,
+            };
+            let resp_json = serde_json::to_string(&config_resp).unwrap();
+            let parsed_resp: ConfigResponse = serde_json::from_str(&resp_json).unwrap();
+            assert_eq!(config_resp, parsed_resp);
+        }
+
+        #[test]
+        fn tests_db_status_and_health_status_display_and_equality() {
+            let status_ok = HealthStatus::Ok;
+            assert_eq!(status_ok, HealthStatus::Ok);
+            assert_ne!(status_ok, HealthStatus::Degraded);
+            assert_ne!(status_ok, HealthStatus::Down);
+
+            let db_conn = DbStatus::Connected;
+            assert_eq!(db_conn, DbStatus::Connected);
+            assert_ne!(db_conn, DbStatus::Disconnected);
+
+            let db_err_a = DbStatus::Error("err_a".into());
+            let db_err_b = DbStatus::Error("err_a".into());
+            let db_err_c = DbStatus::Error("err_c".into());
+            assert_eq!(db_err_a, db_err_b);
+            assert_ne!(db_err_a, db_err_c);
+        }
+    }
 }

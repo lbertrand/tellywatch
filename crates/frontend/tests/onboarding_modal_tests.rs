@@ -690,3 +690,90 @@ mod when_verifying_app_shell_integration {
             .await;
     }
 }
+
+mod when_executing_key_submission_additional_branches {
+    use super::*;
+
+    #[tokio::test]
+    async fn handles_successful_key_validation_without_callback() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+
+        let success = execute_key_submission(
+            "valid_key",
+            is_submitting,
+            error_message,
+            None,
+            |_request| async {
+                SubmitKeyResult::Success(ConfigResponse {
+                    is_configured: true,
+                })
+            },
+        )
+        .await;
+
+        assert!(success);
+        assert!(!is_submitting.get());
+        assert_eq!(error_message.get(), None);
+    }
+
+    #[tokio::test]
+    async fn handles_api_error_500_internal_server_error() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+
+        let success = execute_key_submission(
+            "valid_looking_key",
+            is_submitting,
+            error_message,
+            None,
+            |_request| async {
+                SubmitKeyResult::ApiError(500, Some("Internal database error".to_string()))
+            },
+        )
+        .await;
+
+        assert!(!success);
+        assert!(!is_submitting.get());
+        assert_eq!(
+            error_message.get(),
+            Some("Internal database error".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn handles_onboarding_modal_view_with_submit_callback() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let api_key = RwSignal::new("my_key".to_string());
+                let is_submitting = RwSignal::new(false);
+                let error_message = RwSignal::new(None::<String>);
+                let submitted = RwSignal::new(false);
+                let submit_callback = Callback::new(move |_| submitted.set(true));
+
+                let html = OnboardingModalView(OnboardingModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: Some(submit_callback),
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("onboarding-form"));
+                assert!(html.contains("tmdb-api-key-input"));
+            })
+            .await;
+    }
+}

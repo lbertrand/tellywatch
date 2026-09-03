@@ -107,4 +107,27 @@ mod tests {
         let engine = MockStorageEngine::default();
         assert!(!engine.is_initialized());
     }
+
+    #[tokio::test]
+    async fn test_mock_storage_engine_clone_and_error_status() {
+        let engine = MockStorageEngine::new()
+            .with_health_status(DbStatus::Error("disk corrupted".to_string()));
+        let cloned = engine.clone();
+        assert_eq!(
+            cloned.check_health().await.unwrap(),
+            DbStatus::Error("disk corrupted".to_string())
+        );
+        let debug_str = format!("{cloned:?}");
+        assert!(debug_str.contains("MockStorageEngine"));
+    }
+
+    #[tokio::test]
+    async fn test_mock_storage_engine_success_initialization_flow() {
+        let engine = MockStorageEngine::new()
+            .with_initialize_failure(false)
+            .with_health_status(DbStatus::Connected);
+        assert!(!engine.is_initialized());
+        assert!(engine.initialize().await.is_ok());
+        assert!(engine.is_initialized());
+    }
 }

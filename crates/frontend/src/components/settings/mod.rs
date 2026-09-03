@@ -166,4 +166,27 @@ mod tests {
             })
             .await;
     }
+
+    #[tokio::test]
+    async fn settings_modal_renders_without_optional_callbacks() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let html = SettingsModal(SettingsModalProps {
+                    on_close: None,
+                    on_configured: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("settings-overlay"));
+                assert!(html.contains("settings-card"));
+                assert!(html.contains("TMDB Configuration"));
+            })
+            .await;
+    }
 }

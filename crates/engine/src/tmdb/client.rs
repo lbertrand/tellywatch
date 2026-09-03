@@ -347,5 +347,43 @@ mod tests {
             let default_client = TmdbClient::default();
             assert_eq!(default_client.base_url(), DEFAULT_TMDB_BASE_URL);
         }
+
+        #[tokio::test]
+        async fn returns_api_error_on_429_rate_limit() {
+            let app = Router::new().route(
+                "/3/authentication",
+                get(|| async {
+                    (
+                        StatusCode::TOO_MANY_REQUESTS,
+                        r#"{"status_message":"Rate limit exceeded"}"#,
+                    )
+                        .into_response()
+                }),
+            );
+            let base_url = spawn_test_server(app).await;
+            let client = TmdbClient::new().with_base_url(base_url);
+
+            let result = client.validate_key("rate_limit_key").await;
+            match result {
+                Err(ValidatorError::Api { status, message }) => {
+                    assert_eq!(status, 429);
+                    assert!(message.contains("Rate limit exceeded"));
+                }
+                other => panic!("Expected ValidatorError::Api, got {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn returns_true_on_200_ok_with_plain_text() {
+            let app = Router::new().route(
+                "/3/authentication",
+                get(|| async { (StatusCode::OK, "plain-text-content").into_response() }),
+            );
+            let base_url = spawn_test_server(app).await;
+            let client = TmdbClient::new().with_base_url(base_url);
+
+            let result = client.validate_key("plain_text_key").await;
+            assert_eq!(result, Ok(true));
+        }
     }
 }

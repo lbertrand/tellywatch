@@ -196,6 +196,30 @@ mod tests {
             "TMDB validation timed out, please try again"
         );
         assert_eq!(
+            format_settings_error(Some(502), None),
+            "TMDB validation service error, please try again later"
+        );
+        assert_eq!(
+            format_settings_error(Some(403), None),
+            "Failed to validate TMDB API key (HTTP 403)"
+        );
+        assert_eq!(
+            format_settings_error(Some(500), None),
+            "Failed to validate TMDB API key (HTTP 500)"
+        );
+        assert_eq!(
+            format_settings_error(Some(400), Some("Custom message")),
+            "Custom message"
+        );
+        assert_eq!(
+            format_settings_error(None, Some("Custom network error")),
+            "Custom network error"
+        );
+        assert_eq!(
+            format_settings_error(Some(400), Some("   ")),
+            "Invalid TMDB API key, please verify"
+        );
+        assert_eq!(
             format_settings_error(None, None),
             "Network error during validation, please check your connection"
         );

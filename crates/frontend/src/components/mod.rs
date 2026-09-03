@@ -361,9 +361,16 @@ mod tests {
     fn test_render_tab_content_and_modals() {
         let html_schedule = render_app_tab_content("schedule").into_view().to_html();
         assert!(html_schedule.contains("schedule-container"));
+        assert!(
+            html_schedule.contains("UK TV Broadcast &amp; Streaming Schedule")
+                || html_schedule.contains("UK TV Broadcast & Streaming Schedule")
+        );
+        assert!(html_schedule.contains("Schedule Aggregation Active"));
 
         let html_watchlist = render_app_tab_content("watchlist").into_view().to_html();
         assert!(html_watchlist.contains("watchlist-container"));
+        assert!(html_watchlist.contains("Your Watchlist"));
+        assert!(html_watchlist.contains("No Shows in Watchlist"));
 
         let html_discover = render_app_tab_content("discover").into_view().to_html();
         assert!(html_discover.contains("welcome-hero"));

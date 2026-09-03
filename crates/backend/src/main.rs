@@ -171,7 +171,6 @@ mod tests {
     }
 
     mod when_running_main_app {
-
         use super::*;
 
         #[tokio::test]

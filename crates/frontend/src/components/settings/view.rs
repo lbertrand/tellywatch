@@ -242,6 +242,12 @@ mod tests {
                 assert!(html.contains("settings-overlay"));
                 assert!(html.contains("settings-card"));
                 assert!(html.contains("TMDB Configuration"));
+                assert!(html.contains("SETTINGS"));
+                assert!(html.contains("Save Changes"));
+                assert!(html.contains("Cancel"));
+                assert!(html.contains("settings-close-btn"));
+                assert!(html.contains("tmdb-settings-key-input"));
+                assert!(html.contains("form-hint"));
             })
             .await;
     }

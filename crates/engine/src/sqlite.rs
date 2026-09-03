@@ -197,4 +197,31 @@ mod tests {
             ),
         }
     }
+
+    #[tokio::test]
+    async fn test_sqlite_engine_clone_and_debug() {
+        let engine = SqliteEngine::new("/tmp/test.db");
+        let cloned = engine.clone();
+        assert_eq!(cloned.db_path(), engine.db_path());
+        let debug_str = format!("{cloned:?}");
+        assert!(debug_str.contains("SqliteEngine"));
+    }
+
+    #[tokio::test]
+    async fn test_sqlite_engine_wal_mode_and_query_execution() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("wal_test.db");
+        let engine = SqliteEngine::new(&db_path);
+        engine.initialize().await.unwrap();
+
+        let pool = engine.pool().await.expect("Pool should be initialized");
+        let journal_mode: (String,) = sqlx::query_as("PRAGMA journal_mode;")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(journal_mode.0.to_lowercase(), "wal");
+
+        let health = engine.check_health().await.unwrap();
+        assert_eq!(health, DbStatus::Connected);
+    }
 }

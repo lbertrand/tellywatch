@@ -835,4 +835,244 @@ mod when_rendering_component_views {
             })
             .await;
     }
+
+    #[test]
+    fn test_nav_tab_all_variants_and_conversions() {
+        use frontend::components::header::NavTab;
+
+        assert_eq!(NavTab::Discover.as_str(), "discover");
+        assert_eq!(NavTab::Schedule.as_str(), "schedule");
+        assert_eq!(NavTab::Watchlist.as_str(), "watchlist");
+        assert_eq!(NavTab::Settings.as_str(), "settings");
+
+        assert_eq!(NavTab::Discover.display_name(), "Discover");
+        assert_eq!(NavTab::Schedule.display_name(), "Schedule");
+        assert_eq!(NavTab::Watchlist.display_name(), "Watchlist");
+        assert_eq!(NavTab::Settings.display_name(), "Settings");
+
+        assert_eq!(NavTab::from_str("SCHEDULE"), NavTab::Schedule);
+        assert_eq!(NavTab::from_str("Watchlist"), NavTab::Watchlist);
+        assert_eq!(NavTab::from_str("settings"), NavTab::Settings);
+        assert_eq!(NavTab::from_str("anything_else"), NavTab::Discover);
+
+        assert_eq!(
+            <NavTab as std::str::FromStr>::from_str("schedule").unwrap(),
+            NavTab::Schedule
+        );
+        assert_eq!(format!("{}", NavTab::Schedule), "schedule");
+
+        let default_tab = NavTab::default();
+        assert_eq!(default_tab, NavTab::Discover);
+        let cloned_tab = default_tab;
+        assert_eq!(cloned_tab, NavTab::Discover);
+        assert_eq!(format!("{cloned_tab:?}"), "Discover");
+    }
+
+    #[test]
+    fn test_health_indicator_formatting_all_combinations() {
+        use frontend::components::health_indicator::{
+            format_health_status, health_badge_class, render_health_badge,
+        };
+        use shared::models::{DbStatus, HealthResponse, HealthStatus};
+
+        let hr_ok = HealthResponse {
+            status: HealthStatus::Ok,
+            version: "0.1.0".to_string(),
+            database: DbStatus::Connected,
+            uptime_seconds: 100,
+        };
+        assert_eq!(
+            format_health_status(&hr_ok),
+            "System Ready | Database Connected"
+        );
+        assert_eq!(health_badge_class(Some(&Ok(hr_ok.clone()))), "badge-ok");
+
+        let hr_deg_dis = HealthResponse {
+            status: HealthStatus::Degraded,
+            version: "0.1.0".to_string(),
+            database: DbStatus::Disconnected,
+            uptime_seconds: 100,
+        };
+        assert_eq!(
+            format_health_status(&hr_deg_dis),
+            "System Degraded | Database Disconnected"
+        );
+        assert_eq!(health_badge_class(Some(&Ok(hr_deg_dis))), "badge-degraded");
+
+        let hr_down_err = HealthResponse {
+            status: HealthStatus::Down,
+            version: "0.1.0".to_string(),
+            database: DbStatus::Error("disk full".into()),
+            uptime_seconds: 100,
+        };
+        assert_eq!(
+            format_health_status(&hr_down_err),
+            "System Down | Database Error: disk full"
+        );
+        assert_eq!(health_badge_class(Some(&Ok(hr_down_err))), "badge-error");
+
+        let hr_ok_dis = HealthResponse {
+            status: HealthStatus::Ok,
+            version: "0.1.0".to_string(),
+            database: DbStatus::Disconnected,
+            uptime_seconds: 100,
+        };
+        assert_eq!(
+            format_health_status(&hr_ok_dis),
+            "System Degraded | Database Disconnected"
+        );
+
+        let hr_ok_err = HealthResponse {
+            status: HealthStatus::Ok,
+            version: "0.1.0".to_string(),
+            database: DbStatus::Error("lock timeout".into()),
+            uptime_seconds: 100,
+        };
+        assert_eq!(
+            format_health_status(&hr_ok_err),
+            "System Degraded | Database Error: lock timeout"
+        );
+
+        let hr_fallback = HealthResponse {
+            status: HealthStatus::Down,
+            version: "0.1.0".to_string(),
+            database: DbStatus::Connected,
+            uptime_seconds: 100,
+        };
+        assert!(format_health_status(&hr_fallback).contains("Status: Down | Database: Connected"));
+
+        assert_eq!(health_badge_class(None), "badge-loading");
+        assert_eq!(
+            health_badge_class(Some(&Err("network failed".into()))),
+            "badge-error"
+        );
+
+        let badge_ok_html = render_health_badge(&Ok(hr_ok)).into_view().to_html();
+        assert!(badge_ok_html.contains("badge-ok"));
+        assert!(badge_ok_html.contains("System Ready"));
+
+        let badge_err_html = render_health_badge(&Err("connection refused".into()))
+            .into_view()
+            .to_html();
+        assert!(badge_err_html.contains("badge-error"));
+        assert!(badge_err_html.contains("Disconnected | connection refused"));
+    }
+
+    #[test]
+    fn test_header_render_helpers() {
+        use frontend::components::header::{
+            handle_tab_navigation, render_header_brand_section, render_header_search_section,
+            render_nav_tab_link, IconMark, IconMarkProps,
+        };
+
+        let brand_html = render_header_brand_section().into_view().to_html();
+        assert!(brand_html.contains("brand-container"));
+        assert!(brand_html.contains("WARP"));
+        assert!(brand_html.contains("STREAM"));
+
+        let search_html = render_header_search_section().into_view().to_html();
+        assert!(search_html.contains("search-container"));
+        assert!(search_html.contains("Search UK TV shows"));
+
+        let nav_link_html = render_nav_tab_link("schedule", "Schedule", true, |_| {})
+            .into_view()
+            .to_html();
+        assert!(nav_link_html.contains("href=\"#schedule\""));
+        assert!(nav_link_html.contains("nav-tab active"));
+        assert!(nav_link_html.contains("Schedule"));
+
+        let icon_html = IconMark(IconMarkProps {
+            size: 48,
+            class: "custom-brand-icon".to_string(),
+        })
+        .into_view()
+        .to_html();
+        assert!(icon_html.contains("width=\"48\""));
+        assert!(icon_html.contains("custom-brand-icon"));
+
+        handle_tab_navigation("discover", None, None);
+    }
+
+    #[test]
+    fn test_app_callbacks_execution() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_configured = RwSignal::new(false);
+        let active_tab = RwSignal::new("discover".to_string());
+        let show_settings = RwSignal::new(false);
+
+        let callbacks =
+            frontend::components::create_app_callbacks(is_configured, active_tab, show_settings);
+
+        callbacks.on_tab_select.run("settings".to_string());
+        assert_eq!(active_tab.get(), "settings");
+        assert!(show_settings.get());
+
+        callbacks.on_settings_close.run(());
+        assert!(!show_settings.get());
+        assert_eq!(active_tab.get(), "discover");
+
+        callbacks.on_configured.run(());
+        assert!(is_configured.get());
+
+        is_configured.set(false);
+        callbacks.on_settings_configured.run(());
+        assert!(is_configured.get());
+    }
+
+    #[test]
+    fn test_header_tab_rendering() {
+        use frontend::components::header::{Header, HeaderProps};
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        for tab_name in ["discover", "schedule", "watchlist", "settings"] {
+            let tab = RwSignal::new(tab_name.to_string());
+            let html = Header(HeaderProps {
+                active_tab: Some(tab),
+                on_tab_select: None,
+            })
+            .into_view()
+            .to_html();
+            assert!(html.contains(&format!("href=\"#{tab_name}\" class=\"nav-tab active\"")));
+        }
+    }
+
+    #[test]
+    fn test_render_app_modal_variants() {
+        use frontend::components::render_app_modal;
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let noop_cb = Callback::new(|()| {});
+        let onboarding_html = render_app_modal(false, false, noop_cb, noop_cb, noop_cb)
+            .into_view()
+            .to_html();
+        assert!(onboarding_html.contains("onboarding-overlay"));
+
+        let settings_html = render_app_modal(true, true, noop_cb, noop_cb, noop_cb)
+            .into_view()
+            .to_html();
+        assert!(settings_html.contains("settings-overlay"));
+
+        let completed_html = render_app_modal(true, false, noop_cb, noop_cb, noop_cb)
+            .into_view()
+            .to_html();
+        assert!(completed_html.contains("onboarding-completed"));
+    }
+
+    #[test]
+    fn test_render_app_tab_content_variants() {
+        use frontend::components::render_app_tab_content;
+
+        let schedule_html = render_app_tab_content("schedule").into_view().to_html();
+        assert!(schedule_html.contains("schedule-container"));
+
+        let watchlist_html = render_app_tab_content("watchlist").into_view().to_html();
+        assert!(watchlist_html.contains("watchlist-container"));
+
+        let default_html = render_app_tab_content("discover").into_view().to_html();
+        assert!(default_html.contains("midnight-main"));
+    }
 }

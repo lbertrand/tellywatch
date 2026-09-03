@@ -265,5 +265,43 @@ mod tests {
                 content_type
             );
         }
+
+        #[tokio::test]
+        async fn static_asset_handler_handles_nested_paths() {
+            let response = static_asset_handler(Uri::from_static("/nested/deep/path/resource"))
+                .await
+                .into_response();
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        #[tokio::test]
+        async fn static_asset_handler_handles_empty_and_root_variations() {
+            let response_root = static_asset_handler(Uri::from_static("/"))
+                .await
+                .into_response();
+            assert_eq!(response_root.status(), StatusCode::OK);
+
+            let response_index = static_asset_handler(Uri::from_static("/index.html"))
+                .await
+                .into_response();
+            assert_eq!(response_index.status(), StatusCode::OK);
+
+            let response_query = static_asset_handler(Uri::from_static("/?v=123"))
+                .await
+                .into_response();
+            assert_eq!(response_query.status(), StatusCode::OK);
+
+            let response_index_query = static_asset_handler(Uri::from_static("/index.html?v=123"))
+                .await
+                .into_response();
+            assert_eq!(response_index_query.status(), StatusCode::OK);
+        }
+
+        #[test]
+        fn embedded_assets_iteration_and_discovery() {
+            let filenames: Vec<_> = EmbeddedAssets::iter().collect();
+            assert!(!filenames.is_empty());
+            assert!(filenames.iter().any(|f| f.contains("index.html")));
+        }
     }
 }

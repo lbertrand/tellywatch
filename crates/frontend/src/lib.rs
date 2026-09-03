@@ -204,5 +204,76 @@ mod tests {
                 "index.html must copy warpstream-logo.png via Trunk"
             );
         }
+
+        #[test]
+        fn css_contains_extended_midnight_theme_rules() {
+            let css_path = concat!(env!("CARGO_MANIFEST_DIR"), "/style/main.css");
+            let css_content =
+                fs::read_to_string(css_path).expect("Failed to read Midnight theme main.css file");
+
+            assert!(css_content.contains(".brand-container"));
+            assert!(css_content.contains(".brand-text"));
+            assert!(css_content.contains(".brand-title"));
+            assert!(css_content.contains(".brand-accent"));
+            assert!(css_content.contains(".brand-tagline"));
+            assert!(css_content.contains(".nav-tabs"));
+            assert!(css_content.contains(".nav-tab"));
+            assert!(
+                css_content.contains(".nav-tab.active") || css_content.contains(".nav-tab:hover")
+            );
+            assert!(css_content.contains(".search-container"));
+            assert!(css_content.contains(".search-input"));
+            assert!(css_content.contains(".welcome-hero"));
+            assert!(css_content.contains(".hero-title"));
+            assert!(css_content.contains(".hero-subtitle"));
+            assert!(css_content.contains(".hero-actions"));
+            assert!(css_content.contains(".hero-btn-primary"));
+            assert!(css_content.contains(".hero-btn-secondary"));
+            assert!(css_content.contains(".hero-features-grid"));
+            assert!(css_content.contains(".feature-card"));
+            assert!(css_content.contains(".feature-icon"));
+            assert!(css_content.contains(".feature-title"));
+            assert!(css_content.contains(".feature-desc"));
+            assert!(css_content.contains(".schedule-container"));
+            assert!(css_content.contains(".schedule-hero"));
+            assert!(css_content.contains(".schedule-grid"));
+            assert!(css_content.contains(".schedule-empty-state"));
+            assert!(css_content.contains(".watchlist-container"));
+            assert!(css_content.contains(".watchlist-hero"));
+            assert!(css_content.contains(".watchlist-empty-state"));
+            assert!(css_content.contains(".empty-title"));
+            assert!(css_content.contains(".empty-desc"));
+            assert!(css_content.contains(".badge-ok"));
+            assert!(css_content.contains(".badge-degraded"));
+            assert!(css_content.contains(".badge-error"));
+            assert!(css_content.contains(".badge-loading"));
+            assert!(css_content.contains(".footer-content"));
+            assert!(css_content.contains(".footer-sync-label"));
+        }
+
+        #[test]
+        fn css_contains_color_variables_and_animations() {
+            let css_path = concat!(env!("CARGO_MANIFEST_DIR"), "/style/main.css");
+            let css_content =
+                fs::read_to_string(css_path).expect("Failed to read Midnight theme main.css file");
+
+            assert!(css_content.contains("box-sizing") || css_content.contains("border-box"));
+            assert!(css_content.contains("@keyframes") || css_content.contains("animation"));
+            assert!(css_content.contains("border-radius") || css_content.contains("font-family"));
+        }
+
+        #[test]
+        fn index_html_contains_required_viewport_and_meta_tags() {
+            let html_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../index.html");
+            let html_content =
+                fs::read_to_string(html_path).expect("Failed to read index.html file");
+
+            assert!(
+                html_content.contains("<!DOCTYPE html>")
+                    || html_content.contains("<!doctype html>")
+            );
+            assert!(html_content.contains("charset=") || html_content.contains("charset"));
+            assert!(html_content.contains("viewport"));
+        }
     }
 }

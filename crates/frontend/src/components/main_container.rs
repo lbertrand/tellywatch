@@ -51,4 +51,43 @@ mod tests {
         assert!(html.contains("Local-First Privacy"));
         assert!(html.contains("Instant Search"));
     }
+
+    #[test]
+    fn renders_hero_buttons_and_feature_cards() {
+        let html = MainContainer().into_view().to_html();
+        assert!(html.contains("href=\"#discover\""));
+        assert!(html.contains("hero-btn hero-btn-primary"));
+        assert!(html.contains("Discover Shows"));
+        assert!(html.contains("href=\"#schedule\""));
+        assert!(html.contains("hero-btn hero-btn-secondary"));
+        assert!(html.contains("View TV Schedule"));
+        assert!(html.contains("hero-features-grid"));
+        assert!(html.contains("feature-card"));
+        assert!(html.contains("feature-icon"));
+        assert!(html.contains("feature-title"));
+        assert!(html.contains("feature-desc"));
+        assert!(html.contains("Zero telemetry"));
+        assert!(html.contains("sub-millisecond"));
+    }
+
+    #[test]
+    fn renders_main_container_structure_and_semantic_tags() {
+        let html = MainContainer().into_view().to_html();
+        assert!(html.contains("<main"));
+        assert!(html.contains("</main>"));
+        assert!(html.contains("<section"));
+        assert!(html.contains("</section>"));
+        assert!(html.contains("<h1"));
+        assert!(html.contains("</h1>"));
+        assert!(html.contains("<h3"));
+        assert!(html.contains("</h3>"));
+        assert!(html.contains("welcome-hero-content"));
+    }
+
+    #[test]
+    fn main_container_props_instantiation() {
+        let html = MainContainer().into_view().to_html();
+        assert!(html.contains("Track UK TV Without Compromise"));
+        assert!(html.contains("welcome-hero"));
+    }
 }

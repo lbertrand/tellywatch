@@ -99,4 +99,27 @@ mod tests {
         assert!(store.get_tmdb_api_key().await.is_err());
         assert!(store.set_tmdb_api_key("key").await.is_err());
     }
+
+    #[tokio::test]
+    async fn test_mock_config_store_clone_and_debug() {
+        let store = MockConfigStore::with_key("cloned_key");
+        let cloned = store.clone();
+        assert_eq!(
+            cloned.get_tmdb_api_key().await.unwrap(),
+            Some("cloned_key".to_string())
+        );
+        let debug_str = format!("{cloned:?}");
+        assert!(debug_str.contains("MockConfigStore"));
+    }
+
+    #[tokio::test]
+    async fn test_mock_config_store_individual_failures() {
+        let store_get_fail = MockConfigStore::new().with_get_failure(true);
+        assert!(store_get_fail.get_tmdb_api_key().await.is_err());
+        assert!(store_get_fail.set_tmdb_api_key("ok").await.is_ok());
+
+        let store_set_fail = MockConfigStore::new().with_set_failure(true);
+        assert!(store_set_fail.set_tmdb_api_key("err").await.is_err());
+        assert!(store_set_fail.get_tmdb_api_key().await.is_ok());
+    }
 }
