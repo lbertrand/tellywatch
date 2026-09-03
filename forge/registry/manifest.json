@@ -241,7 +241,7 @@
             {
               "id": "T01",
               "title": "Navigation Router, Shell Mounting & Cinematic Midnight Theme Overhaul",
-              "status": "IN_PROGRESS",
+              "status": "STUCK",
               "blocks": [
                 "T02",
                 "T03"
