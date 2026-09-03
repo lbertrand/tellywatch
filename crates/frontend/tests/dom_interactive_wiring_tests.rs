@@ -688,20 +688,21 @@ mod wasm32_interactive_wiring_tests {
         container
             .set_attribute("id", &format!("test-container-{}", count))
             .expect("Set attribute");
-        let html_el = container
+        let html_element = container
             .dyn_into::<leptos::web_sys::HtmlElement>()
             .expect("Must be HtmlElement");
-        body.append_child(&html_el).expect("Append child");
-        html_el
+        body.append_child(&html_element).expect("Append child");
+        html_element
     }
 
-    fn dispatch_click(el: &leptos::web_sys::Element) {
+    fn dispatch_click(element: &leptos::web_sys::Element) {
         let init = leptos::web_sys::MouseEventInit::new();
         init.set_bubbles(true);
         init.set_cancelable(true);
         let event = leptos::web_sys::MouseEvent::new_with_mouse_event_init_dict("click", &init)
             .expect("Create MouseEvent");
-        el.dispatch_event(&event)
+        element
+            .dispatch_event(&event)
             .expect("Dispatch click event on DOM element");
     }
 

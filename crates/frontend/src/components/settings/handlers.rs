@@ -132,8 +132,8 @@ mod tests {
         let closed = RwSignal::new(false);
         let close_callback = Callback::new(move |()| closed.set(true));
 
-        let next_idx = handle_settings_keydown("Escape", false, 0, 4, Some(close_callback));
-        assert_eq!(next_idx, None);
+        let next_index = handle_settings_keydown("Escape", false, 0, 4, Some(close_callback));
+        assert_eq!(next_index, None);
         assert!(closed.get(), "Escape key must trigger on_close");
     }
 
@@ -234,5 +234,41 @@ mod tests {
         // No-op without callback
         assert!(!handle_backdrop_click_target(false, false, None));
         handle_close_click(None);
+    }
+
+    #[tokio::test]
+    async fn handles_settings_submit_empty_or_whitespace_key() {
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+        let configured = RwSignal::new(false);
+        let closed = RwSignal::new(false);
+        let configured_callback = Callback::new(move |()| configured.set(true));
+        let close_callback = Callback::new(move |()| closed.set(true));
+
+        let empty_result = handle_settings_submit(
+            "",
+            is_submitting,
+            error_message,
+            Some(configured_callback),
+            Some(close_callback),
+        )
+        .await;
+        assert!(!empty_result);
+        assert_eq!(
+            error_message.get(),
+            Some("Invalid TMDB API key, please verify".to_string())
+        );
+        assert!(!configured.get());
+        assert!(!closed.get());
+
+        let whitespace_result =
+            handle_settings_submit("   \t  ", is_submitting, error_message, None, None).await;
+        assert!(!whitespace_result);
+    }
+
+    #[test]
+    fn test_scroll_lock_utilities() {
+        lock_body_scroll();
+        unlock_body_scroll();
     }
 }

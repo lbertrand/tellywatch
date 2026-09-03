@@ -243,14 +243,15 @@ pub fn App(
 
     let config_resource = LocalResource::new(move || async move {
         match Request::get("/api/v1/config").send().await {
-            Ok(resp) if resp.ok() => {
-                let conf = resp
-                    .json::<ConfigResponse>()
-                    .await
-                    .unwrap_or(ConfigResponse {
-                        is_configured: false,
-                    });
-                conf.is_configured
+            Ok(response) if response.ok() => {
+                let config_response =
+                    response
+                        .json::<ConfigResponse>()
+                        .await
+                        .unwrap_or(ConfigResponse {
+                            is_configured: false,
+                        });
+                config_response.is_configured
             }
             _ => false,
         }

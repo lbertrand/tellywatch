@@ -17,7 +17,7 @@ pub struct SystemBrowserLauncher;
 
 impl BrowserLauncher for SystemBrowserLauncher {
     fn open_url(&self, url: &str) -> Result<(), LauncherError> {
-        webbrowser::open(url).map_err(|err| LauncherError::OpenFailed(err.to_string()))?;
+        webbrowser::open(url).map_err(|error| LauncherError::OpenFailed(error.to_string()))?;
         Ok(())
     }
 }
@@ -48,9 +48,15 @@ mod tests {
 
         #[test]
         fn launcher_error_formats_correctly() {
-            let err = LauncherError::OpenFailed("test failure".into());
-            assert_eq!(err.to_string(), "Failed to open browser: test failure");
-            assert_eq!(err, LauncherError::OpenFailed("test failure".into()));
+            let launcher_error = LauncherError::OpenFailed("test failure".into());
+            assert_eq!(
+                launcher_error.to_string(),
+                "Failed to open browser: test failure"
+            );
+            assert_eq!(
+                launcher_error,
+                LauncherError::OpenFailed("test failure".into())
+            );
         }
 
         #[test]

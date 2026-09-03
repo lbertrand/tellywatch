@@ -24,8 +24,8 @@ pub fn SettingsModal(
     {
         let handle = window_event_listener(
             leptos::ev::keydown,
-            move |ev: leptos::web_sys::KeyboardEvent| {
-                if ev.key() == "Escape" {
+            move |event: leptos::web_sys::KeyboardEvent| {
+                if event.key() == "Escape" {
                     if let Some(callback) = on_close {
                         callback.run(());
                     }
@@ -39,8 +39,8 @@ pub fn SettingsModal(
         unlock_body_scroll();
     });
 
-    let handle_submit = Callback::new(move |ev: leptos::web_sys::SubmitEvent| {
-        ev.prevent_default();
+    let handle_submit = Callback::new(move |event: leptos::web_sys::SubmitEvent| {
+        event.prevent_default();
         let current_key = api_key.get();
         leptos::task::spawn_local(async move {
             handle_settings_submit(

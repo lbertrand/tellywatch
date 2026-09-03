@@ -14,7 +14,7 @@ pub fn resolve_db_path() -> std::path::PathBuf {
 pub async fn bind_listener(bind_addr: &str) -> Result<TcpListener, String> {
     TcpListener::bind(bind_addr)
         .await
-        .map_err(|err| format!("Port collision error: Failed to bind to {bind_addr}: {err}"))
+        .map_err(|error| format!("Port collision error: Failed to bind to {bind_addr}: {error}"))
 }
 
 pub async fn run_app_with_shutdown<L: BrowserLauncher, F>(
@@ -30,14 +30,14 @@ where
     engine
         .initialize()
         .await
-        .map_err(|err| format!("Failed to initialize storage engine: {err}"))?;
+        .map_err(|error| format!("Failed to initialize storage engine: {error}"))?;
 
     let listener = bind_listener(bind_addr).await?;
     info!("Axum server bound successfully to {bind_addr}");
 
     let config_store = FsConfigStore::new().unwrap_or_else(|_| {
         let fallback_path = dirs::home_dir()
-            .map(|h| h.join(".warpstream").join("warpstream.toml"))
+            .map(|home_directory| home_directory.join(".warpstream").join("warpstream.toml"))
             .unwrap_or_else(|| std::path::PathBuf::from("warpstream.toml"));
         FsConfigStore::with_path(fallback_path)
     });
@@ -116,8 +116,8 @@ mod tests {
         async fn returns_error_when_binding_fails() {
             let result = run_app_with_launcher("invalid_addr", NoopBrowserLauncher).await;
             assert!(result.is_err());
-            let err_msg = result.unwrap_err().to_string();
-            assert!(err_msg.contains("Port collision error"));
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
         }
 
         #[tokio::test]
@@ -126,7 +126,7 @@ mod tests {
             let handle = tokio::spawn(async move {
                 let serve_fut = run_app_with_launcher("127.0.0.1:0", NoopBrowserLauncher);
                 tokio::select! {
-                    res = serve_fut => res,
+                    result = serve_fut => result,
                     _ = rx => Ok(()),
                 }
             });
@@ -164,8 +164,8 @@ mod tests {
             .await;
 
             assert!(result.is_err());
-            let err_msg = result.unwrap_err().to_string();
-            assert!(err_msg.contains("Port collision error"));
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
             drop(tx);
         }
     }
@@ -178,8 +178,8 @@ mod tests {
         async fn returns_error_on_invalid_bind_address_without_side_effects() {
             let result = run_main_app("invalid_addr").await;
             assert!(result.is_err());
-            let err_msg = result.unwrap_err().to_string();
-            assert!(err_msg.contains("Port collision error"));
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
         }
     }
 

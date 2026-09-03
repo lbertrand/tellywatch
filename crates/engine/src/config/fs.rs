@@ -49,19 +49,21 @@ impl ConfigStore for FsConfigStore {
             return Ok(None);
         }
 
-        let content = fs::read_to_string(&self.config_path).await.map_err(|err| {
-            ConfigError::IoError(format!(
-                "Failed to read config file {}: {}",
-                self.config_path.display(),
-                err
-            ))
-        })?;
+        let content = fs::read_to_string(&self.config_path)
+            .await
+            .map_err(|error| {
+                ConfigError::IoError(format!(
+                    "Failed to read config file {}: {}",
+                    self.config_path.display(),
+                    error
+                ))
+            })?;
 
-        let config: WarpstreamConfig = toml::from_str(&content).map_err(|err| {
+        let config: WarpstreamConfig = toml::from_str(&content).map_err(|error| {
             ConfigError::SerializationError(format!(
                 "Failed to deserialize config file {}: {}",
                 self.config_path.display(),
-                err
+                error
             ))
         })?;
 
@@ -75,23 +77,25 @@ impl ConfigStore for FsConfigStore {
 
     async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError> {
         if let Some(parent) = self.config_path.parent() {
-            fs::create_dir_all(parent).await.map_err(|err| {
+            fs::create_dir_all(parent).await.map_err(|error| {
                 ConfigError::IoError(format!(
                     "Failed to create config directory {}: {}",
                     parent.display(),
-                    err
+                    error
                 ))
             })?;
         }
 
         let mut config = if self.config_path.exists() {
-            let content = fs::read_to_string(&self.config_path).await.map_err(|err| {
-                ConfigError::IoError(format!(
-                    "Failed to read config file {}: {}",
-                    self.config_path.display(),
-                    err
-                ))
-            })?;
+            let content = fs::read_to_string(&self.config_path)
+                .await
+                .map_err(|error| {
+                    ConfigError::IoError(format!(
+                        "Failed to read config file {}: {}",
+                        self.config_path.display(),
+                        error
+                    ))
+                })?;
             toml::from_str::<WarpstreamConfig>(&content).unwrap_or_default()
         } else {
             WarpstreamConfig::default()
@@ -99,17 +103,17 @@ impl ConfigStore for FsConfigStore {
 
         config.tmdb_api_key = Some(key.to_string());
 
-        let serialized = toml::to_string_pretty(&config).map_err(|err| {
-            ConfigError::SerializationError(format!("Failed to serialize config: {}", err))
+        let serialized = toml::to_string_pretty(&config).map_err(|error| {
+            ConfigError::SerializationError(format!("Failed to serialize config: {}", error))
         })?;
 
         fs::write(&self.config_path, serialized)
             .await
-            .map_err(|err| {
+            .map_err(|error| {
                 ConfigError::IoError(format!(
                     "Failed to write config file {}: {}",
                     self.config_path.display(),
-                    err
+                    error
                 ))
             })?;
 

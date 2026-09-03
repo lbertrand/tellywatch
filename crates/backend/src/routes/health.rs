@@ -8,7 +8,7 @@ pub async fn health_handler(State(state): State<ServerState>) -> impl IntoRespon
     let (health_status, db_status) = match state.engine.check_health().await {
         Ok(DbStatus::Connected) => (HealthStatus::Ok, DbStatus::Connected),
         Ok(other) => (HealthStatus::Degraded, other),
-        Err(err) => (HealthStatus::Down, DbStatus::Error(err.to_string())),
+        Err(error) => (HealthStatus::Down, DbStatus::Error(error.to_string())),
     };
 
     let response = HealthResponse {

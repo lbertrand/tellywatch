@@ -2,11 +2,10 @@ use any_spawner::Executor;
 use frontend::components::header::{Header, HeaderProps};
 use frontend::components::health_indicator::HealthIndicator;
 use frontend::components::main_container::MainContainer;
-use frontend::components::onboarding::{OnboardingModal, OnboardingModalProps};
+use frontend::components::onboarding::OnboardingModal;
 use frontend::components::sync_footer::SyncFooter;
 use frontend::components::{
-    create_app_callbacks, handle_app_configured, handle_app_settings_close, handle_app_tab_select,
-    render_app_modal, render_app_tab_content, App, AppProps,
+    create_app_callbacks, render_app_modal, render_app_tab_content, App, AppProps,
 };
 use leptos::prelude::*;
 
@@ -502,11 +501,337 @@ mod when_rendering_component_views {
                 callbacks.on_tab_select.run("schedule".to_string());
                 assert_eq!(active_tab.get(), "schedule");
 
+                callbacks.on_tab_select.run("watchlist".to_string());
+                assert_eq!(active_tab.get(), "watchlist");
+
+                callbacks.on_tab_select.run("settings".to_string());
+                assert!(show_settings.get());
+
+                callbacks.on_tab_select.run("discover".to_string());
+                assert_eq!(active_tab.get(), "discover");
+
                 callbacks.on_settings_close.run(());
                 assert!(!show_settings.get());
 
                 callbacks.on_settings_configured.run(());
                 assert!(is_configured.get());
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_nav_tab_full_conversions_and_display() {
+        use frontend::components::header::NavTab;
+        use std::str::FromStr;
+
+        assert_eq!(NavTab::default(), NavTab::Discover);
+        assert_eq!(NavTab::Discover.as_str(), "discover");
+        assert_eq!(NavTab::Schedule.as_str(), "schedule");
+        assert_eq!(NavTab::Watchlist.as_str(), "watchlist");
+        assert_eq!(NavTab::Settings.as_str(), "settings");
+
+        assert_eq!(NavTab::Discover.display_name(), "Discover");
+        assert_eq!(NavTab::Schedule.display_name(), "Schedule");
+        assert_eq!(NavTab::Watchlist.display_name(), "Watchlist");
+        assert_eq!(NavTab::Settings.display_name(), "Settings");
+
+        assert_eq!(NavTab::from_str("discover"), NavTab::Discover);
+        assert_eq!(NavTab::from_str("SCHEDULE"), NavTab::Schedule);
+        assert_eq!(NavTab::from_str("Watchlist"), NavTab::Watchlist);
+        assert_eq!(NavTab::from_str("SETTINGS"), NavTab::Settings);
+        assert_eq!(NavTab::from_str("unknown_tab"), NavTab::Discover);
+
+        assert_eq!(
+            <NavTab as FromStr>::from_str("discover").unwrap(),
+            NavTab::Discover
+        );
+        assert_eq!(
+            <NavTab as FromStr>::from_str("schedule").unwrap(),
+            NavTab::Schedule
+        );
+        assert_eq!(
+            <NavTab as FromStr>::from_str("watchlist").unwrap(),
+            NavTab::Watchlist
+        );
+        assert_eq!(
+            <NavTab as FromStr>::from_str("settings").unwrap(),
+            NavTab::Settings
+        );
+
+        assert_eq!(format!("{}", NavTab::Discover), "discover");
+        assert_eq!(format!("{}", NavTab::Schedule), "schedule");
+        assert_eq!(format!("{}", NavTab::Watchlist), "watchlist");
+        assert_eq!(format!("{}", NavTab::Settings), "settings");
+    }
+
+    #[tokio::test]
+    async fn test_header_components_and_handlers_exhaustive() {
+        use frontend::components::header::{
+            handle_tab_navigation, make_tab_click_handler, render_header_brand_section,
+            render_header_search_section, render_nav_tab_link, IconMark, IconMarkProps,
+        };
+
+        let _ = Executor::init_tokio();
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let icon_html = IconMark(IconMarkProps {
+            size: 32,
+            class: "brand-icon".to_string(),
+        })
+        .into_view()
+        .to_html();
+        assert!(icon_html.contains("<svg"));
+        assert!(icon_html.contains("width=\"32\""));
+
+        let brand_html = render_header_brand_section().into_view().to_html();
+        assert!(brand_html.contains("brand-container"));
+        assert!(brand_html.contains("WARP"));
+        assert!(brand_html.contains("STREAM"));
+
+        let search_html = render_header_search_section().into_view().to_html();
+        assert!(search_html.contains("search-container"));
+
+        let nav_active = render_nav_tab_link("discover", "Discover", true, |_| ())
+            .into_view()
+            .to_html();
+        assert!(nav_active.contains("class=\"nav-tab active\""));
+
+        let nav_inactive = render_nav_tab_link("schedule", "Schedule", false, |_| ())
+            .into_view()
+            .to_html();
+        assert!(nav_inactive.contains("class=\"nav-tab\""));
+
+        let tab_signal = RwSignal::new("discover".to_string());
+        let callback_invoked = RwSignal::new(false);
+        let tab_callback = Callback::new(move |_tab: String| callback_invoked.set(true));
+
+        handle_tab_navigation("schedule", Some(tab_signal), Some(tab_callback));
+        assert_eq!(tab_signal.get(), "schedule");
+        assert!(callback_invoked.get());
+
+        handle_tab_navigation("watchlist", Some(tab_signal), None);
+        assert_eq!(tab_signal.get(), "watchlist");
+
+        handle_tab_navigation("settings", None, Some(tab_callback));
+        handle_tab_navigation("discover", None, None);
+
+        let _handler = make_tab_click_handler("schedule", Some(tab_signal), Some(tab_callback));
+    }
+
+    #[tokio::test]
+    async fn test_health_indicator_formatting_and_badges() {
+        use frontend::components::health_indicator::{
+            format_health_status, health_badge_class, render_health_badge,
+        };
+        use shared::models::{DbStatus, HealthResponse, HealthStatus};
+
+        let _ = Executor::init_tokio();
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let ok_resp = HealthResponse {
+            status: HealthStatus::Ok,
+            database: DbStatus::Connected,
+            version: "1.0.0".into(),
+            uptime_seconds: 100,
+        };
+        assert_eq!(
+            format_health_status(&ok_resp),
+            "System Ready | Database Connected"
+        );
+        assert_eq!(health_badge_class(Some(&Ok(ok_resp.clone()))), "badge-ok");
+
+        let degraded_resp = HealthResponse {
+            status: HealthStatus::Degraded,
+            database: DbStatus::Disconnected,
+            version: "1.0.0".into(),
+            uptime_seconds: 100,
+        };
+        assert_eq!(
+            format_health_status(&degraded_resp),
+            "System Degraded | Database Disconnected"
+        );
+        assert_eq!(
+            health_badge_class(Some(&Ok(degraded_resp))),
+            "badge-degraded"
+        );
+
+        let down_resp = HealthResponse {
+            status: HealthStatus::Down,
+            database: DbStatus::Error("DB crashed".into()),
+            version: "1.0.0".into(),
+            uptime_seconds: 0,
+        };
+        assert_eq!(
+            format_health_status(&down_resp),
+            "System Down | Database Error: DB crashed"
+        );
+        assert_eq!(health_badge_class(Some(&Ok(down_resp))), "badge-error");
+
+        assert_eq!(health_badge_class(None), "badge-loading");
+        assert_eq!(
+            health_badge_class(Some(&Err("Network error".into()))),
+            "badge-error"
+        );
+
+        let badge_ok_html = render_health_badge(&Ok(ok_resp)).into_view().to_html();
+        assert!(badge_ok_html.contains("badge-ok"));
+
+        let badge_err_html = render_health_badge(&Err("Timeout".to_string()))
+            .into_view()
+            .to_html();
+        assert!(badge_err_html.contains("badge-error"));
+    }
+
+    #[tokio::test]
+    async fn test_settings_handlers_and_view_variations() {
+        use frontend::components::settings::handlers::{
+            handle_backdrop_click_target, handle_close_click,
+        };
+        use frontend::components::settings::view::{SettingsModalView, SettingsModalViewProps};
+
+        let _ = Executor::init_tokio();
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let closed = RwSignal::new(false);
+        let close_callback = Callback::new(move |()| closed.set(true));
+
+        handle_backdrop_click_target(true, false, Some(close_callback));
+        assert!(closed.get());
+
+        closed.set(false);
+        handle_backdrop_click_target(true, true, Some(close_callback));
+        assert!(!closed.get());
+
+        handle_backdrop_click_target(false, false, Some(close_callback));
+        assert!(!closed.get());
+
+        handle_backdrop_click_target(true, false, None);
+
+        closed.set(false);
+        handle_close_click(Some(close_callback));
+        assert!(closed.get());
+        handle_close_click(None);
+
+        let api_key = RwSignal::new("valid_test_key".to_string());
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+
+        let html = SettingsModalView(SettingsModalViewProps {
+            api_key,
+            is_submitting,
+            error_message,
+            on_submit: None,
+            on_close: Some(close_callback),
+        })
+        .into_view()
+        .to_html();
+
+        assert!(html.contains("settings-overlay"));
+        assert!(html.contains("settings-card"));
+        assert!(html.contains("TMDB Configuration"));
+    }
+
+    #[tokio::test]
+    async fn test_onboarding_view_and_error_formatting() {
+        use frontend::components::onboarding::{
+            format_onboarding_error, OnboardingModalView, OnboardingModalViewProps,
+        };
+
+        let _ = Executor::init_tokio();
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        assert_eq!(
+            format_onboarding_error(Some(400), None),
+            "Invalid TMDB API key, please verify"
+        );
+        assert_eq!(
+            format_onboarding_error(Some(504), None),
+            "TMDB validation timed out, please try again"
+        );
+        assert_eq!(
+            format_onboarding_error(Some(502), None),
+            "TMDB validation service error, please try again later"
+        );
+        assert_eq!(
+            format_onboarding_error(Some(401), None),
+            "Failed to validate TMDB API key (HTTP 401)"
+        );
+        assert_eq!(
+            format_onboarding_error(None, None),
+            "Network error during validation, please check your connection"
+        );
+        assert_eq!(
+            format_onboarding_error(None, Some("Custom error")),
+            "Custom error"
+        );
+
+        let api_key = RwSignal::new("test_onboarding_key".to_string());
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+
+        let html = OnboardingModalView(OnboardingModalViewProps {
+            api_key,
+            is_submitting,
+            error_message,
+            on_submit: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(html.contains("onboarding-overlay"));
+        assert!(html.contains("FIRST-RUN SETUP"));
+    }
+
+    #[tokio::test]
+    async fn test_app_shell_driver_all_navigation_routes() {
+        use frontend::components::AppInteractiveDriver;
+
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = AppInteractiveDriver::new(true, false, "discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                driver.select_tab("schedule");
+                assert_eq!(driver.active_tab.get(), "schedule");
+
+                driver.select_tab("watchlist");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+
+                driver.select_tab("settings");
+                assert_eq!(driver.active_tab.get(), "settings");
+
+                driver.select_tab("#discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                driver.select_tab("a[href=\"#schedule\"]");
+                assert_eq!(driver.active_tab.get(), "schedule");
+
+                driver.select_tab("a[href=\"#watchlist\"]");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+
+                driver.select_tab("a[href=\"#settings\"]");
+                assert_eq!(driver.active_tab.get(), "settings");
+
+                driver.select_tab("unknown_fallback_route");
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                let html = driver.render();
+                assert!(html.contains("app-shell"));
+
+                driver.dispatch_settings_close();
+                assert!(!driver.show_settings.get());
+
+                driver.dispatch_configured();
+                assert!(driver.is_configured.get());
             })
             .await;
     }

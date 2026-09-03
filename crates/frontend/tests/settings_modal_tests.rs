@@ -920,7 +920,7 @@ mod when_executing_settings_key_submission {
         let mut api_called = false;
 
         let success = driver
-            .submit_key("", |_req| {
+            .submit_key("", |_request| {
                 api_called = true;
                 async {
                     SubmitKeyResult::Success(ConfigResponse {
@@ -948,7 +948,7 @@ mod when_executing_settings_key_submission {
         let driver = SettingsModalInteractiveDriver::new();
 
         let success = driver
-            .submit_key("   \t  \n  ", |_req| async {
+            .submit_key("   \t  \n  ", |_request| async {
                 SubmitKeyResult::Success(ConfigResponse {
                     is_configured: true,
                 })
@@ -997,7 +997,7 @@ mod when_executing_settings_key_submission {
         let driver = SettingsModalInteractiveDriver::new();
 
         let success = driver
-            .submit_key("bad_key", |_req| async {
+            .submit_key("bad_key", |_request| async {
                 SubmitKeyResult::ApiError(400, None)
             })
             .await;
@@ -1019,7 +1019,7 @@ mod when_executing_settings_key_submission {
         let driver = SettingsModalInteractiveDriver::new();
 
         let success = driver
-            .submit_key("key_timeout", |_req| async {
+            .submit_key("key_timeout", |_request| async {
                 SubmitKeyResult::ApiError(504, None)
             })
             .await;
@@ -1039,7 +1039,7 @@ mod when_executing_settings_key_submission {
         let driver = SettingsModalInteractiveDriver::new();
 
         let success = driver
-            .submit_key("key_502", |_req| async {
+            .submit_key("key_502", |_request| async {
                 SubmitKeyResult::ApiError(502, None)
             })
             .await;
@@ -1059,7 +1059,7 @@ mod when_executing_settings_key_submission {
         let driver = SettingsModalInteractiveDriver::new();
 
         let success = driver
-            .submit_key("key_network", |_req| async {
+            .submit_key("key_network", |_request| async {
                 SubmitKeyResult::NetworkError("Failed to reach server".to_string())
             })
             .await;

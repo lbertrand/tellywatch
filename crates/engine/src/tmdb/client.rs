@@ -85,13 +85,13 @@ impl TmdbValidator for TmdbClient {
         }
 
         let response = match request.send().await {
-            Ok(resp) => resp,
-            Err(err) => {
-                if err.is_timeout() {
+            Ok(http_response) => http_response,
+            Err(error) => {
+                if error.is_timeout() {
                     return Err(ValidatorError::Timeout);
                 }
-                let raw_err = err.to_string();
-                let sanitized = sanitize_key(&raw_err, trimmed_key);
+                let raw_error = error.to_string();
+                let sanitized = sanitize_key(&raw_error, trimmed_key);
                 return Err(ValidatorError::Network(sanitized));
             }
         };

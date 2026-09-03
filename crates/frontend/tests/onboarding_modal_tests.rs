@@ -295,16 +295,21 @@ mod when_executing_key_submission {
         let callback = Callback::new(move |()| callback_called.set(true));
 
         let mut api_invoked = false;
-        let success =
-            execute_key_submission("", is_submitting, error_message, Some(callback), |_req| {
+        let success = execute_key_submission(
+            "",
+            is_submitting,
+            error_message,
+            Some(callback),
+            |_request| {
                 api_invoked = true;
                 async {
                     SubmitKeyResult::Success(ConfigResponse {
                         is_configured: true,
                     })
                 }
-            })
-            .await;
+            },
+        )
+        .await;
 
         assert!(!success, "Empty submission must return false");
         assert!(!api_invoked, "API must not be called for empty input");
@@ -325,12 +330,11 @@ mod when_executing_key_submission {
         let error_message = RwSignal::new(None::<String>);
 
         let success = execute_key_submission(
-            "   	  
- ",
+            "   \t  \n  ",
             is_submitting,
             error_message,
             None,
-            |_req| async {
+            |_request| async {
                 SubmitKeyResult::Success(ConfigResponse {
                     is_configured: true,
                 })
@@ -393,7 +397,7 @@ mod when_executing_key_submission {
             is_submitting,
             error_message,
             Some(callback),
-            |_req| async {
+            |_request| async {
                 SubmitKeyResult::Success(ConfigResponse {
                     is_configured: false,
                 })
@@ -425,7 +429,7 @@ mod when_executing_key_submission {
             is_submitting,
             error_message,
             Some(callback),
-            |_req| async { SubmitKeyResult::ApiError(400, None) },
+            |_request| async { SubmitKeyResult::ApiError(400, None) },
         )
         .await;
 
@@ -451,7 +455,7 @@ mod when_executing_key_submission {
             is_submitting,
             error_message,
             None,
-            |_req| async { SubmitKeyResult::ApiError(504, None) },
+            |_request| async { SubmitKeyResult::ApiError(504, None) },
         )
         .await;
 
@@ -476,7 +480,7 @@ mod when_executing_key_submission {
             is_submitting,
             error_message,
             None,
-            |_req| async { SubmitKeyResult::ApiError(502, None) },
+            |_request| async { SubmitKeyResult::ApiError(502, None) },
         )
         .await;
 
@@ -501,7 +505,7 @@ mod when_executing_key_submission {
             is_submitting,
             error_message,
             None,
-            |_req| async {
+            |_request| async {
                 SubmitKeyResult::NetworkError("Connection refused by host".to_string())
             },
         )

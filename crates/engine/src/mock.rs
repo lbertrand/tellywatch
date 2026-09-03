@@ -65,7 +65,7 @@ impl StorageEngine for MockStorageEngine {
         let guard = self
             .health_status
             .lock()
-            .map_err(|err| EngineError::DatabaseError(err.to_string()))?;
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
         Ok(guard.clone())
     }
 }
@@ -95,7 +95,9 @@ mod tests {
         let result = engine.initialize().await;
         assert!(result.is_err());
         match result {
-            Err(EngineError::DatabaseError(msg)) => assert_eq!(msg, "Mock initialization failure"),
+            Err(EngineError::DatabaseError(error_message)) => {
+                assert_eq!(error_message, "Mock initialization failure")
+            }
             _ => panic!("Expected EngineError::DatabaseError"),
         }
     }

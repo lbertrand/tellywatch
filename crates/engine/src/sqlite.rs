@@ -53,29 +53,29 @@ impl SqliteEngine {
 impl StorageEngine for SqliteEngine {
     async fn initialize(&self) -> Result<(), EngineError> {
         if let Some(parent) = self.db_path.parent() {
-            tokio::fs::create_dir_all(parent).await.map_err(|err| {
-                EngineError::DatabaseError(format!("Failed to create database directory: {err}"))
+            tokio::fs::create_dir_all(parent).await.map_err(|error| {
+                EngineError::DatabaseError(format!("Failed to create database directory: {error}"))
             })?;
         }
 
-        let opts = SqliteConnectOptions::new()
+        let connect_options = SqliteConnectOptions::new()
             .filename(&self.db_path)
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal);
 
         let pool = SqlitePoolOptions::new()
             .max_connections(5)
-            .connect_with(opts)
+            .connect_with(connect_options)
             .await
-            .map_err(|err| {
-                EngineError::DatabaseError(format!("Failed to connect to SQLite: {err}"))
+            .map_err(|error| {
+                EngineError::DatabaseError(format!("Failed to connect to SQLite: {error}"))
             })?;
 
         sqlx::migrate!("./migrations")
             .run(&pool)
             .await
-            .map_err(|err| {
-                EngineError::MigrationError(format!("Failed to run migrations: {err}"))
+            .map_err(|error| {
+                EngineError::MigrationError(format!("Failed to run migrations: {error}"))
             })?;
 
         info!(path = %self.db_path.display(), "SQLite storage engine initialized with WAL mode");
@@ -95,7 +95,7 @@ impl StorageEngine for SqliteEngine {
 
         match sqlx::query("SELECT 1").execute(pool).await {
             Ok(_) => Ok(DbStatus::Connected),
-            Err(err) => Ok(DbStatus::Error(err.to_string())),
+            Err(error) => Ok(DbStatus::Error(error.to_string())),
         }
     }
 }
@@ -165,11 +165,11 @@ mod tests {
         let db_path = file_path.join("invalid_sub_dir").join("db.sqlite");
         let engine = SqliteEngine::new(&db_path);
 
-        let res = engine.initialize().await;
-        assert!(res.is_err());
-        match res {
-            Err(EngineError::DatabaseError(msg)) => {
-                assert!(msg.contains("Failed to create database directory"));
+        let result = engine.initialize().await;
+        assert!(result.is_err());
+        match result {
+            Err(EngineError::DatabaseError(error_message)) => {
+                assert!(error_message.contains("Failed to create database directory"));
             }
             _ => panic!("Expected EngineError::DatabaseError"),
         }
@@ -189,7 +189,7 @@ mod tests {
 
         let health = engine.check_health().await.unwrap();
         match health {
-            DbStatus::Error(msg) => assert!(!msg.is_empty()),
+            DbStatus::Error(error_message) => assert!(!error_message.is_empty()),
             DbStatus::Disconnected => {}
             _ => panic!(
                 "Expected DbStatus::Error or Disconnected for closed pool, got {:?}",

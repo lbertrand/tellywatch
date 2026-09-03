@@ -92,8 +92,8 @@ pub fn handle_tab_navigation(
     active_tab: Option<RwSignal<String>>,
     on_tab_select: Option<Callback<String>>,
 ) {
-    if let Some(sig) = active_tab {
-        sig.set(tab_name.to_string());
+    if let Some(signal) = active_tab {
+        signal.set(tab_name.to_string());
     }
     if let Some(callback) = on_tab_select {
         callback.run(tab_name.to_string());
@@ -161,8 +161,8 @@ pub fn make_tab_click_handler(
     active_tab: Option<RwSignal<String>>,
     on_tab_select: Option<Callback<String>>,
 ) -> impl Fn(leptos::web_sys::MouseEvent) {
-    move |ev: leptos::web_sys::MouseEvent| {
-        ev.prevent_default();
+    move |event: leptos::web_sys::MouseEvent| {
+        event.prevent_default();
         handle_tab_navigation(tab_name, active_tab, on_tab_select);
     }
 }
@@ -174,7 +174,7 @@ pub fn Header(
 ) -> impl IntoView {
     let current_tab = move || {
         active_tab
-            .map(|sig| sig.get().to_lowercase())
+            .map(|signal| signal.get().to_lowercase())
             .unwrap_or_else(|| "discover".to_string())
     };
 
@@ -387,13 +387,13 @@ mod tests {
             let _owner = leptos::reactive::owner::Owner::new();
             _owner.set();
 
-            let sig = RwSignal::new("init".to_string());
+            let active_tab_signal = RwSignal::new("init".to_string());
             let emitted = RwSignal::new(String::new());
             let callback = Callback::new(move |s: String| emitted.set(s));
 
             // Only signal
-            handle_tab_navigation("schedule", Some(sig), None);
-            assert_eq!(sig.get(), "schedule");
+            handle_tab_navigation("schedule", Some(active_tab_signal), None);
+            assert_eq!(active_tab_signal.get(), "schedule");
 
             // Only callback
             handle_tab_navigation("watchlist", None, Some(callback));
@@ -425,14 +425,15 @@ mod tests {
             let _owner = leptos::reactive::owner::Owner::new();
             _owner.set();
 
-            let sig = RwSignal::new("discover".to_string());
+            let active_tab_signal = RwSignal::new("discover".to_string());
             let emitted = RwSignal::new(String::new());
             let callback = Callback::new(move |s: String| emitted.set(s));
 
-            let _handler = make_tab_click_handler("schedule", Some(sig), Some(callback));
+            let _handler =
+                make_tab_click_handler("schedule", Some(active_tab_signal), Some(callback));
             // Verify handle_tab_navigation is called
-            handle_tab_navigation("schedule", Some(sig), Some(callback));
-            assert_eq!(sig.get(), "schedule");
+            handle_tab_navigation("schedule", Some(active_tab_signal), Some(callback));
+            assert_eq!(active_tab_signal.get(), "schedule");
             assert_eq!(emitted.get(), "schedule");
         }
 

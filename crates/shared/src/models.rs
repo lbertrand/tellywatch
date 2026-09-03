@@ -130,10 +130,10 @@ mod tests {
             let json = r#"{"status":"ok","database":123}"#;
             let result: Result<HealthResponse, serde_json::Error> = serde_json::from_str(json);
             match result {
-                Err(err) => {
+                Err(error) => {
                     assert!(
-                        err.is_data() || err.is_syntax() || err.is_eof() || err.is_io(),
-                        "Expected serde deserialization error, got: {err}"
+                        error.is_data() || error.is_syntax() || error.is_eof() || error.is_io(),
+                        "Expected serde deserialization error, got: {error}"
                     );
                 }
                 Ok(_) => panic!("Expected serde_json::Error on invalid JSON, got Ok"),
@@ -194,17 +194,17 @@ mod tests {
 
         #[test]
         fn formats_display_strings_correctly() {
-            let err = EngineError::DatabaseError("disk I/O error".into());
-            assert_eq!(format!("{err}"), "Database error: disk I/O error");
+            let error = EngineError::DatabaseError("disk I/O error".into());
+            assert_eq!(format!("{error}"), "Database error: disk I/O error");
 
-            let err = EngineError::MigrationError("syntax error".into());
-            assert_eq!(format!("{err}"), "Migration error: syntax error");
+            let error = EngineError::MigrationError("syntax error".into());
+            assert_eq!(format!("{error}"), "Migration error: syntax error");
 
-            let err = EngineError::ConnectionFailed("timeout".into());
-            assert_eq!(format!("{err}"), "Connection failed: timeout");
+            let error = EngineError::ConnectionFailed("timeout".into());
+            assert_eq!(format!("{error}"), "Connection failed: timeout");
 
-            let err = EngineError::NotFound("record 123".into());
-            assert_eq!(format!("{err}"), "Entity not found: record 123");
+            let error = EngineError::NotFound("record 123".into());
+            assert_eq!(format!("{error}"), "Entity not found: record 123");
         }
     }
 
@@ -251,15 +251,15 @@ mod tests {
 
         #[test]
         fn serializes_and_deserializes_correctly() {
-            let req = TmdbKeyRequest {
-                api_key: "abc123tmdbkey".to_string(),
+            let request = TmdbKeyRequest {
+                api_key: "test_key_abc123".to_string(),
             };
-            let json = serde_json::to_string(&req).expect("Failed to serialize TmdbKeyRequest");
-            assert_eq!(json, r#"{"api_key":"abc123tmdbkey"}"#);
+            let json = serde_json::to_string(&request).expect("Failed to serialize TmdbKeyRequest");
+            assert_eq!(json, r#"{"api_key":"test_key_abc123"}"#);
 
             let deserialized: TmdbKeyRequest =
                 serde_json::from_str(&json).expect("Failed to deserialize TmdbKeyRequest");
-            assert_eq!(deserialized, req);
+            assert_eq!(deserialized, request);
         }
     }
 
