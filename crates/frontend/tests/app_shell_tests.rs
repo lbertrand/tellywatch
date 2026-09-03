@@ -875,71 +875,79 @@ mod when_rendering_component_views {
         };
         use shared::models::{DbStatus, HealthResponse, HealthStatus};
 
-        let hr_ok = HealthResponse {
+        let health_ok = HealthResponse {
             status: HealthStatus::Ok,
             version: "0.1.0".to_string(),
             database: DbStatus::Connected,
             uptime_seconds: 100,
         };
         assert_eq!(
-            format_health_status(&hr_ok),
+            format_health_status(&health_ok),
             "System Ready | Database Connected"
         );
-        assert_eq!(health_badge_class(Some(&Ok(hr_ok.clone()))), "badge-ok");
+        assert_eq!(health_badge_class(Some(&Ok(health_ok.clone()))), "badge-ok");
 
-        let hr_deg_dis = HealthResponse {
+        let health_degraded_disconnected = HealthResponse {
             status: HealthStatus::Degraded,
             version: "0.1.0".to_string(),
             database: DbStatus::Disconnected,
             uptime_seconds: 100,
         };
         assert_eq!(
-            format_health_status(&hr_deg_dis),
+            format_health_status(&health_degraded_disconnected),
             "System Degraded | Database Disconnected"
         );
-        assert_eq!(health_badge_class(Some(&Ok(hr_deg_dis))), "badge-degraded");
+        assert_eq!(
+            health_badge_class(Some(&Ok(health_degraded_disconnected))),
+            "badge-degraded"
+        );
 
-        let hr_down_err = HealthResponse {
+        let health_down_error = HealthResponse {
             status: HealthStatus::Down,
             version: "0.1.0".to_string(),
             database: DbStatus::Error("disk full".into()),
             uptime_seconds: 100,
         };
         assert_eq!(
-            format_health_status(&hr_down_err),
+            format_health_status(&health_down_error),
             "System Down | Database Error: disk full"
         );
-        assert_eq!(health_badge_class(Some(&Ok(hr_down_err))), "badge-error");
+        assert_eq!(
+            health_badge_class(Some(&Ok(health_down_error))),
+            "badge-error"
+        );
 
-        let hr_ok_dis = HealthResponse {
+        let health_ok_disconnected = HealthResponse {
             status: HealthStatus::Ok,
             version: "0.1.0".to_string(),
             database: DbStatus::Disconnected,
             uptime_seconds: 100,
         };
         assert_eq!(
-            format_health_status(&hr_ok_dis),
+            format_health_status(&health_ok_disconnected),
             "System Degraded | Database Disconnected"
         );
 
-        let hr_ok_err = HealthResponse {
+        let health_ok_error = HealthResponse {
             status: HealthStatus::Ok,
             version: "0.1.0".to_string(),
             database: DbStatus::Error("lock timeout".into()),
             uptime_seconds: 100,
         };
         assert_eq!(
-            format_health_status(&hr_ok_err),
+            format_health_status(&health_ok_error),
             "System Degraded | Database Error: lock timeout"
         );
 
-        let hr_fallback = HealthResponse {
+        let health_fallback = HealthResponse {
             status: HealthStatus::Down,
             version: "0.1.0".to_string(),
             database: DbStatus::Connected,
             uptime_seconds: 100,
         };
-        assert!(format_health_status(&hr_fallback).contains("Status: Down | Database: Connected"));
+        assert!(
+            format_health_status(&health_fallback).contains("Status: Down | Database: Connected")
+        );
 
         assert_eq!(health_badge_class(None), "badge-loading");
         assert_eq!(
@@ -947,7 +955,7 @@ mod when_rendering_component_views {
             "badge-error"
         );
 
-        let badge_ok_html = render_health_badge(&Ok(hr_ok)).into_view().to_html();
+        let badge_ok_html = render_health_badge(&Ok(health_ok)).into_view().to_html();
         assert!(badge_ok_html.contains("badge-ok"));
         assert!(badge_ok_html.contains("System Ready"));
 
@@ -1045,20 +1053,23 @@ mod when_rendering_component_views {
         let _owner = leptos::reactive::owner::Owner::new();
         _owner.set();
 
-        let noop_cb = Callback::new(|()| {});
-        let onboarding_html = render_app_modal(false, false, noop_cb, noop_cb, noop_cb)
-            .into_view()
-            .to_html();
+        let noop_callback = Callback::new(|()| {});
+        let onboarding_html =
+            render_app_modal(false, false, noop_callback, noop_callback, noop_callback)
+                .into_view()
+                .to_html();
         assert!(onboarding_html.contains("onboarding-overlay"));
 
-        let settings_html = render_app_modal(true, true, noop_cb, noop_cb, noop_cb)
-            .into_view()
-            .to_html();
+        let settings_html =
+            render_app_modal(true, true, noop_callback, noop_callback, noop_callback)
+                .into_view()
+                .to_html();
         assert!(settings_html.contains("settings-overlay"));
 
-        let completed_html = render_app_modal(true, false, noop_cb, noop_cb, noop_cb)
-            .into_view()
-            .to_html();
+        let completed_html =
+            render_app_modal(true, false, noop_callback, noop_callback, noop_callback)
+                .into_view()
+                .to_html();
         assert!(completed_html.contains("onboarding-completed"));
     }
 
@@ -1074,5 +1085,41 @@ mod when_rendering_component_views {
 
         let default_html = render_app_tab_content("discover").into_view().to_html();
         assert!(default_html.contains("midnight-main"));
+    }
+
+    #[test]
+    fn test_render_nav_tab_link_active_and_inactive_states() {
+        use frontend::components::header::render_nav_tab_link;
+
+        let active_html = render_nav_tab_link("schedule", "Schedule", true, |_| ())
+            .into_view()
+            .to_html();
+        assert!(active_html.contains("nav-tab active"));
+        assert!(active_html.contains("href=\"#schedule\""));
+        assert!(active_html.contains("Schedule"));
+
+        let inactive_html = render_nav_tab_link("discover", "Discover", false, |_| ())
+            .into_view()
+            .to_html();
+        assert!(inactive_html.contains("nav-tab"));
+        assert!(!inactive_html.contains("nav-tab active"));
+        assert!(inactive_html.contains("href=\"#discover\""));
+    }
+
+    #[test]
+    fn test_render_header_brand_and_search_elements() {
+        use frontend::components::header::{
+            render_header_brand_section, render_header_search_section,
+        };
+
+        let brand_html = render_header_brand_section().into_view().to_html();
+        assert!(brand_html.contains("brand-container"));
+        assert!(brand_html.contains("WARP"));
+        assert!(brand_html.contains("STREAM"));
+        assert!(brand_html.contains("Local-first UK TV Tracker"));
+
+        let search_html = render_header_search_section().into_view().to_html();
+        assert!(search_html.contains("search-container"));
+        assert!(search_html.contains("search-input"));
     }
 }

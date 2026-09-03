@@ -268,14 +268,20 @@ mod tests {
 
         #[test]
         fn formats_display_strings_correctly() {
-            let io_err = ConfigError::IoError("permission denied".into());
-            assert_eq!(format!("{io_err}"), "I/O error: permission denied");
+            let io_error = ConfigError::IoError("permission denied".into());
+            assert_eq!(format!("{io_error}"), "I/O error: permission denied");
 
-            let ser_err = ConfigError::SerializationError("invalid syntax".into());
-            assert_eq!(format!("{ser_err}"), "Serialization error: invalid syntax");
+            let serialization_error = ConfigError::SerializationError("invalid syntax".into());
+            assert_eq!(
+                format!("{serialization_error}"),
+                "Serialization error: invalid syntax"
+            );
 
-            let inv_err = ConfigError::InvalidConfig("missing key".into());
-            assert_eq!(format!("{inv_err}"), "Invalid configuration: missing key");
+            let invalid_config_error = ConfigError::InvalidConfig("missing key".into());
+            assert_eq!(
+                format!("{invalid_config_error}"),
+                "Invalid configuration: missing key"
+            );
         }
     }
 
@@ -284,29 +290,32 @@ mod tests {
 
         #[test]
         fn formats_display_strings_correctly() {
-            let timeout_err = ValidatorError::Timeout;
-            assert_eq!(format!("{timeout_err}"), "TMDB validation timed out");
+            let timeout_error = ValidatorError::Timeout;
+            assert_eq!(format!("{timeout_error}"), "TMDB validation timed out");
 
-            let net_err = ValidatorError::Network("connection refused".into());
+            let network_error = ValidatorError::Network("connection refused".into());
             assert_eq!(
-                format!("{net_err}"),
+                format!("{network_error}"),
                 "Network error during TMDB validation: connection refused"
             );
 
-            let api_err = ValidatorError::Api {
+            let api_error = ValidatorError::Api {
                 status: 401,
                 message: "Invalid API key".into(),
             };
             assert_eq!(
-                format!("{api_err}"),
+                format!("{api_error}"),
                 "TMDB API error (401): Invalid API key"
             );
 
-            let ser_err = ValidatorError::Serialization("failed to parse".into());
-            assert_eq!(format!("{ser_err}"), "Serialization error: failed to parse");
+            let serialization_error = ValidatorError::Serialization("failed to parse".into());
+            assert_eq!(
+                format!("{serialization_error}"),
+                "Serialization error: failed to parse"
+            );
 
-            let resp_err = ValidatorError::InvalidResponse("empty body".into());
-            assert_eq!(format!("{resp_err}"), "Invalid response: empty body");
+            let response_error = ValidatorError::InvalidResponse("empty body".into());
+            assert_eq!(format!("{response_error}"), "Invalid response: empty body");
         }
     }
 
@@ -379,26 +388,29 @@ mod tests {
             let io_error = ConfigError::IoError("disk full".into());
             assert_eq!(format!("{io_error}"), "I/O error: disk full");
 
-            let ser_error = ConfigError::SerializationError("bad toml".into());
-            assert_eq!(format!("{ser_error}"), "Serialization error: bad toml");
-
-            let inv_error = ConfigError::InvalidConfig("missing section".into());
+            let serialization_error = ConfigError::SerializationError("bad toml".into());
             assert_eq!(
-                format!("{inv_error}"),
+                format!("{serialization_error}"),
+                "Serialization error: bad toml"
+            );
+
+            let invalid_config_error = ConfigError::InvalidConfig("missing section".into());
+            assert_eq!(
+                format!("{invalid_config_error}"),
                 "Invalid configuration: missing section"
             );
 
-            let req = TmdbKeyRequest {
+            let key_request = TmdbKeyRequest {
                 api_key: "my_tmdb_key".to_string(),
             };
-            let req_debug = format!("{req:?}");
-            assert!(req_debug.contains("my_tmdb_key"));
+            let key_request_debug = format!("{key_request:?}");
+            assert!(key_request_debug.contains("my_tmdb_key"));
 
-            let resp = ConfigResponse {
+            let config_response = ConfigResponse {
                 is_configured: false,
             };
-            let resp_debug = format!("{resp:?}");
-            assert!(resp_debug.contains("is_configured: false"));
+            let config_response_debug = format!("{config_response:?}");
+            assert!(config_response_debug.contains("is_configured: false"));
         }
 
         #[test]
@@ -409,23 +421,23 @@ mod tests {
                 version: "3.1.0".into(),
                 uptime_seconds: 5,
             };
-            let json_str = serde_json::to_string(&health_down).unwrap();
-            let parsed: HealthResponse = serde_json::from_str(&json_str).unwrap();
-            assert_eq!(health_down, parsed);
+            let json_string = serde_json::to_string(&health_down).unwrap();
+            let parsed_health: HealthResponse = serde_json::from_str(&json_string).unwrap();
+            assert_eq!(health_down, parsed_health);
 
-            let key_req = TmdbKeyRequest {
+            let key_request = TmdbKeyRequest {
                 api_key: "bearer_token_xyz".into(),
             };
-            let req_json = serde_json::to_string(&key_req).unwrap();
-            let parsed_req: TmdbKeyRequest = serde_json::from_str(&req_json).unwrap();
-            assert_eq!(key_req, parsed_req);
+            let request_json = serde_json::to_string(&key_request).unwrap();
+            let parsed_request: TmdbKeyRequest = serde_json::from_str(&request_json).unwrap();
+            assert_eq!(key_request, parsed_request);
 
-            let config_resp = ConfigResponse {
+            let config_response = ConfigResponse {
                 is_configured: true,
             };
-            let resp_json = serde_json::to_string(&config_resp).unwrap();
-            let parsed_resp: ConfigResponse = serde_json::from_str(&resp_json).unwrap();
-            assert_eq!(config_resp, parsed_resp);
+            let response_json = serde_json::to_string(&config_response).unwrap();
+            let parsed_response: ConfigResponse = serde_json::from_str(&response_json).unwrap();
+            assert_eq!(config_response, parsed_response);
         }
 
         #[test]
@@ -435,15 +447,15 @@ mod tests {
             assert_ne!(status_ok, HealthStatus::Degraded);
             assert_ne!(status_ok, HealthStatus::Down);
 
-            let db_conn = DbStatus::Connected;
-            assert_eq!(db_conn, DbStatus::Connected);
-            assert_ne!(db_conn, DbStatus::Disconnected);
+            let db_connected = DbStatus::Connected;
+            assert_eq!(db_connected, DbStatus::Connected);
+            assert_ne!(db_connected, DbStatus::Disconnected);
 
-            let db_err_a = DbStatus::Error("err_a".into());
-            let db_err_b = DbStatus::Error("err_a".into());
-            let db_err_c = DbStatus::Error("err_c".into());
-            assert_eq!(db_err_a, db_err_b);
-            assert_ne!(db_err_a, db_err_c);
+            let db_error_a = DbStatus::Error("err_a".into());
+            let db_error_b = DbStatus::Error("err_a".into());
+            let db_error_c = DbStatus::Error("err_c".into());
+            assert_eq!(db_error_a, db_error_b);
+            assert_ne!(db_error_a, db_error_c);
         }
     }
 }
