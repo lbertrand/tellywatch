@@ -264,12 +264,12 @@ mod when_rendering_onboarding_modal {
                 _owner.set();
 
                 let configured = RwSignal::new(false);
-                let cb = Callback::new(move |()| {
+                let callback = Callback::new(move |()| {
                     configured.set(true);
                 });
 
                 let html = OnboardingModal(OnboardingModalProps {
-                    on_configured: Some(cb),
+                    on_configured: Some(callback),
                 })
                 .into_view()
                 .to_html();
@@ -292,17 +292,23 @@ mod when_executing_key_submission {
         let is_submitting = RwSignal::new(false);
         let error_message = RwSignal::new(None::<String>);
         let callback_called = RwSignal::new(false);
-        let cb = Callback::new(move |()| callback_called.set(true));
+        let callback = Callback::new(move |()| callback_called.set(true));
 
         let mut api_invoked = false;
-        let success = execute_key_submission("", is_submitting, error_message, Some(cb), |_req| {
-            api_invoked = true;
-            async {
-                SubmitKeyResult::Success(ConfigResponse {
-                    is_configured: true,
-                })
-            }
-        })
+        let success = execute_key_submission(
+            "",
+            is_submitting,
+            error_message,
+            Some(callback),
+            |_request| {
+                api_invoked = true;
+                async {
+                    SubmitKeyResult::Success(ConfigResponse {
+                        is_configured: true,
+                    })
+                }
+            },
+        )
         .await;
 
         assert!(!success, "Empty submission must return false");
@@ -324,12 +330,11 @@ mod when_executing_key_submission {
         let error_message = RwSignal::new(None::<String>);
 
         let success = execute_key_submission(
-            "   	  
- ",
+            "   \t  \n  ",
             is_submitting,
             error_message,
             None,
-            |_req| async {
+            |_request| async {
                 SubmitKeyResult::Success(ConfigResponse {
                     is_configured: true,
                 })
@@ -352,15 +357,15 @@ mod when_executing_key_submission {
         let is_submitting = RwSignal::new(false);
         let error_message = RwSignal::new(Some("Old error".to_string()));
         let callback_called = RwSignal::new(false);
-        let cb = Callback::new(move |()| callback_called.set(true));
+        let callback = Callback::new(move |()| callback_called.set(true));
 
         let success = execute_key_submission(
             "  valid_tmdb_key_12345  ",
             is_submitting,
             error_message,
-            Some(cb),
-            |req| async move {
-                assert_eq!(req.api_key, "valid_tmdb_key_12345");
+            Some(callback),
+            |request| async move {
+                assert_eq!(request.api_key, "valid_tmdb_key_12345");
                 SubmitKeyResult::Success(ConfigResponse {
                     is_configured: true,
                 })
@@ -385,14 +390,14 @@ mod when_executing_key_submission {
         let is_submitting = RwSignal::new(false);
         let error_message = RwSignal::new(None);
         let callback_called = RwSignal::new(false);
-        let cb = Callback::new(move |()| callback_called.set(true));
+        let callback = Callback::new(move |()| callback_called.set(true));
 
         let success = execute_key_submission(
             "unverified_key",
             is_submitting,
             error_message,
-            Some(cb),
-            |_req| async {
+            Some(callback),
+            |_request| async {
                 SubmitKeyResult::Success(ConfigResponse {
                     is_configured: false,
                 })
@@ -417,14 +422,14 @@ mod when_executing_key_submission {
         let is_submitting = RwSignal::new(false);
         let error_message = RwSignal::new(None);
         let callback_called = RwSignal::new(false);
-        let cb = Callback::new(move |()| callback_called.set(true));
+        let callback = Callback::new(move |()| callback_called.set(true));
 
         let success = execute_key_submission(
             "invalid_tmdb_key",
             is_submitting,
             error_message,
-            Some(cb),
-            |_req| async { SubmitKeyResult::ApiError(400, None) },
+            Some(callback),
+            |_request| async { SubmitKeyResult::ApiError(400, None) },
         )
         .await;
 
@@ -450,7 +455,7 @@ mod when_executing_key_submission {
             is_submitting,
             error_message,
             None,
-            |_req| async { SubmitKeyResult::ApiError(504, None) },
+            |_request| async { SubmitKeyResult::ApiError(504, None) },
         )
         .await;
 
@@ -475,7 +480,7 @@ mod when_executing_key_submission {
             is_submitting,
             error_message,
             None,
-            |_req| async { SubmitKeyResult::ApiError(502, None) },
+            |_request| async { SubmitKeyResult::ApiError(502, None) },
         )
         .await;
 
@@ -500,7 +505,7 @@ mod when_executing_key_submission {
             is_submitting,
             error_message,
             None,
-            |_req| async {
+            |_request| async {
                 SubmitKeyResult::NetworkError("Connection refused by host".to_string())
             },
         )
@@ -531,6 +536,9 @@ mod when_verifying_app_shell_integration {
                     initial_configured: Some(false),
                     initial_show_settings: None,
                     initial_active_tab: None,
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
                 })
                 .into_view()
                 .to_html();
@@ -568,6 +576,9 @@ mod when_verifying_app_shell_integration {
                     initial_configured: Some(true),
                     initial_show_settings: None,
                     initial_active_tab: None,
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
                 })
                 .into_view()
                 .to_html();
@@ -606,7 +617,7 @@ mod when_verifying_app_shell_integration {
                 _owner.set();
 
                 let is_configured = RwSignal::new(false);
-                let on_configured_cb = Callback::new(move |()| {
+                let on_configured_callback = Callback::new(move |()| {
                     is_configured.set(true);
                 });
 
@@ -619,7 +630,7 @@ mod when_verifying_app_shell_integration {
                             {move || {
                                 if !is_configured.get() {
                                     view! {
-                                        <OnboardingModal on_configured=on_configured_cb />
+                                        <OnboardingModal on_configured=on_configured_callback />
                                     }.into_any()
                                 } else {
                                     view! { <span class="onboarding-completed" /> }.into_any()
@@ -649,8 +660,8 @@ mod when_verifying_app_shell_integration {
                 // direct browser DOM events (`web_sys::SubmitEvent`) cannot be dispatched because there
                 // is no live browser DOM window or web-sys event target in the native Tokio test runtime.
                 // The App-level reactive transition from unconfigured to configured state is verified
-                // by executing the `on_configured_cb` callback passed to `OnboardingModal`.
-                on_configured_cb.run(());
+                // by executing the `on_configured_callback` callback passed to `OnboardingModal`.
+                on_configured_callback.run(());
 
                 assert!(is_configured.get(), "is_configured signal must become true");
 
@@ -675,6 +686,93 @@ mod when_verifying_app_shell_integration {
                     html_after.contains("welcome-hero") || html_after.contains("dashboard-hero"),
                     "Dashboard hero must be accessible to the user"
                 );
+            })
+            .await;
+    }
+}
+
+mod when_executing_key_submission_additional_branches {
+    use super::*;
+
+    #[tokio::test]
+    async fn handles_successful_key_validation_without_callback() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+
+        let success = execute_key_submission(
+            "valid_key",
+            is_submitting,
+            error_message,
+            None,
+            |_request| async {
+                SubmitKeyResult::Success(ConfigResponse {
+                    is_configured: true,
+                })
+            },
+        )
+        .await;
+
+        assert!(success);
+        assert!(!is_submitting.get());
+        assert_eq!(error_message.get(), None);
+    }
+
+    #[tokio::test]
+    async fn handles_api_error_500_internal_server_error() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+
+        let success = execute_key_submission(
+            "valid_looking_key",
+            is_submitting,
+            error_message,
+            None,
+            |_request| async {
+                SubmitKeyResult::ApiError(500, Some("Internal database error".to_string()))
+            },
+        )
+        .await;
+
+        assert!(!success);
+        assert!(!is_submitting.get());
+        assert_eq!(
+            error_message.get(),
+            Some("Internal database error".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn handles_onboarding_modal_view_with_submit_callback() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let api_key = RwSignal::new("my_key".to_string());
+                let is_submitting = RwSignal::new(false);
+                let error_message = RwSignal::new(None::<String>);
+                let submitted = RwSignal::new(false);
+                let submit_callback = Callback::new(move |_| submitted.set(true));
+
+                let html = OnboardingModalView(OnboardingModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: Some(submit_callback),
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("onboarding-form"));
+                assert!(html.contains("tmdb-api-key-input"));
             })
             .await;
     }

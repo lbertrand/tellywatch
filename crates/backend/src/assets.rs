@@ -217,10 +217,91 @@ mod tests {
                 .expect("content-type header must be present");
             assert!(
                 content_type.to_str().unwrap().contains("application/wasm"),
-                "WASM asset must be served with application/wasm content-type, \
-                 got: {:?}",
+                "WASM asset must be served with application/wasm content-type, got: {:?}",
                 content_type
             );
+        }
+
+        /// Verifies that the CSS stylesheet can be served with text/css MIME type.
+        #[tokio::test]
+        async fn serves_css_stylesheet_with_text_css_content_type() {
+            let css_name = EmbeddedAssets::iter()
+                .find(|name| name.ends_with(".css"))
+                .expect("At least one .css file must be embedded");
+
+            let uri: Uri = format!("/{css_name}").parse().unwrap();
+            let response = static_asset_handler(uri).await.into_response();
+
+            assert_eq!(response.status(), StatusCode::OK);
+            let content_type = response
+                .headers()
+                .get("content-type")
+                .expect("content-type header must be present");
+            assert!(
+                content_type.to_str().unwrap().contains("text/css"),
+                "CSS asset must be served with text/css content-type, got: {:?}",
+                content_type
+            );
+        }
+
+        /// Verifies that the JS glue script can be served with application/javascript or text/javascript MIME type.
+        #[tokio::test]
+        async fn serves_js_glue_with_javascript_content_type() {
+            let js_name = EmbeddedAssets::iter()
+                .find(|name| name.ends_with(".js"))
+                .expect("At least one .js file must be embedded");
+
+            let uri: Uri = format!("/{js_name}").parse().unwrap();
+            let response = static_asset_handler(uri).await.into_response();
+
+            assert_eq!(response.status(), StatusCode::OK);
+            let content_type = response
+                .headers()
+                .get("content-type")
+                .expect("content-type header must be present");
+            assert!(
+                content_type.to_str().unwrap().contains("javascript"),
+                "JS asset must be served with javascript content-type, got: {:?}",
+                content_type
+            );
+        }
+
+        #[tokio::test]
+        async fn static_asset_handler_handles_nested_paths() {
+            let response = static_asset_handler(Uri::from_static("/nested/deep/path/resource"))
+                .await
+                .into_response();
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        #[tokio::test]
+        async fn static_asset_handler_handles_empty_and_root_variations() {
+            let response_root = static_asset_handler(Uri::from_static("/"))
+                .await
+                .into_response();
+            assert_eq!(response_root.status(), StatusCode::OK);
+
+            let response_index = static_asset_handler(Uri::from_static("/index.html"))
+                .await
+                .into_response();
+            assert_eq!(response_index.status(), StatusCode::OK);
+
+            let response_query = static_asset_handler(Uri::from_static("/?v=123"))
+                .await
+                .into_response();
+            assert_eq!(response_query.status(), StatusCode::OK);
+
+            let response_index_query = static_asset_handler(Uri::from_static("/index.html?v=123"))
+                .await
+                .into_response();
+            assert_eq!(response_index_query.status(), StatusCode::OK);
+        }
+
+        #[test]
+        fn embedded_assets_iteration_and_discovery() {
+            let filenames: Vec<_> = EmbeddedAssets::iter().collect();
+            assert!(!filenames.is_empty());
+            assert!(filenames.iter().any(|f| f.contains("index.html")));
         }
     }
 }

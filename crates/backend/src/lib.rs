@@ -29,8 +29,8 @@ pub fn prepare_server<L: BrowserLauncher>(
     launcher: &L,
 ) -> (String, Router) {
     let url = format!("http://{addr}");
-    if let Err(err) = launcher.open_url(&url) {
-        tracing::warn!("Failed to open system browser: {err}");
+    if let Err(error) = launcher.open_url(&url) {
+        tracing::warn!("Failed to open system browser: {error}");
     }
     let app = create_router(state);
     (url, app)
@@ -39,8 +39,8 @@ pub fn prepare_server<L: BrowserLauncher>(
 /// Listens for termination signals (Ctrl+C / SIGINT, and SIGTERM on Unix).
 pub async fn shutdown_signal() {
     let ctrl_c = async {
-        if let Err(err) = tokio::signal::ctrl_c().await {
-            tracing::error!("Failed to install Ctrl+C signal handler: {err}");
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            tracing::error!("Failed to install Ctrl+C signal handler: {error}");
         }
     };
 
@@ -50,8 +50,8 @@ pub async fn shutdown_signal() {
             Ok(mut signal) => {
                 signal.recv().await;
             }
-            Err(err) => {
-                tracing::error!("Failed to install SIGTERM signal handler: {err}");
+            Err(error) => {
+                tracing::error!("Failed to install SIGTERM signal handler: {error}");
             }
         }
     };
@@ -340,7 +340,7 @@ mod tests {
             let handle = tokio::spawn(async move {
                 let serve_fut = run_server_with_launcher(state, listener, NoopBrowserLauncher);
                 tokio::select! {
-                    res = serve_fut => res,
+                    result = serve_fut => result,
                     _ = rx => Ok(()),
                 }
             });
@@ -401,9 +401,9 @@ mod tests {
             stream.write_all(request.as_bytes()).await.unwrap();
 
             // Read until headers are received (confirming in-flight request processing)
-            let mut buf = [0u8; 128];
-            let n = stream.read(&mut buf).await.unwrap();
-            let initial_chunk = String::from_utf8_lossy(&buf[..n]);
+            let mut buffer = [0u8; 128];
+            let bytes_read = stream.read(&mut buffer).await.unwrap();
+            let initial_chunk = String::from_utf8_lossy(&buffer[..bytes_read]);
             assert!(initial_chunk.contains("HTTP/1.1 200 OK"));
 
             // Trigger shutdown while the response is actively being received
@@ -460,5 +460,26 @@ mod tests {
             let (url, _app) = prepare_server(state, addr, &FailingBrowserLauncher);
             assert_eq!(url, "http://127.0.0.1:9090");
         }
+
+        #[tokio::test]
+        async fn run_server_with_launcher_starts_and_serves() {
+            let mock_engine =
+                Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
+            let state = ServerState::with_engine(mock_engine);
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+
+            let serve_handle = tokio::spawn(async move {
+                let _ = run_server_with_launcher(state, listener, NoopBrowserLauncher).await;
+            });
+
+            let response = reqwest_like_get(addr, "/api/v1/health").await.unwrap();
+            assert!(response.contains("200 OK"));
+            serve_handle.abort();
+        }
+
+        // Pragmatic Exclusion (Effectful OS Process): `run_server` defaults to `SystemBrowserLauncher`
+        // which triggers `webbrowser::open()`. Top-level server serving and request dispatching is verified
+        // headlessly above using `NoopBrowserLauncher` in `run_server_with_launcher_starts_and_serves`.
     }
 }

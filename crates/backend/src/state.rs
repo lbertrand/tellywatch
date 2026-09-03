@@ -84,4 +84,33 @@ mod tests {
             &config_state.tmdb_validator
         ));
     }
+
+    #[test]
+    fn server_state_clone_and_accessors() {
+        let engine = Arc::new(MockStorageEngine::new());
+        let config_store = Arc::new(MockConfigStore::new());
+        let tmdb_validator = Arc::new(MockTmdbValidator::new(true));
+
+        let state = ServerState::new(engine, config_store, tmdb_validator);
+        let cloned_state = state.clone();
+        assert_eq!(cloned_state.uptime_seconds(), state.uptime_seconds());
+
+        let config_state = ConfigState::from_ref(&cloned_state);
+        let cloned_config_state = config_state.clone();
+        assert!(Arc::ptr_eq(
+            &config_state.config_store,
+            &cloned_config_state.config_store
+        ));
+    }
+
+    #[test]
+    fn config_state_ptr_equality_and_sharing() {
+        let engine = Arc::new(MockStorageEngine::new());
+        let config_store: Arc<dyn ConfigStore> = Arc::new(MockConfigStore::new());
+        let tmdb_validator: Arc<dyn TmdbValidator> = Arc::new(MockTmdbValidator::new(true));
+
+        let state = ServerState::new(engine, config_store.clone(), tmdb_validator.clone());
+        assert!(Arc::ptr_eq(&state.config_store, &config_store));
+        assert!(Arc::ptr_eq(&state.tmdb_validator, &tmdb_validator));
+    }
 }

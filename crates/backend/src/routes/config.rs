@@ -12,10 +12,10 @@ pub async fn get_config_handler(State(config_state): State<ConfigState>) -> impl
             let is_configured = maybe_key.map(|k| !k.trim().is_empty()).unwrap_or(false);
             (StatusCode::OK, Json(ConfigResponse { is_configured })).into_response()
         }
-        Err(err) => (
+        Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({
-                "error": format!("Failed to read configuration: {err}")
+                "error": format!("Failed to read configuration: {error}")
             })),
         )
             .into_response(),
@@ -52,10 +52,10 @@ pub async fn set_config_handler(
                 }),
             )
                 .into_response(),
-            Err(err) => (
+            Err(error) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(serde_json::json!({
-                    "error": format!("Failed to persist configuration: {err}")
+                    "error": format!("Failed to persist configuration: {error}")
                 })),
             )
                 .into_response(),
@@ -74,10 +74,10 @@ pub async fn set_config_handler(
             })),
         )
             .into_response(),
-        Err(ValidatorError::Network(msg)) => (
+        Err(ValidatorError::Network(error_message)) => (
             StatusCode::BAD_GATEWAY,
             Json(serde_json::json!({
-                "error": format!("Network error during TMDB validation: {msg}")
+                "error": format!("Network error during TMDB validation: {error_message}")
             })),
         )
             .into_response(),
@@ -88,10 +88,10 @@ pub async fn set_config_handler(
             })),
         )
             .into_response(),
-        Err(err) => (
+        Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({
-                "error": format!("Validation failed: {err}")
+                "error": format!("Validation failed: {error}")
             })),
         )
             .into_response(),
@@ -104,7 +104,7 @@ mod tests {
     use axum::http::{header, Request, StatusCode};
     use axum::routing::get;
     use axum::Router;
-    use engine::{MockConfigStore, MockTmdbValidator};
+    use engine::{MockConfigStore, MockTmdbValidator, TmdbValidator};
     use http_body_util::BodyExt;
     use std::sync::Arc;
     use tower::ServiceExt;
@@ -398,43 +398,101 @@ mod tests {
                 .with_state(config_state);
 
             // Step 1: Initial GET returns is_configured: false
-            let get_req1 = Request::builder()
+            let initial_get_request = Request::builder()
                 .uri("/api/v1/config")
                 .body(axum::body::Body::empty())
                 .unwrap();
-            let res1 = app.clone().oneshot(get_req1).await.unwrap();
-            assert_eq!(res1.status(), StatusCode::OK);
-            let body1 = res1.into_body().collect().await.unwrap().to_bytes();
-            let conf1: ConfigResponse = serde_json::from_slice(&body1).unwrap();
-            assert!(!conf1.is_configured);
+            let initial_response = app.clone().oneshot(initial_get_request).await.unwrap();
+            assert_eq!(initial_response.status(), StatusCode::OK);
+            let initial_response_body = initial_response
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes();
+            let initial_config: ConfigResponse =
+                serde_json::from_slice(&initial_response_body).unwrap();
+            assert!(!initial_config.is_configured);
 
             // Step 2: POST valid key returns 200 OK and is_configured: true
             let post_payload = serde_json::to_string(&TmdbKeyRequest {
                 api_key: "tmdb_roundtrip_valid_key".to_string(),
             })
             .unwrap();
-            let post_req = Request::builder()
+            let post_request = Request::builder()
                 .method("POST")
                 .uri("/api/v1/config")
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(axum::body::Body::from(post_payload))
                 .unwrap();
-            let res2 = app.clone().oneshot(post_req).await.unwrap();
-            assert_eq!(res2.status(), StatusCode::OK);
-            let body2 = res2.into_body().collect().await.unwrap().to_bytes();
-            let conf2: ConfigResponse = serde_json::from_slice(&body2).unwrap();
-            assert!(conf2.is_configured);
+            let post_response = app.clone().oneshot(post_request).await.unwrap();
+            assert_eq!(post_response.status(), StatusCode::OK);
+            let post_response_body = post_response
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes();
+            let post_config: ConfigResponse = serde_json::from_slice(&post_response_body).unwrap();
+            assert!(post_config.is_configured);
 
             // Step 3: Subsequent GET returns is_configured: true
-            let get_req2 = Request::builder()
+            let subsequent_get_request = Request::builder()
                 .uri("/api/v1/config")
                 .body(axum::body::Body::empty())
                 .unwrap();
-            let res3 = app.oneshot(get_req2).await.unwrap();
-            assert_eq!(res3.status(), StatusCode::OK);
-            let body3 = res3.into_body().collect().await.unwrap().to_bytes();
-            let conf3: ConfigResponse = serde_json::from_slice(&body3).unwrap();
-            assert!(conf3.is_configured);
+            let subsequent_response = app.oneshot(subsequent_get_request).await.unwrap();
+            assert_eq!(subsequent_response.status(), StatusCode::OK);
+            let subsequent_response_body = subsequent_response
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes();
+            let subsequent_config: ConfigResponse =
+                serde_json::from_slice(&subsequent_response_body).unwrap();
+            assert!(subsequent_config.is_configured);
+        }
+
+        #[tokio::test]
+        async fn returns_500_internal_server_error_when_validator_reports_serialization_error() {
+            struct FailingValidator;
+
+            #[async_trait::async_trait]
+            impl TmdbValidator for FailingValidator {
+                async fn validate_key(&self, _api_key: &str) -> Result<bool, ValidatorError> {
+                    Err(ValidatorError::Serialization(
+                        "Corrupted response payload".to_string(),
+                    ))
+                }
+            }
+
+            let config_state = ConfigState {
+                config_store: Arc::new(MockConfigStore::new()),
+                tmdb_validator: Arc::new(FailingValidator),
+            };
+
+            let app = Router::new()
+                .route(
+                    "/api/v1/config",
+                    get(get_config_handler).post(set_config_handler),
+                )
+                .with_state(config_state);
+
+            let request = Request::builder()
+                .method("POST")
+                .uri("/api/v1/config")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(axum::body::Body::from(
+                    serde_json::to_string(&TmdbKeyRequest {
+                        api_key: "valid_key_123".into(),
+                    })
+                    .unwrap(),
+                ))
+                .unwrap();
+
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         }
     }
 }

@@ -14,7 +14,18 @@ pub fn resolve_db_path() -> std::path::PathBuf {
 pub async fn bind_listener(bind_addr: &str) -> Result<TcpListener, String> {
     TcpListener::bind(bind_addr)
         .await
-        .map_err(|err| format!("Port collision error: Failed to bind to {bind_addr}: {err}"))
+        .map_err(|error| format!("Port collision error: Failed to bind to {bind_addr}: {error}"))
+}
+
+pub fn resolve_fallback_config_path() -> std::path::PathBuf {
+    dirs::home_dir()
+        .map(|home_directory| home_directory.join(".warpstream").join("warpstream.toml"))
+        .unwrap_or_else(|| std::path::PathBuf::from("warpstream.toml"))
+}
+
+pub fn resolve_config_store() -> FsConfigStore {
+    FsConfigStore::new()
+        .unwrap_or_else(|_| FsConfigStore::with_path(resolve_fallback_config_path()))
 }
 
 pub async fn run_app_with_shutdown<L: BrowserLauncher, F>(
@@ -30,17 +41,12 @@ where
     engine
         .initialize()
         .await
-        .map_err(|err| format!("Failed to initialize storage engine: {err}"))?;
+        .map_err(|error| format!("Failed to initialize storage engine: {error}"))?;
 
     let listener = bind_listener(bind_addr).await?;
     info!("Axum server bound successfully to {bind_addr}");
 
-    let config_store = FsConfigStore::new().unwrap_or_else(|_| {
-        let fallback_path = dirs::home_dir()
-            .map(|h| h.join(".warpstream").join("warpstream.toml"))
-            .unwrap_or_else(|| std::path::PathBuf::from("warpstream.toml"));
-        FsConfigStore::with_path(fallback_path)
-    });
+    let config_store = resolve_config_store();
     let tmdb_client = TmdbClient::new();
 
     let state = ServerState::new(
@@ -75,15 +81,7 @@ pub async fn run_main_app(bind_addr: &str) -> Result<(), Box<dyn std::error::Err
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     init_tracing();
-    info!("Starting WarpStream single-binary server...");
-    let bind_addr = "127.0.0.1:9090";
-
-    if let Err(err) = run_main_app(bind_addr).await {
-        error!("{err}");
-        std::process::exit(1);
-    }
-
-    Ok(())
+    run_main_app("127.0.0.1:9090").await
 }
 
 #[cfg(test)]
@@ -124,8 +122,8 @@ mod tests {
         async fn returns_error_when_binding_fails() {
             let result = run_app_with_launcher("invalid_addr", NoopBrowserLauncher).await;
             assert!(result.is_err());
-            let err_msg = result.unwrap_err().to_string();
-            assert!(err_msg.contains("Port collision error"));
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
         }
 
         #[tokio::test]
@@ -134,7 +132,7 @@ mod tests {
             let handle = tokio::spawn(async move {
                 let serve_fut = run_app_with_launcher("127.0.0.1:0", NoopBrowserLauncher);
                 tokio::select! {
-                    res = serve_fut => res,
+                    result = serve_fut => result,
                     _ = rx => Ok(()),
                 }
             });
@@ -165,16 +163,25 @@ mod tests {
 
         #[tokio::test]
         async fn returns_error_immediately_if_binding_fails() {
-            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
-            let result = run_app_with_shutdown("invalid_addr", NoopBrowserLauncher, async move {
-                let _ = rx.await;
-            })
-            .await;
+            let result =
+                run_app_with_shutdown("invalid_addr", NoopBrowserLauncher, std::future::ready(()))
+                    .await;
 
             assert!(result.is_err());
-            let err_msg = result.unwrap_err().to_string();
-            assert!(err_msg.contains("Port collision error"));
-            drop(tx);
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
+        }
+    }
+
+    mod when_resolving_config_store {
+        use super::*;
+
+        #[test]
+        fn returns_valid_config_store_and_fallback_path() {
+            let fallback_path = resolve_fallback_config_path();
+            assert!(fallback_path.to_string_lossy().contains("warpstream.toml"));
+
+            let _store = resolve_config_store();
         }
     }
 
@@ -185,8 +192,8 @@ mod tests {
         async fn returns_error_on_invalid_bind_address_without_side_effects() {
             let result = run_main_app("invalid_addr").await;
             assert!(result.is_err());
-            let err_msg = result.unwrap_err().to_string();
-            assert!(err_msg.contains("Port collision error"));
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
         }
     }
 

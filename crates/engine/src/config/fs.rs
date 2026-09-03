@@ -49,19 +49,21 @@ impl ConfigStore for FsConfigStore {
             return Ok(None);
         }
 
-        let content = fs::read_to_string(&self.config_path).await.map_err(|err| {
-            ConfigError::IoError(format!(
-                "Failed to read config file {}: {}",
-                self.config_path.display(),
-                err
-            ))
-        })?;
+        let content = fs::read_to_string(&self.config_path)
+            .await
+            .map_err(|error| {
+                ConfigError::IoError(format!(
+                    "Failed to read config file {}: {}",
+                    self.config_path.display(),
+                    error
+                ))
+            })?;
 
-        let config: WarpstreamConfig = toml::from_str(&content).map_err(|err| {
+        let config: WarpstreamConfig = toml::from_str(&content).map_err(|error| {
             ConfigError::SerializationError(format!(
                 "Failed to deserialize config file {}: {}",
                 self.config_path.display(),
-                err
+                error
             ))
         })?;
 
@@ -75,23 +77,25 @@ impl ConfigStore for FsConfigStore {
 
     async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError> {
         if let Some(parent) = self.config_path.parent() {
-            fs::create_dir_all(parent).await.map_err(|err| {
+            fs::create_dir_all(parent).await.map_err(|error| {
                 ConfigError::IoError(format!(
                     "Failed to create config directory {}: {}",
                     parent.display(),
-                    err
+                    error
                 ))
             })?;
         }
 
         let mut config = if self.config_path.exists() {
-            let content = fs::read_to_string(&self.config_path).await.map_err(|err| {
-                ConfigError::IoError(format!(
-                    "Failed to read config file {}: {}",
-                    self.config_path.display(),
-                    err
-                ))
-            })?;
+            let content = fs::read_to_string(&self.config_path)
+                .await
+                .map_err(|error| {
+                    ConfigError::IoError(format!(
+                        "Failed to read config file {}: {}",
+                        self.config_path.display(),
+                        error
+                    ))
+                })?;
             toml::from_str::<WarpstreamConfig>(&content).unwrap_or_default()
         } else {
             WarpstreamConfig::default()
@@ -99,17 +103,17 @@ impl ConfigStore for FsConfigStore {
 
         config.tmdb_api_key = Some(key.to_string());
 
-        let serialized = toml::to_string_pretty(&config).map_err(|err| {
-            ConfigError::SerializationError(format!("Failed to serialize config: {}", err))
+        let serialized = toml::to_string_pretty(&config).map_err(|error| {
+            ConfigError::SerializationError(format!("Failed to serialize config: {}", error))
         })?;
 
         fs::write(&self.config_path, serialized)
             .await
-            .map_err(|err| {
+            .map_err(|error| {
                 ConfigError::IoError(format!(
                     "Failed to write config file {}: {}",
                     self.config_path.display(),
-                    err
+                    error
                 ))
             })?;
 
@@ -321,6 +325,65 @@ mod tests {
             let cloned = config.clone();
             assert_eq!(config, cloned);
             assert!(format!("{config:?}").contains("WarpstreamConfig"));
+
+            let default_store = FsConfigStore::new();
+            assert!(default_store.is_ok());
+            let store = default_store.unwrap();
+            assert!(store
+                .config_path()
+                .to_string_lossy()
+                .contains(".warpstream"));
+            let debug_store = format!("{store:?}");
+            assert!(debug_store.contains("FsConfigStore"));
+        }
+
+        #[tokio::test]
+        async fn fs_config_store_custom_path_getter_and_persistence() {
+            let temp_dir = TempDir::new().expect("Failed to create temp dir");
+            let config_path = temp_dir.path().join("custom_config.toml");
+            let store = FsConfigStore::with_path(&config_path);
+
+            assert_eq!(store.config_path(), config_path);
+            assert_eq!(store.get_tmdb_api_key().await.unwrap(), None);
+
+            store.set_tmdb_api_key("custom_key_123").await.unwrap();
+            assert_eq!(
+                store.get_tmdb_api_key().await.unwrap(),
+                Some("custom_key_123".to_string())
+            );
+
+            let content = tokio::fs::read_to_string(&config_path).await.unwrap();
+            assert!(content.contains("custom_key_123"));
+        }
+
+        #[tokio::test]
+        async fn returns_io_error_when_writing_config_file_fails() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let temp_dir = TempDir::new().expect("Failed to create temp dir");
+                let readonly_dir = temp_dir.path().join("readonly");
+                tokio::fs::create_dir(&readonly_dir).await.unwrap();
+                let mut perms = tokio::fs::metadata(&readonly_dir)
+                    .await
+                    .unwrap()
+                    .permissions();
+                perms.set_mode(0o555);
+                let _ = tokio::fs::set_permissions(&readonly_dir, perms).await;
+
+                let config_path = readonly_dir.join("warpstream.toml");
+                let store = FsConfigStore::with_path(&config_path);
+                let result = store.set_tmdb_api_key("some_key").await;
+
+                let mut restore_perms = tokio::fs::metadata(&readonly_dir)
+                    .await
+                    .unwrap()
+                    .permissions();
+                restore_perms.set_mode(0o755);
+                let _ = tokio::fs::set_permissions(&readonly_dir, restore_perms).await;
+
+                assert!(result.is_err());
+            }
         }
     }
 }

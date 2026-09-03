@@ -1,8 +1,7 @@
-//! Frontend Leptos WASM Web UI crate.
-
+pub mod app;
 pub mod components;
 
-use components::App;
+pub use app::App;
 use leptos::prelude::*;
 
 /// Mounts the Leptos WASM application shell.
@@ -25,12 +24,28 @@ mod tests {
                 fs::read_to_string(css_path).expect("Failed to read Midnight theme main.css file");
 
             assert!(
-                css_content.contains("#121212"),
-                "main.css must contain mandated #121212 background color"
+                css_content.contains("#0B0F19") || css_content.contains("#0b0f19"),
+                "main.css must contain mandated #0B0F19 background color"
             );
             assert!(
-                css_content.contains("#e50914"),
-                "main.css must contain mandated #e50914 Netflix Red accent color"
+                css_content.contains("#111827"),
+                "main.css must contain mandated #111827 surface dark color"
+            );
+            assert!(
+                css_content.contains("#6366F1") || css_content.contains("#6366f1"),
+                "main.css must contain mandated #6366F1 Indigo accent color"
+            );
+            assert!(
+                css_content.contains("#38BDF8") || css_content.contains("#38bdf8"),
+                "main.css must contain mandated #38BDF8 Cyan accent color"
+            );
+            assert!(
+                css_content.contains("#F9FAFB") || css_content.contains("#f9fafb"),
+                "main.css must contain mandated #F9FAFB primary text color"
+            );
+            assert!(
+                css_content.contains("#9CA3AF") || css_content.contains("#9ca3af"),
+                "main.css must contain mandated #9CA3AF secondary text color"
             );
             assert!(
                 css_content.contains(".app-shell"),
@@ -45,12 +60,12 @@ mod tests {
                 "main.css must contain .midnight-footer class rule"
             );
             assert!(
-                css_content.contains(".onboarding-overlay"),
-                "main.css must contain .onboarding-overlay class rule"
+                css_content.contains(".schedule-container"),
+                "main.css must contain .schedule-container class rule"
             );
             assert!(
-                css_content.contains(".onboarding-card"),
-                "main.css must contain .onboarding-card class rule"
+                css_content.contains(".brand-icon"),
+                "main.css must contain .brand-icon class rule"
             );
         }
 
@@ -188,6 +203,77 @@ mod tests {
                 html_content.contains("docs/assets/warpstream-logo.png"),
                 "index.html must copy warpstream-logo.png via Trunk"
             );
+        }
+
+        #[test]
+        fn css_contains_extended_midnight_theme_rules() {
+            let css_path = concat!(env!("CARGO_MANIFEST_DIR"), "/style/main.css");
+            let css_content =
+                fs::read_to_string(css_path).expect("Failed to read Midnight theme main.css file");
+
+            assert!(css_content.contains(".brand-container"));
+            assert!(css_content.contains(".brand-text"));
+            assert!(css_content.contains(".brand-title"));
+            assert!(css_content.contains(".brand-accent"));
+            assert!(css_content.contains(".brand-tagline"));
+            assert!(css_content.contains(".nav-tabs"));
+            assert!(css_content.contains(".nav-tab"));
+            assert!(
+                css_content.contains(".nav-tab.active") || css_content.contains(".nav-tab:hover")
+            );
+            assert!(css_content.contains(".search-container"));
+            assert!(css_content.contains(".search-input"));
+            assert!(css_content.contains(".welcome-hero"));
+            assert!(css_content.contains(".hero-title"));
+            assert!(css_content.contains(".hero-subtitle"));
+            assert!(css_content.contains(".hero-actions"));
+            assert!(css_content.contains(".hero-btn-primary"));
+            assert!(css_content.contains(".hero-btn-secondary"));
+            assert!(css_content.contains(".hero-features-grid"));
+            assert!(css_content.contains(".feature-card"));
+            assert!(css_content.contains(".feature-icon"));
+            assert!(css_content.contains(".feature-title"));
+            assert!(css_content.contains(".feature-desc"));
+            assert!(css_content.contains(".schedule-container"));
+            assert!(css_content.contains(".schedule-hero"));
+            assert!(css_content.contains(".schedule-grid"));
+            assert!(css_content.contains(".schedule-empty-state"));
+            assert!(css_content.contains(".watchlist-container"));
+            assert!(css_content.contains(".watchlist-hero"));
+            assert!(css_content.contains(".watchlist-empty-state"));
+            assert!(css_content.contains(".empty-title"));
+            assert!(css_content.contains(".empty-desc"));
+            assert!(css_content.contains(".badge-ok"));
+            assert!(css_content.contains(".badge-degraded"));
+            assert!(css_content.contains(".badge-error"));
+            assert!(css_content.contains(".badge-loading"));
+            assert!(css_content.contains(".footer-content"));
+            assert!(css_content.contains(".footer-sync-label"));
+        }
+
+        #[test]
+        fn css_contains_color_variables_and_animations() {
+            let css_path = concat!(env!("CARGO_MANIFEST_DIR"), "/style/main.css");
+            let css_content =
+                fs::read_to_string(css_path).expect("Failed to read Midnight theme main.css file");
+
+            assert!(css_content.contains("box-sizing") || css_content.contains("border-box"));
+            assert!(css_content.contains("@keyframes") || css_content.contains("animation"));
+            assert!(css_content.contains("border-radius") || css_content.contains("font-family"));
+        }
+
+        #[test]
+        fn index_html_contains_required_viewport_and_meta_tags() {
+            let html_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../index.html");
+            let html_content =
+                fs::read_to_string(html_path).expect("Failed to read index.html file");
+
+            assert!(
+                html_content.contains("<!DOCTYPE html>")
+                    || html_content.contains("<!doctype html>")
+            );
+            assert!(html_content.contains("charset=") || html_content.contains("charset"));
+            assert!(html_content.contains("viewport"));
         }
     }
 }

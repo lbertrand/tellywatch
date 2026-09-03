@@ -9,14 +9,14 @@ pub fn format_health_status(response: &HealthResponse) -> String {
         (HealthStatus::Degraded, DbStatus::Disconnected) => {
             "System Degraded | Database Disconnected".to_string()
         }
-        (HealthStatus::Down, DbStatus::Error(err)) => {
-            format!("System Down | Database Error: {err}")
+        (HealthStatus::Down, DbStatus::Error(database_error)) => {
+            format!("System Down | Database Error: {database_error}")
         }
         (HealthStatus::Ok, DbStatus::Disconnected) => {
             "System Degraded | Database Disconnected".to_string()
         }
-        (HealthStatus::Ok, DbStatus::Error(err)) => {
-            format!("System Degraded | Database Error: {err}")
+        (HealthStatus::Ok, DbStatus::Error(database_error)) => {
+            format!("System Degraded | Database Error: {database_error}")
         }
         (status, db) => {
             format!("Status: {status:?} | Database: {db:?}")
@@ -28,7 +28,7 @@ pub fn format_health_status(response: &HealthResponse) -> String {
 pub fn health_badge_class(response: Option<&Result<HealthResponse, String>>) -> &'static str {
     match response {
         None => "badge-loading",
-        Some(Ok(res)) => match (&res.status, &res.database) {
+        Some(Ok(health)) => match (&health.status, &health.database) {
             (HealthStatus::Ok, DbStatus::Connected) => "badge-ok",
             (HealthStatus::Degraded, _) | (_, DbStatus::Disconnected) => "badge-degraded",
             _ => "badge-error",
@@ -37,20 +37,33 @@ pub fn health_badge_class(response: Option<&Result<HealthResponse, String>>) -> 
     }
 }
 
+/// Renders the health badge element from a Result<HealthResponse, String>.
+pub fn render_health_badge(health_result: &Result<HealthResponse, String>) -> impl IntoView {
+    let badge_class = health_badge_class(Some(health_result));
+    let text = match health_result {
+        Ok(health_response) => format_health_status(health_response),
+        Err(error_message) => format!("Disconnected | {error_message}"),
+    };
+    view! {
+        <span class=badge_class>{text}</span>
+    }
+}
+
 #[component]
 pub fn HealthIndicator() -> impl IntoView {
     let health_resource = LocalResource::new(|| async move {
         match Request::get("/api/v1/health").send().await {
-            Ok(resp) => {
-                if resp.ok() {
-                    resp.json::<HealthResponse>()
+            Ok(http_response) => {
+                if http_response.ok() {
+                    http_response
+                        .json::<HealthResponse>()
                         .await
-                        .map_err(|err| err.to_string())
+                        .map_err(|error| error.to_string())
                 } else {
-                    Err(format!("HTTP Error {}", resp.status()))
+                    Err(format!("HTTP Error {}", http_response.status()))
                 }
             }
-            Err(err) => Err(err.to_string()),
+            Err(error) => Err(error.to_string()),
         }
     });
 
@@ -60,17 +73,7 @@ pub fn HealthIndicator() -> impl IntoView {
                 <span class="badge-loading">"Checking health status..."</span>
             }>
                 {move || {
-                    health_resource.get().map(|res| {
-                        let inner_res = &res;
-                        let badge_cls = health_badge_class(Some(inner_res));
-                        let text = match inner_res {
-                            Ok(health_resp) => format_health_status(health_resp),
-                            Err(err) => format!("Disconnected | {err}"),
-                        };
-                        view! {
-                            <span class=badge_cls>{text}</span>
-                        }
-                    })
+                    health_resource.get().map(|response| render_health_badge(&response))
                 }}
             </Suspense>
         </div>
@@ -78,6 +81,7 @@ pub fn HealthIndicator() -> impl IntoView {
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
+
 mod tests {
     use super::*;
     use shared::models::{DbStatus, HealthResponse, HealthStatus};
@@ -199,25 +203,25 @@ mod tests {
 
         #[test]
         fn returns_ok_badge_when_ok_and_connected() {
-            let ok_res = HealthResponse {
+            let ok_response = HealthResponse {
                 status: HealthStatus::Ok,
                 database: DbStatus::Connected,
                 version: "1.0.0".into(),
                 uptime_seconds: 42,
             };
-            assert_eq!(health_badge_class(Some(&Ok(ok_res))), "badge-ok");
+            assert_eq!(health_badge_class(Some(&Ok(ok_response))), "badge-ok");
         }
 
         #[test]
         fn returns_degraded_badge_when_degraded_or_disconnected() {
-            let degraded_res = HealthResponse {
+            let degraded_response = HealthResponse {
                 status: HealthStatus::Degraded,
                 database: DbStatus::Disconnected,
                 version: "1.0.0".into(),
                 uptime_seconds: 42,
             };
             assert_eq!(
-                health_badge_class(Some(&Ok(degraded_res))),
+                health_badge_class(Some(&Ok(degraded_response))),
                 "badge-degraded"
             );
 
@@ -285,6 +289,48 @@ mod tests {
                 uptime_seconds: 42,
             };
             assert_eq!(health_badge_class(Some(&Ok(ok_error))), "badge-error");
+        }
+
+        #[tokio::test]
+        async fn renders_health_indicator_in_local_set() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let html = HealthIndicator().into_view().to_html();
+                    assert!(html.contains("health-indicator"));
+                    assert!(html.contains("badge-loading"));
+
+                    let ok_response = HealthResponse {
+                        status: HealthStatus::Ok,
+                        database: DbStatus::Connected,
+                        version: "1.0.0".into(),
+                        uptime_seconds: 10,
+                    };
+                    let ok_html = render_health_badge(&Ok(ok_response)).into_view().to_html();
+                    assert!(ok_html.contains("badge-ok"));
+                    assert!(ok_html.contains("System Ready | Database Connected"));
+
+                    let error_html = render_health_badge(&Err("Timeout".to_string()))
+                        .into_view()
+                        .to_html();
+                    assert!(error_html.contains("badge-error"));
+                    assert!(error_html.contains("Disconnected | Timeout"));
+
+                    let degraded_html = render_health_badge(&Ok(HealthResponse {
+                        status: HealthStatus::Degraded,
+                        database: DbStatus::Disconnected,
+                        version: "1.0.0".into(),
+                        uptime_seconds: 10,
+                    }))
+                    .into_view()
+                    .to_html();
+                    assert!(degraded_html.contains("badge-degraded"));
+                })
+                .await;
         }
     }
 }

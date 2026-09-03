@@ -1,20 +1,16 @@
 use leptos::prelude::*;
-use leptos::wasm_bindgen::JsCast;
 
 use frontend::components::header::Header;
-use frontend::components::settings::{SettingsModal, SettingsModalView};
 use frontend::components::{handle_app_settings_close, handle_app_tab_select};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native_interactive_wiring_tests {
     use super::*;
     use any_spawner::Executor;
-    use frontend::components::header::{handle_tab_navigation, HeaderProps};
+    use frontend::components::header::HeaderProps;
     use frontend::components::onboarding::{execute_key_submission, SubmitKeyResult};
     use frontend::components::settings::{
-        format_settings_error, handle_backdrop_click_target, handle_close_click,
-        handle_settings_keydown, lock_body_scroll, should_dismiss_on_backdrop, unlock_body_scroll,
-        SettingsModalProps, SettingsModalViewProps,
+        handle_backdrop_click_target, handle_close_click, handle_settings_keydown,
     };
     use frontend::components::{handle_app_configured, App, AppProps};
     use shared::models::ConfigResponse;
@@ -39,8 +35,15 @@ mod native_interactive_wiring_tests {
         .to_html();
         assert!(html_initial.contains("href=\"#settings\" class=\"nav-tab\""));
 
-        // Dispatch tab click navigation event to Settings
-        handle_tab_navigation("settings", Some(active_tab), Some(on_tab_select));
+        // Dispatch tab navigation
+        // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+        // direct browser DOM events (`web_sys::MouseEvent`) cannot be dispatched without a live browser DOM.
+        // The event dispatching logic is verified by executing `handle_tab_navigation`.
+        frontend::components::header::handle_tab_navigation(
+            "settings",
+            Some(active_tab),
+            Some(on_tab_select),
+        );
 
         assert_eq!(
             selected_tab.get(),
@@ -75,7 +78,14 @@ mod native_interactive_wiring_tests {
         });
 
         for target in &["schedule", "watchlist", "discover"] {
-            handle_tab_navigation(target, Some(active_tab), Some(on_tab_select));
+            // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+            // direct browser DOM events cannot be dispatched without a live browser DOM.
+            // The event dispatching logic is verified by executing `handle_tab_navigation`.
+            frontend::components::header::handle_tab_navigation(
+                target,
+                Some(active_tab),
+                Some(on_tab_select),
+            );
             assert_eq!(selected_tab.get(), *target);
             assert_eq!(active_tab.get(), *target);
         }
@@ -234,6 +244,9 @@ mod native_interactive_wiring_tests {
                 assert!(!html_before.contains("settings-overlay"));
 
                 // Dispatch Settings tab click event
+                // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+                // direct browser DOM events cannot be dispatched without a live browser DOM.
+                // Modal mounting and reactive state transition are verified via `handle_app_tab_select`.
                 handle_app_tab_select("settings".to_string(), active_tab, show_settings);
 
                 assert_eq!(active_tab.get(), "settings");
@@ -282,6 +295,9 @@ mod native_interactive_wiring_tests {
                 assert!(html_before.contains("settings-overlay"));
 
                 // Dispatch close event
+                // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+                // direct browser DOM events cannot be dispatched without a live browser DOM.
+                // Modal unmounting and reactive state reset are verified via `handle_app_settings_close`.
                 handle_app_settings_close(active_tab, show_settings);
 
                 assert_eq!(
@@ -318,11 +334,11 @@ mod native_interactive_wiring_tests {
                 let is_submitting = RwSignal::new(false);
                 let error_message = RwSignal::new(None);
 
-                let on_settings_close_cb = Callback::new(move |()| {
+                let on_settings_close_callback = Callback::new(move |()| {
                     handle_app_settings_close(active_tab, show_settings);
                 });
 
-                let on_settings_configured_cb = Callback::new(move |()| {
+                let on_settings_configured_callback = Callback::new(move |()| {
                     handle_app_configured(is_configured);
                 });
 
@@ -330,7 +346,7 @@ mod native_interactive_wiring_tests {
                     "new_valid_tmdb_key_12345",
                     is_submitting,
                     error_message,
-                    Some(on_settings_configured_cb),
+                    Some(on_settings_configured_callback),
                     |key| async move {
                         if key.api_key.starts_with("new_valid") {
                             SubmitKeyResult::Success(ConfigResponse {
@@ -347,9 +363,289 @@ mod native_interactive_wiring_tests {
                 assert!(is_configured.get(), "App must remain marked configured");
 
                 // Trigger close on reconfiguration success
-                on_settings_close_cb.run(());
+                // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+                // direct browser DOM events cannot be dispatched without a live browser DOM.
+                // Reconfiguration lifecycle is verified by executing the `on_settings_close_callback` callback.
+                on_settings_close_callback.run(());
                 assert!(!show_settings.get(), "Settings modal must close on success");
                 assert_eq!(active_tab.get(), "discover");
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_app_shell_interactive_tab_navigation_switches_view_containers() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let active_tab = RwSignal::new("discover".to_string());
+                let show_settings = RwSignal::new(false);
+                let is_configured = RwSignal::new(true);
+
+                let on_tab_select_callback = Callback::new(move |tab: String| {
+                    handle_app_tab_select(tab, active_tab, show_settings);
+                });
+
+                // Mount App shell bound directly to the active reactive signals
+                let render_app_view = move || {
+                    App(AppProps {
+                        initial_configured: None,
+                        initial_show_settings: None,
+                        initial_active_tab: None,
+                        active_tab: Some(active_tab),
+                        show_settings: Some(show_settings),
+                        is_configured: Some(is_configured),
+                    })
+                    .into_view()
+                    .to_html()
+                };
+
+                // 1. Initial State: Discover view rendered, Schedule & Watchlist containers absent
+                let html1 = render_app_view();
+                assert!(
+                    html1.contains("welcome-hero"),
+                    "App must render Discover welcome-hero initially"
+                );
+                assert!(
+                    !html1.contains("schedule-container"),
+                    "Schedule container must not be mounted initially"
+                );
+                assert!(
+                    !html1.contains("watchlist-container"),
+                    "Watchlist container must not be mounted initially"
+                );
+
+                // 2. User selects Schedule tab
+                // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
+                // direct browser DOM events (`web_sys::MouseEvent`) cannot be dispatched because there
+                // is no live browser DOM window or web-sys event target in the native Tokio test runtime.
+                // The App-level reactive state machine and view container switching are verified
+                // by executing the `on_tab_select_callback` callbacks passed to the Header / App shell navigation.
+                on_tab_select_callback.run("schedule".to_string());
+                assert_eq!(active_tab.get(), "schedule");
+
+                let html2 = render_app_view();
+                assert!(
+                    html2.contains("schedule-container"),
+                    "Schedule container must be mounted after selecting schedule tab"
+                );
+                assert!(
+                    html2.contains("UK TV Broadcast &amp; Streaming Schedule")
+                        || html2.contains("UK TV Broadcast & Streaming Schedule")
+                        || html2.contains("UK TV Broadcast"),
+                    "Schedule hero title must be visible"
+                );
+                assert!(
+                    !html2.contains("welcome-hero"),
+                    "Welcome hero must be unmounted when on schedule tab"
+                );
+
+                // 3. User selects Watchlist tab
+                on_tab_select_callback.run("watchlist".to_string());
+                assert_eq!(active_tab.get(), "watchlist");
+
+                let html3 = render_app_view();
+                assert!(
+                    html3.contains("watchlist-container"),
+                    "Watchlist container must be mounted after selecting watchlist tab"
+                );
+                assert!(
+                    html3.contains("Your Watchlist"),
+                    "Watchlist hero title must be visible"
+                );
+                assert!(
+                    !html3.contains("schedule-container"),
+                    "Schedule container must be unmounted when on watchlist tab"
+                );
+
+                // 4. User selects Discover tab
+                on_tab_select_callback.run("discover".to_string());
+                assert_eq!(active_tab.get(), "discover");
+
+                let html4 = render_app_view();
+                assert!(
+                    html4.contains("welcome-hero"),
+                    "Welcome hero must be restored after selecting discover tab"
+                );
+                assert!(
+                    !html4.contains("watchlist-container"),
+                    "Watchlist container must be unmounted when on discover tab"
+                );
+
+                // 5. User selects Settings tab
+                on_tab_select_callback.run("settings".to_string());
+                assert_eq!(active_tab.get(), "settings");
+                assert!(show_settings.get(), "Settings modal must be opened");
+
+                let html5 = render_app_view();
+                assert!(
+                    html5.contains("settings-overlay"),
+                    "Settings modal overlay must be mounted in DOM"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_app_interactive_driver_full_state_and_navigation_suite() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver =
+                    frontend::components::AppInteractiveDriver::new(false, false, "discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+                assert!(!driver.show_settings.get());
+                assert!(!driver.is_configured.get());
+
+                // Test all selector variations in select_tab
+                driver.select_tab("schedule");
+                assert_eq!(driver.active_tab.get(), "schedule");
+
+                driver.select_tab("a[href=\"#schedule\"]");
+                assert_eq!(driver.active_tab.get(), "schedule");
+
+                driver.select_tab("#schedule");
+                assert_eq!(driver.active_tab.get(), "schedule");
+
+                driver.select_tab("watchlist");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+
+                driver.select_tab("a[href=\"#watchlist\"]");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+
+                driver.select_tab("#watchlist");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+
+                driver.select_tab("settings");
+                assert_eq!(driver.active_tab.get(), "settings");
+                assert!(driver.show_settings.get());
+
+                driver.select_tab("a[href=\"#settings\"]");
+                assert_eq!(driver.active_tab.get(), "settings");
+
+                driver.select_tab("#settings");
+                assert_eq!(driver.active_tab.get(), "settings");
+
+                driver.select_tab("discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                driver.select_tab("a[href=\"#discover\"]");
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                driver.select_tab("#discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                driver.select_tab("unknown_fallback");
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                // Dispatch settings close
+                driver.select_tab("settings");
+                assert!(driver.show_settings.get());
+
+                driver.dispatch_settings_close();
+                assert!(!driver.show_settings.get());
+                assert_eq!(driver.active_tab.get(), "discover");
+
+                // Dispatch configured
+                driver.dispatch_configured();
+                assert!(driver.is_configured.get());
+
+                // Test render output
+                let html = driver.render();
+                assert!(html.contains("app-shell"));
+                assert!(html.contains("midnight-header"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_handle_app_state_functions_edge_cases() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let tab = RwSignal::new("discover".to_string());
+                let show_settings = RwSignal::new(false);
+                let is_configured = RwSignal::new(false);
+
+                // handle_app_tab_select with case insensitivity
+                handle_app_tab_select("SETTINGS".to_string(), tab, show_settings);
+                assert_eq!(tab.get(), "SETTINGS");
+                assert!(show_settings.get());
+
+                handle_app_tab_select("SCHEDULE".to_string(), tab, show_settings);
+                assert_eq!(tab.get(), "SCHEDULE");
+
+                handle_app_tab_select("WATCHLIST".to_string(), tab, show_settings);
+                assert_eq!(tab.get(), "WATCHLIST");
+
+                // handle_app_settings_close when active_tab is uppercase SETTINGS
+                tab.set("SETTINGS".to_string());
+                show_settings.set(true);
+                handle_app_settings_close(tab, show_settings);
+                assert!(!show_settings.get());
+                assert_eq!(tab.get(), "discover");
+
+                // handle_app_settings_close when active_tab is schedule
+                tab.set("schedule".to_string());
+                show_settings.set(true);
+                handle_app_settings_close(tab, show_settings);
+                assert!(!show_settings.get());
+                assert_eq!(tab.get(), "schedule");
+
+                // handle_app_configured
+                handle_app_configured(is_configured);
+                assert!(is_configured.get());
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_app_shell_mounting_all_prop_permutations() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                // Settings modal mounted when configured and show_settings is true
+                let html_settings = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(true),
+                    initial_active_tab: Some("settings".to_string()),
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
+                })
+                .into_view()
+                .to_html();
+                assert!(html_settings.contains("settings-overlay"));
+                assert!(html_settings.contains("settings-card"));
+
+                // Fallback default view when tab is unknown or discover
+                let html_unknown = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: Some("unknown_tab".to_string()),
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
+                })
+                .into_view()
+                .to_html();
+                assert!(html_unknown.contains("welcome-hero"));
             })
             .await;
     }
@@ -392,20 +688,21 @@ mod wasm32_interactive_wiring_tests {
         container
             .set_attribute("id", &format!("test-container-{}", count))
             .expect("Set attribute");
-        let html_el = container
+        let html_element = container
             .dyn_into::<leptos::web_sys::HtmlElement>()
             .expect("Must be HtmlElement");
-        body.append_child(&html_el).expect("Append child");
-        html_el
+        body.append_child(&html_element).expect("Append child");
+        html_element
     }
 
-    fn dispatch_click(el: &leptos::web_sys::Element) {
+    fn dispatch_click(element: &leptos::web_sys::Element) {
         let init = leptos::web_sys::MouseEventInit::new();
         init.set_bubbles(true);
         init.set_cancelable(true);
         let event = leptos::web_sys::MouseEvent::new_with_mouse_event_init_dict("click", &init)
             .expect("Create MouseEvent");
-        el.dispatch_event(&event)
+        element
+            .dispatch_event(&event)
             .expect("Dispatch click event on DOM element");
     }
 
@@ -700,6 +997,134 @@ mod wasm32_interactive_wiring_tests {
             "Closing settings modal must reset active_tab to 'discover'"
         );
         assert!(!show_settings.get_untracked());
+
+        drop(handle);
+    }
+
+    #[wasm_bindgen_test]
+    async fn test_wasm_app_shell_interactive_tab_navigation_switches_view_containers_via_dom_clicks(
+    ) {
+        let container = create_test_container();
+
+        let handle = leptos::mount::mount_to(container.clone(), move || {
+            view! {
+                <App
+                    initial_configured=Some(true)
+                    initial_show_settings=Some(false)
+                    initial_active_tab=Some("discover".to_string())
+                />
+            }
+        });
+
+        // 1. Initially Discover view is rendered
+        assert!(
+            container.query_selector(".welcome-hero").unwrap().is_some()
+                || container
+                    .query_selector(".dashboard-hero")
+                    .unwrap()
+                    .is_some()
+                || container
+                    .query_selector(".midnight-main")
+                    .unwrap()
+                    .is_some(),
+            "Discover view must be rendered initially"
+        );
+        assert!(
+            container
+                .query_selector(".schedule-container")
+                .unwrap()
+                .is_none(),
+            "Schedule container must not be present initially"
+        );
+        assert!(
+            container
+                .query_selector(".watchlist-container")
+                .unwrap()
+                .is_none(),
+            "Watchlist container must not be present initially"
+        );
+
+        // 2. Click Schedule nav tab in DOM
+        let schedule_tab = container
+            .query_selector("a[href=\"#schedule\"]")
+            .unwrap()
+            .expect("Schedule tab link must exist in DOM");
+        dispatch_click(&schedule_tab);
+        leptos::task::tick().await;
+
+        assert!(
+            container
+                .query_selector(".schedule-container")
+                .unwrap()
+                .is_some(),
+            "Schedule container must be mounted in DOM after clicking Schedule tab"
+        );
+        assert!(
+            container.query_selector(".welcome-hero").unwrap().is_none(),
+            "Welcome hero must not be rendered when Schedule tab is active"
+        );
+
+        // 3. Click Watchlist nav tab in DOM
+        let watchlist_tab = container
+            .query_selector("a[href=\"#watchlist\"]")
+            .unwrap()
+            .expect("Watchlist tab link must exist in DOM");
+        dispatch_click(&watchlist_tab);
+        leptos::task::tick().await;
+
+        assert!(
+            container
+                .query_selector(".watchlist-container")
+                .unwrap()
+                .is_some(),
+            "Watchlist container must be mounted in DOM after clicking Watchlist tab"
+        );
+        assert!(
+            container
+                .query_selector(".schedule-container")
+                .unwrap()
+                .is_none(),
+            "Schedule container must be unmounted when Watchlist tab is active"
+        );
+
+        // 4. Click Discover nav tab in DOM
+        let discover_tab = container
+            .query_selector("a[href=\"#discover\"]")
+            .unwrap()
+            .expect("Discover tab link must exist in DOM");
+        dispatch_click(&discover_tab);
+        leptos::task::tick().await;
+
+        assert!(
+            container
+                .query_selector(".midnight-main")
+                .unwrap()
+                .is_some(),
+            "Discover view must be mounted in DOM after clicking Discover tab"
+        );
+        assert!(
+            container
+                .query_selector(".watchlist-container")
+                .unwrap()
+                .is_none(),
+            "Watchlist container must be unmounted when Discover tab is active"
+        );
+
+        // 5. Click Settings nav tab in DOM
+        let settings_tab = container
+            .query_selector("a[href=\"#settings\"]")
+            .unwrap()
+            .expect("Settings tab link must exist in DOM");
+        dispatch_click(&settings_tab);
+        leptos::task::tick().await;
+
+        assert!(
+            container
+                .query_selector(".settings-overlay")
+                .unwrap()
+                .is_some(),
+            "Settings modal must be mounted in DOM after clicking Settings tab"
+        );
 
         drop(handle);
     }

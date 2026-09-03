@@ -130,10 +130,10 @@ mod tests {
             let json = r#"{"status":"ok","database":123}"#;
             let result: Result<HealthResponse, serde_json::Error> = serde_json::from_str(json);
             match result {
-                Err(err) => {
+                Err(error) => {
                     assert!(
-                        err.is_data() || err.is_syntax() || err.is_eof() || err.is_io(),
-                        "Expected serde deserialization error, got: {err}"
+                        error.is_data() || error.is_syntax() || error.is_eof() || error.is_io(),
+                        "Expected serde deserialization error, got: {error}"
                     );
                 }
                 Ok(_) => panic!("Expected serde_json::Error on invalid JSON, got Ok"),
@@ -194,17 +194,17 @@ mod tests {
 
         #[test]
         fn formats_display_strings_correctly() {
-            let err = EngineError::DatabaseError("disk I/O error".into());
-            assert_eq!(format!("{err}"), "Database error: disk I/O error");
+            let error = EngineError::DatabaseError("disk I/O error".into());
+            assert_eq!(format!("{error}"), "Database error: disk I/O error");
 
-            let err = EngineError::MigrationError("syntax error".into());
-            assert_eq!(format!("{err}"), "Migration error: syntax error");
+            let error = EngineError::MigrationError("syntax error".into());
+            assert_eq!(format!("{error}"), "Migration error: syntax error");
 
-            let err = EngineError::ConnectionFailed("timeout".into());
-            assert_eq!(format!("{err}"), "Connection failed: timeout");
+            let error = EngineError::ConnectionFailed("timeout".into());
+            assert_eq!(format!("{error}"), "Connection failed: timeout");
 
-            let err = EngineError::NotFound("record 123".into());
-            assert_eq!(format!("{err}"), "Entity not found: record 123");
+            let error = EngineError::NotFound("record 123".into());
+            assert_eq!(format!("{error}"), "Entity not found: record 123");
         }
     }
 
@@ -251,15 +251,15 @@ mod tests {
 
         #[test]
         fn serializes_and_deserializes_correctly() {
-            let req = TmdbKeyRequest {
-                api_key: "abc123tmdbkey".to_string(),
+            let request = TmdbKeyRequest {
+                api_key: "test_key_abc123".to_string(),
             };
-            let json = serde_json::to_string(&req).expect("Failed to serialize TmdbKeyRequest");
-            assert_eq!(json, r#"{"api_key":"abc123tmdbkey"}"#);
+            let json = serde_json::to_string(&request).expect("Failed to serialize TmdbKeyRequest");
+            assert_eq!(json, r#"{"api_key":"test_key_abc123"}"#);
 
             let deserialized: TmdbKeyRequest =
                 serde_json::from_str(&json).expect("Failed to deserialize TmdbKeyRequest");
-            assert_eq!(deserialized, req);
+            assert_eq!(deserialized, request);
         }
     }
 
@@ -268,14 +268,20 @@ mod tests {
 
         #[test]
         fn formats_display_strings_correctly() {
-            let io_err = ConfigError::IoError("permission denied".into());
-            assert_eq!(format!("{io_err}"), "I/O error: permission denied");
+            let io_error = ConfigError::IoError("permission denied".into());
+            assert_eq!(format!("{io_error}"), "I/O error: permission denied");
 
-            let ser_err = ConfigError::SerializationError("invalid syntax".into());
-            assert_eq!(format!("{ser_err}"), "Serialization error: invalid syntax");
+            let serialization_error = ConfigError::SerializationError("invalid syntax".into());
+            assert_eq!(
+                format!("{serialization_error}"),
+                "Serialization error: invalid syntax"
+            );
 
-            let inv_err = ConfigError::InvalidConfig("missing key".into());
-            assert_eq!(format!("{inv_err}"), "Invalid configuration: missing key");
+            let invalid_config_error = ConfigError::InvalidConfig("missing key".into());
+            assert_eq!(
+                format!("{invalid_config_error}"),
+                "Invalid configuration: missing key"
+            );
         }
     }
 
@@ -284,29 +290,172 @@ mod tests {
 
         #[test]
         fn formats_display_strings_correctly() {
-            let timeout_err = ValidatorError::Timeout;
-            assert_eq!(format!("{timeout_err}"), "TMDB validation timed out");
+            let timeout_error = ValidatorError::Timeout;
+            assert_eq!(format!("{timeout_error}"), "TMDB validation timed out");
 
-            let net_err = ValidatorError::Network("connection refused".into());
+            let network_error = ValidatorError::Network("connection refused".into());
             assert_eq!(
-                format!("{net_err}"),
+                format!("{network_error}"),
                 "Network error during TMDB validation: connection refused"
             );
 
-            let api_err = ValidatorError::Api {
+            let api_error = ValidatorError::Api {
                 status: 401,
                 message: "Invalid API key".into(),
             };
             assert_eq!(
-                format!("{api_err}"),
+                format!("{api_error}"),
                 "TMDB API error (401): Invalid API key"
             );
 
-            let ser_err = ValidatorError::Serialization("failed to parse".into());
-            assert_eq!(format!("{ser_err}"), "Serialization error: failed to parse");
+            let serialization_error = ValidatorError::Serialization("failed to parse".into());
+            assert_eq!(
+                format!("{serialization_error}"),
+                "Serialization error: failed to parse"
+            );
 
-            let resp_err = ValidatorError::InvalidResponse("empty body".into());
-            assert_eq!(format!("{resp_err}"), "Invalid response: empty body");
+            let response_error = ValidatorError::InvalidResponse("empty body".into());
+            assert_eq!(format!("{response_error}"), "Invalid response: empty body");
+        }
+    }
+
+    mod when_testing_clones_and_equality {
+        use super::*;
+
+        #[test]
+        fn tests_clone_and_partial_eq_for_all_types() {
+            let health_response = HealthResponse {
+                status: HealthStatus::Ok,
+                database: DbStatus::Connected,
+                version: "1.0.0".into(),
+                uptime_seconds: 123,
+            };
+            let cloned_health = health_response.clone();
+            assert_eq!(health_response, cloned_health);
+
+            let engine_error = EngineError::DatabaseError("error".into());
+            let cloned_engine_error = engine_error.clone();
+            assert_eq!(engine_error, cloned_engine_error);
+
+            let config_error = ConfigError::IoError("io".into());
+            let cloned_config_error = config_error.clone();
+            assert_eq!(config_error, cloned_config_error);
+
+            let validator_error = ValidatorError::Timeout;
+            let cloned_validator_error = validator_error.clone();
+            assert_eq!(validator_error, cloned_validator_error);
+
+            let config_response = ConfigResponse {
+                is_configured: true,
+            };
+            let cloned_config_response = config_response.clone();
+            assert_eq!(config_response, cloned_config_response);
+
+            let key_request = TmdbKeyRequest {
+                api_key: "abc".into(),
+            };
+            let cloned_key_request = key_request.clone();
+            assert_eq!(key_request, cloned_key_request);
+        }
+
+        #[test]
+        fn tests_debug_and_formatting_for_all_types() {
+            let health_response = HealthResponse {
+                status: HealthStatus::Degraded,
+                database: DbStatus::Disconnected,
+                version: "2.0.0".into(),
+                uptime_seconds: 999,
+            };
+            let debug_string = format!("{health_response:?}");
+            assert!(debug_string.contains("Degraded"));
+            assert!(debug_string.contains("Disconnected"));
+
+            let engine_error = EngineError::MigrationError("failed table creation".into());
+            assert_eq!(
+                format!("{engine_error}"),
+                "Migration error: failed table creation"
+            );
+
+            let connection_error = EngineError::ConnectionFailed("pool timeout".into());
+            assert_eq!(
+                format!("{connection_error}"),
+                "Connection failed: pool timeout"
+            );
+
+            let not_found_error = EngineError::NotFound("item 42".into());
+            assert_eq!(format!("{not_found_error}"), "Entity not found: item 42");
+
+            let io_error = ConfigError::IoError("disk full".into());
+            assert_eq!(format!("{io_error}"), "I/O error: disk full");
+
+            let serialization_error = ConfigError::SerializationError("bad toml".into());
+            assert_eq!(
+                format!("{serialization_error}"),
+                "Serialization error: bad toml"
+            );
+
+            let invalid_config_error = ConfigError::InvalidConfig("missing section".into());
+            assert_eq!(
+                format!("{invalid_config_error}"),
+                "Invalid configuration: missing section"
+            );
+
+            let key_request = TmdbKeyRequest {
+                api_key: "my_tmdb_key".to_string(),
+            };
+            let key_request_debug = format!("{key_request:?}");
+            assert!(key_request_debug.contains("my_tmdb_key"));
+
+            let config_response = ConfigResponse {
+                is_configured: false,
+            };
+            let config_response_debug = format!("{config_response:?}");
+            assert!(config_response_debug.contains("is_configured: false"));
+        }
+
+        #[test]
+        fn tests_json_value_serialization_roundtrips() {
+            let health_down = HealthResponse {
+                status: HealthStatus::Down,
+                database: DbStatus::Error("disk corrupted".into()),
+                version: "3.1.0".into(),
+                uptime_seconds: 5,
+            };
+            let json_string = serde_json::to_string(&health_down).unwrap();
+            let parsed_health: HealthResponse = serde_json::from_str(&json_string).unwrap();
+            assert_eq!(health_down, parsed_health);
+
+            let key_request = TmdbKeyRequest {
+                api_key: "bearer_token_xyz".into(),
+            };
+            let request_json = serde_json::to_string(&key_request).unwrap();
+            let parsed_request: TmdbKeyRequest = serde_json::from_str(&request_json).unwrap();
+            assert_eq!(key_request, parsed_request);
+
+            let config_response = ConfigResponse {
+                is_configured: true,
+            };
+            let response_json = serde_json::to_string(&config_response).unwrap();
+            let parsed_response: ConfigResponse = serde_json::from_str(&response_json).unwrap();
+            assert_eq!(config_response, parsed_response);
+        }
+
+        #[test]
+        fn tests_db_status_and_health_status_display_and_equality() {
+            let status_ok = HealthStatus::Ok;
+            assert_eq!(status_ok, HealthStatus::Ok);
+            assert_ne!(status_ok, HealthStatus::Degraded);
+            assert_ne!(status_ok, HealthStatus::Down);
+
+            let db_connected = DbStatus::Connected;
+            assert_eq!(db_connected, DbStatus::Connected);
+            assert_ne!(db_connected, DbStatus::Disconnected);
+
+            let db_error_a = DbStatus::Error("err_a".into());
+            let db_error_b = DbStatus::Error("err_a".into());
+            let db_error_c = DbStatus::Error("err_c".into());
+            assert_eq!(db_error_a, db_error_b);
+            assert_ne!(db_error_a, db_error_c);
         }
     }
 }

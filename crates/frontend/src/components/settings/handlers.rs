@@ -22,8 +22,8 @@ pub fn handle_backdrop_click_target(
     on_close: Option<Callback<()>>,
 ) -> bool {
     if should_dismiss_on_backdrop(has_overlay_class, is_within_card) {
-        if let Some(cb) = on_close {
-            cb.run(());
+        if let Some(callback) = on_close {
+            callback.run(());
         }
         true
     } else {
@@ -33,8 +33,8 @@ pub fn handle_backdrop_click_target(
 
 /// Handles close / cancel button click actions.
 pub fn handle_close_click(on_close: Option<Callback<()>>) {
-    if let Some(cb) = on_close {
-        cb.run(());
+    if let Some(callback) = on_close {
+        callback.run(());
     }
 }
 
@@ -56,8 +56,8 @@ pub async fn handle_settings_submit(
     .await;
 
     if success {
-        if let Some(cb) = on_close {
-            cb.run(());
+        if let Some(callback) = on_close {
+            callback.run(());
         }
     }
     success
@@ -100,8 +100,8 @@ pub fn handle_settings_keydown(
     on_close: Option<Callback<()>>,
 ) -> Option<usize> {
     if key == "Escape" {
-        if let Some(cb) = on_close {
-            cb.run(());
+        if let Some(callback) = on_close {
+            callback.run(());
         }
         return None;
     }
@@ -130,10 +130,10 @@ mod tests {
     #[test]
     fn escape_key_triggers_on_close_callback() {
         let closed = RwSignal::new(false);
-        let cb = Callback::new(move |()| closed.set(true));
+        let close_callback = Callback::new(move |()| closed.set(true));
 
-        let next_idx = handle_settings_keydown("Escape", false, 0, 4, Some(cb));
-        assert_eq!(next_idx, None);
+        let next_index = handle_settings_keydown("Escape", false, 0, 4, Some(close_callback));
+        assert_eq!(next_index, None);
         assert!(closed.get(), "Escape key must trigger on_close");
     }
 
@@ -178,9 +178,9 @@ mod tests {
     #[test]
     fn other_keys_return_none_without_side_effects() {
         let closed = RwSignal::new(false);
-        let cb = Callback::new(move |()| closed.set(true));
+        let close_callback = Callback::new(move |()| closed.set(true));
 
-        let next_enter = handle_settings_keydown("Enter", false, 1, 4, Some(cb));
+        let next_enter = handle_settings_keydown("Enter", false, 1, 4, Some(close_callback));
         assert_eq!(next_enter, None);
         assert!(!closed.get());
     }
@@ -196,6 +196,30 @@ mod tests {
             "TMDB validation timed out, please try again"
         );
         assert_eq!(
+            format_settings_error(Some(502), None),
+            "TMDB validation service error, please try again later"
+        );
+        assert_eq!(
+            format_settings_error(Some(403), None),
+            "Failed to validate TMDB API key (HTTP 403)"
+        );
+        assert_eq!(
+            format_settings_error(Some(500), None),
+            "Failed to validate TMDB API key (HTTP 500)"
+        );
+        assert_eq!(
+            format_settings_error(Some(400), Some("Custom message")),
+            "Custom message"
+        );
+        assert_eq!(
+            format_settings_error(None, Some("Custom network error")),
+            "Custom network error"
+        );
+        assert_eq!(
+            format_settings_error(Some(400), Some("   ")),
+            "Invalid TMDB API key, please verify"
+        );
+        assert_eq!(
             format_settings_error(None, None),
             "Network error during validation, please check your connection"
         );
@@ -208,23 +232,67 @@ mod tests {
         assert!(!should_dismiss_on_backdrop(false, false));
 
         let closed = RwSignal::new(false);
-        let cb = Callback::new(move |()| closed.set(true));
+        let close_callback = Callback::new(move |()| closed.set(true));
 
         // Overlay click dismisses
-        assert!(handle_backdrop_click_target(true, false, Some(cb)));
+        assert!(handle_backdrop_click_target(
+            true,
+            false,
+            Some(close_callback)
+        ));
         assert!(closed.get());
 
         closed.set(false);
         // Card click does not dismiss
-        assert!(!handle_backdrop_click_target(true, true, Some(cb)));
+        assert!(!handle_backdrop_click_target(
+            true,
+            true,
+            Some(close_callback)
+        ));
         assert!(!closed.get());
 
         // Close button click dismisses
-        handle_close_click(Some(cb));
+        handle_close_click(Some(close_callback));
         assert!(closed.get());
 
         // No-op without callback
         assert!(!handle_backdrop_click_target(false, false, None));
         handle_close_click(None);
+    }
+
+    #[tokio::test]
+    async fn handles_settings_submit_empty_or_whitespace_key() {
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+        let configured = RwSignal::new(false);
+        let closed = RwSignal::new(false);
+        let configured_callback = Callback::new(move |()| configured.set(true));
+        let close_callback = Callback::new(move |()| closed.set(true));
+
+        let empty_result = handle_settings_submit(
+            "",
+            is_submitting,
+            error_message,
+            Some(configured_callback),
+            Some(close_callback),
+        )
+        .await;
+        assert!(!empty_result);
+        assert_eq!(
+            error_message.get(),
+            Some("Invalid TMDB API key, please verify".to_string())
+        );
+        assert!(!configured.get());
+        assert!(!closed.get());
+
+        let whitespace_result =
+            handle_settings_submit("   \t  ", is_submitting, error_message, None, None).await;
+        assert!(!whitespace_result);
+    }
+
+    #[test]
+    fn test_scroll_lock_utilities() {
+        lock_body_scroll();
+        unlock_body_scroll();
     }
 }

@@ -65,7 +65,7 @@ impl StorageEngine for MockStorageEngine {
         let guard = self
             .health_status
             .lock()
-            .map_err(|err| EngineError::DatabaseError(err.to_string()))?;
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
         Ok(guard.clone())
     }
 }
@@ -95,7 +95,9 @@ mod tests {
         let result = engine.initialize().await;
         assert!(result.is_err());
         match result {
-            Err(EngineError::DatabaseError(msg)) => assert_eq!(msg, "Mock initialization failure"),
+            Err(EngineError::DatabaseError(error_message)) => {
+                assert_eq!(error_message, "Mock initialization failure")
+            }
             _ => panic!("Expected EngineError::DatabaseError"),
         }
     }
@@ -104,5 +106,28 @@ mod tests {
     fn test_mock_storage_engine_default_trait() {
         let engine = MockStorageEngine::default();
         assert!(!engine.is_initialized());
+    }
+
+    #[tokio::test]
+    async fn test_mock_storage_engine_clone_and_error_status() {
+        let engine = MockStorageEngine::new()
+            .with_health_status(DbStatus::Error("disk corrupted".to_string()));
+        let cloned = engine.clone();
+        assert_eq!(
+            cloned.check_health().await.unwrap(),
+            DbStatus::Error("disk corrupted".to_string())
+        );
+        let debug_str = format!("{cloned:?}");
+        assert!(debug_str.contains("MockStorageEngine"));
+    }
+
+    #[tokio::test]
+    async fn test_mock_storage_engine_success_initialization_flow() {
+        let engine = MockStorageEngine::new()
+            .with_initialize_failure(false)
+            .with_health_status(DbStatus::Connected);
+        assert!(!engine.is_initialized());
+        assert!(engine.initialize().await.is_ok());
+        assert!(engine.is_initialized());
     }
 }

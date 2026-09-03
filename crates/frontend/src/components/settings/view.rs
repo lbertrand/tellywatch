@@ -11,12 +11,12 @@ pub fn SettingsModalView(
     #[prop(optional)] on_submit: Option<Callback<leptos::web_sys::SubmitEvent>>,
     #[prop(optional)] on_close: Option<Callback<()>>,
 ) -> impl IntoView {
-    let on_backdrop_click = move |ev: leptos::web_sys::MouseEvent| {
+    let on_backdrop_click = move |event: leptos::web_sys::MouseEvent| {
         // If the user clicked directly on the overlay backdrop
-        if let Some(target) = ev.target() {
-            if let Ok(el) = target.dyn_into::<leptos::web_sys::HtmlElement>() {
-                let has_overlay = el.class_list().contains("settings-overlay");
-                let in_card = el.closest(".settings-card").ok().flatten().is_some();
+        if let Some(target) = event.target() {
+            if let Ok(element) = target.dyn_into::<leptos::web_sys::HtmlElement>() {
+                let has_overlay = element.class_list().contains("settings-overlay");
+                let in_card = element.closest(".settings-card").ok().flatten().is_some();
                 handle_backdrop_click_target(has_overlay, in_card, on_close);
             }
         }
@@ -32,8 +32,8 @@ pub fn SettingsModalView(
         >
             <div
                 class="settings-card"
-                on:click=move |ev: leptos::web_sys::MouseEvent| {
-                    ev.stop_propagation();
+                on:click=move |event: leptos::web_sys::MouseEvent| {
+                    event.stop_propagation();
                 }
             >
                 <div class="settings-header">
@@ -56,9 +56,9 @@ pub fn SettingsModalView(
 
                 <form
                     class="settings-form"
-                    on:submit=move |ev| {
+                    on:submit=move |event| {
                         if let Some(handler) = on_submit {
-                            handler.run(ev);
+                            handler.run(event);
                         }
                     }
                 >
@@ -74,7 +74,7 @@ pub fn SettingsModalView(
                             autocomplete="off"
                             disabled=move || is_submitting.get()
                             prop:value=move || api_key.get()
-                            on:input=move |ev| api_key.set(event_target_value(&ev))
+                            on:input=move |event| api_key.set(event_target_value(&event))
                         />
                         <span class="form-hint">
                             "Need to generate or find your key? "
@@ -127,5 +127,128 @@ pub fn SettingsModalView(
                 </form>
             </div>
         </div>
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn renders_settings_modal_view_all_states() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let api_key = RwSignal::new("test_key".to_string());
+                let is_submitting = RwSignal::new(false);
+                let error_message = RwSignal::new(None::<String>);
+                let closed = RwSignal::new(false);
+                let close_callback = Callback::new(move |()| closed.set(true));
+
+                let html_normal = SettingsModalView(SettingsModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: None,
+                    on_close: Some(close_callback),
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html_normal.contains("settings-overlay"));
+                assert!(html_normal.contains("settings-card"));
+                assert!(html_normal.contains("TMDB Configuration"));
+                assert!(html_normal.contains("settings-error hidden"));
+                assert!(html_normal.contains("Save Changes"));
+                assert!(!html_normal.contains("disabled"));
+
+                // Error state
+                error_message.set(Some("Invalid API key entered".to_string()));
+                let html_error = SettingsModalView(SettingsModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: None,
+                    on_close: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html_error.contains("Invalid API key entered"));
+                assert!(!html_error.contains("settings-error hidden"));
+
+                // Submitting / loading state
+                is_submitting.set(true);
+                let html_submitting = SettingsModalView(SettingsModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: None,
+                    on_close: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html_submitting.contains("disabled"));
+                assert!(
+                    html_submitting.contains("Validating &amp; Saving...")
+                        || html_submitting.contains("Validating & Saving...")
+                );
+
+                // Form with on_submit handler
+                let submitted = RwSignal::new(false);
+                let submit_callback = Callback::new(move |_| submitted.set(true));
+                let html_with_submit = SettingsModalView(SettingsModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: Some(submit_callback),
+                    on_close: Some(close_callback),
+                })
+                .into_view()
+                .to_html();
+                assert!(html_with_submit.contains("settings-form"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn renders_settings_modal_view_empty_signals() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let api_key = RwSignal::new(String::new());
+                let is_submitting = RwSignal::new(false);
+                let error_message = RwSignal::new(None::<String>);
+
+                let html = SettingsModalView(SettingsModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: None,
+                    on_close: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("settings-overlay"));
+                assert!(html.contains("settings-card"));
+                assert!(html.contains("TMDB Configuration"));
+                assert!(html.contains("SETTINGS"));
+                assert!(html.contains("Save Changes"));
+                assert!(html.contains("Cancel"));
+                assert!(html.contains("settings-close-btn"));
+                assert!(html.contains("tmdb-settings-key-input"));
+                assert!(html.contains("form-hint"));
+            })
+            .await;
     }
 }
