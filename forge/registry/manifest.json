@@ -244,7 +244,8 @@
               "status": "COMPLETED",
               "blocks": [
                 "T02",
-                "T03"
+                "T03",
+                "T04"
               ]
             },
             {
@@ -265,6 +266,14 @@
               "depends_on": [
                 "T01",
                 "T02"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Reactive Tab Highlighting & URL Hash Routing Synchronization",
+              "status": "READY",
+              "depends_on": [
+                "T01"
               ]
             }
           ]
