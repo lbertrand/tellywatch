@@ -154,6 +154,9 @@ pub fn render_app_tab_content(tab: &str) -> impl IntoView {
                 </section>
             </main>
         }.into_any(),
+        "settings" => view! {
+            <settings::SettingsView />
+        }.into_any(),
         _ => view! {
             <MainContainer />
         }.into_any(),

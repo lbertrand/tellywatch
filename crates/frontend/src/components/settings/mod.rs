@@ -1,6 +1,8 @@
+pub mod grid;
 pub mod handlers;
 pub mod view;
 
+pub use grid::*;
 pub use handlers::*;
 pub use view::*;
 
