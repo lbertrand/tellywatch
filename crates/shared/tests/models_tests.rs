@@ -427,3 +427,58 @@ mod when_testing_provider_info_and_subscriptions {
         assert!(debug_str.contains("subscription"));
     }
 }
+
+mod when_testing_schedule_item {
+    use super::*;
+
+    #[test]
+    fn serializes_and_deserializes_schedule_item() {
+        let item = ScheduleItem {
+            id: "tvmaze_12345".into(),
+            show_title: "Doctor Who".into(),
+            episode_title: "Space Babies".into(),
+            season_number: 14,
+            episode_number: 1,
+            air_date: "2024-05-11".into(),
+            air_time: "19:00".into(),
+            provider_id: "bbc_iplayer".into(),
+            provider_name: "BBC iPlayer".into(),
+            is_free_to_air: true,
+            deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
+            poster_url: Some("https://static.tvmaze.com/uploads/images/medium_portrait/doctor_who.jpg".into()),
+        };
+
+        let json = serde_json::to_string(&item).expect("Failed to serialize ScheduleItem");
+        assert!(json.contains("\"show_title\":\"Doctor Who\""));
+        assert!(json.contains("\"is_free_to_air\":true"));
+        assert!(json.contains("\"provider_id\":\"bbc_iplayer\""));
+
+        let deserialized: ScheduleItem =
+            serde_json::from_str(&json).expect("Failed to deserialize ScheduleItem");
+        assert_eq!(deserialized, item);
+    }
+
+    #[test]
+    fn tests_schedule_item_clone_and_debug() {
+        let item = ScheduleItem {
+            id: "sched_99".into(),
+            show_title: "Slow Horses".into(),
+            episode_title: "Bad Dates".into(),
+            season_number: 1,
+            episode_number: 1,
+            air_date: "2024-06-01".into(),
+            air_time: "20:00".into(),
+            provider_id: "apple_tv_plus".into(),
+            provider_name: "Apple TV+".into(),
+            is_free_to_air: false,
+            deep_link: None,
+            poster_url: None,
+        };
+        let cloned = item.clone();
+        assert_eq!(cloned, item);
+        let debug_str = format!("{item:?}");
+        assert!(debug_str.contains("Slow Horses"));
+        assert!(debug_str.contains("apple_tv_plus"));
+    }
+}
+
