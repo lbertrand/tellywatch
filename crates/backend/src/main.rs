@@ -51,10 +51,12 @@ where
 
     let state = ServerState::new(
         engine.clone(),
+        engine.clone(),
         engine,
         Arc::new(config_store),
         Arc::new(tmdb_client),
     );
+
     backend::run_server_with_shutdown(state, listener, launcher, signal).await
 }
 
