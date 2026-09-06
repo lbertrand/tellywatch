@@ -135,8 +135,8 @@ mod when_testing_edge_cases {
             version: "0.0.0-alpha.1+build.123".into(),
             uptime_seconds: u64::MAX,
         };
-        let json = serde_json::to_string(&response)
-            .expect("Failed to serialize HealthResponse edge case");
+        let json =
+            serde_json::to_string(&response).expect("Failed to serialize HealthResponse edge case");
         let deserialized: HealthResponse =
             serde_json::from_str(&json).expect("Failed to deserialize HealthResponse edge case");
         assert_eq!(response, deserialized);
@@ -401,7 +401,8 @@ mod when_testing_provider_info_and_subscriptions {
             enabled_provider_ids: vec!["bbc_iplayer".into(), "itvx".into()],
         };
 
-        let json = serde_json::to_string(&request).expect("Failed to serialize SubscriptionUpdateRequest");
+        let json =
+            serde_json::to_string(&request).expect("Failed to serialize SubscriptionUpdateRequest");
         let expected = r#"{"enabled_provider_ids":["bbc_iplayer","itvx"]}"#;
         assert_eq!(json, expected);
 

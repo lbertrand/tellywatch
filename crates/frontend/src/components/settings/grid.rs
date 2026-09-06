@@ -174,7 +174,10 @@ pub fn SettingsView(
     #[cfg(target_arch = "wasm32")]
     {
         leptos::task::spawn_local(async move {
-            if let Ok(response) = gloo_net::http::Request::get("/api/v1/config/subscriptions").send().await {
+            if let Ok(response) = gloo_net::http::Request::get("/api/v1/config/subscriptions")
+                .send()
+                .await
+            {
                 if response.ok() {
                     if let Ok(fetched) = response.json::<Vec<ProviderInfo>>().await {
                         providers.set(fetched);
@@ -241,7 +244,9 @@ pub fn SettingsView(
             let req = shared::models::SubscriptionUpdateRequest {
                 enabled_provider_ids: enabled_ids,
             };
-            if let Ok(request) = gloo_net::http::Request::post("/api/v1/config/subscriptions").json(&req) {
+            if let Ok(request) =
+                gloo_net::http::Request::post("/api/v1/config/subscriptions").json(&req)
+            {
                 if let Ok(resp) = request.send().await {
                     if !resp.ok() {
                         handle_provider_toggle_rollback(

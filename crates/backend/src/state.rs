@@ -167,4 +167,3 @@ mod tests {
         assert!(Arc::ptr_eq(&state.subscription_store, &subscription_store));
     }
 }
-

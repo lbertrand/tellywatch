@@ -9,7 +9,10 @@ async fn test_migration_0002_creates_providers_and_subscriptions() {
     let db_path = temp_dir.path().join("test_migration.db");
     let engine = SqliteEngine::new(&db_path);
 
-    engine.initialize().await.expect("Failed to initialize engine");
+    engine
+        .initialize()
+        .await
+        .expect("Failed to initialize engine");
 
     let pool = engine.pool().await.expect("Pool should be present");
 
@@ -19,15 +22,24 @@ async fn test_migration_0002_creates_providers_and_subscriptions() {
         .expect("Failed to query all_providers count");
     assert_eq!(count.0, 9);
 
-    let providers = engine.get_all_providers().await.expect("Failed to get all providers");
+    let providers = engine
+        .get_all_providers()
+        .await
+        .expect("Failed to get all providers");
     assert_eq!(providers.len(), 9);
 
-    let bbc = providers.iter().find(|p| p.id == "bbc_iplayer").expect("BBC iPlayer missing");
+    let bbc = providers
+        .iter()
+        .find(|p| p.id == "bbc_iplayer")
+        .expect("BBC iPlayer missing");
     assert_eq!(bbc.name, "BBC iPlayer");
     assert_eq!(bbc.provider_type, "free_to_air");
     assert!(bbc.is_enabled);
 
-    let netflix = providers.iter().find(|p| p.id == "netflix_uk").expect("Netflix UK missing");
+    let netflix = providers
+        .iter()
+        .find(|p| p.id == "netflix_uk")
+        .expect("Netflix UK missing");
     assert_eq!(netflix.name, "Netflix UK");
     assert_eq!(netflix.provider_type, "subscription");
     assert!(netflix.is_enabled);
@@ -39,14 +51,20 @@ async fn test_update_subscriptions_and_is_enabled() {
     let db_path = temp_dir.path().join("test_update.db");
     let engine = SqliteEngine::new(&db_path);
 
-    engine.initialize().await.expect("Failed to initialize engine");
+    engine
+        .initialize()
+        .await
+        .expect("Failed to initialize engine");
 
     assert!(engine.is_provider_enabled("bbc_iplayer").await.unwrap());
     assert!(engine.is_provider_enabled("netflix_uk").await.unwrap());
 
     // Update to only enable bbc_iplayer and itvx
     let enabled = vec!["bbc_iplayer".to_string(), "itvx".to_string()];
-    engine.update_subscriptions(&enabled).await.expect("Failed to update subscriptions");
+    engine
+        .update_subscriptions(&enabled)
+        .await
+        .expect("Failed to update subscriptions");
 
     assert!(engine.is_provider_enabled("bbc_iplayer").await.unwrap());
     assert!(engine.is_provider_enabled("itvx").await.unwrap());
@@ -64,7 +82,10 @@ async fn test_update_subscriptions_with_invalid_id_fails_and_preserves_state() {
     let db_path = temp_dir.path().join("test_invalid.db");
     let engine = SqliteEngine::new(&db_path);
 
-    engine.initialize().await.expect("Failed to initialize engine");
+    engine
+        .initialize()
+        .await
+        .expect("Failed to initialize engine");
 
     let initial = engine.get_all_providers().await.unwrap();
 
@@ -73,7 +94,10 @@ async fn test_update_subscriptions_with_invalid_id_fails_and_preserves_state() {
     assert!(result.is_err(), "Expected error for invalid provider ID");
 
     let after = engine.get_all_providers().await.unwrap();
-    assert_eq!(initial, after, "Database state should remain unchanged on error");
+    assert_eq!(
+        initial, after,
+        "Database state should remain unchanged on error"
+    );
 }
 
 #[tokio::test]

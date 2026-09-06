@@ -129,15 +129,15 @@ impl crate::traits::SubscriptionStore for SqliteEngine {
 
         Ok(rows
             .into_iter()
-            .map(|(id, name, provider_type, icon_slug, is_enabled)| {
-                shared::models::ProviderInfo {
+            .map(
+                |(id, name, provider_type, icon_slug, is_enabled)| shared::models::ProviderInfo {
                     id,
                     name,
                     provider_type,
                     icon_slug,
                     is_enabled: is_enabled == 1,
-                }
-            })
+                },
+            )
             .collect())
     }
 
