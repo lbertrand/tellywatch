@@ -100,6 +100,128 @@ impl StorageEngine for SqliteEngine {
     }
 }
 
+#[async_trait]
+impl crate::traits::SubscriptionStore for SqliteEngine {
+    async fn get_all_providers(&self) -> Result<Vec<shared::models::ProviderInfo>, EngineError> {
+        let guard = self.pool.read().await;
+        let pool = guard.as_ref().ok_or_else(|| {
+            EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
+        })?;
+
+        let rows: Vec<(String, String, String, Option<String>, i64)> = sqlx::query_as(
+            r#"
+            SELECT
+                p.id,
+                p.name,
+                p.provider_type,
+                p.icon_slug,
+                COALESCE(s.is_enabled, 1) as is_enabled
+            FROM all_providers p
+            LEFT JOIN user_subscriptions s ON p.id = s.provider_id
+            ORDER BY
+                CASE WHEN p.provider_type = 'free_to_air' THEN 0 ELSE 1 END,
+                p.name ASC
+            "#,
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|(id, name, provider_type, icon_slug, is_enabled)| {
+                shared::models::ProviderInfo {
+                    id,
+                    name,
+                    provider_type,
+                    icon_slug,
+                    is_enabled: is_enabled == 1,
+                }
+            })
+            .collect())
+    }
+
+    async fn update_subscriptions(&self, enabled_ids: &[String]) -> Result<(), EngineError> {
+        let guard = self.pool.read().await;
+        let pool = guard.as_ref().ok_or_else(|| {
+            EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
+        })?;
+
+        let valid_rows: Vec<(String,)> = sqlx::query_as("SELECT id FROM all_providers")
+            .fetch_all(pool)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        let valid_set: std::collections::HashSet<String> =
+            valid_rows.into_iter().map(|(id,)| id).collect();
+
+        for id in enabled_ids {
+            if !valid_set.contains(id) {
+                return Err(EngineError::NotFound(format!(
+                    "Invalid provider ID: '{id}' does not exist in all_providers"
+                )));
+            }
+        }
+
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        sqlx::query("UPDATE user_subscriptions SET is_enabled = 0")
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        for id in enabled_ids {
+            sqlx::query(
+                r#"
+                INSERT INTO user_subscriptions (provider_id, is_enabled, updated_at)
+                VALUES (?, 1, CURRENT_TIMESTAMP)
+                ON CONFLICT(provider_id) DO UPDATE SET is_enabled = 1, updated_at = CURRENT_TIMESTAMP
+                "#,
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+        }
+
+        tx.commit()
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(())
+    }
+
+    async fn is_provider_enabled(&self, provider_id: &str) -> Result<bool, EngineError> {
+        let guard = self.pool.read().await;
+        let pool = guard.as_ref().ok_or_else(|| {
+            EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
+        })?;
+
+        let row: Option<(i64,)> = sqlx::query_as(
+            r#"
+            SELECT COALESCE(s.is_enabled, 1)
+            FROM all_providers p
+            LEFT JOIN user_subscriptions s ON p.id = s.provider_id
+            WHERE p.id = ?
+            "#,
+        )
+        .bind(provider_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        match row {
+            Some((is_enabled,)) => Ok(is_enabled == 1),
+            None => Err(EngineError::NotFound(format!(
+                "Provider '{provider_id}' not found"
+            ))),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

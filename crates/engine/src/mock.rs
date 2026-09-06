@@ -70,6 +70,128 @@ impl StorageEngine for MockStorageEngine {
     }
 }
 
+/// Mock implementation of `SubscriptionStore` for unit and integration testing.
+#[derive(Debug, Clone)]
+pub struct MockSubscriptionStore {
+    providers: Arc<tokio::sync::RwLock<Vec<shared::models::ProviderInfo>>>,
+}
+
+impl MockSubscriptionStore {
+    /// Creates a new `MockSubscriptionStore` pre-seeded with the 9 canonical UK providers enabled.
+    pub fn new() -> Self {
+        use shared::models::ProviderInfo;
+        let default_providers = vec![
+            ProviderInfo {
+                id: "bbc_iplayer".into(),
+                name: "BBC iPlayer".into(),
+                provider_type: "free_to_air".into(),
+                is_enabled: true,
+                icon_slug: Some("bbc_iplayer".into()),
+            },
+            ProviderInfo {
+                id: "itvx".into(),
+                name: "ITVX".into(),
+                provider_type: "free_to_air".into(),
+                is_enabled: true,
+                icon_slug: Some("itvx".into()),
+            },
+            ProviderInfo {
+                id: "channel4".into(),
+                name: "Channel 4".into(),
+                provider_type: "free_to_air".into(),
+                is_enabled: true,
+                icon_slug: Some("channel4".into()),
+            },
+            ProviderInfo {
+                id: "sky_tv".into(),
+                name: "Sky TV".into(),
+                provider_type: "subscription".into(),
+                is_enabled: true,
+                icon_slug: Some("sky_tv".into()),
+            },
+            ProviderInfo {
+                id: "netflix_uk".into(),
+                name: "Netflix UK".into(),
+                provider_type: "subscription".into(),
+                is_enabled: true,
+                icon_slug: Some("netflix_uk".into()),
+            },
+            ProviderInfo {
+                id: "disney_plus_uk".into(),
+                name: "Disney+ UK".into(),
+                provider_type: "subscription".into(),
+                is_enabled: true,
+                icon_slug: Some("disney_plus_uk".into()),
+            },
+            ProviderInfo {
+                id: "apple_tv_plus".into(),
+                name: "Apple TV+".into(),
+                provider_type: "subscription".into(),
+                is_enabled: true,
+                icon_slug: Some("apple_tv_plus".into()),
+            },
+            ProviderInfo {
+                id: "prime_video_uk".into(),
+                name: "Prime Video UK".into(),
+                provider_type: "subscription".into(),
+                is_enabled: true,
+                icon_slug: Some("prime_video_uk".into()),
+            },
+            ProviderInfo {
+                id: "now_tv".into(),
+                name: "NOW".into(),
+                provider_type: "subscription".into(),
+                is_enabled: true,
+                icon_slug: Some("now_tv".into()),
+            },
+        ];
+
+        Self {
+            providers: Arc::new(tokio::sync::RwLock::new(default_providers)),
+        }
+    }
+}
+
+impl Default for MockSubscriptionStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[async_trait]
+impl crate::traits::SubscriptionStore for MockSubscriptionStore {
+    async fn get_all_providers(&self) -> Result<Vec<shared::models::ProviderInfo>, EngineError> {
+        Ok(self.providers.read().await.clone())
+    }
+
+    async fn update_subscriptions(&self, enabled_ids: &[String]) -> Result<(), EngineError> {
+        let mut guard = self.providers.write().await;
+        let valid_ids: std::collections::HashSet<String> =
+            guard.iter().map(|p| p.id.clone()).collect();
+
+        for id in enabled_ids {
+            if !valid_ids.contains(id) {
+                return Err(EngineError::NotFound(format!("Unknown provider ID: {id}")));
+            }
+        }
+
+        for provider in guard.iter_mut() {
+            provider.is_enabled = enabled_ids.contains(&provider.id);
+        }
+
+        Ok(())
+    }
+
+    async fn is_provider_enabled(&self, provider_id: &str) -> Result<bool, EngineError> {
+        let guard = self.providers.read().await;
+        guard
+            .iter()
+            .find(|p| p.id == provider_id)
+            .map(|p| p.is_enabled)
+            .ok_or_else(|| EngineError::NotFound(format!("Provider '{provider_id}' not found")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
