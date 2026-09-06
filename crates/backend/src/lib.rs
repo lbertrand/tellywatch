@@ -7,7 +7,10 @@ use axum::{routing::get, Router};
 
 pub use assets::{static_asset_handler, EmbeddedAssets};
 pub use launcher::{BrowserLauncher, LauncherError, NoopBrowserLauncher, SystemBrowserLauncher};
-pub use routes::{get_config_handler, health_handler, set_config_handler, ConfigState};
+pub use routes::{
+    get_config_handler, get_subscriptions_handler, health_handler, set_config_handler,
+    update_subscriptions_handler, ConfigState, SubscriptionState,
+};
 pub use state::ServerState;
 
 /// Constructs the Axum application router with health endpoint, config endpoints, and static asset fallback.
@@ -17,6 +20,10 @@ pub fn create_router(state: ServerState) -> Router {
         .route(
             "/api/v1/config",
             get(get_config_handler).post(set_config_handler),
+        )
+        .route(
+            "/api/v1/config/subscriptions",
+            get(get_subscriptions_handler).post(update_subscriptions_handler),
         )
         .fallback(static_asset_handler)
         .with_state(state)

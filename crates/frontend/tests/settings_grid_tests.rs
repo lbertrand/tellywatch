@@ -1,0 +1,174 @@
+use leptos::prelude::*;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod settings_grid_tests {
+    use super::*;
+    use frontend::components::render_app_tab_content;
+    use frontend::components::settings::{
+        default_uk_providers, handle_provider_toggle_optimistic, handle_provider_toggle_rollback,
+        ProviderToggleGrid, ProviderToggleGridProps, SettingsView, SettingsViewProps,
+    };
+
+    #[tokio::test]
+    async fn test_default_uk_providers_contains_9_canonical_providers() {
+        let providers = default_uk_providers();
+        assert_eq!(providers.len(), 9);
+
+        let ids: Vec<&str> = providers.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "bbc_iplayer",
+                "itvx",
+                "channel4",
+                "sky_tv",
+                "netflix_uk",
+                "disney_plus_uk",
+                "apple_tv_plus",
+                "prime_video_uk",
+                "now_tv"
+            ]
+        );
+
+        let bbc = providers.iter().find(|p| p.id == "bbc_iplayer").unwrap();
+        assert_eq!(bbc.name, "BBC iPlayer");
+        assert_eq!(bbc.provider_type, "free_to_air");
+        assert!(bbc.is_enabled);
+
+        let netflix = providers.iter().find(|p| p.id == "netflix_uk").unwrap();
+        assert_eq!(netflix.name, "Netflix UK");
+        assert_eq!(netflix.provider_type, "subscription");
+        assert!(netflix.is_enabled);
+    }
+
+    #[tokio::test]
+    async fn test_settings_view_and_grid_renders_all_providers() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(default_uk_providers());
+                let error_message = RwSignal::new(None::<String>);
+                let toggled_id = RwSignal::new(String::new());
+
+                let on_toggle = Callback::new(move |id: String| {
+                    toggled_id.set(id);
+                });
+
+                let html = ProviderToggleGrid(ProviderToggleGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: Some(error_message.into()),
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("provider-toggle-grid"));
+                assert!(html.contains("BBC iPlayer"));
+                assert!(html.contains("ITVX"));
+                assert!(html.contains("Channel 4"));
+                assert!(html.contains("Sky TV"));
+                assert!(html.contains("Netflix UK"));
+                assert!(html.contains("Disney+ UK"));
+                assert!(html.contains("Apple TV+"));
+                assert!(html.contains("Prime Video UK"));
+                assert!(html.contains("NOW"));
+                assert!(html.contains("Free-to-Air"));
+                assert!(html.contains("Subscription"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_optimistic_toggle_and_error_rollback() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(default_uk_providers());
+                let error_message = RwSignal::new(None::<String>);
+
+                // Initial state: netflix is enabled
+                let initial_netflix = providers
+                    .get()
+                    .into_iter()
+                    .find(|p| p.id == "netflix_uk")
+                    .unwrap();
+                assert!(initial_netflix.is_enabled);
+
+                // Step 1: Optimistic toggle (<16ms)
+                let previous_state = handle_provider_toggle_optimistic("netflix_uk", providers);
+                let optimistic_netflix = providers
+                    .get()
+                    .into_iter()
+                    .find(|p| p.id == "netflix_uk")
+                    .unwrap();
+                assert!(!optimistic_netflix.is_enabled);
+
+                // Step 2: Simulate network failure -> Rollback!
+                handle_provider_toggle_rollback(
+                    providers,
+                    error_message,
+                    previous_state,
+                    "Network connection failed: unable to sync subscriptions",
+                );
+
+                let rolled_back_netflix = providers
+                    .get()
+                    .into_iter()
+                    .find(|p| p.id == "netflix_uk")
+                    .unwrap();
+                assert!(rolled_back_netflix.is_enabled);
+                assert_eq!(
+                    error_message.get(),
+                    Some("Network connection failed: unable to sync subscriptions".to_string())
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_app_shell_mounting_settings_view() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let html = render_app_tab_content("settings").into_view().to_html();
+                assert!(html.contains("settings-container"));
+                assert!(html.contains("UK Provider Subscriptions"));
+                assert!(html.contains("provider-toggle-grid"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_settings_view_direct_component_rendering() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let html = SettingsView(SettingsViewProps {
+                    initial_providers: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("settings-container"));
+                assert!(html.contains("Reset to Defaults"));
+                assert!(html.contains("BBC iPlayer"));
+            })
+            .await;
+    }
+}

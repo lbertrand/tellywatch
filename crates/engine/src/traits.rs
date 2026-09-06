@@ -29,3 +29,16 @@ pub trait TmdbValidator: Send + Sync {
     /// Returns `Ok(true)` if valid, `Ok(false)` if invalid/unauthorized, or `Err(ValidatorError)` on network/server failure.
     async fn validate_key(&self, key: &str) -> Result<bool, ValidatorError>;
 }
+
+/// Subscription persistence interface for managing UK provider subscriptions.
+#[async_trait]
+pub trait SubscriptionStore: Send + Sync {
+    /// Retrieves all available UK providers along with their user subscription state.
+    async fn get_all_providers(&self) -> Result<Vec<shared::models::ProviderInfo>, EngineError>;
+
+    /// Atomically updates enabled provider subscriptions. Rejects unknown provider IDs.
+    async fn update_subscriptions(&self, enabled_ids: &[String]) -> Result<(), EngineError>;
+
+    /// Checks whether a specific provider is currently enabled.
+    async fn is_provider_enabled(&self, provider_id: &str) -> Result<bool, EngineError>;
+}
