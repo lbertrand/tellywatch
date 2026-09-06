@@ -37,7 +37,7 @@ where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
     let db_path = resolve_db_path();
-    let engine = SqliteEngine::new(db_path);
+    let engine = Arc::new(SqliteEngine::new(db_path));
     engine
         .initialize()
         .await
@@ -50,7 +50,8 @@ where
     let tmdb_client = TmdbClient::new();
 
     let state = ServerState::new(
-        Arc::new(engine),
+        engine.clone(),
+        engine,
         Arc::new(config_store),
         Arc::new(tmdb_client),
     );
