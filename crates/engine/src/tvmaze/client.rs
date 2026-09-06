@@ -135,13 +135,13 @@ pub fn map_network_to_uk_provider(name: &str) -> Option<(&'static str, &'static 
 #[async_trait]
 impl ScheduleProvider for TvMazeClient {
     async fn fetch_uk_schedule(&self) -> Result<Vec<ScheduleItem>, EngineError> {
-        let endpoint = format!("{}/schedule?country=GB", self.base_url.trim_end_matches('/'));
-        let response = self
-            .client
-            .get(&endpoint)
-            .send()
-            .await
-            .map_err(|error| EngineError::ConnectionFailed(format!("TVMaze request failed: {error}")))?;
+        let endpoint = format!(
+            "{}/schedule?country=GB",
+            self.base_url.trim_end_matches('/')
+        );
+        let response = self.client.get(&endpoint).send().await.map_err(|error| {
+            EngineError::ConnectionFailed(format!("TVMaze request failed: {error}"))
+        })?;
 
         if !response.status().is_success() {
             return Err(EngineError::DatabaseError(format!(
@@ -150,10 +150,9 @@ impl ScheduleProvider for TvMazeClient {
             )));
         }
 
-        let episodes: Vec<TvMazeEpisode> = response
-            .json()
-            .await
-            .map_err(|error| EngineError::DatabaseError(format!("Failed to parse TVMaze response: {error}")))?;
+        let episodes: Vec<TvMazeEpisode> = response.json().await.map_err(|error| {
+            EngineError::DatabaseError(format!("Failed to parse TVMaze response: {error}"))
+        })?;
 
         let mut items = Vec::new();
         for ep in episodes {
@@ -165,7 +164,9 @@ impl ScheduleProvider for TvMazeClient {
                 .or_else(|| show.web_channel.as_ref().and_then(|w| w.name.as_deref()));
 
             let Some(name) = network_name else { continue };
-            let Some((provider_id, provider_name, is_free_to_air)) = map_network_to_uk_provider(name) else {
+            let Some((provider_id, provider_name, is_free_to_air)) =
+                map_network_to_uk_provider(name)
+            else {
                 continue;
             };
 
@@ -198,5 +199,123 @@ impl ScheduleProvider for TvMazeClient {
         }
 
         Ok(items)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_map_network_to_uk_provider_all_variants() {
+        assert_eq!(
+            map_network_to_uk_provider("BBC One"),
+            Some(("bbc_iplayer", "BBC iPlayer", true))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("CBBC"),
+            Some(("bbc_iplayer", "BBC iPlayer", true))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("CBeebies"),
+            Some(("bbc_iplayer", "BBC iPlayer", true))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("ITV1"),
+            Some(("itvx", "ITVX", true))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("STV"),
+            Some(("itvx", "ITVX", true))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("Channel 4"),
+            Some(("channel4", "Channel 4", true))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("E4"),
+            Some(("channel4", "Channel 4", true))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("More4"),
+            Some(("channel4", "Channel 4", true))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("Film4"),
+            Some(("channel4", "Channel 4", true))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("4seven"),
+            Some(("channel4", "Channel 4", true))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("Sky Atlantic"),
+            Some(("sky_tv", "Sky TV", false))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("Netflix"),
+            Some(("netflix_uk", "Netflix UK", false))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("Disney+"),
+            Some(("disney_plus_uk", "Disney+ UK", false))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("Apple TV+"),
+            Some(("apple_tv_plus", "Apple TV+", false))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("Amazon Prime Video"),
+            Some(("prime_video_uk", "Prime Video UK", false))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("NOW"),
+            Some(("now_tv", "NOW", false))
+        );
+        assert_eq!(map_network_to_uk_provider("HBO Max"), None);
+    }
+
+    #[test]
+    fn test_client_builder_methods() {
+        let client = TvMazeClient::new()
+            .with_base_url("https://custom.tvmaze.com")
+            .with_timeout(Duration::from_secs(5))
+            .with_client(reqwest::Client::new());
+
+        assert_eq!(client.base_url(), "https://custom.tvmaze.com");
+
+        let default_client = TvMazeClient::default();
+        assert_eq!(default_client.base_url(), DEFAULT_TVMAZE_BASE_URL);
+    }
+
+    #[tokio::test]
+    async fn test_client_error_responses() {
+        use axum::{http::StatusCode, routing::get, Router};
+
+        let app = Router::new()
+            .route(
+                "/error/schedule",
+                get(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "Server Error") }),
+            )
+            .route(
+                "/bad_json/schedule",
+                get(|| async { (StatusCode::OK, "not-json") }),
+            );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let error_client = TvMazeClient::new().with_base_url(format!("http://{addr}/error"));
+        let err_res = error_client.fetch_uk_schedule().await;
+        assert!(err_res.is_err());
+
+        let bad_json_client = TvMazeClient::new().with_base_url(format!("http://{addr}/bad_json"));
+        let bad_json_res = bad_json_client.fetch_uk_schedule().await;
+        assert!(bad_json_res.is_err());
+
+        handle.abort();
     }
 }

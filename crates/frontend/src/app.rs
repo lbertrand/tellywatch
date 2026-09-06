@@ -7,4 +7,3 @@ pub use crate::components::settings::{
     ProviderToggleGrid, SettingsView,
 };
 pub use crate::components::App;
-

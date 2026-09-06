@@ -9,4 +9,3 @@ pub use schedule::{get_schedule_handler, ScheduleState};
 pub use subscriptions::{
     get_subscriptions_handler, update_subscriptions_handler, SubscriptionState,
 };
-

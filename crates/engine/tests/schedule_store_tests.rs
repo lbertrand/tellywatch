@@ -1,6 +1,6 @@
-use engine::sqlite::SqliteEngine;
-use engine::traits::{ScheduleStore, SubscriptionStore, StorageEngine};
 use engine::mock::MockScheduleStore;
+use engine::sqlite::SqliteEngine;
+use engine::traits::{ScheduleStore, StorageEngine, SubscriptionStore};
 use shared::models::ScheduleItem;
 
 #[tokio::test]
@@ -59,18 +59,30 @@ async fn test_schedule_store_insert_and_get_filtered_schedule() {
         },
     ];
 
-    engine.insert_schedule_items(&items).await.expect("Failed to insert schedule items");
+    engine
+        .insert_schedule_items(&items)
+        .await
+        .expect("Failed to insert schedule items");
 
-    let schedule = engine.get_filtered_schedule().await.expect("Failed to get filtered schedule");
+    let schedule = engine
+        .get_filtered_schedule()
+        .await
+        .expect("Failed to get filtered schedule");
     assert_eq!(schedule.len(), 3);
     assert_eq!(schedule[0].provider_id, "bbc_iplayer");
     assert!(schedule[0].is_free_to_air);
 
     // Disable netflix_uk
     let enabled = vec!["bbc_iplayer".to_string(), "sky_tv".to_string()];
-    engine.update_subscriptions(&enabled).await.expect("Failed to update subscriptions");
+    engine
+        .update_subscriptions(&enabled)
+        .await
+        .expect("Failed to update subscriptions");
 
-    let filtered = engine.get_filtered_schedule().await.expect("Failed to get filtered schedule");
+    let filtered = engine
+        .get_filtered_schedule()
+        .await
+        .expect("Failed to get filtered schedule");
     assert_eq!(filtered.len(), 2);
     assert!(!filtered.iter().any(|item| item.provider_id == "netflix_uk"));
     assert_eq!(filtered[0].provider_id, "bbc_iplayer");

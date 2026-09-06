@@ -1,7 +1,9 @@
+use frontend::components::render_app_tab_content;
+use frontend::components::schedule::{
+    ScheduleCard, ScheduleCardProps, ScheduleSkeleton, ScheduleView, ScheduleViewProps,
+};
 use leptos::prelude::*;
 use shared::models::ScheduleItem;
-use frontend::components::schedule::{ScheduleCard, ScheduleCardProps, ScheduleSkeleton, ScheduleView, ScheduleViewProps};
-use frontend::components::render_app_tab_content;
 
 #[test]
 fn test_schedule_card_enforces_2_3_aspect_ratio_and_renders_badges() {
@@ -23,7 +25,9 @@ fn test_schedule_card_enforces_2_3_aspect_ratio_and_renders_badges() {
         poster_url: Some("https://static.tvmaze.com/docwho.jpg".into()),
     };
 
-    let html = ScheduleCard(ScheduleCardProps { item }).into_view().to_html();
+    let html = ScheduleCard(ScheduleCardProps { item })
+        .into_view()
+        .to_html();
 
     // P-3: Strict 2:3 aspect ratio enforcement
     assert!(
@@ -59,7 +63,9 @@ fn test_schedule_card_subscription_without_poster_renders_fallback() {
         poster_url: None,
     };
 
-    let html = ScheduleCard(ScheduleCardProps { item }).into_view().to_html();
+    let html = ScheduleCard(ScheduleCardProps { item })
+        .into_view()
+        .to_html();
 
     assert!(html.contains("aspect-[2/3]"));
     assert!(html.contains("poster-fallback"));
@@ -137,5 +143,24 @@ fn test_schedule_view_mounted_in_app_shell_tab_content() {
 
     let html = render_app_tab_content("schedule").into_view().to_html();
     assert!(html.contains("schedule-container"));
-    assert!(html.contains("UK TV Broadcast &amp; Streaming Schedule") || html.contains("UK TV Broadcast & Streaming Schedule"));
+    assert!(
+        html.contains("UK TV Broadcast &amp; Streaming Schedule")
+            || html.contains("UK TV Broadcast & Streaming Schedule")
+    );
+}
+
+#[test]
+fn test_schedule_view_default_renders_skeletons_during_load() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let html = ScheduleView(ScheduleViewProps {
+        initial_items: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(html.contains("schedule-container"));
+    assert!(html.contains("UK TV Schedule Loading"));
+    assert!(html.contains("skeleton-card"));
 }

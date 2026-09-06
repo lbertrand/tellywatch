@@ -101,9 +101,7 @@ pub fn ScheduleSkeleton() -> impl IntoView {
 
 /// Electronic Programme Guide schedule view for UK broadcast & streaming releases.
 #[component]
-pub fn ScheduleView(
-    #[prop(optional)] initial_items: Option<Vec<ScheduleItem>>,
-) -> impl IntoView {
+pub fn ScheduleView(#[prop(optional)] initial_items: Option<Vec<ScheduleItem>>) -> impl IntoView {
     if let Some(items) = initial_items {
         return view! {
             <main class="midnight-main schedule-container">

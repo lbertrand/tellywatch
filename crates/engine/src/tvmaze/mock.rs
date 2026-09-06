@@ -49,3 +49,32 @@ impl ScheduleProvider for MockScheduleProvider {
         Ok(self.items.read().await.clone())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_mock_schedule_provider_constructors() {
+        let mock = MockScheduleProvider::with_items(vec![ScheduleItem {
+            id: "1".into(),
+            show_title: "Title".into(),
+            episode_title: "Ep".into(),
+            season_number: 1,
+            episode_number: 1,
+            air_date: "2024-01-01".into(),
+            air_time: "20:00".into(),
+            provider_id: "bbc_iplayer".into(),
+            provider_name: "BBC iPlayer".into(),
+            is_free_to_air: true,
+            deep_link: None,
+            poster_url: None,
+        }]);
+
+        let items = mock.fetch_uk_schedule().await.unwrap();
+        assert_eq!(items.len(), 1);
+
+        let default_mock = MockScheduleProvider::default();
+        assert_eq!(default_mock.fetch_uk_schedule().await.unwrap().len(), 0);
+    }
+}

@@ -110,4 +110,3 @@ pub struct ScheduleItem {
     pub deep_link: Option<String>,
     pub poster_url: Option<String>,
 }
-

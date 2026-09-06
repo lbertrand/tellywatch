@@ -445,7 +445,9 @@ mod when_testing_schedule_item {
             provider_name: "BBC iPlayer".into(),
             is_free_to_air: true,
             deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
-            poster_url: Some("https://static.tvmaze.com/uploads/images/medium_portrait/doctor_who.jpg".into()),
+            poster_url: Some(
+                "https://static.tvmaze.com/uploads/images/medium_portrait/doctor_who.jpg".into(),
+            ),
         };
 
         let json = serde_json::to_string(&item).expect("Failed to serialize ScheduleItem");
@@ -481,4 +483,3 @@ mod when_testing_schedule_item {
         assert!(debug_str.contains("apple_tv_plus"));
     }
 }
-

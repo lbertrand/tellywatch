@@ -31,7 +31,6 @@ pub fn create_router(state: ServerState) -> Router {
         .with_state(state)
 }
 
-
 /// Prepares the Axum router and triggers browser launch for a target address.
 pub fn prepare_server<L: BrowserLauncher>(
     state: ServerState,
@@ -141,4 +140,3 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
     }
 }
-

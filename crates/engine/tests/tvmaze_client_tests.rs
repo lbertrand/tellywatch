@@ -76,7 +76,10 @@ async fn test_tvmaze_client_fetches_and_maps_uk_schedule() {
     });
 
     let client = TvMazeClient::new().with_base_url(format!("http://{addr}"));
-    let items = client.fetch_uk_schedule().await.expect("Failed to fetch schedule");
+    let items = client
+        .fetch_uk_schedule()
+        .await
+        .expect("Failed to fetch schedule");
 
     server.abort();
 
@@ -95,7 +98,10 @@ async fn test_tvmaze_client_fetches_and_maps_uk_schedule() {
         Some("https://static.tvmaze.com/doctor_who_medium.jpg")
     );
 
-    let hotd = items.iter().find(|i| i.show_title == "House of the Dragon").unwrap();
+    let hotd = items
+        .iter()
+        .find(|i| i.show_title == "House of the Dragon")
+        .unwrap();
     assert_eq!(hotd.provider_id, "sky_tv");
     assert_eq!(hotd.provider_name, "Sky TV");
     assert!(!hotd.is_free_to_air);

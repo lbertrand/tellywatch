@@ -33,4 +33,34 @@ mod tests {
         assert!(res.is_ok());
         assert_eq!(res.unwrap().0.len(), 0);
     }
+
+    struct FailingScheduleStore;
+    #[async_trait::async_trait]
+    impl engine::ScheduleStore for FailingScheduleStore {
+        async fn get_filtered_schedule(
+            &self,
+        ) -> Result<Vec<ScheduleItem>, shared::models::EngineError> {
+            Err(shared::models::EngineError::DatabaseError(
+                "storage failed".into(),
+            ))
+        }
+        async fn insert_schedule_items(
+            &self,
+            _items: &[ScheduleItem],
+        ) -> Result<(), shared::models::EngineError> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn returns_500_when_schedule_store_fails() {
+        let state = ScheduleState {
+            schedule_store: Arc::new(FailingScheduleStore),
+        };
+        let res = get_schedule_handler(State(state)).await;
+        assert!(res.is_err());
+        let (status, msg) = res.unwrap_err();
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(msg.contains("storage failed"));
+    }
 }

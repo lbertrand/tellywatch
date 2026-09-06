@@ -216,7 +216,9 @@ impl MockScheduleStore {
 
 #[async_trait]
 impl crate::traits::ScheduleStore for MockScheduleStore {
-    async fn get_filtered_schedule(&self) -> Result<Vec<shared::models::ScheduleItem>, EngineError> {
+    async fn get_filtered_schedule(
+        &self,
+    ) -> Result<Vec<shared::models::ScheduleItem>, EngineError> {
         let guard = self.items.read().await;
         let mut items = guard.clone();
         items.sort_by(|a, b| {

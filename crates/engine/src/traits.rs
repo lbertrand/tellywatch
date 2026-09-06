@@ -47,10 +47,14 @@ pub trait SubscriptionStore: Send + Sync {
 #[async_trait]
 pub trait ScheduleStore: Send + Sync {
     /// Retrieves schedule drops filtered by user enabled subscriptions and sorted with Free-to-Air first.
-    async fn get_filtered_schedule(&self) -> Result<Vec<shared::models::ScheduleItem>, EngineError>;
+    async fn get_filtered_schedule(&self)
+        -> Result<Vec<shared::models::ScheduleItem>, EngineError>;
 
     /// Inserts or replaces a batch of schedule items.
-    async fn insert_schedule_items(&self, items: &[shared::models::ScheduleItem]) -> Result<(), EngineError>;
+    async fn insert_schedule_items(
+        &self,
+        items: &[shared::models::ScheduleItem],
+    ) -> Result<(), EngineError>;
 }
 
 /// Schedule aggregation provider interface for fetching external schedule data.
@@ -59,4 +63,3 @@ pub trait ScheduleProvider: Send + Sync {
     /// Fetches UK broadcast and streaming listings.
     async fn fetch_uk_schedule(&self) -> Result<Vec<shared::models::ScheduleItem>, EngineError>;
 }
-

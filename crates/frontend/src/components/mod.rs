@@ -6,7 +6,6 @@ pub mod schedule;
 pub mod settings;
 pub mod sync_footer;
 
-
 use gloo_net::http::Request;
 use header::Header;
 use leptos::prelude::*;

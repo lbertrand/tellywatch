@@ -16,5 +16,3 @@ pub use traits::{
     ValidatorError,
 };
 pub use tvmaze::{MockScheduleProvider, TvMazeClient};
-
-

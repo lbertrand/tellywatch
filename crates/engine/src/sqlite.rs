@@ -224,7 +224,9 @@ impl crate::traits::SubscriptionStore for SqliteEngine {
 
 #[async_trait]
 impl crate::traits::ScheduleStore for SqliteEngine {
-    async fn get_filtered_schedule(&self) -> Result<Vec<shared::models::ScheduleItem>, EngineError> {
+    async fn get_filtered_schedule(
+        &self,
+    ) -> Result<Vec<shared::models::ScheduleItem>, EngineError> {
         let guard = self.pool.read().await;
         let pool = guard.as_ref().ok_or_else(|| {
             EngineError::ConnectionFailed("Database pool is uninitialized".to_string())

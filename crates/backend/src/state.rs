@@ -106,7 +106,6 @@ impl axum::extract::FromRef<ServerState> for ScheduleState {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,4 +219,3 @@ mod tests {
         assert!(Arc::ptr_eq(&state.schedule_store, &schedule_store));
     }
 }
-
