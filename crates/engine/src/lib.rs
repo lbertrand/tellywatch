@@ -3,6 +3,7 @@ pub mod mock;
 pub mod sqlite;
 pub mod tmdb;
 pub mod traits;
+pub mod tvmaze;
 
 pub use config::fs::FsConfigStore;
 pub use config::mock::MockConfigStore;
@@ -14,4 +15,6 @@ pub use traits::{
     ConfigStore, ScheduleProvider, ScheduleStore, StorageEngine, SubscriptionStore, TmdbValidator,
     ValidatorError,
 };
+pub use tvmaze::{MockScheduleProvider, TvMazeClient};
+
 
