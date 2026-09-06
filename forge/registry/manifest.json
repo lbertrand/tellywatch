@@ -251,7 +251,7 @@
             {
               "id": "T02",
               "title": "UK Provider Subscriptions Management & Settings Grid Closed Loop",
-              "status": "REVIEW",
+              "status": "PROPOSED",
               "depends_on": [
                 "T01"
               ],
