@@ -222,6 +222,152 @@ impl crate::traits::SubscriptionStore for SqliteEngine {
     }
 }
 
+#[async_trait]
+impl crate::traits::ScheduleStore for SqliteEngine {
+    async fn get_filtered_schedule(&self) -> Result<Vec<shared::models::ScheduleItem>, EngineError> {
+        let guard = self.pool.read().await;
+        let pool = guard.as_ref().ok_or_else(|| {
+            EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
+        })?;
+
+        let rows: Vec<(
+            String,
+            String,
+            String,
+            i64,
+            i64,
+            String,
+            String,
+            String,
+            String,
+            i64,
+            Option<String>,
+            Option<String>,
+        )> = sqlx::query_as(
+            r#"
+            SELECT
+                s.id,
+                s.show_title,
+                s.episode_title,
+                s.season_number,
+                s.episode_number,
+                s.air_date,
+                s.air_time,
+                s.provider_id,
+                p.name as provider_name,
+                s.is_free_to_air,
+                s.deep_link,
+                s.poster_url
+            FROM schedule_items s
+            JOIN all_providers p ON s.provider_id = p.id
+            JOIN user_subscriptions u ON s.provider_id = u.provider_id
+            WHERE u.is_enabled = 1
+            ORDER BY
+                s.is_free_to_air DESC,
+                s.air_date ASC,
+                s.air_time ASC,
+                s.show_title ASC
+            "#,
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(rows
+            .into_iter()
+            .map(
+                |(
+                    id,
+                    show_title,
+                    episode_title,
+                    season,
+                    episode,
+                    air_date,
+                    air_time,
+                    provider_id,
+                    provider_name,
+                    is_free_to_air,
+                    deep_link,
+                    poster_url,
+                )| {
+                    shared::models::ScheduleItem {
+                        id,
+                        show_title,
+                        episode_title,
+                        season_number: season as u32,
+                        episode_number: episode as u32,
+                        air_date,
+                        air_time,
+                        provider_id,
+                        provider_name,
+                        is_free_to_air: is_free_to_air == 1,
+                        deep_link,
+                        poster_url,
+                    }
+                },
+            )
+            .collect())
+    }
+
+    async fn insert_schedule_items(
+        &self,
+        items: &[shared::models::ScheduleItem],
+    ) -> Result<(), EngineError> {
+        let guard = self.pool.read().await;
+        let pool = guard.as_ref().ok_or_else(|| {
+            EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
+        })?;
+
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        for item in items {
+            sqlx::query(
+                r#"
+                INSERT INTO schedule_items (
+                    id, show_title, episode_title, season_number, episode_number,
+                    air_date, air_time, provider_id, is_free_to_air, deep_link, poster_url
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    show_title = excluded.show_title,
+                    episode_title = excluded.episode_title,
+                    season_number = excluded.season_number,
+                    episode_number = excluded.episode_number,
+                    air_date = excluded.air_date,
+                    air_time = excluded.air_time,
+                    provider_id = excluded.provider_id,
+                    is_free_to_air = excluded.is_free_to_air,
+                    deep_link = excluded.deep_link,
+                    poster_url = excluded.poster_url
+                "#,
+            )
+            .bind(&item.id)
+            .bind(&item.show_title)
+            .bind(&item.episode_title)
+            .bind(item.season_number as i64)
+            .bind(item.episode_number as i64)
+            .bind(&item.air_date)
+            .bind(&item.air_time)
+            .bind(&item.provider_id)
+            .bind(if item.is_free_to_air { 1i64 } else { 0i64 })
+            .bind(&item.deep_link)
+            .bind(&item.poster_url)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+        }
+
+        tx.commit()
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
