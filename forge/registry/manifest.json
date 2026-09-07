@@ -18,7 +18,7 @@
         "command": "NOT MANDATED"
       },
       "mutation_testing": {
-        "command": "NOT MANDATED"
+        "command": "cargo mutants --in-place"
       },
       "risk_analysis": {
         "command": "NOT MANDATED"
@@ -274,6 +274,39 @@
               "status": "COMPLETED",
               "depends_on": [
                 "T01"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "B002",
+          "title": "TMDB/JustWatch UK Streaming Schedule Integration",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "TMDB Streaming Discovery Integration & Option A Backend Assembly",
+              "status": "DRAFT",
+              "blocks": [
+                "T02"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Schedule Deduplication Engine & Pure Core Merging",
+              "status": "DRAFT",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Reactive Loading States & On-Demand Fallbacks",
+              "status": "DRAFT",
+              "depends_on": [
+                "T02"
               ]
             }
           ]
