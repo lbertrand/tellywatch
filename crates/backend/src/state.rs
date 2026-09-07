@@ -1,7 +1,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use engine::{ConfigStore, ScheduleStore, StorageEngine, SubscriptionStore, TmdbValidator};
+use engine::{
+    ConfigStore, ScheduleProvider, ScheduleStore, StorageEngine, SubscriptionStore, TmdbValidator,
+};
 
 /// Application state shared across Axum routes.
 #[derive(Clone)]
@@ -11,6 +13,7 @@ pub struct ServerState {
     pub schedule_store: Arc<dyn ScheduleStore>,
     pub config_store: Arc<dyn ConfigStore>,
     pub tmdb_validator: Arc<dyn TmdbValidator>,
+    pub schedule_provider: Arc<dyn ScheduleProvider>,
     pub start_time: Instant,
 }
 
@@ -21,6 +24,7 @@ impl ServerState {
         schedule_store: Arc<dyn ScheduleStore>,
         config_store: Arc<dyn ConfigStore>,
         tmdb_validator: Arc<dyn TmdbValidator>,
+        schedule_provider: Arc<dyn ScheduleProvider>,
     ) -> Self {
         Self {
             engine,
@@ -28,6 +32,7 @@ impl ServerState {
             schedule_store,
             config_store,
             tmdb_validator,
+            schedule_provider,
             start_time: Instant::now(),
         }
     }
@@ -39,6 +44,7 @@ impl ServerState {
             schedule_store: Arc::new(engine::MockScheduleStore::new()),
             config_store: Arc::new(engine::MockConfigStore::new()),
             tmdb_validator: Arc::new(engine::MockTmdbValidator::new(true)),
+            schedule_provider: Arc::new(engine::MockScheduleProvider::new()),
             start_time: Instant::now(),
         }
     }
@@ -53,6 +59,7 @@ impl ServerState {
             schedule_store: Arc::new(engine::MockScheduleStore::new()),
             config_store: Arc::new(engine::MockConfigStore::new()),
             tmdb_validator: Arc::new(engine::MockTmdbValidator::new(true)),
+            schedule_provider: Arc::new(engine::MockScheduleProvider::new()),
             start_time: Instant::now(),
         }
     }
@@ -96,12 +103,14 @@ impl axum::extract::FromRef<ServerState> for SubscriptionState {
 #[derive(Clone)]
 pub struct ScheduleState {
     pub schedule_store: Arc<dyn ScheduleStore>,
+    pub schedule_provider: Arc<dyn ScheduleProvider>,
 }
 
 impl axum::extract::FromRef<ServerState> for ScheduleState {
     fn from_ref(state: &ServerState) -> Self {
         Self {
             schedule_store: state.schedule_store.clone(),
+            schedule_provider: state.schedule_provider.clone(),
         }
     }
 }
@@ -111,8 +120,8 @@ mod tests {
     use super::*;
     use axum::extract::FromRef;
     use engine::{
-        MockConfigStore, MockScheduleStore, MockStorageEngine, MockSubscriptionStore,
-        MockTmdbValidator,
+        MockConfigStore, MockScheduleProvider, MockScheduleStore, MockStorageEngine,
+        MockSubscriptionStore, MockTmdbValidator,
     };
 
     #[test]
@@ -122,6 +131,7 @@ mod tests {
         let schedule_store = Arc::new(MockScheduleStore::new());
         let config_store = Arc::new(MockConfigStore::new());
         let tmdb_validator = Arc::new(MockTmdbValidator::new(true));
+        let schedule_provider = Arc::new(MockScheduleProvider::new());
 
         let state = ServerState::new(
             engine,
@@ -129,6 +139,7 @@ mod tests {
             schedule_store,
             config_store,
             tmdb_validator,
+            schedule_provider,
         );
         assert_eq!(state.uptime_seconds(), 0);
     }
@@ -156,6 +167,10 @@ mod tests {
             &state.schedule_store,
             &sched_state.schedule_store
         ));
+        assert!(Arc::ptr_eq(
+            &state.schedule_provider,
+            &sched_state.schedule_provider
+        ));
     }
 
     #[test]
@@ -165,6 +180,7 @@ mod tests {
         let schedule_store = Arc::new(MockScheduleStore::new());
         let config_store = Arc::new(MockConfigStore::new());
         let tmdb_validator = Arc::new(MockTmdbValidator::new(true));
+        let schedule_provider = Arc::new(MockScheduleProvider::new());
 
         let state = ServerState::new(
             engine,
@@ -172,6 +188,7 @@ mod tests {
             schedule_store,
             config_store,
             tmdb_validator,
+            schedule_provider,
         );
         let cloned_state = state.clone();
         assert_eq!(cloned_state.uptime_seconds(), state.uptime_seconds());
@@ -196,6 +213,10 @@ mod tests {
             &sched_state.schedule_store,
             &cloned_sched_state.schedule_store
         ));
+        assert!(Arc::ptr_eq(
+            &sched_state.schedule_provider,
+            &cloned_sched_state.schedule_provider
+        ));
     }
 
     #[test]
@@ -205,6 +226,7 @@ mod tests {
         let schedule_store: Arc<dyn ScheduleStore> = Arc::new(MockScheduleStore::new());
         let config_store: Arc<dyn ConfigStore> = Arc::new(MockConfigStore::new());
         let tmdb_validator: Arc<dyn TmdbValidator> = Arc::new(MockTmdbValidator::new(true));
+        let schedule_provider: Arc<dyn ScheduleProvider> = Arc::new(MockScheduleProvider::new());
 
         let state = ServerState::new(
             engine,
@@ -212,10 +234,12 @@ mod tests {
             schedule_store.clone(),
             config_store.clone(),
             tmdb_validator.clone(),
+            schedule_provider.clone(),
         );
         assert!(Arc::ptr_eq(&state.config_store, &config_store));
         assert!(Arc::ptr_eq(&state.tmdb_validator, &tmdb_validator));
         assert!(Arc::ptr_eq(&state.subscription_store, &subscription_store));
         assert!(Arc::ptr_eq(&state.schedule_store, &schedule_store));
+        assert!(Arc::ptr_eq(&state.schedule_provider, &schedule_provider));
     }
 }

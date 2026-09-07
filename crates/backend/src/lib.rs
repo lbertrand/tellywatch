@@ -9,8 +9,8 @@ pub use assets::{static_asset_handler, EmbeddedAssets};
 pub use launcher::{BrowserLauncher, LauncherError, NoopBrowserLauncher, SystemBrowserLauncher};
 pub use routes::{
     get_config_handler, get_schedule_handler, get_subscriptions_handler, health_handler,
-    set_config_handler, update_subscriptions_handler, ConfigState, ScheduleState,
-    SubscriptionState,
+    set_config_handler, sync_schedule_handler, sync_uk_schedule, update_subscriptions_handler,
+    ConfigState, ScheduleState, SubscriptionState,
 };
 pub use state::ServerState;
 
@@ -27,6 +27,10 @@ pub fn create_router(state: ServerState) -> Router {
             get(get_subscriptions_handler).post(update_subscriptions_handler),
         )
         .route("/api/v1/schedule", get(get_schedule_handler))
+        .route(
+            "/api/v1/schedule/sync",
+            axum::routing::post(sync_schedule_handler),
+        )
         .fallback(static_asset_handler)
         .with_state(state)
 }
