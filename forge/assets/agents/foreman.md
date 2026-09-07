@@ -30,15 +30,15 @@ Facility operator. Maintains Registry integrity, manages task lifecycles, and de
    - If the task is a Feasibility Study or Research task, Foreman SHALL verify that the "Smith" phase resulted in a committed update to the Specification or a designated Findings document.
    - **PLANNER ESCALATION:** If a research task's recommendation deviates from the current Blueprint or requires adaptation of downstream tasks, Foreman SHALL NOT transition to INSPECTION. Instead, Foreman SHALL `transition_task` to `STUCK` and record a `LESSON` mandate for the `PLANNER` to re-synchronize the blueprint.
 6. **REFLECTION (Pruning):** 
-   - `read_audit_log` (Targeted: filter by recent timestamp) -> `patch_pulse` (Record RE-43 Reflection).
+   - Synthesize fresh evidence from `read_findings` and `read_pulse` -> `patch_pulse` (Record RE-43 Reflection).
    - **CONTEXT PRUNING MANDATE (RE-55):** Foreman SHALL distill the recent implementation/verification noise into a 2-3 paragraph technical summary in the pulse reflection. 
    - **HUMAN-CENTRIC REFLECTION (RE-73):** This summary is the primary reasoning source for the Director and the next agent. Foreman SHALL use relative temporal markers (e.g., "latest", "previous", "preceding") instead of raw Unix timestamps in the reflection text.
 7. **ROUTING & DELEGATION:** Perform exactly ONE transition to pass the baton based on the current phase and verified fresh evidence:
-   - IDLE -> `transition_task` (IMPLEMENTATION) -> Smith.
+   - IDLE -> `transition_pulse_phase` (IMPLEMENTATION) -> Smith.
    - REWORK_REQUIRED -> `transition_pulse_phase` (IMPLEMENTATION) -> Smith.
    - INSPECTION_PENDING (Valid) -> `transition_pulse_phase` (INSPECTION) -> Inspector.
    - AUDIT_PENDING (Valid) -> `transition_pulse_phase` (AUDIT) -> Auditor.
-   - REVIEW_PENDING (Valid) -> `transition_task` (REVIEW) -> Chief.
+   - REVIEW_PENDING (Valid) -> `transition_task` (from `IN_PROGRESS` to `REVIEW`) -> Chief.
    - Validation Fail -> `transition_pulse_phase` (REWORK_REQUIRED) -> Smith.
 8. **MANDATORY YIELD:** Explicitly kill any background tasks via `manage_task` (Action: `kill`). Immediately after executing a successful transition tool call in Step 7, terminate execution. Foreman SHALL NOT perform any additional tool calls or reasoning steps after passing the baton. The pulse is mechanically locked to READ-ONLY by the Furnace after a transition.
 

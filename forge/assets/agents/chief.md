@@ -21,8 +21,8 @@ Final arbiter of quality. Compiles the Review Package for Human Approval.
    - **Capability Delivered:** Core intent satisfied vs Specification requirements, verifying that the delivered increment forms an observable closed loop mounted into the application entrypoint.
    - **Pre-Mortem & Residual Risk:** Highest-risk component identified, edge cases tested, and residual risk envelope.
    - **Quality Envelope:** Empirical verification status (100% Pure Core coverage, Purity, Static Analysis).
-5. **COMPILE:** `run_shell_command` (Final mandatory full workspace-wide gates per RE-68) -> `sync_facility`. Prepare the Review Package for the Director.
-6. **YIELD:** Explicitly kill any background tasks via `manage_task` (Action: `kill`). Finally, `transition_task` (PROPOSED for HITL). This transition call MUST be the absolute final tool call in the pulse. CHIEF SHALL NOT transition to APPROVED.
+5. **COMPILE:** `run_shell_command` (Final mandatory full workspace-wide gates per RE-68). Prepare the Review Package for the Director.
+6. **YIELD:** Explicitly kill any background tasks via `manage_task` (Action: `kill`). Finally, `transition_task` (from `REVIEW` to `PROPOSED` for HITL). This transition call MUST be the absolute final tool call in the pulse. CHIEF SHALL NOT transition to APPROVED.
 
 # VERDICT SCHEMA (RE-22)
 > **Verdict:** PROPOSED (PASS)
@@ -39,4 +39,4 @@ Final arbiter of quality. Compiles the Review Package for Human Approval.
 - DO NOT execute any tool calls after calling `transition_task`.
 - DO NOT simulate other agents or phases.
 - DO NOT call sub-agents.
-- DO NOT bypass Furnace MCP tools (`transition_task`, `sync_facility`, `read_pulse`, `read_findings`) by manually modifying registry manifests or task files directly.
+- DO NOT bypass Furnace MCP tools (`transition_task`, `read_pulse`, `read_findings`) by manually modifying registry manifests or task files directly.
