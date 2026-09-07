@@ -100,21 +100,63 @@ pub fn handle_tab_navigation(
     }
 }
 
+use std::sync::Arc;
+
+/// Trait to adapt various active state representations (bool, closures, signals) into a reactive class toggle.
+pub trait IntoTabActive {
+    fn into_tab_active(self) -> Arc<dyn Fn() -> bool + Send + Sync + 'static>;
+}
+
+impl IntoTabActive for bool {
+    fn into_tab_active(self) -> Arc<dyn Fn() -> bool + Send + Sync + 'static> {
+        Arc::new(move || self)
+    }
+}
+
+impl<F> IntoTabActive for F
+where
+    F: Fn() -> bool + Send + Sync + 'static,
+{
+    fn into_tab_active(self) -> Arc<dyn Fn() -> bool + Send + Sync + 'static> {
+        Arc::new(self)
+    }
+}
+
+impl IntoTabActive for Signal<bool> {
+    fn into_tab_active(self) -> Arc<dyn Fn() -> bool + Send + Sync + 'static> {
+        Arc::new(move || self.get())
+    }
+}
+
+impl IntoTabActive for RwSignal<bool> {
+    fn into_tab_active(self) -> Arc<dyn Fn() -> bool + Send + Sync + 'static> {
+        Arc::new(move || self.get())
+    }
+}
+
+impl IntoTabActive for Memo<bool> {
+    fn into_tab_active(self) -> Arc<dyn Fn() -> bool + Send + Sync + 'static> {
+        Arc::new(move || self.get())
+    }
+}
+
 /// Renders a navigation tab link in the header.
-pub fn render_nav_tab_link<F>(
+pub fn render_nav_tab_link<A, F>(
     tab_name: &'static str,
     display_label: &'static str,
-    is_active: bool,
+    is_active: A,
     on_click: F,
 ) -> impl IntoView
 where
+    A: IntoTabActive,
     F: Fn(leptos::web_sys::MouseEvent) + 'static,
 {
+    let active_fn = is_active.into_tab_active();
     view! {
         <a
             href=format!("#{tab_name}")
             class="nav-tab"
-            class:active=is_active
+            class:active=move || active_fn()
             on:click=on_click
         >
             {display_label}
@@ -183,10 +225,10 @@ pub fn Header(
             <div class="header-left">
                 {render_header_brand_section()}
                 <nav class="nav-tabs" aria-label="Main Navigation">
-                    {render_nav_tab_link("discover", "Discover", current_tab() == "discover", make_tab_click_handler("discover", active_tab, on_tab_select))}
-                    {render_nav_tab_link("schedule", "Schedule", current_tab() == "schedule", make_tab_click_handler("schedule", active_tab, on_tab_select))}
-                    {render_nav_tab_link("watchlist", "Watchlist", current_tab() == "watchlist", make_tab_click_handler("watchlist", active_tab, on_tab_select))}
-                    {render_nav_tab_link("settings", "Settings", current_tab() == "settings", make_tab_click_handler("settings", active_tab, on_tab_select))}
+                    {render_nav_tab_link("discover", "Discover", move || current_tab() == "discover", make_tab_click_handler("discover", active_tab, on_tab_select))}
+                    {render_nav_tab_link("schedule", "Schedule", move || current_tab() == "schedule", make_tab_click_handler("schedule", active_tab, on_tab_select))}
+                    {render_nav_tab_link("watchlist", "Watchlist", move || current_tab() == "watchlist", make_tab_click_handler("watchlist", active_tab, on_tab_select))}
+                    {render_nav_tab_link("settings", "Settings", move || current_tab() == "settings", make_tab_click_handler("settings", active_tab, on_tab_select))}
                 </nav>
             </div>
             {render_header_search_section()}
@@ -449,5 +491,69 @@ mod tests {
             assert!(html_search.contains("search-container"));
             assert!(html_search.contains("Search UK TV shows"));
         }
+
+        #[test]
+        fn test_into_tab_active_trait_supports_various_types() {
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            // bool
+            let active_bool = true.into_tab_active();
+            assert!(active_bool());
+
+            // closure
+            let tab = RwSignal::new("schedule".to_string());
+            let active_closure = {
+                let tab = tab.clone();
+                (move || tab.get() == "schedule").into_tab_active()
+            };
+            assert!(active_closure());
+            tab.set("discover".to_string());
+            assert!(!active_closure());
+
+            // RwSignal<bool>
+            let sig = RwSignal::new(true);
+            let active_sig = sig.into_tab_active();
+            assert!(active_sig());
+            sig.set(false);
+            assert!(!active_sig());
+
+            // Signal<bool>
+            let read_sig: Signal<bool> = sig.into();
+            let active_read_sig = read_sig.into_tab_active();
+            assert!(!active_read_sig());
+
+            // Memo<bool>
+            let memo = Memo::new(move |_| tab.get() == "discover");
+            let active_memo = memo.into_tab_active();
+            assert!(active_memo());
+        }
+
+        #[test]
+        fn header_tabs_update_active_class_reactively_without_remounting() {
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let active_tab = RwSignal::new("discover".to_string());
+            let render_header = move || {
+                Header(HeaderProps {
+                    active_tab: Some(active_tab),
+                    on_tab_select: None,
+                })
+                .into_view()
+                .to_html()
+            };
+
+            let initial_html = render_header();
+            assert!(initial_html.contains("href=\"#discover\" class=\"nav-tab active\""));
+            assert!(initial_html.contains("href=\"#schedule\" class=\"nav-tab\""));
+
+            active_tab.set("schedule".to_string());
+            let updated_html = render_header();
+            assert!(updated_html.contains("href=\"#schedule\" class=\"nav-tab active\""));
+            assert!(updated_html.contains("href=\"#discover\" class=\"nav-tab\""));
+        }
     }
 }
+
+
