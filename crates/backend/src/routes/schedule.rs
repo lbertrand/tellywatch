@@ -19,30 +19,73 @@ pub async fn sync_uk_schedule(
 }
 
 /// Retrieves schedule drops filtered by user subscriptions and sorted with Free-to-Air first.
-/// Auto-syncs from provider if schedule store is currently empty.
+/// Concurrently executes requests to TVMaze and TMDB, gracefully handling missing TMDB keys or rate limits.
 pub async fn get_schedule_handler(
     State(state): State<ScheduleState>,
 ) -> Result<Json<Vec<ScheduleItem>>, (StatusCode, String)> {
-    let mut items = match state.schedule_store.get_filtered_schedule().await {
-        Ok(items) => items,
-        Err(error) => {
-            return Err((
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to retrieve schedule: {error}"),
-            ));
-        }
-    };
+    let tvmaze_fut = async {
+        let mut items = state
+            .schedule_store
+            .get_filtered_schedule()
+            .await
+            .map_err(|error| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Failed to retrieve schedule: {error}"),
+                )
+            })?;
 
-    if items.is_empty() {
-        if let Ok(count) = sync_uk_schedule(&*state.schedule_provider, &*state.schedule_store).await
-        {
-            if count > 0 {
-                if let Ok(refreshed) = state.schedule_store.get_filtered_schedule().await {
-                    items = refreshed;
+        if items.is_empty() {
+            if let Ok(count) =
+                sync_uk_schedule(&*state.schedule_provider, &*state.schedule_store).await
+            {
+                if count > 0 {
+                    if let Ok(refreshed) = state.schedule_store.get_filtered_schedule().await {
+                        items = refreshed;
+                    }
                 }
             }
         }
-    }
+        Ok::<Vec<ScheduleItem>, (StatusCode, String)>(items)
+    };
+
+    let tmdb_fut = async {
+        let api_key = match state.config_store.get_tmdb_api_key().await {
+            Ok(Some(key)) if !key.trim().is_empty() => key,
+            _ => {
+                tracing::warn!("TMDB API key missing or unconfigured");
+                return Vec::new();
+            }
+        };
+
+        let enabled_providers = match state.subscription_store.get_all_providers().await {
+            Ok(providers) => providers
+                .into_iter()
+                .filter(|p| p.is_enabled)
+                .map(|p| p.id)
+                .collect::<Vec<_>>(),
+            Err(error) => {
+                tracing::warn!("Failed to retrieve enabled subscriptions for TMDB: {error}");
+                return Vec::new();
+            }
+        };
+
+        match state
+            .tmdb_provider
+            .fetch_streaming_schedule(&api_key, &enabled_providers)
+            .await
+        {
+            Ok(items) => items,
+            Err(error) => {
+                tracing::warn!("TMDB streaming schedule fetch failed or rate limited: {error}");
+                Vec::new()
+            }
+        }
+    };
+
+    let (tvmaze_res, tmdb_items) = tokio::join!(tvmaze_fut, tmdb_fut);
+    let mut items = tvmaze_res?;
+    items.extend(tmdb_items);
 
     Ok(Json(items))
 }
@@ -66,15 +109,31 @@ pub async fn sync_schedule_handler(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use engine::{MockScheduleProvider, MockScheduleStore};
+    use engine::{
+        MockConfigStore, MockMetadataProvider, MockScheduleProvider, MockScheduleStore,
+        MockSubscriptionStore,
+    };
     use std::sync::Arc;
+
+    fn mock_schedule_state(
+        store: Arc<dyn ScheduleStore>,
+        provider: Arc<dyn ScheduleProvider>,
+    ) -> ScheduleState {
+        ScheduleState {
+            schedule_store: store,
+            schedule_provider: provider,
+            tmdb_provider: Arc::new(MockMetadataProvider::new()),
+            subscription_store: Arc::new(MockSubscriptionStore::new()),
+            config_store: Arc::new(MockConfigStore::new()),
+        }
+    }
 
     #[tokio::test]
     async fn returns_ok_with_empty_schedule() {
-        let state = ScheduleState {
-            schedule_store: Arc::new(MockScheduleStore::new()),
-            schedule_provider: Arc::new(MockScheduleProvider::new()),
-        };
+        let state = mock_schedule_state(
+            Arc::new(MockScheduleStore::new()),
+            Arc::new(MockScheduleProvider::new()),
+        );
         let res = get_schedule_handler(State(state)).await;
         assert!(res.is_ok());
         assert_eq!(res.unwrap().0.len(), 0);
@@ -100,10 +159,10 @@ mod tests {
 
     #[tokio::test]
     async fn returns_500_when_schedule_store_fails() {
-        let state = ScheduleState {
-            schedule_store: Arc::new(FailingScheduleStore),
-            schedule_provider: Arc::new(MockScheduleProvider::new()),
-        };
+        let state = mock_schedule_state(
+            Arc::new(FailingScheduleStore),
+            Arc::new(MockScheduleProvider::new()),
+        );
         let res = get_schedule_handler(State(state)).await;
         assert!(res.is_err());
         let (status, msg) = res.unwrap_err();
@@ -127,10 +186,10 @@ mod tests {
             deep_link: None,
             poster_url: None,
         }];
-        let state = ScheduleState {
-            schedule_store: Arc::new(MockScheduleStore::new()),
-            schedule_provider: Arc::new(MockScheduleProvider::with_items(items)),
-        };
+        let state = mock_schedule_state(
+            Arc::new(MockScheduleStore::new()),
+            Arc::new(MockScheduleProvider::with_items(items)),
+        );
         let res = sync_schedule_handler(State(state)).await;
         assert!(res.is_ok());
         let val = res.unwrap().0;
@@ -152,10 +211,10 @@ mod tests {
 
     #[tokio::test]
     async fn sync_schedule_handler_returns_500_on_provider_error() {
-        let state = ScheduleState {
-            schedule_store: Arc::new(MockScheduleStore::new()),
-            schedule_provider: Arc::new(FailingProvider),
-        };
+        let state = mock_schedule_state(
+            Arc::new(MockScheduleStore::new()),
+            Arc::new(FailingProvider),
+        );
         let res = sync_schedule_handler(State(state)).await;
         assert!(res.is_err());
         let (status, msg) = res.unwrap_err();

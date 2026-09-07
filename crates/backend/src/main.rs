@@ -1,5 +1,7 @@
 use backend::{BrowserLauncher, ServerState, SystemBrowserLauncher};
-use engine::{FsConfigStore, SqliteEngine, StorageEngine, TmdbClient, TvMazeClient};
+use engine::{
+    FsConfigStore, SqliteEngine, StorageEngine, TmdbClient, TmdbScheduleAdapter, TvMazeClient,
+};
 use std::sync::Arc;
 use tokio::net::TcpListener;
 #[allow(unused_imports)]
@@ -49,6 +51,7 @@ where
     let config_store = resolve_config_store();
     let tmdb_client = TmdbClient::new();
     let tvmaze_client = Arc::new(TvMazeClient::new());
+    let tmdb_adapter = Arc::new(TmdbScheduleAdapter::new());
 
     // Ingest/sync initial UK schedule listings from TvMazeClient into SQLite store:
     if let Err(error) = backend::sync_uk_schedule(&*tvmaze_client, &*engine).await {
@@ -62,6 +65,7 @@ where
         Arc::new(config_store),
         Arc::new(tmdb_client),
         tvmaze_client,
+        tmdb_adapter,
     );
 
     backend::run_server_with_shutdown(state, listener, launcher, signal).await
