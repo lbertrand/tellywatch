@@ -4,7 +4,40 @@
       "command": "furnace",
       "args": [
         "--stdio"
-      ]
+      ],
+      "tools": {
+        "eager": [
+          "read_manifest",
+          "read_gates",
+          "read_specification",
+          "write_specification",
+          "read_blueprint",
+          "write_blueprint",
+          "read_task_definition",
+          "write_task_definition",
+          "transition_task",
+          "industrial_merge",
+          "add_worktree",
+          "remove_worktree",
+          "prune_worktree",
+          "sanitize",
+          "verify_ears",
+          "verify_bdd",
+          "verify_coverage",
+          "verify_purity",
+          "verify_modularity",
+          "sync_facility",
+          "read_pulse",
+          "patch_pulse",
+          "transition_pulse_phase",
+          "read_crisis",
+          "patch_crisis",
+          "read_audit_log",
+          "read_findings",
+          "append_finding",
+          "append_audit"
+        ]
+      }
     }
   }
 }
