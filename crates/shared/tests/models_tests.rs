@@ -448,12 +448,14 @@ mod when_testing_schedule_item {
             poster_url: Some(
                 "https://static.tvmaze.com/uploads/images/medium_portrait/doctor_who.jpg".into(),
             ),
+            description: Some("Fifteenth Doctor and Ruby Sunday embark on adventures.".into()),
         };
 
         let json = serde_json::to_string(&item).expect("Failed to serialize ScheduleItem");
         assert!(json.contains("\"show_title\":\"Doctor Who\""));
         assert!(json.contains("\"is_free_to_air\":true"));
         assert!(json.contains("\"provider_id\":\"bbc_iplayer\""));
+        assert!(json.contains("\"description\":"));
 
         let deserialized: ScheduleItem =
             serde_json::from_str(&json).expect("Failed to deserialize ScheduleItem");
@@ -475,6 +477,7 @@ mod when_testing_schedule_item {
             is_free_to_air: false,
             deep_link: None,
             poster_url: None,
+            description: None,
         };
         let cloned = item.clone();
         assert_eq!(cloned, item);

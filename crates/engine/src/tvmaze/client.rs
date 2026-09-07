@@ -194,6 +194,7 @@ impl ScheduleProvider for TvMazeClient {
                 is_free_to_air,
                 deep_link,
                 poster_url,
+                description: None,
             };
             items.push(item);
         }

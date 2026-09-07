@@ -1,5 +1,6 @@
 pub mod config;
 pub mod mock;
+pub mod pure;
 pub mod shell;
 pub mod sqlite;
 pub mod tmdb;
@@ -9,6 +10,7 @@ pub mod tvmaze;
 pub use config::fs::FsConfigStore;
 pub use config::mock::MockConfigStore;
 pub use mock::{MockScheduleStore, MockStorageEngine, MockSubscriptionStore};
+pub use pure::{merge_schedules, ScheduleMerger};
 pub use shell::{MockMetadataProvider, TmdbScheduleAdapter};
 pub use sqlite::SqliteEngine;
 pub use tmdb::client::TmdbClient;

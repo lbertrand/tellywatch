@@ -23,6 +23,7 @@ fn test_schedule_card_enforces_2_3_aspect_ratio_and_renders_badges() {
         is_free_to_air: true,
         deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
         poster_url: Some("https://static.tvmaze.com/docwho.jpg".into()),
+        description: None,
     };
 
     let html = ScheduleCard(ScheduleCardProps { item })
@@ -61,6 +62,7 @@ fn test_schedule_card_subscription_without_poster_renders_fallback() {
         is_free_to_air: false,
         deep_link: Some("https://tv.apple.com/slow-horses".into()),
         poster_url: None,
+        description: None,
     };
 
     let html = ScheduleCard(ScheduleCardProps { item })
@@ -108,6 +110,7 @@ fn test_schedule_view_renders_cards_with_initial_items() {
         is_free_to_air: true,
         deep_link: None,
         poster_url: None,
+        description: None,
     }];
 
     let html = ScheduleView(ScheduleViewProps {

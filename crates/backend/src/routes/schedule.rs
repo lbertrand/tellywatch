@@ -1,7 +1,7 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
-use engine::{ScheduleProvider, ScheduleStore};
+use engine::{ScheduleMerger, ScheduleProvider, ScheduleStore};
 use shared::models::ScheduleItem;
 
 pub use crate::state::ScheduleState;
@@ -84,8 +84,8 @@ pub async fn get_schedule_handler(
     };
 
     let (tvmaze_res, tmdb_items) = tokio::join!(tvmaze_fut, tmdb_fut);
-    let mut items = tvmaze_res?;
-    items.extend(tmdb_items);
+    let tvmaze_items = tvmaze_res?;
+    let items = ScheduleMerger::merge(tvmaze_items, tmdb_items);
 
     Ok(Json(items))
 }
@@ -185,6 +185,7 @@ mod tests {
             is_free_to_air: true,
             deep_link: None,
             poster_url: None,
+            description: None,
         }];
         let state = mock_schedule_state(
             Arc::new(MockScheduleStore::new()),

@@ -123,6 +123,7 @@ async fn test_mock_schedule_provider() {
         is_free_to_air: true,
         deep_link: None,
         poster_url: None,
+        description: None,
     }];
     mock.set_items(sample.clone()).await;
 
