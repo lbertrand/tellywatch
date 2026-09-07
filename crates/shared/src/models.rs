@@ -93,3 +93,20 @@ pub struct ProviderInfo {
 pub struct SubscriptionUpdateRequest {
     pub enabled_provider_ids: Vec<String>,
 }
+
+/// Schedule item representing a UK TV broadcast or streaming drop.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ScheduleItem {
+    pub id: String,
+    pub show_title: String,
+    pub episode_title: String,
+    pub season_number: u32,
+    pub episode_number: u32,
+    pub air_date: String,
+    pub air_time: String,
+    pub provider_id: String,
+    pub provider_name: String,
+    pub is_free_to_air: bool,
+    pub deep_link: Option<String>,
+    pub poster_url: Option<String>,
+}

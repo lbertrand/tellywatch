@@ -81,7 +81,6 @@ pub fn HealthIndicator() -> impl IntoView {
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-
 mod tests {
     use super::*;
     use shared::models::{DbStatus, HealthResponse, HealthStatus};

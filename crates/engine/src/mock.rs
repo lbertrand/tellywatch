@@ -192,6 +192,61 @@ impl crate::traits::SubscriptionStore for MockSubscriptionStore {
     }
 }
 
+/// Mock implementation of `ScheduleStore` for unit and integration testing.
+#[derive(Debug, Clone, Default)]
+pub struct MockScheduleStore {
+    items: Arc<tokio::sync::RwLock<Vec<shared::models::ScheduleItem>>>,
+}
+
+impl MockScheduleStore {
+    /// Creates a new empty `MockScheduleStore`.
+    pub fn new() -> Self {
+        Self {
+            items: Arc::new(tokio::sync::RwLock::new(Vec::new())),
+        }
+    }
+
+    /// Creates a new `MockScheduleStore` pre-seeded with items.
+    pub fn with_items(items: Vec<shared::models::ScheduleItem>) -> Self {
+        Self {
+            items: Arc::new(tokio::sync::RwLock::new(items)),
+        }
+    }
+}
+
+#[async_trait]
+impl crate::traits::ScheduleStore for MockScheduleStore {
+    async fn get_filtered_schedule(
+        &self,
+    ) -> Result<Vec<shared::models::ScheduleItem>, EngineError> {
+        let guard = self.items.read().await;
+        let mut items = guard.clone();
+        items.sort_by(|a, b| {
+            b.is_free_to_air
+                .cmp(&a.is_free_to_air)
+                .then_with(|| a.air_date.cmp(&b.air_date))
+                .then_with(|| a.air_time.cmp(&b.air_time))
+                .then_with(|| a.show_title.cmp(&b.show_title))
+        });
+        Ok(items)
+    }
+
+    async fn insert_schedule_items(
+        &self,
+        items: &[shared::models::ScheduleItem],
+    ) -> Result<(), EngineError> {
+        let mut guard = self.items.write().await;
+        for item in items {
+            if let Some(pos) = guard.iter().position(|existing| existing.id == item.id) {
+                guard[pos] = item.clone();
+            } else {
+                guard.push(item.clone());
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

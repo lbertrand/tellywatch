@@ -2,6 +2,7 @@ pub mod header;
 pub mod health_indicator;
 pub mod main_container;
 pub mod onboarding;
+pub mod schedule;
 pub mod settings;
 pub mod sync_footer;
 
@@ -117,24 +118,7 @@ impl AppInteractiveDriver {
 pub fn render_app_tab_content(tab: &str) -> impl IntoView {
     match tab.to_lowercase().as_str() {
         "schedule" => view! {
-            <main class="midnight-main schedule-container">
-                <section class="schedule-hero">
-                    <div class="schedule-hero-content">
-                        <h1 class="hero-title">"UK TV Broadcast & Streaming Schedule"</h1>
-                        <p class="hero-subtitle">
-                            "Live electronic programme guide and daily release tracking across UK free-to-air networks and streaming platforms."
-                        </p>
-                    </div>
-                    <div class="schedule-content">
-                        <div class="schedule-grid" aria-label="UK TV Schedule Grid">
-                            <div class="schedule-empty-state">
-                                <p class="empty-title">"Schedule Aggregation Active"</p>
-                                <p class="empty-desc">"Aggregating UK broadcast schedules..."</p>
-                            </div>
-                        </div>
-                    </div>
-                </section>
-            </main>
+            <schedule::ScheduleView />
         }.into_any(),
         "watchlist" => view! {
             <main class="midnight-main watchlist-container">
@@ -368,7 +352,7 @@ mod tests {
             html_schedule.contains("UK TV Broadcast &amp; Streaming Schedule")
                 || html_schedule.contains("UK TV Broadcast & Streaming Schedule")
         );
-        assert!(html_schedule.contains("Schedule Aggregation Active"));
+        assert!(html_schedule.contains("schedule-content"));
 
         let html_watchlist = render_app_tab_content("watchlist").into_view().to_html();
         assert!(html_watchlist.contains("watchlist-container"));

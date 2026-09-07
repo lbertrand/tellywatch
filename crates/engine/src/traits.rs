@@ -42,3 +42,24 @@ pub trait SubscriptionStore: Send + Sync {
     /// Checks whether a specific provider is currently enabled.
     async fn is_provider_enabled(&self, provider_id: &str) -> Result<bool, EngineError>;
 }
+
+/// Schedule persistence interface for reading and storing schedule items.
+#[async_trait]
+pub trait ScheduleStore: Send + Sync {
+    /// Retrieves schedule drops filtered by user enabled subscriptions and sorted with Free-to-Air first.
+    async fn get_filtered_schedule(&self)
+        -> Result<Vec<shared::models::ScheduleItem>, EngineError>;
+
+    /// Inserts or replaces a batch of schedule items.
+    async fn insert_schedule_items(
+        &self,
+        items: &[shared::models::ScheduleItem],
+    ) -> Result<(), EngineError>;
+}
+
+/// Schedule aggregation provider interface for fetching external schedule data.
+#[async_trait]
+pub trait ScheduleProvider: Send + Sync {
+    /// Fetches UK broadcast and streaming listings.
+    async fn fetch_uk_schedule(&self) -> Result<Vec<shared::models::ScheduleItem>, EngineError>;
+}
