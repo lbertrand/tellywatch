@@ -22,6 +22,7 @@ async fn test_get_subscriptions_returns_200_with_9_uk_providers() {
         Arc::new(engine::MockConfigStore::new()),
         Arc::new(engine::MockTmdbValidator::new(true)),
         Arc::new(engine::MockScheduleProvider::new()),
+        Arc::new(engine::shell::MockMetadataProvider::new()),
     );
 
     let app = create_router(state);
@@ -57,6 +58,7 @@ async fn test_post_subscriptions_valid_updates_state() {
         Arc::new(engine::MockConfigStore::new()),
         Arc::new(engine::MockTmdbValidator::new(true)),
         Arc::new(engine::MockScheduleProvider::new()),
+        Arc::new(engine::shell::MockMetadataProvider::new()),
     );
 
     let app = create_router(state);
@@ -113,6 +115,7 @@ async fn test_post_subscriptions_invalid_returns_400_and_preserves_state() {
         Arc::new(engine::MockConfigStore::new()),
         Arc::new(engine::MockTmdbValidator::new(true)),
         Arc::new(engine::MockScheduleProvider::new()),
+        Arc::new(engine::shell::MockMetadataProvider::new()),
     );
 
     let app = create_router(state);

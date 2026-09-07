@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod handlers;
 pub mod launcher;
 pub mod routes;
 pub mod state;
