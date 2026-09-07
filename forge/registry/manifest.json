@@ -293,7 +293,7 @@
             {
               "id": "T02",
               "title": "Schedule Deduplication Engine & Pure Core Merging",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "depends_on": [
                 "T01"
               ],
