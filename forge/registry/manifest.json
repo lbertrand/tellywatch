@@ -285,7 +285,7 @@
             {
               "id": "T01",
               "title": "TMDB Streaming Discovery Integration & Option A Backend Assembly",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "blocks": [
                 "T02"
               ]
