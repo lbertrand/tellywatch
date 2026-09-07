@@ -96,23 +96,30 @@ pub fn ScheduleCard(item: ScheduleItem) -> impl IntoView {
     }
 }
 
+/// Dismisses the schedule toast by setting its reactive visibility signal to false.
+pub fn handle_toast_dismiss(is_visible: RwSignal<bool>) {
+    is_visible.set(false);
+}
+
 /// Auto-dismissing toast notification alerting the user to partial schedule data.
 #[component]
+#[allow(unused_variables)]
 pub fn ScheduleToast(
     is_visible: RwSignal<bool>,
     #[prop(optional)] message: Option<&'static str>,
+    #[prop(optional)] auto_dismiss_ms: Option<u64>,
 ) -> impl IntoView {
     let msg = message.unwrap_or(DEFAULT_PARTIAL_SCHEDULE_WARNING);
 
     #[cfg(target_arch = "wasm32")]
     {
-        let handle = leptos::prelude::set_timeout(
+        let ms = auto_dismiss_ms.unwrap_or(5000);
+        leptos::prelude::set_timeout(
             move || {
-                is_visible.set(false);
+                handle_toast_dismiss(is_visible);
             },
-            std::time::Duration::from_millis(5000),
+            std::time::Duration::from_millis(ms),
         );
-        on_cleanup(move || drop(handle));
     }
 
     view! {
@@ -132,7 +139,7 @@ pub fn ScheduleToast(
                             type="button"
                             class="toast-dismiss-btn"
                             aria-label="Dismiss notification"
-                            on:click=move |_| is_visible.set(false)
+                            on:click=move |_| handle_toast_dismiss(is_visible)
                         >
                             "✕"
                         </button>

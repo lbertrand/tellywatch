@@ -1,7 +1,7 @@
 use frontend::components::render_app_tab_content;
 use frontend::components::schedule::{
-    ScheduleCard, ScheduleCardProps, ScheduleSkeleton, ScheduleSkeletonGrid, ScheduleToast,
-    ScheduleToastProps, ScheduleView, ScheduleViewProps,
+    handle_toast_dismiss, ScheduleCard, ScheduleCardProps, ScheduleSkeleton, ScheduleSkeletonGrid,
+    ScheduleToast, ScheduleToastProps, ScheduleView, ScheduleViewProps,
 };
 use frontend::components::skeleton::ScheduleSkeleton as DirectScheduleSkeleton;
 use frontend::views::schedule::{ScheduleInteractiveDriver, ScheduleView as ViewsScheduleView};
@@ -275,6 +275,7 @@ fn test_schedule_toast_component_dismissal() {
     let html_visible = ScheduleToast(ScheduleToastProps {
         is_visible,
         message: None,
+        auto_dismiss_ms: None,
     })
     .into_view()
     .to_html();
@@ -282,11 +283,12 @@ fn test_schedule_toast_component_dismissal() {
     assert!(html_visible.contains("Partial Schedule: Streaming data temporarily unavailable"));
     assert!(html_visible.contains("toast-dismiss-btn"));
 
-    // State mutation: Dismissing the toast
-    is_visible.set(false);
+    // Event-driven dismissal via handle_toast_dismiss (RE-81)
+    handle_toast_dismiss(is_visible);
     let html_hidden = ScheduleToast(ScheduleToastProps {
         is_visible,
         message: None,
+        auto_dismiss_ms: None,
     })
     .into_view()
     .to_html();
@@ -389,6 +391,7 @@ fn test_schedule_toast_with_custom_message_and_empty_state_partial() {
     let html_custom = ScheduleToast(ScheduleToastProps {
         is_visible,
         message: Some("Custom TMDB Rate Limit Alert"),
+        auto_dismiss_ms: None,
     })
     .into_view()
     .to_html();
