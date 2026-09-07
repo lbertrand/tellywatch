@@ -92,11 +92,18 @@ pub fn handle_tab_navigation(
     active_tab: Option<RwSignal<String>>,
     on_tab_select: Option<Callback<String>>,
 ) {
+    let sanitized = match tab_name.to_lowercase().as_str() {
+        "schedule" => "schedule",
+        "watchlist" => "watchlist",
+        "settings" => "settings",
+        _ => "discover",
+    };
     if let Some(signal) = active_tab {
-        signal.set(tab_name.to_string());
+        signal.set(sanitized.to_string());
     }
+    crate::components::sync_url_hash(sanitized);
     if let Some(callback) = on_tab_select {
-        callback.run(tab_name.to_string());
+        callback.run(sanitized.to_string());
     }
 }
 

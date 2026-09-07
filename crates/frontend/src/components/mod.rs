@@ -15,16 +15,135 @@ use settings::SettingsModal;
 use shared::models::ConfigResponse;
 use sync_footer::SyncFooter;
 
+#[cfg(not(target_arch = "wasm32"))]
+std::thread_local! {
+    static SIMULATED_URL_HASH: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Normalizes and parses a tab name identifier from a URL hash string.
+/// Defaults to "discover" if absent, empty, or unknown.
+pub fn parse_tab_from_hash(hash: &str) -> String {
+    let cleaned = hash
+        .trim_start_matches('#')
+        .trim_start_matches('/')
+        .trim()
+        .to_lowercase();
+    match cleaned.as_str() {
+        "schedule" => "schedule".to_string(),
+        "watchlist" => "watchlist".to_string(),
+        "settings" => "settings".to_string(),
+        "discover" => "discover".to_string(),
+        _ => "discover".to_string(),
+    }
+}
+
+/// Synchronizes the browser URL location hash to `#{tab_name}`.
+pub fn sync_url_hash(tab_name: &str) {
+    let clean = tab_name
+        .trim_start_matches('#')
+        .trim_start_matches('/')
+        .trim()
+        .to_lowercase();
+    let target = if clean.is_empty() {
+        "discover".to_string()
+    } else {
+        clean
+    };
+    let new_hash = format!("#{target}");
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Some(window) = leptos::web_sys::window() {
+            let location = window.location();
+            let _ = location.set_hash(&new_hash);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        SIMULATED_URL_HASH.with(|cell| {
+            *cell.borrow_mut() = new_hash;
+        });
+    }
+}
+
+/// Retrieves the current URL hash from the browser window (or simulated state).
+pub fn get_current_url_hash() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        leptos::web_sys::window()
+            .and_then(|w| w.location().hash().ok())
+            .map(|h| {
+                h.trim_start_matches('#')
+                    .trim_start_matches('/')
+                    .trim()
+                    .to_string()
+            })
+            .filter(|h| !h.is_empty())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        SIMULATED_URL_HASH.with(|cell| {
+            let val = cell.borrow().clone();
+            let clean = val
+                .trim_start_matches('#')
+                .trim_start_matches('/')
+                .trim()
+                .to_string();
+            if clean.is_empty() {
+                None
+            } else {
+                Some(clean)
+            }
+        })
+    }
+}
+
+/// Sets the simulated URL hash for native unit and integration testing.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_simulated_url_hash(hash: &str) {
+    SIMULATED_URL_HASH.with(|cell| {
+        let clean = hash
+            .trim_start_matches('#')
+            .trim_start_matches('/')
+            .trim()
+            .to_string();
+        if clean.is_empty() {
+            cell.borrow_mut().clear();
+        } else {
+            *cell.borrow_mut() = format!("#{clean}");
+        }
+    });
+}
+
+/// Pure handler for browser hashchange events, updating active tab and modal state.
+pub fn handle_app_hash_change(
+    hash: &str,
+    active_tab: RwSignal<String>,
+    show_settings: RwSignal<bool>,
+) {
+    let tab = parse_tab_from_hash(hash);
+    active_tab.set(tab.clone());
+    if tab == "settings" {
+        show_settings.set(true);
+    } else {
+        show_settings.set(false);
+    }
+}
+
 /// Handles tab selection inside the main App shell.
 pub fn handle_app_tab_select(
     tab: String,
     active_tab: RwSignal<String>,
     show_settings: RwSignal<bool>,
 ) {
+    let sanitized = parse_tab_from_hash(&tab);
     active_tab.set(tab.clone());
     if tab.to_lowercase() == "settings" {
         show_settings.set(true);
     }
+    sync_url_hash(&sanitized);
 }
 
 /// Handles closing the settings modal and resetting active tab if currently on settings.
@@ -32,6 +151,7 @@ pub fn handle_app_settings_close(active_tab: RwSignal<String>, show_settings: Rw
     show_settings.set(false);
     if active_tab.get().to_lowercase() == "settings" {
         active_tab.set("discover".to_string());
+        sync_url_hash("discover");
     }
 }
 
@@ -97,6 +217,18 @@ impl AppInteractiveDriver {
     /// Dispatches a configuration complete event.
     pub fn dispatch_configured(&self) {
         self.on_configured.run(());
+    }
+
+    /// Dispatches a simulated hashchange event to the driver.
+    pub fn dispatch_hash_change(&self, hash: &str) {
+        #[cfg(not(target_arch = "wasm32"))]
+        set_simulated_url_hash(hash);
+        handle_app_hash_change(hash, self.active_tab, self.show_settings);
+    }
+
+    /// Gets the current URL hash.
+    pub fn current_url_hash(&self) -> Option<String> {
+        get_current_url_hash()
     }
 
     /// Renders the App component view to HTML bound to the driver's reactive signals.
@@ -222,11 +354,28 @@ pub fn App(
 ) -> impl IntoView {
     let is_configured =
         is_configured.unwrap_or_else(|| RwSignal::new(initial_configured.unwrap_or(false)));
-    let active_tab = active_tab.unwrap_or_else(|| {
-        RwSignal::new(initial_active_tab.unwrap_or_else(|| "discover".to_string()))
+    let resolved_initial_tab = initial_active_tab
+        .or_else(get_current_url_hash)
+        .map(|h| parse_tab_from_hash(&h))
+        .unwrap_or_else(|| "discover".to_string());
+    let initial_is_settings = resolved_initial_tab == "settings";
+
+    let active_tab = active_tab.unwrap_or_else(|| RwSignal::new(resolved_initial_tab));
+    let show_settings = show_settings.unwrap_or_else(|| {
+        RwSignal::new(initial_show_settings.unwrap_or(initial_is_settings))
     });
-    let show_settings =
-        show_settings.unwrap_or_else(|| RwSignal::new(initial_show_settings.unwrap_or(false)));
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let handle = window_event_listener(
+            leptos::ev::hashchange,
+            move |_event: leptos::web_sys::HashChangeEvent| {
+                let current = get_current_url_hash().unwrap_or_default();
+                handle_app_hash_change(&current, active_tab, show_settings);
+            },
+        );
+        on_cleanup(move || drop(handle));
+    }
 
     let config_resource = LocalResource::new(move || async move {
         match Request::get("/api/v1/config").send().await {
@@ -477,4 +626,79 @@ mod tests {
             })
             .await;
     }
+
+    #[tokio::test]
+    async fn test_url_hash_synchronization_and_direct_navigation() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                // 1. Parsing variations
+                assert_eq!(parse_tab_from_hash("#schedule"), "schedule");
+                assert_eq!(parse_tab_from_hash("#/schedule"), "schedule");
+                assert_eq!(parse_tab_from_hash("watchlist"), "watchlist");
+                assert_eq!(parse_tab_from_hash("#settings"), "settings");
+                assert_eq!(parse_tab_from_hash("#"), "discover");
+                assert_eq!(parse_tab_from_hash(""), "discover");
+                assert_eq!(parse_tab_from_hash("#unknown"), "discover");
+
+                // 2. Synchronization on tab selection
+                let active_tab = RwSignal::new("discover".to_string());
+                let show_settings = RwSignal::new(false);
+
+                handle_app_tab_select("schedule".to_string(), active_tab, show_settings);
+                assert_eq!(active_tab.get(), "schedule");
+                assert_eq!(get_current_url_hash(), Some("schedule".to_string()));
+
+                handle_app_tab_select("watchlist".to_string(), active_tab, show_settings);
+                assert_eq!(active_tab.get(), "watchlist");
+                assert_eq!(get_current_url_hash(), Some("watchlist".to_string()));
+
+                // 3. Settings tab selection and modal close resets hash
+                handle_app_tab_select("settings".to_string(), active_tab, show_settings);
+                assert_eq!(active_tab.get(), "settings");
+                assert!(show_settings.get());
+                assert_eq!(get_current_url_hash(), Some("settings".to_string()));
+
+                handle_app_settings_close(active_tab, show_settings);
+                assert_eq!(active_tab.get(), "discover");
+                assert!(!show_settings.get());
+                assert_eq!(get_current_url_hash(), Some("discover".to_string()));
+
+                // 4. hashchange event handling
+                handle_app_hash_change("#schedule", active_tab, show_settings);
+                assert_eq!(active_tab.get(), "schedule");
+                assert!(!show_settings.get());
+
+                handle_app_hash_change("#settings", active_tab, show_settings);
+                assert_eq!(active_tab.get(), "settings");
+                assert!(show_settings.get());
+
+                handle_app_hash_change("#discover", active_tab, show_settings);
+                assert_eq!(active_tab.get(), "discover");
+                assert!(!show_settings.get());
+
+                // 5. Direct navigation on App mount
+                set_simulated_url_hash("#schedule");
+                let html_direct = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: None,
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
+                })
+                .into_view()
+                .to_html();
+                assert!(
+                    html_direct.contains("schedule-container"),
+                    "Direct navigation to #schedule must mount schedule-container"
+                );
+            })
+            .await;
+    }
 }
+

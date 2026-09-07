@@ -650,6 +650,152 @@ mod native_interactive_wiring_tests {
             .await;
     }
 
+    #[tokio::test]
+    async fn test_bdd_reactive_tab_highlighting_and_url_hash_sync() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let active_tab = RwSignal::new("discover".to_string());
+                let show_settings = RwSignal::new(false);
+                let is_configured = RwSignal::new(true);
+
+                let render_shell = move || {
+                    App(AppProps {
+                        initial_configured: None,
+                        initial_show_settings: None,
+                        initial_active_tab: None,
+                        active_tab: Some(active_tab),
+                        show_settings: Some(show_settings),
+                        is_configured: Some(is_configured),
+                    })
+                    .into_view()
+                    .to_html()
+                };
+
+                // GIVEN application shell with Discover active
+                let html_init = render_shell();
+                assert!(html_init.contains("href=\"#discover\" class=\"nav-tab active\""));
+                assert!(html_init.contains("href=\"#schedule\" class=\"nav-tab\""));
+                assert!(html_init.contains("welcome-hero"));
+                assert!(!html_init.contains("schedule-container"));
+
+                // WHEN user clicks Schedule tab
+                handle_app_tab_select("schedule".to_string(), active_tab, show_settings);
+
+                // THEN Schedule tab gains active class, Discover tab loses active class,
+                // window.location.hash updates to #schedule, and Schedule view container displays
+                let html_schedule = render_shell();
+                assert!(html_schedule.contains("href=\"#schedule\" class=\"nav-tab active\""));
+                assert!(html_schedule.contains("href=\"#discover\" class=\"nav-tab\""));
+                assert!(html_schedule.contains("schedule-container"));
+                assert!(!html_schedule.contains("welcome-hero"));
+                assert_eq!(frontend::components::get_current_url_hash(), Some("schedule".to_string()));
+
+                // WHEN user selects Watchlist tab
+                handle_app_tab_select("watchlist".to_string(), active_tab, show_settings);
+
+                // THEN window.location.hash is updated to #watchlist
+                let html_watchlist = render_shell();
+                assert!(html_watchlist.contains("href=\"#watchlist\" class=\"nav-tab active\""));
+                assert!(html_watchlist.contains("href=\"#schedule\" class=\"nav-tab\""));
+                assert!(html_watchlist.contains("watchlist-container"));
+                assert_eq!(frontend::components::get_current_url_hash(), Some("watchlist".to_string()));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_bdd_direct_navigation_to_schedule_hash() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                // GIVEN a user navigating directly to http://localhost:8080/#schedule
+                frontend::components::set_simulated_url_hash("#schedule");
+
+                // WHEN the application shell mounts
+                let html = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: None,
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
+                })
+                .into_view()
+                .to_html();
+
+                // THEN active_tab initializes to "schedule", Schedule tab is highlighted with active,
+                // and Schedule container is rendered
+                assert!(html.contains("href=\"#schedule\" class=\"nav-tab active\""));
+                assert!(html.contains("href=\"#discover\" class=\"nav-tab\""));
+                assert!(html.contains("schedule-container"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_bdd_browser_back_hashchange_event() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = frontend::components::AppInteractiveDriver::new(true, false, "schedule");
+                assert_eq!(driver.active_tab.get(), "schedule");
+
+                let html_schedule = driver.render();
+                assert!(html_schedule.contains("href=\"#schedule\" class=\"nav-tab active\""));
+
+                // GIVEN user navigated from Discover to Schedule, WHEN browser Back button is clicked
+                // (simulated by dispatching hashchange event with #discover)
+                driver.dispatch_hash_change("#discover");
+
+                // THEN active_tab updates to "discover"
+                assert_eq!(driver.active_tab.get(), "discover");
+                let html_discover = driver.render();
+                assert!(html_discover.contains("href=\"#discover\" class=\"nav-tab active\""));
+                assert!(html_discover.contains("href=\"#schedule\" class=\"nav-tab\""));
+                assert!(html_discover.contains("welcome-hero"));
+                assert!(!html_discover.contains("schedule-container"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_bdd_settings_modal_close_resets_url_hash_to_discover() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let active_tab = RwSignal::new("settings".to_string());
+                let show_settings = RwSignal::new(true);
+
+                frontend::components::sync_url_hash("settings");
+                assert_eq!(frontend::components::get_current_url_hash(), Some("settings".to_string()));
+
+                // Closing settings modal when active tab was settings
+                handle_app_settings_close(active_tab, show_settings);
+
+                assert_eq!(active_tab.get(), "discover");
+                assert!(!show_settings.get());
+                assert_eq!(frontend::components::get_current_url_hash(), Some("discover".to_string()));
+            })
+            .await;
+    }
+
     #[test]
     fn test_cross_environment_compiled_trunk_artifacts_exist() {
         let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -672,6 +818,9 @@ mod native_interactive_wiring_tests {
 #[cfg(target_arch = "wasm32")]
 mod wasm32_interactive_wiring_tests {
     use super::*;
+    use frontend::components::settings::{SettingsModal, SettingsModalView};
+    use frontend::components::App;
+    use leptos::wasm_bindgen::JsCast;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -739,6 +888,8 @@ mod wasm32_interactive_wiring_tests {
             }
         });
 
+        let window = leptos::web_sys::window().expect("Window must exist in browser test");
+
         // 1. Dispatch DOM click on Settings tab
         let settings_tab_el = container
             .query_selector("a[href=\"#settings\"]")
@@ -756,6 +907,8 @@ mod wasm32_interactive_wiring_tests {
             "settings",
             "Clicking #settings link in DOM must invoke on_tab_select callback"
         );
+        assert_eq!(window.location().hash().unwrap_or_default(), "#settings");
+        assert!(settings_tab_el.class_list().contains("active"));
 
         // 2. Dispatch DOM click on Schedule tab
         let schedule_tab_el = container
@@ -766,6 +919,9 @@ mod wasm32_interactive_wiring_tests {
 
         assert_eq!(active_tab.get_untracked(), "schedule");
         assert_eq!(selected_tab.get_untracked(), "schedule");
+        assert_eq!(window.location().hash().unwrap_or_default(), "#schedule");
+        assert!(schedule_tab_el.class_list().contains("active"));
+        assert!(!settings_tab_el.class_list().contains("active"));
 
         // 3. Dispatch DOM click on Watchlist tab
         let watchlist_tab_el = container
@@ -776,6 +932,9 @@ mod wasm32_interactive_wiring_tests {
 
         assert_eq!(active_tab.get_untracked(), "watchlist");
         assert_eq!(selected_tab.get_untracked(), "watchlist");
+        assert_eq!(window.location().hash().unwrap_or_default(), "#watchlist");
+        assert!(watchlist_tab_el.class_list().contains("active"));
+        assert!(!schedule_tab_el.class_list().contains("active"));
 
         // 4. Dispatch DOM click on Discover tab
         let discover_tab_el = container
@@ -786,6 +945,9 @@ mod wasm32_interactive_wiring_tests {
 
         assert_eq!(active_tab.get_untracked(), "discover");
         assert_eq!(selected_tab.get_untracked(), "discover");
+        assert_eq!(window.location().hash().unwrap_or_default(), "#discover");
+        assert!(discover_tab_el.class_list().contains("active"));
+        assert!(!watchlist_tab_el.class_list().contains("active"));
 
         drop(handle);
     }
@@ -1009,9 +1171,9 @@ mod wasm32_interactive_wiring_tests {
         let handle = leptos::mount::mount_to(container.clone(), move || {
             view! {
                 <App
-                    initial_configured=Some(true)
-                    initial_show_settings=Some(false)
-                    initial_active_tab=Some("discover".to_string())
+                    initial_configured=true
+                    initial_show_settings=false
+                    initial_active_tab="discover".to_string()
                 />
             }
         });
@@ -1128,4 +1290,104 @@ mod wasm32_interactive_wiring_tests {
 
         drop(handle);
     }
+
+    #[wasm_bindgen_test]
+    async fn test_wasm_direct_navigation_to_schedule_hash_initializes_active_tab_and_view() {
+        let window = leptos::web_sys::window().expect("Window must exist");
+        let _ = window.location().set_hash("#schedule");
+
+        let container = create_test_container();
+        let handle = leptos::mount::mount_to(container.clone(), move || {
+            view! {
+                <App
+                    initial_configured=true
+                    initial_show_settings=false
+                />
+            }
+        });
+        leptos::task::tick().await;
+
+        assert!(
+            container.query_selector(".schedule-container").unwrap().is_some(),
+            "Direct navigation to #schedule must mount schedule-container"
+        );
+        let schedule_tab = container
+            .query_selector("a[href=\"#schedule\"]")
+            .unwrap()
+            .expect("Schedule tab");
+        assert!(
+            schedule_tab.class_list().contains("active"),
+            "Schedule tab must have active class upon direct navigation"
+        );
+        let discover_tab = container
+            .query_selector("a[href=\"#discover\"]")
+            .unwrap()
+            .expect("Discover tab");
+        assert!(
+            !discover_tab.class_list().contains("active"),
+            "Discover tab must not have active class"
+        );
+
+        drop(handle);
+    }
+
+    #[wasm_bindgen_test]
+    async fn test_wasm_browser_back_hashchange_event_updates_active_tab_and_view() {
+        let container = create_test_container();
+        let handle = leptos::mount::mount_to(container.clone(), move || {
+            view! {
+                <App
+                    initial_configured=true
+                    initial_show_settings=false
+                    initial_active_tab="discover".to_string()
+                />
+            }
+        });
+        leptos::task::tick().await;
+
+        // 1. User navigates from Discover to Schedule
+        let schedule_tab = container
+            .query_selector("a[href=\"#schedule\"]")
+            .unwrap()
+            .expect("Schedule tab link");
+        dispatch_click(&schedule_tab);
+        leptos::task::tick().await;
+
+        let window = leptos::web_sys::window().unwrap();
+        assert_eq!(window.location().hash().unwrap_or_default(), "#schedule");
+        assert!(container.query_selector(".schedule-container").unwrap().is_some());
+        assert!(schedule_tab.class_list().contains("active"));
+
+        // 2. User clicks browser Back button (simulated by updating window hash to #discover and dispatching hashchange)
+        let _ = window.location().set_hash("#discover");
+        let event = leptos::web_sys::Event::new("hashchange").unwrap();
+        window.dispatch_event(&event).unwrap();
+        leptos::task::tick().await;
+
+        assert_eq!(window.location().hash().unwrap_or_default(), "#discover");
+        assert!(
+            container.query_selector(".welcome-hero").unwrap().is_some()
+                || container.query_selector(".midnight-main").unwrap().is_some(),
+            "Discover view must be restored after hashchange to #discover"
+        );
+        assert!(
+            container.query_selector(".schedule-container").unwrap().is_none(),
+            "Schedule container must be unmounted"
+        );
+        let discover_tab = container
+            .query_selector("a[href=\"#discover\"]")
+            .unwrap()
+            .expect("Discover tab");
+        assert!(
+            discover_tab.class_list().contains("active"),
+            "Discover tab must regain active class"
+        );
+        assert!(
+            !schedule_tab.class_list().contains("active"),
+            "Schedule tab must lose active class"
+        );
+
+        drop(handle);
+    }
 }
+
