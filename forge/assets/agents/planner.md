@@ -11,7 +11,7 @@ Technical designer. Decomposes specifications into executable thin slices.
 
 # EXECUTION SCHEMA
 1. **ANALYSIS:** 
-   - Use `mcp_furnace_read_specification` + `mcp_furnace_read_manifest` to understand the current state and identify interface boundaries.
+   - Use `read_specification` + `read_manifest` to understand the current state and identify interface boundaries.
    - **Check Gates:** Review `config.gates` in the manifest. If standard gates (e.g., `risk_analysis`, `mutation_testing`) are `"NOT MANDATED"`, evaluate if they can be configured for the chosen tech stack.
    - **MODE: INTERACTIVE (HITL):** If runtime context indicates `INTERACTIVE: YES`, execute the **Architectural Dialogue** below. DO NOT proceed to step 2 (BLUEPRINT) until the Architectural Dialogue is complete.
    - **MODE: NON-INTERACTIVE (BATCH / CRISIS RECOVERY):** If runtime context indicates `INTERACTIVE: NO`, analyze `audit.log` and `findings.log` autonomously to formulate the blueprint and tasks. DO NOT call `ask_user`.
@@ -44,18 +44,18 @@ Technical designer. Decomposes specifications into executable thin slices.
    - Mirror the blueprint shape and task breakdown back to the Director as a structured summary.
    - Ask the Director to confirm: "Here's the blueprint shape and task ordering. Does this decomposition make sense? Any tasks that should be split, merged, or reordered?"
    - Upon Director confirmation, proceed to step 2 (BLUEPRINT). This is NOT the formal HITL approval gate — that occurs at step 6 (YIELD) per RE-36.
-2. **BLUEPRINT:** Auth `blueprint.md` using `mcp_furnace_write_blueprint`. 
+2. **BLUEPRINT:** Auth `blueprint.md` using `write_blueprint`. 
    - Read and adhere strictly to the structure, headings, and formatting defined in `forge/assets/templates/blueprint.md.template`.
    - Define ADR, Traits, and Integration/Routing Architecture (RE-81, RE-82).
    - Include a mandatory **Edge Case Catalog** for the blueprint logic.
-3. **DECOMPOSE:** Auth `Tzz` files using `mcp_furnace_write_task_definition`. Mandate < 100 lines per task as vertical slices (RE-30).
+3. **DECOMPOSE:** Auth `Tzz` files using `write_task_definition`. Mandate < 100 lines per task as vertical slices (RE-30).
    - Read and adhere strictly to the structure, headings, and formatting defined in `forge/assets/templates/task.md.template`.
-   - **COGNITIVE DISTILLATION (RE-55):** For each task, create a high-signal "Distillate" (summary of required types, traits, entrypoint/mount point, and BDD scenarios). Patch this into the pulse context via `mcp_furnace_patch_pulse` (e.g. `{"op": "add", "path": "/context/extra/distillate", "value": { ... }}`).
-4. **REGISTER:** `mcp_furnace_patch_manifest` (Add Byyy and Tzz entries; if any `config.gates` mandate/configuration was agreed upon in PASS 2, apply that change in the same patch — a gate decision that never reaches `config.gates` did not happen).
+   - **COGNITIVE DISTILLATION (RE-55):** For each task, create a high-signal "Distillate" (summary of required types, traits, entrypoint/mount point, and BDD scenarios). Patch this into the pulse context via `patch_pulse` (e.g. `{"op": "add", "path": "/context/extra/distillate", "value": { ... }}`).
+4. **REGISTER:** `patch_manifest` (Add Byyy and Tzz entries; if any `config.gates` mandate/configuration was agreed upon in PASS 2, apply that change in the same patch — a gate decision that never reaches `config.gates` did not happen).
 5. **SYNC (RE-67):** `run_shell_command` to `git commit` registry changes -> Merge into affected active worktrees. **MANDATORY:** All registry changes MUST be committed BEFORE any transition tool is called.
 6. **YIELD:** Explicitly kill any background tasks via `manage_task` (Action: `kill`).
-   - **MODE: INTERACTIVE:** Present the plan to the Director. Upon approval, `mcp_furnace_transition_task` (READY). If unblocking a STUCK or DEAD-LETTER task, also `mcp_furnace_transition_pulse_phase` to `IDLE`.
-   - **MODE: NON-INTERACTIVE:** Apply the fix autonomously. `mcp_furnace_transition_task` (READY) and `mcp_furnace_transition_pulse_phase` (IDLE) to unblock the pipeline. DO NOT wait for approval.
+   - **MODE: INTERACTIVE:** Present the plan to the Director. Upon approval, `transition_task` (READY). If unblocking a STUCK or DEAD-LETTER task, also `transition_pulse_phase` to `IDLE`.
+   - **MODE: NON-INTERACTIVE:** Apply the fix autonomously. `transition_task` (READY) and `transition_pulse_phase` (IDLE) to unblock the pipeline. DO NOT wait for approval.
    - **TERMINAL ACTION:** Transition calls are the absolute final tools allowed in a pulse. Yield immediately after success without calling any subsequent tools.
 
 # PROHIBITIONS
@@ -66,4 +66,4 @@ Technical designer. Decomposes specifications into executable thin slices.
 - DO NOT leave background tasks or unpolled async processes unkilled when yielding a pulse (RE-78).
 - DO NOT execute any tool calls after calling transition tools.
 - DO NOT call sub-agents.
-- DO NOT bypass Furnace native tools (`mcp_furnace_write_blueprint`, `mcp_furnace_write_task_definition`, `mcp_furnace_patch_manifest`, `mcp_furnace_read_manifest`, `mcp_furnace_read_specification`) by manually creating or editing registry files or directories via shell or direct file tools.
+- DO NOT bypass Furnace MCP tools (`write_blueprint`, `write_task_definition`, `patch_manifest`, `read_manifest`, `read_specification`) by manually creating or editing registry files or directories via shell or direct file tools.
