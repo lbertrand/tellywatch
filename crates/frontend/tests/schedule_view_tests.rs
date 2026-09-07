@@ -318,7 +318,7 @@ fn test_schedule_interactive_driver_lifecycle_and_shell_mounting() {
         description: None,
     }];
 
-    let driver = ScheduleInteractiveDriver::new(Some(items), true);
+    let driver = ScheduleInteractiveDriver::new(Some(items.clone()), true);
     assert!(driver.is_partial.get());
     assert!(driver.show_toast.get());
 
@@ -339,4 +339,94 @@ fn test_schedule_interactive_driver_lifecycle_and_shell_mounting() {
     let loading_driver = ScheduleInteractiveDriver::new(None, false);
     let loading_html = loading_driver.render();
     assert!(loading_html.contains("skeleton-card aspect-[2/3]"));
+
+    // Trigger partial response via driver
+    loading_driver.trigger_partial_response(items);
+    assert!(loading_driver.is_partial.get());
+    assert!(loading_driver.show_toast.get());
+    let loaded_partial_html = loading_driver.render();
+    assert!(loaded_partial_html.contains("Line of Duty"));
+    assert!(
+        loaded_partial_html.contains("Partial Schedule: Streaming data temporarily unavailable")
+    );
+}
+
+#[test]
+fn test_schedule_card_without_deep_link_renders_no_link_span() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let item = ScheduleItem {
+        id: "sched_no_link".into(),
+        show_title: "Silent Witness".into(),
+        episode_title: "Part 1".into(),
+        season_number: 27,
+        episode_number: 1,
+        air_date: "2024-05-15".into(),
+        air_time: "21:00".into(),
+        provider_id: "bbc_iplayer".into(),
+        provider_name: "BBC iPlayer".into(),
+        is_free_to_air: true,
+        deep_link: None,
+        poster_url: None,
+        description: None,
+    };
+
+    let html = ScheduleCard(ScheduleCardProps { item })
+        .into_view()
+        .to_html();
+
+    assert!(html.contains("no-link"));
+    assert!(!html.contains("card-deep-link"));
+}
+
+#[test]
+fn test_schedule_toast_with_custom_message_and_empty_state_partial() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let is_visible = RwSignal::new(true);
+    let html_custom = ScheduleToast(ScheduleToastProps {
+        is_visible,
+        message: Some("Custom TMDB Rate Limit Alert"),
+    })
+    .into_view()
+    .to_html();
+
+    assert!(html_custom.contains("Custom TMDB Rate Limit Alert"));
+
+    // Empty state with partial toast
+    let html_empty_partial = ViewsScheduleView(ScheduleViewProps {
+        initial_items: Some(vec![]),
+        is_partial: Some(true),
+        show_toast: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(html_empty_partial.contains("schedule-empty-state"));
+    assert!(html_empty_partial.contains("No Scheduled Drops Found"));
+    assert!(html_empty_partial.contains("Partial Schedule: Streaming data temporarily unavailable"));
+}
+
+#[tokio::test]
+async fn test_schedule_view_async_resource_execution() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = any_spawner::Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let show_toast = RwSignal::new(false);
+            let view = ScheduleView(ScheduleViewProps {
+                initial_items: None,
+                is_partial: Some(false),
+                show_toast: Some(show_toast),
+            });
+            let html = view.into_view().to_html();
+            assert!(html.contains("schedule-container"));
+            assert!(html.contains("skeleton-card aspect-[2/3]"));
+        })
+        .await;
 }
