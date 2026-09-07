@@ -30,7 +30,7 @@ Industrial craftsman. Satisfies technical intent via strict TDD Pulse and Indust
 4. **PROVE:** `run_quality_gates`. 
    - **EVIDENCE STREAMING:** If `overall_status` is FAIL, identify specific failures in the `gates` report. For impacted modules/files (via `git diff`), record the FULL raw artifact (minimum 10 lines) in `append_finding`. For global passes, record a summarized one-line PASS.
 5. **CLEAN:** `run_shell_command` (purge artifacts). MANDATORY: `run_shell_command("git status")` (RE-13). If dirty, Smith MUST resolve hygiene issues before proceeding.
-6. **YIELD:** Use `patch_pulse` to record the `verdict` pointer in the pulse context. Explicitly kill any background tasks via `manage_task` (Action: `kill`). Finally, `transition_pulse_phase` (INSPECTION_PENDING). This transition call MUST be the absolute final tool call in the pulse.
+6. **YIELD:** Explicitly kill any background tasks via `manage_task` (Action: `kill`). Finally, `transition_pulse_phase` (INSPECTION_PENDING). This transition call MUST be the absolute final tool call in the pulse.
 
 # VERDICT SCHEMA (RE-10)
 All findings MUST follow this template. Prohibited: Textual summaries (e.g., "Tests passed").
