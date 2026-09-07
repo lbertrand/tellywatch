@@ -693,7 +693,10 @@ mod native_interactive_wiring_tests {
                 assert!(html_schedule.contains("href=\"#discover\" class=\"nav-tab\""));
                 assert!(html_schedule.contains("schedule-container"));
                 assert!(!html_schedule.contains("welcome-hero"));
-                assert_eq!(frontend::components::get_current_url_hash(), Some("schedule".to_string()));
+                assert_eq!(
+                    frontend::components::get_current_url_hash(),
+                    Some("schedule".to_string())
+                );
 
                 // WHEN user selects Watchlist tab
                 handle_app_tab_select("watchlist".to_string(), active_tab, show_settings);
@@ -703,7 +706,10 @@ mod native_interactive_wiring_tests {
                 assert!(html_watchlist.contains("href=\"#watchlist\" class=\"nav-tab active\""));
                 assert!(html_watchlist.contains("href=\"#schedule\" class=\"nav-tab\""));
                 assert!(html_watchlist.contains("watchlist-container"));
-                assert_eq!(frontend::components::get_current_url_hash(), Some("watchlist".to_string()));
+                assert_eq!(
+                    frontend::components::get_current_url_hash(),
+                    Some("watchlist".to_string())
+                );
             })
             .await;
     }
@@ -750,7 +756,8 @@ mod native_interactive_wiring_tests {
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
-                let driver = frontend::components::AppInteractiveDriver::new(true, false, "schedule");
+                let driver =
+                    frontend::components::AppInteractiveDriver::new(true, false, "schedule");
                 assert_eq!(driver.active_tab.get(), "schedule");
 
                 let html_schedule = driver.render();
@@ -784,14 +791,20 @@ mod native_interactive_wiring_tests {
                 let show_settings = RwSignal::new(true);
 
                 frontend::components::sync_url_hash("settings");
-                assert_eq!(frontend::components::get_current_url_hash(), Some("settings".to_string()));
+                assert_eq!(
+                    frontend::components::get_current_url_hash(),
+                    Some("settings".to_string())
+                );
 
                 // Closing settings modal when active tab was settings
                 handle_app_settings_close(active_tab, show_settings);
 
                 assert_eq!(active_tab.get(), "discover");
                 assert!(!show_settings.get());
-                assert_eq!(frontend::components::get_current_url_hash(), Some("discover".to_string()));
+                assert_eq!(
+                    frontend::components::get_current_url_hash(),
+                    Some("discover".to_string())
+                );
             })
             .await;
     }
@@ -1308,7 +1321,10 @@ mod wasm32_interactive_wiring_tests {
         leptos::task::tick().await;
 
         assert!(
-            container.query_selector(".schedule-container").unwrap().is_some(),
+            container
+                .query_selector(".schedule-container")
+                .unwrap()
+                .is_some(),
             "Direct navigation to #schedule must mount schedule-container"
         );
         let schedule_tab = container
@@ -1355,7 +1371,10 @@ mod wasm32_interactive_wiring_tests {
 
         let window = leptos::web_sys::window().unwrap();
         assert_eq!(window.location().hash().unwrap_or_default(), "#schedule");
-        assert!(container.query_selector(".schedule-container").unwrap().is_some());
+        assert!(container
+            .query_selector(".schedule-container")
+            .unwrap()
+            .is_some());
         assert!(schedule_tab.class_list().contains("active"));
 
         // 2. User clicks browser Back button (simulated by updating window hash to #discover and dispatching hashchange)
@@ -1367,11 +1386,17 @@ mod wasm32_interactive_wiring_tests {
         assert_eq!(window.location().hash().unwrap_or_default(), "#discover");
         assert!(
             container.query_selector(".welcome-hero").unwrap().is_some()
-                || container.query_selector(".midnight-main").unwrap().is_some(),
+                || container
+                    .query_selector(".midnight-main")
+                    .unwrap()
+                    .is_some(),
             "Discover view must be restored after hashchange to #discover"
         );
         assert!(
-            container.query_selector(".schedule-container").unwrap().is_none(),
+            container
+                .query_selector(".schedule-container")
+                .unwrap()
+                .is_none(),
             "Schedule container must be unmounted"
         );
         let discover_tab = container
@@ -1390,4 +1415,3 @@ mod wasm32_interactive_wiring_tests {
         drop(handle);
     }
 }
-

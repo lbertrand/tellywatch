@@ -361,9 +361,8 @@ pub fn App(
     let initial_is_settings = resolved_initial_tab == "settings";
 
     let active_tab = active_tab.unwrap_or_else(|| RwSignal::new(resolved_initial_tab));
-    let show_settings = show_settings.unwrap_or_else(|| {
-        RwSignal::new(initial_show_settings.unwrap_or(initial_is_settings))
-    });
+    let show_settings = show_settings
+        .unwrap_or_else(|| RwSignal::new(initial_show_settings.unwrap_or(initial_is_settings)));
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -701,4 +700,3 @@ mod tests {
             .await;
     }
 }
-
