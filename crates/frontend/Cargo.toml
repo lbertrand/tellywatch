@@ -16,6 +16,14 @@ tokio = { version = "1.40", features = ["rt-multi-thread", "macros"] }
 any_spawner = { version = "0.3", features = ["tokio"] }
 leptos = { version = "0.8", features = ["ssr"] }
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { version = "0.3", features = [
+    "Window",
+    "Location",
+    "History",
+    "HashChangeEvent",
+] }
+
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"
 web-sys = { version = "0.3", features = [
@@ -31,11 +39,15 @@ web-sys = { version = "0.3", features = [
     "EventTarget",
     "Node",
     "Window",
+    "Location",
+    "History",
+    "HashChangeEvent",
     "DomTokenList",
     "CssStyleDeclaration",
     "Event",
     "CustomEvent",
 ] }
+
 
 
 
