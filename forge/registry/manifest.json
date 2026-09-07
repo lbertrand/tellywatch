@@ -262,7 +262,7 @@
             {
               "id": "T03",
               "title": "TVMaze GB Aggregator & Filtered UK Schedule Guide Closed Loop",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "depends_on": [
                 "T01",
                 "T02"
