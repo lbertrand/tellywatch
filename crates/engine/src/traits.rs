@@ -63,3 +63,14 @@ pub trait ScheduleProvider: Send + Sync {
     /// Fetches UK broadcast and streaming listings.
     async fn fetch_uk_schedule(&self) -> Result<Vec<shared::models::ScheduleItem>, EngineError>;
 }
+
+/// Metadata provider interface for fetching streaming release schedules.
+#[async_trait]
+pub trait MetadataProvider: Send + Sync {
+    /// Fetches UK streaming release schedules from external provider for specified active UK provider IDs.
+    async fn fetch_streaming_schedule(
+        &self,
+        api_key: &str,
+        providers: &[String],
+    ) -> Result<Vec<shared::models::ScheduleItem>, EngineError>;
+}
