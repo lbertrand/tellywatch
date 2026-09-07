@@ -132,11 +132,8 @@ impl MetadataProvider for TmdbScheduleAdapter {
             };
 
             let provider_info = map_tmdb_id_to_provider(tmdb_provider_id);
-            let (canon_id, canon_name, is_free_to_air) = provider_info.unwrap_or((
-                provider_id.as_str(),
-                provider_id.as_str(),
-                false,
-            ));
+            let (canon_id, canon_name, is_free_to_air) =
+                provider_info.unwrap_or((provider_id.as_str(), provider_id.as_str(), false));
 
             let url = format!("{}/3/discover/tv", self.base_url.trim_end_matches('/'));
 
@@ -308,5 +305,99 @@ mod tests {
             .await;
         assert!(res.is_err());
         assert!(res.unwrap_err().to_string().contains("Failed to parse"));
+    }
+
+    #[test]
+    fn test_map_tmdb_id_to_provider_all_variants() {
+        assert_eq!(
+            map_tmdb_id_to_provider(2),
+            Some(("apple_tv_plus", "Apple TV+", false))
+        );
+        assert_eq!(
+            map_tmdb_id_to_provider(8),
+            Some(("netflix_uk", "Netflix UK", false))
+        );
+        assert_eq!(
+            map_tmdb_id_to_provider(9),
+            Some(("prime_video_uk", "Prime Video UK", false))
+        );
+        assert_eq!(
+            map_tmdb_id_to_provider(29),
+            Some(("sky_tv", "Sky TV", false))
+        );
+        assert_eq!(
+            map_tmdb_id_to_provider(38),
+            Some(("bbc_iplayer", "BBC iPlayer", true))
+        );
+        assert_eq!(map_tmdb_id_to_provider(39), Some(("now_tv", "NOW", false)));
+        assert_eq!(map_tmdb_id_to_provider(41), Some(("itvx", "ITVX", true)));
+        assert_eq!(
+            map_tmdb_id_to_provider(103),
+            Some(("channel4", "Channel 4", true))
+        );
+        assert_eq!(
+            map_tmdb_id_to_provider(337),
+            Some(("disney_plus_uk", "Disney+ UK", false))
+        );
+        assert_eq!(map_tmdb_id_to_provider(9999), None);
+    }
+
+    #[tokio::test]
+    async fn test_fetch_streaming_schedule_network_failure() {
+        let adapter = TmdbScheduleAdapter::new()
+            .with_base_url("http://127.0.0.1:1")
+            .with_timeout(Duration::from_millis(50));
+        let res = adapter
+            .fetch_streaming_schedule("key", &["apple_tv_plus".into()])
+            .await;
+        assert!(res.is_err());
+        assert!(res
+            .unwrap_err()
+            .to_string()
+            .contains("network request failed"));
+    }
+
+    #[tokio::test]
+    async fn test_fetch_streaming_schedule_handles_fallback_fields() {
+        let app = Router::new().route(
+            "/3/discover/tv",
+            get(|| async {
+                let body = r#"{
+                    "page": 1,
+                    "results": [
+                        {
+                            "id": 101,
+                            "name": null,
+                            "first_air_date": null,
+                            "poster_path": "https://custom-cdn.com/show.jpg"
+                        },
+                        {
+                            "id": 102,
+                            "name": "Show Without Poster",
+                            "first_air_date": "2024-05-15",
+                            "poster_path": null
+                        }
+                    ]
+                }"#;
+                (StatusCode::OK, [("content-type", "application/json")], body).into_response()
+            }),
+        );
+        let base_url = spawn_test_server(app).await;
+        let adapter = TmdbScheduleAdapter::new().with_base_url(base_url);
+
+        let items = adapter
+            .fetch_streaming_schedule("key", &["apple_tv_plus".into()])
+            .await
+            .unwrap();
+
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].show_title, "Unknown Show");
+        assert_eq!(items[0].air_date, "");
+        assert_eq!(
+            items[0].poster_url.as_deref(),
+            Some("https://custom-cdn.com/show.jpg")
+        );
+        assert_eq!(items[1].show_title, "Show Without Poster");
+        assert_eq!(items[1].poster_url, None);
     }
 }

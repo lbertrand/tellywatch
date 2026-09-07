@@ -215,10 +215,16 @@ async fn test_get_schedule_concurrent_tvmaze_and_tmdb_concatenates_drops() {
         deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
         poster_url: Some("https://static.tvmaze.com/doctor_who.jpg".into()),
     }];
-    sqlite_engine.insert_schedule_items(&tvmaze_items).await.unwrap();
+    sqlite_engine
+        .insert_schedule_items(&tvmaze_items)
+        .await
+        .unwrap();
 
     let enabled_providers = vec!["bbc_iplayer".to_string(), "apple_tv_plus".to_string()];
-    sqlite_engine.update_subscriptions(&enabled_providers).await.unwrap();
+    sqlite_engine
+        .update_subscriptions(&enabled_providers)
+        .await
+        .unwrap();
 
     let tmdb_items = vec![ScheduleItem {
         id: "tmdb_94997".into(),
@@ -263,8 +269,12 @@ async fn test_get_schedule_concurrent_tvmaze_and_tmdb_concatenates_drops() {
     let schedule: Vec<ScheduleItem> = serde_json::from_slice(&body).unwrap();
 
     assert_eq!(schedule.len(), 2);
-    assert!(schedule.iter().any(|item| item.provider_id == "bbc_iplayer" && item.show_title == "Doctor Who"));
-    assert!(schedule.iter().any(|item| item.provider_id == "apple_tv_plus" && item.show_title == "Slow Horses"));
+    assert!(schedule
+        .iter()
+        .any(|item| item.provider_id == "bbc_iplayer" && item.show_title == "Doctor Who"));
+    assert!(schedule
+        .iter()
+        .any(|item| item.provider_id == "apple_tv_plus" && item.show_title == "Slow Horses"));
 }
 
 #[tokio::test]
@@ -288,7 +298,10 @@ async fn test_get_schedule_tmdb_429_degrades_gracefully_to_tvmaze_only() {
         deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
         poster_url: Some("https://static.tvmaze.com/doctor_who.jpg".into()),
     }];
-    sqlite_engine.insert_schedule_items(&tvmaze_items).await.unwrap();
+    sqlite_engine
+        .insert_schedule_items(&tvmaze_items)
+        .await
+        .unwrap();
 
     let tmdb_provider = Arc::new(engine::shell::MockMetadataProvider::with_error(
         shared::models::EngineError::ConnectionFailed("TMDB API rate limited (HTTP 429)".into()),
@@ -345,7 +358,10 @@ async fn test_get_schedule_missing_tmdb_key_returns_tvmaze_only() {
         deep_link: None,
         poster_url: None,
     }];
-    sqlite_engine.insert_schedule_items(&tvmaze_items).await.unwrap();
+    sqlite_engine
+        .insert_schedule_items(&tvmaze_items)
+        .await
+        .unwrap();
 
     let tmdb_items = vec![ScheduleItem {
         id: "tmdb_94997".into(),

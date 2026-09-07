@@ -193,10 +193,7 @@ mod tests {
             &state.subscription_store,
             &sched_state.subscription_store
         ));
-        assert!(Arc::ptr_eq(
-            &state.config_store,
-            &sched_state.config_store
-        ));
+        assert!(Arc::ptr_eq(&state.config_store, &sched_state.config_store));
     }
 
     #[test]

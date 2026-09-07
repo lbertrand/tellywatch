@@ -36,21 +36,31 @@ fn test_map_provider_to_tmdb_id_mappings() {
 }
 
 #[tokio::test]
-async fn test_fetch_streaming_schedule_queries_discover_tv_with_apple_tv_provider_and_parses_items() {
+async fn test_fetch_streaming_schedule_queries_discover_tv_with_apple_tv_provider_and_parses_items()
+{
     let request_count = Arc::new(AtomicUsize::new(0));
     let count_clone = request_count.clone();
 
     let app = Router::new().route(
         "/3/discover/tv",
-        get(move |axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>| {
-            let counter = count_clone.clone();
-            async move {
-                counter.fetch_add(1, Ordering::SeqCst);
-                assert_eq!(params.get("watch_region").map(|s| s.as_str()), Some("GB"));
-                assert_eq!(params.get("with_watch_providers").map(|s| s.as_str()), Some("2"));
-                assert_eq!(params.get("api_key").map(|s| s.as_str()), Some("test_tmdb_key"));
+        get(
+            move |axum::extract::Query(params): axum::extract::Query<
+                std::collections::HashMap<String, String>,
+            >| {
+                let counter = count_clone.clone();
+                async move {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    assert_eq!(params.get("watch_region").map(|s| s.as_str()), Some("GB"));
+                    assert_eq!(
+                        params.get("with_watch_providers").map(|s| s.as_str()),
+                        Some("2")
+                    );
+                    assert_eq!(
+                        params.get("api_key").map(|s| s.as_str()),
+                        Some("test_tmdb_key")
+                    );
 
-                let body = r#"{
+                    let body = r#"{
                     "page": 1,
                     "results": [
                         {
@@ -65,9 +75,10 @@ async fn test_fetch_streaming_schedule_queries_discover_tv_with_apple_tv_provide
                     "total_pages": 1,
                     "total_results": 1
                 }"#;
-                (StatusCode::OK, [("content-type", "application/json")], body).into_response()
-            }
-        }),
+                    (StatusCode::OK, [("content-type", "application/json")], body).into_response()
+                }
+            },
+        ),
     );
 
     let base_url = spawn_test_server(app).await;
@@ -165,7 +176,12 @@ async fn test_fetch_streaming_schedule_bearer_auth_header() {
         get(|headers: axum::http::HeaderMap| async move {
             let auth = headers.get("authorization").and_then(|v| v.to_str().ok());
             if auth == Some("Bearer eyJhbGciOiJIUzI1NiJ9.valid_token") {
-                (StatusCode::OK, [("content-type", "application/json")], r#"{"results":[]}"#).into_response()
+                (
+                    StatusCode::OK,
+                    [("content-type", "application/json")],
+                    r#"{"results":[]}"#,
+                )
+                    .into_response()
             } else {
                 (StatusCode::UNAUTHORIZED, "Unauthorized").into_response()
             }
