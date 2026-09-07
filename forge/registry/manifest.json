@@ -304,6 +304,7 @@
             {
               "id": "T03",
               "title": "Reactive Loading States & On-Demand Fallbacks",
+              "status": "READY",
               "depends_on": [
                 "T02"
               ]
