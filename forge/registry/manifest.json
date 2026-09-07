@@ -18,7 +18,7 @@
         "command": "NOT MANDATED"
       },
       "mutation_testing": {
-        "command": "cargo mutants --in-place"
+        "command": "cargo mutants --output target"
       },
       "risk_analysis": {
         "command": "NOT MANDATED"
@@ -304,7 +304,7 @@
             {
               "id": "T03",
               "title": "Reactive Loading States & On-Demand Fallbacks",
-              "status": "READY",
+              "status": "IN_PROGRESS",
               "depends_on": [
                 "T02"
               ]
