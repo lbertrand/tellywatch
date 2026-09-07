@@ -1,7 +1,10 @@
 use frontend::components::render_app_tab_content;
 use frontend::components::schedule::{
-    ScheduleCard, ScheduleCardProps, ScheduleSkeleton, ScheduleView, ScheduleViewProps,
+    ScheduleCard, ScheduleCardProps, ScheduleSkeleton, ScheduleSkeletonGrid, ScheduleToast,
+    ScheduleToastProps, ScheduleView, ScheduleViewProps,
 };
+use frontend::components::skeleton::ScheduleSkeleton as DirectScheduleSkeleton;
+use frontend::views::schedule::{ScheduleInteractiveDriver, ScheduleView as ViewsScheduleView};
 use leptos::prelude::*;
 use shared::models::ScheduleItem;
 
@@ -115,6 +118,8 @@ fn test_schedule_view_renders_cards_with_initial_items() {
 
     let html = ScheduleView(ScheduleViewProps {
         initial_items: Some(items),
+        is_partial: None,
+        show_toast: None,
     })
     .into_view()
     .to_html();
@@ -131,6 +136,8 @@ fn test_schedule_view_renders_empty_state_when_no_items() {
 
     let html = ScheduleView(ScheduleViewProps {
         initial_items: Some(vec![]),
+        is_partial: None,
+        show_toast: None,
     })
     .into_view()
     .to_html();
@@ -157,8 +164,10 @@ fn test_schedule_view_default_renders_skeletons_during_load() {
     let _owner = leptos::reactive::owner::Owner::new();
     _owner.set();
 
-    let html = ScheduleView(ScheduleViewProps {
+    let html = ViewsScheduleView(ScheduleViewProps {
         initial_items: None,
+        is_partial: None,
+        show_toast: None,
     })
     .into_view()
     .to_html();
@@ -166,4 +175,168 @@ fn test_schedule_view_default_renders_skeletons_during_load() {
     assert!(html.contains("schedule-container"));
     assert!(html.contains("UK TV Schedule Loading"));
     assert!(html.contains("skeleton-card"));
+}
+
+#[test]
+fn test_skeleton_grid_renders_mandated_shimmering_aspect_cards() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let html_grid =
+        ScheduleSkeletonGrid(frontend::components::schedule::ScheduleSkeletonGridProps {
+            count: 6,
+        })
+        .into_view()
+        .to_html();
+
+    assert!(html_grid.contains("schedule-grid"));
+    assert!(html_grid.contains("aria-busy=\"true\""));
+    assert_eq!(
+        html_grid.matches("skeleton-card aspect-[2/3]").count(),
+        6,
+        "Must render 6 skeleton cards with aspect-[2/3] for CLS prevention"
+    );
+    assert_eq!(
+        html_grid.matches("skeleton-shimmer").count(),
+        6,
+        "Must render 6 shimmering placeholder elements"
+    );
+
+    let html_direct = DirectScheduleSkeleton().into_view().to_html();
+    assert!(html_direct.contains("skeleton-card aspect-[2/3]"));
+}
+
+#[test]
+fn test_schedule_view_renders_toast_on_partial_rate_limit() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let items = vec![ScheduleItem {
+        id: "tvmaze_1".into(),
+        show_title: "Doctor Who".into(),
+        episode_title: "Space Babies".into(),
+        season_number: 14,
+        episode_number: 1,
+        air_date: "2024-05-11".into(),
+        air_time: "19:00".into(),
+        provider_id: "bbc_iplayer".into(),
+        provider_name: "BBC iPlayer".into(),
+        is_free_to_air: true,
+        deep_link: None,
+        poster_url: None,
+        description: None,
+    }];
+
+    // BDD: GIVEN a backend response indicating a TMDB rate limit,
+    // WHEN the results render, THEN a toast notification "Partial Schedule: Streaming data temporarily unavailable" SHALL be displayed.
+    let html_partial = ScheduleView(ScheduleViewProps {
+        initial_items: Some(items.clone()),
+        is_partial: Some(true),
+        show_toast: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html_partial.contains("Doctor Who"),
+        "Must render available TVMaze items"
+    );
+    assert!(
+        html_partial.contains("Partial Schedule: Streaming data temporarily unavailable"),
+        "Must render toast warning message"
+    );
+    assert!(
+        html_partial.contains("schedule-toast") || html_partial.contains("warning-toast"),
+        "Must render toast container with warning styling"
+    );
+
+    // Without partial flag, toast must not appear
+    let html_normal = ScheduleView(ScheduleViewProps {
+        initial_items: Some(items),
+        is_partial: Some(false),
+        show_toast: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(html_normal.contains("Doctor Who"));
+    assert!(
+        !html_normal.contains("Partial Schedule: Streaming data temporarily unavailable"),
+        "Toast must NOT be present when is_partial is false"
+    );
+}
+
+#[test]
+fn test_schedule_toast_component_dismissal() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let is_visible = RwSignal::new(true);
+    let html_visible = ScheduleToast(ScheduleToastProps {
+        is_visible,
+        message: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(html_visible.contains("Partial Schedule: Streaming data temporarily unavailable"));
+    assert!(html_visible.contains("toast-dismiss-btn"));
+
+    // State mutation: Dismissing the toast
+    is_visible.set(false);
+    let html_hidden = ScheduleToast(ScheduleToastProps {
+        is_visible,
+        message: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        !html_hidden.contains("Partial Schedule: Streaming data temporarily unavailable"),
+        "Toast content must disappear when is_visible is false"
+    );
+}
+
+#[test]
+fn test_schedule_interactive_driver_lifecycle_and_shell_mounting() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let items = vec![ScheduleItem {
+        id: "driver_1".into(),
+        show_title: "Line of Duty".into(),
+        episode_title: "Ep 1".into(),
+        season_number: 1,
+        episode_number: 1,
+        air_date: "2024-05-12".into(),
+        air_time: "21:00".into(),
+        provider_id: "bbc_iplayer".into(),
+        provider_name: "BBC iPlayer".into(),
+        is_free_to_air: true,
+        deep_link: None,
+        poster_url: None,
+        description: None,
+    }];
+
+    let driver = ScheduleInteractiveDriver::new(Some(items), true);
+    assert!(driver.is_partial.get());
+    assert!(driver.show_toast.get());
+
+    let rendered = driver.render();
+    assert!(rendered.contains("Line of Duty"));
+    assert!(rendered.contains("Partial Schedule: Streaming data temporarily unavailable"));
+
+    // Dismiss toast through driver
+    driver.dismiss_toast();
+    assert!(!driver.show_toast.get());
+
+    let rendered_after_dismiss = driver.render();
+    assert!(rendered_after_dismiss.contains("Line of Duty"));
+    assert!(!rendered_after_dismiss
+        .contains("Partial Schedule: Streaming data temporarily unavailable"));
+
+    // Test driver in loading state
+    let loading_driver = ScheduleInteractiveDriver::new(None, false);
+    let loading_html = loading_driver.render();
+    assert!(loading_html.contains("skeleton-card aspect-[2/3]"));
 }
