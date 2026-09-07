@@ -285,7 +285,7 @@
             {
               "id": "T01",
               "title": "TMDB Streaming Discovery Integration & Option A Backend Assembly",
-              "status": "PENDING",
+              "status": "READY",
               "blocks": [
                 "T02"
               ]
@@ -293,7 +293,6 @@
             {
               "id": "T02",
               "title": "Schedule Deduplication Engine & Pure Core Merging",
-              "status": "PENDING",
               "depends_on": [
                 "T01"
               ],
@@ -304,16 +303,13 @@
             {
               "id": "T03",
               "title": "Reactive Loading States & On-Demand Fallbacks",
-              "status": "PENDING",
               "depends_on": [
                 "T02"
               ]
             },
             {
               "id": "T04",
-              "title": "UI/UX Hotfix - Decouple TMDB Modal from Settings Route",
-              "status": "PENDING",
-              "depends_on": []
+              "title": "UI/UX Hotfix - Decouple TMDB Modal from Settings Route"
             }
           ]
         }
