@@ -18,7 +18,7 @@
         "command": "NOT MANDATED"
       },
       "mutation_testing": {
-        "command": "cargo mutants --in-place"
+        "command": "cargo mutants --output target"
       },
       "risk_analysis": {
         "command": "NOT MANDATED"
