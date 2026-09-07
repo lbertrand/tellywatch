@@ -108,6 +108,7 @@ struct TmdbDiscoverShow {
     pub name: Option<String>,
     pub first_air_date: Option<String>,
     pub poster_path: Option<String>,
+    pub overview: Option<String>,
 }
 
 #[async_trait]
@@ -204,6 +205,7 @@ impl MetadataProvider for TmdbScheduleAdapter {
                     is_free_to_air,
                     deep_link,
                     poster_url,
+                    description: show.overview,
                 });
             }
         }

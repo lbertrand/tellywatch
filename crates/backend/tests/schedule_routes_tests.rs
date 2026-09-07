@@ -29,6 +29,7 @@ async fn test_get_schedule_returns_filtered_and_ordered_drops() {
             is_free_to_air: true,
             deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
             poster_url: Some("https://static.tvmaze.com/doctor_who.jpg".into()),
+            description: None,
         },
         ScheduleItem {
             id: "sched_2".into(),
@@ -43,6 +44,7 @@ async fn test_get_schedule_returns_filtered_and_ordered_drops() {
             is_free_to_air: false,
             deep_link: Some("https://www.netflix.com/title/stranger_things".into()),
             poster_url: Some("https://static.tvmaze.com/stranger_things.jpg".into()),
+            description: None,
         },
     ];
 
@@ -110,6 +112,7 @@ async fn test_get_schedule_auto_syncs_from_provider_when_store_is_empty() {
         is_free_to_air: true,
         deep_link: Some("https://www.bbc.co.uk/iplayer/sherlock".into()),
         poster_url: None,
+        description: None,
     }];
 
     let mock_provider = Arc::new(engine::MockScheduleProvider::with_items(items));
@@ -163,6 +166,7 @@ async fn test_post_sync_schedule_populates_store_and_returns_ok() {
         is_free_to_air: true,
         deep_link: None,
         poster_url: None,
+        description: None,
     }];
 
     let mock_provider = Arc::new(engine::MockScheduleProvider::with_items(items));
@@ -214,6 +218,7 @@ async fn test_get_schedule_concurrent_tvmaze_and_tmdb_concatenates_drops() {
         is_free_to_air: true,
         deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
         poster_url: Some("https://static.tvmaze.com/doctor_who.jpg".into()),
+        description: None,
     }];
     sqlite_engine
         .insert_schedule_items(&tvmaze_items)
@@ -239,6 +244,7 @@ async fn test_get_schedule_concurrent_tvmaze_and_tmdb_concatenates_drops() {
         is_free_to_air: false,
         deep_link: Some("https://www.themoviedb.org/tv/94997".into()),
         poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".into()),
+        description: None,
     }];
     let tmdb_provider = Arc::new(engine::shell::MockMetadataProvider::with_items(tmdb_items));
 
@@ -297,6 +303,7 @@ async fn test_get_schedule_tmdb_429_degrades_gracefully_to_tvmaze_only() {
         is_free_to_air: true,
         deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
         poster_url: Some("https://static.tvmaze.com/doctor_who.jpg".into()),
+        description: None,
     }];
     sqlite_engine
         .insert_schedule_items(&tvmaze_items)
@@ -357,6 +364,7 @@ async fn test_get_schedule_missing_tmdb_key_returns_tvmaze_only() {
         is_free_to_air: true,
         deep_link: None,
         poster_url: None,
+        description: None,
     }];
     sqlite_engine
         .insert_schedule_items(&tvmaze_items)
@@ -376,6 +384,7 @@ async fn test_get_schedule_missing_tmdb_key_returns_tvmaze_only() {
         is_free_to_air: false,
         deep_link: None,
         poster_url: None,
+        description: None,
     }];
     let tmdb_provider = Arc::new(engine::shell::MockMetadataProvider::with_items(tmdb_items));
     let config_store = Arc::new(engine::MockConfigStore::new()); // No key
@@ -428,6 +437,7 @@ async fn test_get_schedule_deduplicates_tvmaze_and_tmdb_favoring_tmdb_poster() {
         is_free_to_air: true,
         deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
         poster_url: Some("https://static.tvmaze.com/doctor_who_low.jpg".into()),
+        description: Some("TVMaze synopsis".into()),
     }];
     sqlite_engine
         .insert_schedule_items(&tvmaze_items)
@@ -453,6 +463,7 @@ async fn test_get_schedule_deduplicates_tvmaze_and_tmdb_favoring_tmdb_poster() {
         is_free_to_air: false,
         deep_link: Some("https://www.themoviedb.org/tv/94997".into()),
         poster_url: Some("https://image.tmdb.org/t/p/w500/doctor_who_high.jpg".into()),
+        description: Some("TMDB overview".into()),
     }];
     let tmdb_provider = Arc::new(engine::shell::MockMetadataProvider::with_items(tmdb_items));
     let config_store = Arc::new(engine::MockConfigStore::with_key("valid_tmdb_key"));
@@ -495,6 +506,11 @@ async fn test_get_schedule_deduplicates_tvmaze_and_tmdb_favoring_tmdb_poster() {
         schedule[0].poster_url.as_deref(),
         Some("https://image.tmdb.org/t/p/w500/doctor_who_high.jpg"),
         "Must retain TMDB high-res poster"
+    );
+    assert_eq!(
+        schedule[0].description.as_deref(),
+        Some("TMDB overview"),
+        "Must retain TMDB description"
     );
     assert_eq!(schedule[0].provider_id, "bbc_iplayer");
 }

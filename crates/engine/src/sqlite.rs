@@ -305,6 +305,7 @@ impl crate::traits::ScheduleStore for SqliteEngine {
                         is_free_to_air: is_free_to_air == 1,
                         deep_link,
                         poster_url,
+                        description: None,
                     }
                 },
             )

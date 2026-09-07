@@ -95,7 +95,7 @@ pub struct SubscriptionUpdateRequest {
 }
 
 /// Schedule item representing a UK TV broadcast or streaming drop.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ScheduleItem {
     pub id: String,
     pub show_title: String,
@@ -109,4 +109,6 @@ pub struct ScheduleItem {
     pub is_free_to_air: bool,
     pub deep_link: Option<String>,
     pub poster_url: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
 }

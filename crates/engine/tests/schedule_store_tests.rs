@@ -28,6 +28,7 @@ async fn test_schedule_store_insert_and_get_filtered_schedule() {
             is_free_to_air: true,
             deep_link: Some("https://www.bbc.co.uk/iplayer/episode/1".into()),
             poster_url: Some("https://images.tvmaze.com/docwho.jpg".into()),
+            description: None,
         },
         ScheduleItem {
             id: "sched_2".into(),
@@ -42,6 +43,7 @@ async fn test_schedule_store_insert_and_get_filtered_schedule() {
             is_free_to_air: false,
             deep_link: Some("https://www.sky.com/watch/hotd".into()),
             poster_url: Some("https://images.tvmaze.com/hotd.jpg".into()),
+            description: None,
         },
         ScheduleItem {
             id: "sched_3".into(),
@@ -56,6 +58,7 @@ async fn test_schedule_store_insert_and_get_filtered_schedule() {
             is_free_to_air: false,
             deep_link: Some("https://www.netflix.com/title/123".into()),
             poster_url: Some("https://images.tvmaze.com/bridgerton.jpg".into()),
+            description: None,
         },
     ];
 
@@ -106,6 +109,7 @@ async fn test_mock_schedule_store_filtering_and_ordering() {
             is_free_to_air: false,
             deep_link: None,
             poster_url: None,
+            description: None,
         },
         ScheduleItem {
             id: "s2".into(),
@@ -120,6 +124,7 @@ async fn test_mock_schedule_store_filtering_and_ordering() {
             is_free_to_air: true,
             deep_link: None,
             poster_url: None,
+            description: None,
         },
     ];
 

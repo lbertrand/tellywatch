@@ -87,6 +87,7 @@ mod tests {
             is_free_to_air: false,
             deep_link: None,
             poster_url: None,
+            description: None,
         };
 
         let provider_with_items = MockMetadataProvider::with_items(vec![test_item.clone()]);

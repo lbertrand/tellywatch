@@ -185,6 +185,7 @@ mod tests {
             is_free_to_air: true,
             deep_link: None,
             poster_url: None,
+            description: None,
         }];
         let state = mock_schedule_state(
             Arc::new(MockScheduleStore::new()),
