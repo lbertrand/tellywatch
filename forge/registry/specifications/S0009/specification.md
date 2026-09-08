@@ -20,8 +20,19 @@
 - State-driven: WHILE synchronization is in progress, the UI SHALL display a pulsing sync icon and disable redundant manual sync triggers.
 - Unwanted: IF the sync state timestamp becomes corrupted or out of range, the system SHALL provide a "Force Full Refresh" option in Settings to reset sync checkpoints safely.
 
-### 2.3 Observable Presentation / Consumer Interface (RE-79)
-- Event-driven: WHEN a delta sync cycle completes, the Leptos UI SHALL immediately update the "Last Synced" timestamp indicator in the header and trigger a toast notification summarizing updated titles.
+### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
+- Ubiquitous: The system SHALL present this capability via a persistent sync status badge in the global navigation header.
+- State-driven: WHILE no sync has ever occurred (Empty State), the system SHALL display a subtle gray "Not Synced" badge.
+- State-driven: WHILE a delta sync cycle is actively processing in the background, the system SHALL display a pulsing or spinning icon next to the "Syncing..." text.
+- Event-driven: WHEN the delta sync cycle completes successfully, the system SHALL update the badge to display the relative time (e.g., "Synced 2m ago") and trigger a transient toast notification with the update summary.
+- Unwanted: IF the background sync fails (e.g. network timeout), the system SHALL display a red error icon on the badge and present a "Sync Failed - Retry" tooltip on hover.
+
+### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
+1. Step 1 (Cold Launch): User boots application `warpstream` and views the main dashboard.
+2. Step 2 (Navigation): User observes the "Last Synced" badge in the global navigation header.
+3. Step 3 (Initial Observation): User observes the relative time of the last sync.
+4. Step 4 (Execution): User clicks the badge and selects "Sync Now".
+5. Step 5 (Final Observation): User observes the badge transition to a pulsing "Syncing..." state, and shortly after, a toast notification appears confirming the number of shows updated via delta sync.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 

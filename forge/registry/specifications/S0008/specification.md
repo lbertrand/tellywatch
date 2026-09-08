@@ -20,8 +20,19 @@
 - State-driven: WHILE discovery feeds are synchronizing with remote APIs, the UI SHALL render animated skeleton placeholders across carousel rows.
 - Unwanted: IF an API error occurs while loading discovery feeds, the system SHALL display an actionable error message and provide a "Retry Loading" button.
 
-### 2.3 Observable Presentation / Consumer Interface (RE-79)
-- Event-driven: WHEN a user clicks a genre filter tag, the Leptos UI SHALL immediately highlight the active tag and filter the visible show cards across all carousel rows without page reload.
+### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
+- Ubiquitous: The system SHALL present this capability at the `/discover` route.
+- State-driven: WHILE loading discovery feeds, the system SHALL display skeleton rows spanning the horizontal carousels (Loading State).
+- State-driven: WHILE filtered results yield no shows, the system SHALL render an Empty State message "No matching shows found" and present a "Reset Filters" action button.
+- Event-driven: WHEN data is populated or filters update successfully, the system SHALL render the Populated State with interactive horizontal carousels and active filter chips.
+- Unwanted: IF fetching discovery data fails, the system SHALL display an Actionable Error State with a "Retry Loading" button.
+
+### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
+1. Step 1 (Cold Launch): User boots application `warpstream` and navigates to the dashboard.
+2. Step 2 (Navigation): User clicks the "Discover" link in the global navigation bar.
+3. Step 3 (Initial Observation): User observes skeleton loaders across multiple horizontal carousel rows.
+4. Step 4 (Execution): User observes carousels populate, then clicks the "Sci-Fi" genre chip.
+5. Step 5 (Final Observation): User observes the carousels filter in real-time to display only Sci-Fi shows matching their active UK subscriptions.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 
