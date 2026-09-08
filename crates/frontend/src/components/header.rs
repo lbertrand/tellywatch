@@ -510,10 +510,7 @@ mod tests {
 
             // closure
             let tab = RwSignal::new("schedule".to_string());
-            let active_closure = {
-                let tab = tab.clone();
-                (move || tab.get() == "schedule").into_tab_active()
-            };
+            let active_closure = (move || tab.get() == "schedule").into_tab_active();
             assert!(active_closure());
             tab.set("discover".to_string());
             assert!(!active_closure());

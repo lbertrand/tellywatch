@@ -161,6 +161,9 @@ mod settings_grid_tests {
 
                 let html = SettingsView(SettingsViewProps {
                     initial_providers: None,
+                    initial_tmdb_configured: None,
+                    is_configured: None,
+                    on_update_tmdb_key: None,
                 })
                 .into_view()
                 .to_html();
@@ -168,7 +171,90 @@ mod settings_grid_tests {
                 assert!(html.contains("settings-container"));
                 assert!(html.contains("Reset to Defaults"));
                 assert!(html.contains("BBC iPlayer"));
+                assert!(html.contains("TMDB API Integration"));
+                assert!(html.contains("Status: Missing"));
+                assert!(html.contains("Update TMDB Key"));
             })
             .await;
+    }
+
+    #[tokio::test]
+    async fn test_settings_view_tmdb_status_connected_when_configured() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let updated = RwSignal::new(false);
+                let on_update_tmdb_key = Callback::new(move |()| {
+                    updated.set(true);
+                });
+
+                let html = SettingsView(SettingsViewProps {
+                    initial_providers: None,
+                    initial_tmdb_configured: Some(true),
+                    is_configured: Some(Signal::derive(|| true)),
+                    on_update_tmdb_key: Some(on_update_tmdb_key),
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("TMDB API Integration"));
+                assert!(html.contains("Status: Connected"));
+                assert!(html.contains("status-connected"));
+                assert!(html.contains("Update TMDB Key"));
+
+                on_update_tmdb_key.run(());
+                assert!(updated.get());
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_settings_view_tmdb_status_missing_when_unconfigured() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let html = SettingsView(SettingsViewProps {
+                    initial_providers: None,
+                    initial_tmdb_configured: Some(false),
+                    is_configured: Some(Signal::derive(|| false)),
+                    on_update_tmdb_key: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("TMDB API Integration"));
+                assert!(html.contains("Status: Missing"));
+                assert!(html.contains("status-missing"));
+                assert!(html.contains("Update TMDB Key"));
+            })
+            .await;
+    }
+
+    #[test]
+    fn test_handle_app_tab_select_decoupled_from_settings_modal() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let active_tab = RwSignal::new("discover".to_string());
+        let show_settings = RwSignal::new(false);
+
+        frontend::components::handle_app_tab_select(
+            "settings".to_string(),
+            active_tab,
+            show_settings,
+        );
+        assert_eq!(active_tab.get(), "settings");
+        assert!(
+            !show_settings.get(),
+            "handle_app_tab_select SHALL NOT set show_settings = true when navigating to settings tab"
+        );
     }
 }

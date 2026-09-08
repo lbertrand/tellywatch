@@ -1223,3 +1223,99 @@ body {
   transform: translateX(22px);
 }
 
+/* TMDB API Integration Section in Settings */
+.settings-integration-section {
+  background-color: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: 8px;
+  padding: 1.5rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.integration-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+
+.integration-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.integration-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.integration-subtitle {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.integration-controls {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.integration-status-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.status-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.integration-status-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.25rem 0.75rem;
+  border-radius: 9999px;
+  letter-spacing: 0.25px;
+}
+
+.integration-status-badge.status-connected {
+  background-color: rgba(16, 185, 129, 0.15);
+  color: var(--status-green);
+  border: 1px solid var(--status-green);
+}
+
+.integration-status-badge.status-missing {
+  background-color: rgba(239, 68, 68, 0.15);
+  color: var(--status-red);
+  border: 1px solid var(--status-red);
+}
+
+.btn-update-tmdb-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.6rem 1.2rem;
+  background-color: var(--accent-primary);
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.btn-update-tmdb-key:hover {
+  background-color: var(--accent-primary-hover);
+  transform: translateY(-1px);
+}
+

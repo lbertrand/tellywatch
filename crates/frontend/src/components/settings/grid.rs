@@ -167,12 +167,33 @@ pub fn ProviderToggleGrid(
 #[component]
 pub fn SettingsView(
     #[prop(optional)] initial_providers: Option<Vec<ProviderInfo>>,
+    #[prop(optional)] initial_tmdb_configured: Option<bool>,
+    #[prop(optional)] is_configured: Option<Signal<bool>>,
+    #[prop(optional)] on_update_tmdb_key: Option<Callback<()>>,
 ) -> impl IntoView {
     let providers = RwSignal::new(initial_providers.unwrap_or_else(default_uk_providers));
     let error_message = RwSignal::new(None::<String>);
+    let internal_configured = RwSignal::new(initial_tmdb_configured.unwrap_or(false));
+    let tmdb_configured: Signal<bool> = match is_configured {
+        Some(sig) => sig,
+        None => internal_configured.into(),
+    };
 
     #[cfg(target_arch = "wasm32")]
     {
+        if is_configured.is_none() {
+            leptos::task::spawn_local(async move {
+                if let Ok(response) = gloo_net::http::Request::get("/api/v1/config").send().await {
+                    if response.ok() {
+                        if let Ok(config) = response.json::<shared::models::ConfigResponse>().await
+                        {
+                            internal_configured.set(config.is_configured);
+                        }
+                    }
+                }
+            });
+        }
+
         leptos::task::spawn_local(async move {
             if let Ok(response) = gloo_net::http::Request::get("/api/v1/config/subscriptions")
                 .send()
@@ -279,6 +300,52 @@ pub fn SettingsView(
                         </button>
                     </div>
                 </div>
+
+                <section class="settings-integration-section" aria-label="TMDB API Integration">
+                    <div class="integration-header">
+                        <div class="integration-info">
+                            <h2 class="integration-title">"TMDB API Integration"</h2>
+                            <p class="integration-subtitle">
+                                "Manage your TMDB API credentials for metadata fetching and broadcast schedule matching."
+                            </p>
+                        </div>
+                        <div class="integration-controls">
+                            <div class="integration-status-wrap">
+                                <span class="status-label">"Status:"</span>
+                                {move || {
+                                    let connected = tmdb_configured.get();
+                                    let badge_class = if connected {
+                                        "integration-status-badge status-connected"
+                                    } else {
+                                        "integration-status-badge status-missing"
+                                    };
+                                    let status_text = if connected {
+                                        "Status: Connected"
+                                    } else {
+                                        "Status: Missing"
+                                    };
+                                    view! {
+                                        <span class=badge_class role="status">
+                                            {status_text}
+                                        </span>
+                                    }
+                                }}
+                            </div>
+                            <button
+                                type="button"
+                                class="btn-update-tmdb-key"
+                                on:click=move |_| {
+                                    if let Some(cb) = on_update_tmdb_key {
+                                        cb.run(());
+                                    }
+                                }
+                            >
+                                "Update TMDB Key"
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
                 <ProviderToggleGrid
                     providers=providers
                     on_toggle=on_toggle

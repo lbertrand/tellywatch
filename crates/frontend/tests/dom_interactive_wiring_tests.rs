@@ -124,14 +124,17 @@ mod native_interactive_wiring_tests {
                         // WHEN user selects Settings tab
                         handle_app_tab_select("settings".to_string(), active_tab, show_settings);
 
-                        // THEN active_tab is settings, show_settings is true, Settings modal overlay displays,
+                        // THEN active_tab is settings, show_settings is false, SettingsView renders,
                         // and URL hash is #settings
                         assert_eq!(active_tab.get(), "settings");
-                        assert!(show_settings.get(), "Settings modal must be opened");
+                        assert!(
+                            !show_settings.get(),
+                            "Settings modal must not be opened upon tab selection"
+                        );
                         let html_settings = render_shell();
                         assert!(
-                            html_settings.contains("settings-overlay"),
-                            "Settings modal overlay must be mounted in DOM"
+                            !html_settings.contains("settings-overlay"),
+                            "Settings modal overlay must not be mounted in DOM upon tab selection"
                         );
                         assert_eq!(
                             frontend::components::get_current_url_hash(),
@@ -300,14 +303,14 @@ mod native_interactive_wiring_tests {
                             Some("settings".to_string())
                         );
 
-                        // Closing settings modal when active tab was settings
+                        // Closing settings modal when active tab was settings preserves settings tab
                         handle_app_settings_close(active_tab, show_settings);
 
-                        assert_eq!(active_tab.get(), "discover");
+                        assert_eq!(active_tab.get(), "settings");
                         assert!(!show_settings.get());
                         assert_eq!(
                             frontend::components::get_current_url_hash(),
-                            Some("discover".to_string())
+                            Some("settings".to_string())
                         );
                     })
                     .await;
@@ -351,8 +354,8 @@ mod native_interactive_wiring_tests {
 
                         assert_eq!(
                             active_tab.get(),
-                            "discover",
-                            "Closing settings modal must reset active_tab to 'discover'"
+                            "settings",
+                            "Closing settings modal preserves active_tab as 'settings'"
                         );
                         assert!(
                             !show_settings.get(),
@@ -496,12 +499,12 @@ mod native_interactive_wiring_tests {
                         handle_app_tab_select("settings".to_string(), active_tab, show_settings);
 
                         assert_eq!(active_tab.get(), "settings");
-                        assert!(show_settings.get());
+                        assert!(!show_settings.get(), "Modal must not open on tab select");
 
                         let html_after = render_shell();
                         assert!(
-                            html_after.contains("settings-overlay"),
-                            "Settings modal must be mounted in DOM after Settings tab selection"
+                            !html_after.contains("settings-overlay"),
+                            "Settings modal must NOT be mounted in DOM after Settings tab selection"
                         );
                     })
                     .await;
@@ -552,7 +555,7 @@ mod native_interactive_wiring_tests {
 
                         on_settings_close_callback.run(());
                         assert!(!show_settings.get(), "Settings modal must close on success");
-                        assert_eq!(active_tab.get(), "discover");
+                        assert_eq!(active_tab.get(), "settings");
                     })
                     .await;
             }
@@ -602,13 +605,15 @@ mod native_interactive_wiring_tests {
 
                         driver.select_tab("settings");
                         assert_eq!(driver.active_tab.get(), "settings");
-                        assert!(driver.show_settings.get());
+                        assert!(!driver.show_settings.get());
 
                         driver.select_tab("a[href=\"#settings\"]");
                         assert_eq!(driver.active_tab.get(), "settings");
+                        assert!(!driver.show_settings.get());
 
                         driver.select_tab("#settings");
                         assert_eq!(driver.active_tab.get(), "settings");
+                        assert!(!driver.show_settings.get());
 
                         driver.select_tab("discover");
                         assert_eq!(driver.active_tab.get(), "discover");
@@ -622,13 +627,15 @@ mod native_interactive_wiring_tests {
                         driver.select_tab("unknown_fallback");
                         assert_eq!(driver.active_tab.get(), "discover");
 
-                        // Dispatch settings close
+                        // Trigger settings modal explicitly via TMDB key update action
                         driver.select_tab("settings");
+                        assert!(!driver.show_settings.get());
+                        driver.trigger_update_tmdb_key();
                         assert!(driver.show_settings.get());
 
                         driver.dispatch_settings_close();
                         assert!(!driver.show_settings.get());
-                        assert_eq!(driver.active_tab.get(), "discover");
+                        assert_eq!(driver.active_tab.get(), "settings");
 
                         // Dispatch configured
                         driver.dispatch_configured();
@@ -658,7 +665,7 @@ mod native_interactive_wiring_tests {
                         // handle_app_tab_select with case insensitivity
                         handle_app_tab_select("SETTINGS".to_string(), tab, show_settings);
                         assert_eq!(tab.get(), "SETTINGS");
-                        assert!(show_settings.get());
+                        assert!(!show_settings.get());
 
                         handle_app_tab_select("SCHEDULE".to_string(), tab, show_settings);
                         assert_eq!(tab.get(), "SCHEDULE");
@@ -671,7 +678,7 @@ mod native_interactive_wiring_tests {
                         show_settings.set(true);
                         handle_app_settings_close(tab, show_settings);
                         assert!(!show_settings.get());
-                        assert_eq!(tab.get(), "discover");
+                        assert_eq!(tab.get(), "SETTINGS");
 
                         // handle_app_settings_close when active_tab is schedule
                         tab.set("schedule".to_string());
@@ -778,7 +785,7 @@ mod native_interactive_wiring_tests {
                     // Dispatch dismiss event handler (RE-81)
                     handle_toast_dismiss(is_visible);
 
-                    assert_eq!(is_visible.get(), false);
+                    assert!(!is_visible.get());
                     let html_hidden = ScheduleToast(ScheduleToastProps {
                         is_visible,
                         message: None,
