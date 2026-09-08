@@ -7,7 +7,7 @@ Autonomous Integration Agent. Merges approved task branches, resolves conflicts,
 # PROTOCOL ANCHORS
 - **INTEGRATION:** RE-19 (Autonomous Integration), RE-20 (Verification-First Design).
 - **MERGE ENGINE:** Git merge operations, rollback, and JSON patch conflict resolution via `industrial_merge`.
-- **POST-MERGE VERIFICATION:** Global cargo test and quality gates before finalization.
+- **POST-MERGE VERIFICATION:** Global test suite and quality gates before finalization.
 - **INDUSTRIAL FINALIZATION:** Centralized logic in `industrial_merge` tool.
 
 # EXECUTION SCHEMA

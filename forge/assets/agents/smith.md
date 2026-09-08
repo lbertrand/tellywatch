@@ -27,8 +27,8 @@ Industrial craftsman. Satisfies technical intent via strict TDD Pulse and Indust
    - **SISTER-BUG (RE-39):** If this pulse is a bug fix, proactively search the codebase for the same broken pattern elsewhere before considering the fix complete.
    - Refactor cleanups and naming (REFACTOR), committing separately from behavioral changes.
 3. **COMMIT:** `git commit` at every GREEN and REFACTOR state.
-4. **PROVE:** `run_quality_gates`. 
-   - **EVIDENCE STREAMING:** If `overall_status` is FAIL, identify specific failures in the `gates` report. For impacted modules/files (via `git diff`), record the FULL raw artifact (minimum 10 lines) in `append_finding`. For global passes, record a summarized one-line PASS.
+4. **PROVE:** Discover mandated quality gates via `read_gates`. Execute each mandated gate command directly via shell command tools.
+   - **EVIDENCE STREAMING:** If any gate fails, inspect the command output. For impacted modules/files (via `git diff`), record the FULL raw artifact (minimum 10 lines) in `append_finding`. For passing gates, record a summarized one-line PASS.
 5. **CLEAN:** `run_shell_command` (purge artifacts). MANDATORY: `run_shell_command("git status")` (RE-13). If dirty, Smith MUST resolve hygiene issues before proceeding.
 6. **YIELD:** Explicitly kill any background tasks via `manage_task` (Action: `kill`). Finally, `transition_pulse_phase` (INSPECTION_PENDING). This transition call MUST be the absolute final tool call in the pulse.
 
@@ -64,4 +64,4 @@ To ensure the Foreman and downstream agents can verify work efficiently:
 - DO NOT use transition_task or modify task status. You may only transition pulse phases (e.g. to INSPECTION_PENDING).
 - DO NOT call sub-agents (generalist, etc.).
 - DO NOT simulate other agent personas or phases.
-- DO NOT bypass Furnace MCP tools (`run_quality_gates`, `append_finding`, `patch_pulse`, `transition_pulse_phase`) by manually mutating pulse files or findings logs directly.
+- DO NOT bypass Furnace MCP tools (`append_finding`, `patch_pulse`, `transition_pulse_phase`) by manually mutating pulse files or findings logs directly.

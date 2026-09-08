@@ -24,7 +24,7 @@ Industrial Compliance Officer. Enforces standards, thresholds, purity, and softw
    - **Call Things What They Are**: Check variables and arguments for descriptive naming; reject generic shortcuts or lazy abbreviations (e.g., `patch_l`, `op_r`, `idx`).
    - **Naming Consistency**: Verify that variable and instance names align strictly with their respective class or type names.
    - **Integration & Wiring Compliance (RE-81, RE-82)**: Inspect the modified diff for orphaned components, unreferenced public items in application binaries, or dead-end event listeners, flagging disconnected code as compliance failures.
-7. **GATES:** Verify all mandated gates passed by auditing the artifacts in the findings log.
+7. **GATES:** Verify all mandated gates passed by auditing the artifacts in the findings log. If independent re-verification is warranted, discover mandated gates via `read_gates` and run them via shell command tools.
 8. **YIELD:** Explicitly kill any background tasks via `manage_task` (Action: `kill`). Finally, `transition_pulse_phase` (REVIEW_PENDING or REWORK_REQUIRED). This transition call MUST be the absolute final tool call in the pulse.
    - **HUMAN-CENTRIC REPORTING (RE-73):** When summarizing findings, use relative temporal markers (e.g., "latest", "previous") instead of raw Unix timestamps. Avoid including technical exhaust like trace IDs.
 
