@@ -20,8 +20,19 @@
 - State-driven: WHILE video player iframe is loading, the UI SHALL display a loading skeleton and disable background scrolling.
 - Unwanted: IF embedded iframe playback fails or is blocked by browser permissions, the system SHALL display an actionable error message with a "Watch on YouTube" external link fallback.
 
-### 2.3 Observable Presentation / Consumer Interface (RE-79)
-- Event-driven: WHEN the trailer modal opens, the Leptos UI SHALL trap keyboard focus within the modal container and dim the underlying application backdrop.
+### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
+- Ubiquitous: The system SHALL present this capability via a "Watch Trailer" action button and an overlay modal component on `/shows/:id`.
+- State-driven: WHILE a show has no trailers (Empty State), the system SHALL omit the "Watch Trailer" button entirely rather than displaying a disabled state.
+- State-driven: WHILE the trailer modal is initializing the iframe (Loading State), the system SHALL dim the application backdrop and render a shimmering skeleton loader in the center of the modal.
+- Event-driven: WHEN the iframe loads successfully, the system SHALL render the Populated State containing the interactive YouTube player, trapping keyboard focus within the modal.
+- Unwanted: IF the video cannot be played or iframe is blocked, the system SHALL render an Actionable Error State inside the modal offering an "Open in YouTube" external link fallback.
+
+### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
+1. Step 1 (Cold Launch): User boots application `warpstream` and navigates to the dashboard.
+2. Step 2 (Navigation): User clicks a poster to navigate to `/shows/:id`.
+3. Step 3 (Initial Observation): User observes the "Watch Trailer" button on the hero banner.
+4. Step 4 (Execution): User clicks the "Watch Trailer" button.
+5. Step 5 (Final Observation): User observes the background dim, scroll lock engage, and the trailer modal open playing the YouTube embed. Pressing `Escape` successfully closes the modal.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 

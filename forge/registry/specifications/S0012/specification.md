@@ -20,8 +20,19 @@
 - State-driven: WHILE a maturity filter is active, the system SHALL render a discreet shield badge in the application header indicating the active rating cap.
 - Unwanted: IF invalid maturity filter options are submitted via API, the system SHALL reject the request with HTTP 400 and maintain existing preferences.
 
-### 2.3 Observable Presentation / Consumer Interface (RE-79)
-- Event-driven: WHEN the maturity rating cap is updated in Settings, the Leptos UI SHALL immediately apply the filter across all active view stores without requiring a full page refresh.
+### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
+- Ubiquitous: The system SHALL present this capability via the Settings view (`/settings/maturity`) and BBFC badges on show poster cards.
+- State-driven: WHILE no maturity cap is configured (Empty State), the system SHALL NOT render any shield icons in the global header and all BBFC badges SHALL be visible.
+- State-driven: WHILE saving a new maturity setting (Loading State), the system SHALL disable the settings dropdown and show a saving indicator.
+- Event-driven: WHEN a new maturity cap is applied (Populated State), the system SHALL immediately filter all visible carousels and render a shield icon in the header indicating the active filter (e.g., "[12]").
+- Unwanted: IF saving the maturity cap fails, the system SHALL render an Actionable Error State toast and revert the settings dropdown to its previous value.
+
+### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
+1. Step 1 (Cold Launch): User boots application `warpstream` and navigates to `/settings/maturity`.
+2. Step 2 (Navigation): User views the "Maturity Rating Cap" configuration dropdown.
+3. Step 3 (Initial Observation): User observes the default state is "No Limit (18)".
+4. Step 4 (Execution): User changes the dropdown to "Max Rating: 12".
+5. Step 5 (Final Observation): User observes the setting save successfully and a small shield icon "[12]" appear in the header. Returning to `/discover` reveals that BBFC 15 and 18 shows have been completely filtered out.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 

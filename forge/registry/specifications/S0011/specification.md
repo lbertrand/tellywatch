@@ -19,8 +19,19 @@
 - State-driven: WHILE recommendation data is computing in the background, the UI SHALL render animated placeholder carousels.
 - Unwanted: IF recommendation generation fails or network is disconnected, the system SHALL fallback to offline genre matching from the local SQLite catalog.
 
-### 2.3 Observable Presentation / Consumer Interface (RE-79)
-- Event-driven: WHEN a user marks a new show watched, the Dashboard SHALL immediately append a new "Because You Watched" row matching the newly completed show.
+### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
+- Ubiquitous: The system SHALL present this capability on the `/` Dashboard route as horizontal carousels.
+- State-driven: WHILE the user has no watch history (Empty State), the system SHALL render a "Trending in the UK" carousel instead of a "Because You Watched" carousel.
+- State-driven: WHILE recommendations are being fetched from `/api/v1/recommendations` (Loading State), the system SHALL render a skeleton carousel row with a shimmering title bar.
+- Event-driven: WHEN recommendations are successfully calculated and fetched, the system SHALL render the Populated State displaying the horizontal scroll carousel titled "Because You Watched [Title]".
+- Unwanted: IF the recommendation engine encounters an error or returns zero results matching UK subscriptions, the system SHALL silently suppress the carousel to avoid broken layouts (Graceful Degradation Error State).
+
+### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
+1. Step 1 (Cold Launch): User boots application `warpstream` and navigates to the dashboard.
+2. Step 2 (Navigation): User scrolls down the dashboard feed.
+3. Step 3 (Initial Observation): User observes the "Trending in the UK" carousel (since they have no watch history).
+4. Step 4 (Execution): User navigates to a show detail page (e.g. "Torchwood") and marks the entire season watched, then returns to the dashboard.
+5. Step 5 (Final Observation): User observes a newly populated carousel titled "Because You Watched Torchwood" filled with accurate recommendations based on their UK subscriptions.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 
