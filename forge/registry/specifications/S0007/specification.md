@@ -27,7 +27,7 @@
 - State-driven: WHILE data is fetching (Loading State), the system SHALL render 3 rows of shimmering pure card skeletons.
 - Event-driven: WHEN data is loaded (Populated State), the system SHALL render smooth horizontal scroll rows of pure poster cards with zero colored badge clutter.
 - Unwanted: IF backend is unreachable, the system SHALL display an actionable Error State with a "Retry Connection" button.
-- Optional Wireframe / Mock:
+  Optional Wireframe / Mock:
   ```text
   +-------------------------------------------------------------+
   |  UP NEXT                                                    |

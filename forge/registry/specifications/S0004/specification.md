@@ -29,7 +29,7 @@
 - State-driven: WHILE searching (Loading State), the system SHALL display a subtle spinner inside the search input.
 - Event-driven: WHEN results match (Populated State), the system SHALL render a clean dropdown overlay containing poster thumbnails, title, and release year.
 - Unwanted: IF no results match, the system SHALL display "No shows found" with a prompt to check spelling.
-- Optional Wireframe / Mock:
+  Optional Wireframe / Mock:
   ```text
   +-------------------------------------------------------------+
   | [WarpStream]  [Home] [Watchlist]   [ 🔍 Search... ]     [⚙️] |

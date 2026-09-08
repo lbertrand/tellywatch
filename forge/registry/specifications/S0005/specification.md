@@ -27,7 +27,7 @@
 - State-driven: WHILE fetching watchlist data (Loading State), the system SHALL render shimmering skeleton poster cards.
 - Event-driven: WHEN watchlist entries exist (Populated State), the system SHALL render a responsive grid of pure poster cards with subtle progress bars.
 - Unwanted: IF fetching fails, the system SHALL display an actionable error message with a "Retry" button.
-- Optional Wireframe / Mock:
+  Optional Wireframe / Mock:
   ```text
   +-------------------------------------------------------------+
   |  Your Watchlist (3 Shows)                                   |

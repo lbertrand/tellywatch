@@ -27,7 +27,7 @@
 - State-driven: WHILE a show has no trailer available, the "Watch Trailer" button SHALL be cleanly omitted without leaving empty space.
 - Event-driven: WHEN metadata is loaded (Populated State), the system SHALL render the rich hero banner, provider stream links, BBFC badge, and interactive season lists.
 - Unwanted: IF loading fails, the system SHALL display an actionable error banner with a retry button.
-- Optional Wireframe / Mock:
+  Optional Wireframe / Mock:
   ```text
   +-------------------------------------------------------------+
   | [ HERO BACKDROP IMAGE ]                                     |
