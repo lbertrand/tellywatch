@@ -320,47 +320,22 @@
     },
     {
       "id": "S0004",
-      "title": "Local-First Catalog & Sub-10ms Tier 1 FTS5 Search",
+      "title": "Local-First Catalog, Sub-10ms FTS5 Search & Navigation Overhaul",
       "blueprints": []
     },
     {
       "id": "S0005",
-      "title": "Watchlist & Episode Progress Tracking Engine",
+      "title": "Watchlist & Pure Card Design (\"Up Next\" Progress Engine)",
       "blueprints": []
     },
     {
       "id": "S0006",
-      "title": "Interactive Show Detail Page & Expanded Bobble Hover Cards",
+      "title": "Modern Show Detail Page & Media Hub",
       "blueprints": []
     },
     {
       "id": "S0007",
-      "title": "UK Release Drop Alerts & Header Notifications",
-      "blueprints": []
-    },
-    {
-      "id": "S0008",
-      "title": "Categorized Discovery Feeds & Multi-Dimensional Filter Engine",
-      "blueprints": []
-    },
-    {
-      "id": "S0009",
-      "title": "Incremental Delta Synchronization via TVMaze Updates API",
-      "blueprints": []
-    },
-    {
-      "id": "S0010",
-      "title": "In-App Playable Trailer Modal & Video Gallery",
-      "blueprints": []
-    },
-    {
-      "id": "S0011",
-      "title": "Because You Watched Personal Recommendation Engine",
-      "blueprints": []
-    },
-    {
-      "id": "S0012",
-      "title": "UK Content Ratings & Maturity Guidance Controls",
+      "title": "Unified Home Dashboard & Deduplicated Upcoming Drops",
       "blueprints": []
     }
   ]
