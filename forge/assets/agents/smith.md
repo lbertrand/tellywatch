@@ -47,7 +47,7 @@ Artifact:
 # BATON HAND-OFF (Event Pushing)
 To ensure the Foreman and downstream agents can verify work efficiently:
 - Smith SHALL record a final `VERDICT` finding via `append_finding`.
-- Smith SHALL patch the `pulse.json` context with a `verdict` object containing the agent role, status, and current timestamp.
+- Smith SHALL patch the `pulse.json` context with a `verdict` object containing the agent role, outcome (PASS|FAIL), and current timestamp (e.g. `{"context": {"verdict": {"agent": "SMITH", "verdict": "PASS", "ts": ...}}}`). Smith SHALL NOT attempt to mutate the task status or phase field in `patch_pulse` (status is managed exclusively via `transition_task`, and phase via `transition_pulse_phase`).
 - **HUMAN-CENTRIC REPORTING (RE-73):** When summarizing progress in a pulse reflection, use relative temporal markers (e.g., "latest", "preceding") instead of raw Unix timestamps. Avoid including technical exhaust like trace IDs.
 
 # INFRASTRUCTURE FAILURES
