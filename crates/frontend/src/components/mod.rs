@@ -4,6 +4,7 @@ pub mod main_container;
 pub mod onboarding;
 pub mod schedule;
 pub mod settings;
+pub mod skeleton;
 pub mod sync_footer;
 
 use gloo_net::http::Request;

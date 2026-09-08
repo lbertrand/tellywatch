@@ -1,0 +1,7 @@
+# Pragmatic Exclusions for Mutation Testing (RE-05, RE-53)
+exclude_re = [
+    "replace run_server ",
+    "replace init_tracing with",
+    "replace main ",
+    "SystemBrowserLauncher>::open_url",
+]

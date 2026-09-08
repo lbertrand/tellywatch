@@ -748,6 +748,50 @@ mod native_interactive_wiring_tests {
                 }
             }
         }
+        mod when_interacting_with_schedule_toast {
+            use frontend::views::schedule::{
+                handle_toast_dismiss, ScheduleToast, ScheduleToastProps,
+            };
+            use leptos::prelude::*;
+
+            mod given_toast_mounted {
+                use super::*;
+
+                #[test]
+                fn test_schedule_toast_dismissal_via_event_handler() {
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    let is_visible = RwSignal::new(true);
+                    let html_visible = ScheduleToast(ScheduleToastProps {
+                        is_visible,
+                        message: None,
+                        auto_dismiss_ms: None,
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(html_visible.contains("toast-dismiss-btn"));
+                    assert!(html_visible
+                        .contains("Partial Schedule: Streaming data temporarily unavailable"));
+
+                    // Dispatch dismiss event handler (RE-81)
+                    handle_toast_dismiss(is_visible);
+
+                    assert_eq!(is_visible.get(), false);
+                    let html_hidden = ScheduleToast(ScheduleToastProps {
+                        is_visible,
+                        message: None,
+                        auto_dismiss_ms: None,
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(!html_hidden
+                        .contains("Partial Schedule: Streaming data temporarily unavailable"));
+                }
+            }
+        }
     }
 }
 
@@ -1278,6 +1322,116 @@ mod wasm32_interactive_wiring_tests {
                     "Closing settings modal must reset active_tab to 'discover'"
                 );
                 assert!(!show_settings.get_untracked());
+
+                drop(handle);
+            }
+        }
+    }
+
+    mod when_interacting_with_schedule_toast {
+        use super::*;
+        use frontend::views::schedule::ScheduleToast;
+
+        mod given_toast_mounted {
+            use super::*;
+
+            #[wasm_bindgen_test]
+            async fn test_clicking_dismiss_button_in_dom_dismisses_toast() {
+                let container = create_test_container();
+                let is_visible = RwSignal::new(true);
+
+                let handle = leptos::mount::mount_to(container.clone(), move || {
+                    view! {
+                        <ScheduleToast
+                            is_visible=is_visible
+                        />
+                    }
+                });
+                leptos::task::tick().await;
+
+                // Verify toast element is mounted in DOM
+                let toast = container
+                    .query_selector(".schedule-toast")
+                    .expect("Query selector")
+                    .expect(".schedule-toast must exist in DOM");
+                assert!(toast.class_list().contains("schedule-toast"));
+                assert_eq!(is_visible.get_untracked(), true);
+
+                // Find the dismiss button
+                let dismiss_btn = container
+                    .query_selector(".toast-dismiss-btn")
+                    .expect("Query selector")
+                    .expect(".toast-dismiss-btn must exist in DOM");
+
+                // Dispatch actual DOM click event to the dismiss button (RE-81)
+                dispatch_click(&dismiss_btn);
+                leptos::task::tick().await;
+
+                // Verify is_visible is now false and toast is removed from DOM
+                assert_eq!(
+                    is_visible.get_untracked(),
+                    false,
+                    "Dispatching DOM click on .toast-dismiss-btn must mutate is_visible signal to false"
+                );
+                assert!(
+                    container
+                        .query_selector(".schedule-toast")
+                        .expect("Query selector")
+                        .is_none(),
+                    "Toast element must be unmounted from DOM after clicking dismiss button"
+                );
+
+                drop(handle);
+            }
+
+            #[wasm_bindgen_test]
+            async fn test_auto_dismiss_timer_automatically_dismisses_toast() {
+                let container = create_test_container();
+                let is_visible = RwSignal::new(true);
+
+                let handle = leptos::mount::mount_to(container.clone(), move || {
+                    view! {
+                        <ScheduleToast
+                            is_visible=is_visible
+                            auto_dismiss_ms=50
+                        />
+                    }
+                });
+                leptos::task::tick().await;
+
+                // Verify toast element is initially mounted in DOM
+                assert!(
+                    container
+                        .query_selector(".schedule-toast")
+                        .expect("Query selector")
+                        .is_some(),
+                    "Toast element must be initially mounted in DOM"
+                );
+                assert_eq!(is_visible.get_untracked(), true);
+
+                // Wait for auto-dismiss timer duration (50ms + margin)
+                let promise = js_sys::Promise::new(&mut |resolve, _| {
+                    if let Some(window) = leptos::web_sys::window() {
+                        let _ = window
+                            .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, 80);
+                    }
+                });
+                let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+                leptos::task::tick().await;
+
+                // Verify toast has auto-dismissed
+                assert_eq!(
+                    is_visible.get_untracked(),
+                    false,
+                    "Auto-dismiss timer must mutate is_visible signal to false after timeout"
+                );
+                assert!(
+                    container
+                        .query_selector(".schedule-toast")
+                        .expect("Query selector")
+                        .is_none(),
+                    "Toast element must be unmounted from DOM after auto-dismiss timer expires"
+                );
 
                 drop(handle);
             }
