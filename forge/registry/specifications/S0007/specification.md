@@ -21,8 +21,19 @@
 - State-driven: WHILE viewing the top header, the system SHALL display an interactive bell notification badge indicating the number of unread drop alerts.
 - Unwanted: IF the user dismisses an alert banner or clears all notifications, the system SHALL persist dismissal state in SQLite and avoid re-alerting for the same episode drop.
 
-### 2.3 Observable Presentation / Consumer Interface (RE-79)
-- Event-driven: WHEN a background delta sync completes, the UI SHALL display a brief toast notification (e.g. "Library Updated: 3 new episodes added") that auto-dismisses after 4 seconds.
+### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
+- Ubiquitous: The system SHALL present this capability in the global navigation header (`/`) via the "Dropping Today" alert banner.
+- State-driven: WHILE there are no new drops (Empty State), the system SHALL hide the alert banner entirely without leaving blank layout space.
+- State-driven: WHILE loading drop evaluations on boot, the system SHALL display a subtle loading indicator on the bell icon.
+- Event-driven: WHEN drops are detected (Populated State), the system SHALL render a high-visibility banner spanning the header width indicating the count of drops and providing a "View Drops" action button.
+- Unwanted: IF desktop notification dispatch fails, the system SHALL silently fallback to in-app banners and log the error without disrupting the UI.
+
+### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
+1. Step 1 (Cold Launch): User boots application `warpstream`.
+2. Step 2 (Navigation): User views the main dashboard header.
+3. Step 3 (Initial Observation): User observes the "Dropping Today" banner mounting dynamically based on today's UK schedule.
+4. Step 4 (Execution): User clicks the banner.
+5. Step 5 (Final Observation): User observes the dashboard feed filter to display only today's releases.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 

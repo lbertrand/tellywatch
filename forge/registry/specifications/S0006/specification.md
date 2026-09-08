@@ -21,8 +21,19 @@
 - State-driven: WHILE metadata is loading or imagery is decoding, the UI SHALL display shimmering placeholder skeletons.
 - Unwanted: IF show metadata cannot be retrieved or an invalid show ID is requested, the system SHALL render a descriptive 404 error page with a "Return to Dashboard" recovery action.
 
-### 2.3 Observable Presentation / Consumer Interface (RE-79)
-- Event-driven: WHEN a user hovers over a poster card for 250ms, the card SHALL smoothly expand into an active Bobble hover card displaying synopsis, trailer trigger, and quick-track buttons.
+### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
+- Ubiquitous: The system SHALL present this capability at the `/shows/:id` route and via poster hover interactions globally.
+- State-driven: WHILE the user first accesses `/shows/:id` (Empty/Cold), the system SHALL immediately display the layout shell.
+- State-driven: WHILE data is being fetched from `/api/v1/shows/:id`, the system SHALL display shimmering skeleton loaders for the hero backdrop and accordion items.
+- Event-driven: WHEN data is populated, the system SHALL render the rich hero image, metadata badges, and interactive season accordions (Populated State).
+- Unwanted: IF the show ID is invalid or network fails, the system SHALL display an Actionable 404 Error State with a button to return to the dashboard.
+
+### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
+1. Step 1 (Cold Launch): User boots application `warpstream` and navigates to the dashboard.
+2. Step 2 (Navigation): User hovers over a show poster for 250ms or clicks it.
+3. Step 3 (Initial Observation): User observes the shimmering skeleton loader while metadata is fetched.
+4. Step 4 (Execution): User observes the expanded Bobble hover card, or the `/shows/:id` hero layout rendering fully.
+5. Step 5 (Final Observation): User clicks a season accordion to expand it, observing episode details sliding down into view without layout clipping.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 

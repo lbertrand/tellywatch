@@ -21,8 +21,19 @@
 - State-driven: WHILE tracking shows, the UI SHALL display real-time watch counters, completion badges, and episode count statistics.
 - Unwanted: IF a user wishes to remove a show or clear watch history, the system SHALL provide an explicit confirmation prompt and execute atomic deletion without leaving orphan records.
 
-### 2.3 Observable Presentation / Consumer Interface (RE-79)
-- Event-driven: WHEN an episode watch state is toggled, the Dashboard (`/`) SHALL immediately refresh the "Up Next" carousel to advance to the subsequent unwatched episode without requiring a full page refresh.
+### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
+- Ubiquitous: The system SHALL present this capability at the `/watchlist` route and via "Up Next" components on the dashboard.
+- State-driven: WHILE the user's watchlist is empty, the system SHALL display an actionable Empty State prompting the user to "Discover Shows".
+- State-driven: WHILE loading watchlist data, the system SHALL display shimmering skeleton cards for the poster grid.
+- Event-driven: WHEN watchlist data is populated or a watch toggle occurs, the system SHALL render the Populated State with 2:3 poster tiles containing a discrete progress bar and "Up Next" queue updates.
+- Unwanted: IF fetching or mutating watchlist state fails, the system SHALL display an Actionable Error State toast notification and rollback the optimistic UI update.
+
+### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
+1. Step 1 (Cold Launch): User boots application `warpstream` and navigates to the dashboard.
+2. Step 2 (Navigation): User navigates to the `/watchlist` route or selects a show detail page.
+3. Step 3 (Initial Observation): User observes the show poster tile with an empty progress bar.
+4. Step 4 (Execution): User clicks the "Mark Watched" toggle on Episode 1.
+5. Step 5 (Final Observation): User observes the progress bar update optimistically (<16ms) and the "Up Next" dashboard queue refresh to display Episode 2.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 
