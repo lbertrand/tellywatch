@@ -505,6 +505,10 @@ mod when_rendering_component_views {
                 assert_eq!(active_tab.get(), "watchlist");
 
                 callbacks.on_tab_select.run("settings".to_string());
+                assert_eq!(active_tab.get(), "settings");
+                assert!(!show_settings.get());
+
+                callbacks.on_open_settings.run(());
                 assert!(show_settings.get());
 
                 callbacks.on_tab_select.run("discover".to_string());
@@ -1015,11 +1019,14 @@ mod when_rendering_component_views {
 
         callbacks.on_tab_select.run("settings".to_string());
         assert_eq!(active_tab.get(), "settings");
+        assert!(!show_settings.get());
+
+        callbacks.on_open_settings.run(());
         assert!(show_settings.get());
 
         callbacks.on_settings_close.run(());
         assert!(!show_settings.get());
-        assert_eq!(active_tab.get(), "discover");
+        assert_eq!(active_tab.get(), "settings");
 
         callbacks.on_configured.run(());
         assert!(is_configured.get());

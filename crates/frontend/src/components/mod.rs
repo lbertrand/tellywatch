@@ -122,38 +122,30 @@ pub fn set_simulated_url_hash(hash: &str) {
 pub fn handle_app_hash_change(
     hash: &str,
     active_tab: RwSignal<String>,
-    show_settings: RwSignal<bool>,
+    _show_settings: RwSignal<bool>,
 ) {
     let tab = parse_tab_from_hash(hash);
-    active_tab.set(tab.clone());
-    if tab == "settings" {
-        show_settings.set(true);
-    } else {
-        show_settings.set(false);
-    }
+    active_tab.set(tab);
 }
 
 /// Handles tab selection inside the main App shell.
 pub fn handle_app_tab_select(
     tab: String,
     active_tab: RwSignal<String>,
-    show_settings: RwSignal<bool>,
+    _show_settings: RwSignal<bool>,
 ) {
-    let sanitized = parse_tab_from_hash(&tab);
-    active_tab.set(tab.clone());
-    if tab.to_lowercase() == "settings" {
-        show_settings.set(true);
-    }
-    sync_url_hash(&sanitized);
+    let clean = tab
+        .trim_start_matches('#')
+        .trim_start_matches('/')
+        .trim()
+        .to_string();
+    active_tab.set(clean.clone());
+    sync_url_hash(&clean);
 }
 
 /// Handles closing the settings modal and resetting active tab if currently on settings.
-pub fn handle_app_settings_close(active_tab: RwSignal<String>, show_settings: RwSignal<bool>) {
+pub fn handle_app_settings_close(_active_tab: RwSignal<String>, show_settings: RwSignal<bool>) {
     show_settings.set(false);
-    if active_tab.get().to_lowercase() == "settings" {
-        active_tab.set("discover".to_string());
-        sync_url_hash("discover");
-    }
 }
 
 /// Handles configuration completion inside the App shell.
@@ -169,6 +161,7 @@ pub struct AppInteractiveDriver {
     pub on_tab_select: Callback<String>,
     pub on_settings_close: Callback<()>,
     pub on_configured: Callback<()>,
+    pub on_open_settings: Callback<()>,
 }
 
 impl AppInteractiveDriver {
@@ -189,6 +182,10 @@ impl AppInteractiveDriver {
             handle_app_configured(is_configured);
         });
 
+        let on_open_settings = Callback::new(move |()| {
+            show_settings.set(true);
+        });
+
         Self {
             is_configured,
             active_tab,
@@ -196,6 +193,7 @@ impl AppInteractiveDriver {
             on_tab_select,
             on_settings_close,
             on_configured,
+            on_open_settings,
         }
     }
 
@@ -208,6 +206,11 @@ impl AppInteractiveDriver {
             _ => "discover",
         };
         self.on_tab_select.run(tab.to_string());
+    }
+
+    /// Dispatches a trigger to open the TMDB settings modal.
+    pub fn trigger_update_tmdb_key(&self) {
+        self.on_open_settings.run(());
     }
 
     /// Dispatches a close modal event from settings.
@@ -247,8 +250,17 @@ impl AppInteractiveDriver {
     }
 }
 
-/// Renders the active tab's view container.
+/// Renders the active tab's view container with default actions.
 pub fn render_app_tab_content(tab: &str) -> impl IntoView {
+    render_app_tab_content_with_actions(tab, None, None)
+}
+
+/// Renders the active tab's view container with explicit reactive signals and callback actions.
+pub fn render_app_tab_content_with_actions(
+    tab: &str,
+    is_configured: Option<Signal<bool>>,
+    on_open_settings: Option<Callback<()>>,
+) -> impl IntoView {
     match tab.to_lowercase().as_str() {
         "schedule" => view! {
             <schedule::ScheduleView />
@@ -271,9 +283,13 @@ pub fn render_app_tab_content(tab: &str) -> impl IntoView {
                 </section>
             </main>
         }.into_any(),
-        "settings" => view! {
-            <settings::SettingsView />
-        }.into_any(),
+        "settings" => settings::SettingsView(settings::SettingsViewProps {
+            initial_providers: None,
+            initial_tmdb_configured: None,
+            is_configured,
+            on_update_tmdb_key: on_open_settings,
+        })
+        .into_any(),
         _ => view! {
             <MainContainer />
         }.into_any(),
@@ -312,6 +328,7 @@ pub struct AppCallbacks {
     pub on_tab_select: Callback<String>,
     pub on_settings_close: Callback<()>,
     pub on_settings_configured: Callback<()>,
+    pub on_open_settings: Callback<()>,
 }
 
 /// Constructs the reactive event callbacks used across the App shell.
@@ -336,11 +353,16 @@ pub fn create_app_callbacks(
         handle_app_configured(is_configured);
     });
 
+    let on_open_settings = Callback::new(move |()| {
+        show_settings.set(true);
+    });
+
     AppCallbacks {
         on_configured,
         on_tab_select,
         on_settings_close,
         on_settings_configured,
+        on_open_settings,
     }
 }
 
@@ -359,11 +381,10 @@ pub fn App(
         .or_else(get_current_url_hash)
         .map(|h| parse_tab_from_hash(&h))
         .unwrap_or_else(|| "discover".to_string());
-    let initial_is_settings = resolved_initial_tab == "settings";
 
     let active_tab = active_tab.unwrap_or_else(|| RwSignal::new(resolved_initial_tab));
-    let show_settings = show_settings
-        .unwrap_or_else(|| RwSignal::new(initial_show_settings.unwrap_or(initial_is_settings)));
+    let show_settings =
+        show_settings.unwrap_or_else(|| RwSignal::new(initial_show_settings.unwrap_or(false)));
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -407,7 +428,13 @@ pub fn App(
                 active_tab=active_tab
                 on_tab_select=callbacks.on_tab_select
             />
-            {move || render_app_tab_content(&active_tab.get())}
+            {move || {
+                render_app_tab_content_with_actions(
+                    &active_tab.get(),
+                    Some(is_configured.into()),
+                    Some(callbacks.on_open_settings),
+                )
+            }}
             <SyncFooter />
             {move || {
                 render_app_modal(
@@ -440,11 +467,12 @@ mod tests {
 
         handle_app_tab_select("settings".to_string(), active_tab, show_settings);
         assert_eq!(active_tab.get(), "settings");
-        assert!(show_settings.get());
+        assert!(!show_settings.get());
 
+        show_settings.set(true);
         handle_app_settings_close(active_tab, show_settings);
         assert!(!show_settings.get());
-        assert_eq!(active_tab.get(), "discover");
+        assert_eq!(active_tab.get(), "settings");
     }
 
     #[test]
@@ -478,11 +506,14 @@ mod tests {
 
                 driver.select_tab("settings");
                 assert_eq!(driver.active_tab.get(), "settings");
+                assert!(!driver.show_settings.get());
+
+                driver.trigger_update_tmdb_key();
                 assert!(driver.show_settings.get());
 
                 driver.dispatch_settings_close();
                 assert!(!driver.show_settings.get());
-                assert_eq!(driver.active_tab.get(), "discover");
+                assert_eq!(driver.active_tab.get(), "settings");
 
                 driver.dispatch_configured();
                 assert!(driver.is_configured.get());
@@ -545,11 +576,15 @@ mod tests {
                 callbacks.on_tab_select.run("schedule".to_string());
                 assert_eq!(active_tab.get(), "schedule");
 
-                callbacks.on_settings_close.run(());
+                callbacks.on_tab_select.run("settings".to_string());
+                assert_eq!(active_tab.get(), "settings");
                 assert!(!show_settings.get());
 
-                callbacks.on_settings_configured.run(());
-                assert!(is_configured.get());
+                callbacks.on_open_settings.run(());
+                assert!(show_settings.get());
+
+                callbacks.on_tab_select.run("schedule".to_string());
+                assert_eq!(active_tab.get(), "schedule");
 
                 let html = App(AppProps {
                     initial_configured: Some(true),
@@ -657,16 +692,16 @@ mod tests {
                 assert_eq!(active_tab.get(), "watchlist");
                 assert_eq!(get_current_url_hash(), Some("watchlist".to_string()));
 
-                // 3. Settings tab selection and modal close resets hash
+                // 3. Settings tab selection does not open modal
                 handle_app_tab_select("settings".to_string(), active_tab, show_settings);
                 assert_eq!(active_tab.get(), "settings");
-                assert!(show_settings.get());
+                assert!(!show_settings.get());
                 assert_eq!(get_current_url_hash(), Some("settings".to_string()));
 
+                show_settings.set(true);
                 handle_app_settings_close(active_tab, show_settings);
-                assert_eq!(active_tab.get(), "discover");
+                assert_eq!(active_tab.get(), "settings");
                 assert!(!show_settings.get());
-                assert_eq!(get_current_url_hash(), Some("discover".to_string()));
 
                 // 4. hashchange event handling
                 handle_app_hash_change("#schedule", active_tab, show_settings);
@@ -675,7 +710,7 @@ mod tests {
 
                 handle_app_hash_change("#settings", active_tab, show_settings);
                 assert_eq!(active_tab.get(), "settings");
-                assert!(show_settings.get());
+                assert!(!show_settings.get());
 
                 handle_app_hash_change("#discover", active_tab, show_settings);
                 assert_eq!(active_tab.get(), "discover");

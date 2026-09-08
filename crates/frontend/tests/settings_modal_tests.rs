@@ -160,6 +160,7 @@ pub struct AppShellInteractiveDriver {
     pub on_tab_select: Callback<String>,
     pub on_settings_close: Callback<()>,
     pub on_configured: Callback<()>,
+    pub on_open_settings: Callback<()>,
 }
 
 impl AppShellInteractiveDriver {
@@ -180,6 +181,10 @@ impl AppShellInteractiveDriver {
             handle_app_configured(is_configured);
         });
 
+        let on_open_settings = Callback::new(move |()| {
+            show_settings.set(true);
+        });
+
         Self {
             is_configured,
             active_tab,
@@ -187,7 +192,12 @@ impl AppShellInteractiveDriver {
             on_tab_select,
             on_settings_close,
             on_configured,
+            on_open_settings,
         }
+    }
+
+    pub fn trigger_update_tmdb_key(&self) {
+        self.on_open_settings.run(());
     }
 
     pub fn render_shell(&self) -> String {
@@ -197,6 +207,7 @@ impl AppShellInteractiveDriver {
         let on_tab_select = self.on_tab_select;
         let on_settings_close = self.on_settings_close;
         let on_configured = self.on_configured;
+        let on_open_settings = self.on_open_settings;
 
         view! {
             <div class="app-shell">
@@ -204,7 +215,13 @@ impl AppShellInteractiveDriver {
                     active_tab=active_tab
                     on_tab_select=on_tab_select
                 />
-                <frontend::components::main_container::MainContainer />
+                {move || {
+                    frontend::components::render_app_tab_content_with_actions(
+                        &active_tab.get(),
+                        Some(is_configured.into()),
+                        Some(on_open_settings),
+                    )
+                }}
                 <frontend::components::sync_footer::SyncFooter />
                 {move || {
                     if !is_configured.get() {
@@ -792,23 +809,36 @@ mod when_verifying_settings_app_interactive_wiring {
                 assert_eq!(driver.active_tab.get(), "discover");
 
                 // 2. User selects Settings navigation tab -> dispatches tab click
-                // Pragmatic Exclusion (UI Event Simulation): In Leptos SSR unit tests (`to_html()`),
-                // direct browser DOM events (`web_sys::MouseEvent`) cannot be dispatched because there
-                // is no live browser DOM window or web-sys event target in the native Tokio test runtime.
-                // The App-level reactive state machine is verified by executing the `on_tab_select` callbacks
-                // via driver.select_tab.
+                // Modal Decoupling: Selecting Settings tab renders SettingsView exclusively and does NOT open modal overlay.
                 driver.select_tab("settings");
-                assert!(driver.show_settings.get(), "show_settings must be true");
+                assert!(
+                    !driver.show_settings.get(),
+                    "show_settings must remain false"
+                );
                 assert_eq!(driver.active_tab.get(), "settings");
+
+                let html_settings = driver.render_shell();
+                assert!(
+                    !html_settings.contains("settings-overlay"),
+                    "Settings modal overlay must NOT open upon selecting Settings tab"
+                );
+                assert!(html_settings.contains("settings-container"));
+                assert!(html_settings.contains("TMDB API Integration"));
+                assert!(html_settings.contains("Status: Connected"));
+                assert!(html_settings.contains("Update TMDB Key"));
+
+                // 3. User clicks explicit "Update TMDB Key" button -> dispatches trigger
+                driver.trigger_update_tmdb_key();
+                assert!(driver.show_settings.get(), "show_settings must be true");
 
                 let html_open = driver.render_shell();
                 assert!(
                     html_open.contains("settings-overlay"),
-                    "Settings modal overlay must open upon selecting Settings tab"
+                    "Settings modal overlay must open upon explicit update key trigger"
                 );
                 assert!(html_open.contains("settings-card"));
 
-                // 3. User closes Settings modal (Escape / backdrop / cancel) -> dispatches dismiss
+                // 4. User closes Settings modal (Escape / backdrop / cancel) -> dispatches dismiss
                 driver.dismiss_settings();
                 assert!(
                     !driver.show_settings.get(),
@@ -816,15 +846,16 @@ mod when_verifying_settings_app_interactive_wiring {
                 );
                 assert_eq!(
                     driver.active_tab.get(),
-                    "discover",
-                    "active_tab must reset to discover"
+                    "settings",
+                    "active_tab must remain on settings"
                 );
 
                 let html_closed = driver.render_shell();
                 assert!(
                     !html_closed.contains("settings-overlay"),
-                    "Settings modal overlay must close and reset tab to discover"
+                    "Settings modal overlay must close"
                 );
+                assert!(html_closed.contains("settings-container"));
             })
             .await;
     }
