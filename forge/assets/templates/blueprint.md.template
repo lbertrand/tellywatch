@@ -17,9 +17,15 @@
 [Identify every I/O boundary (process spawning, network, filesystem). Mandate trait + test double for each.]
 - [Boundary Name]: Trait: `[TraitName]` | Real impl: `[file]` | Test double: `[MockName]`
 
-### 2.4 Integration, Mounting & Routing Architecture (RE-81, RE-82)
+### 2.4 Integration, Mounting & Routing Architecture (RE-81, RE-82, RE-83, RE-84)
 [Define entrypoint registration, shell mounting, routing/command table, and event dispatching to ensure no orphan components or dead-end handlers.]
-- [Component/Handler]: Mount point: `[Shell/Container/Dispatcher]` | Route/Command: `[Path/Subcommand]` | Event/Trigger: `[Action]`
+- [Component/Handler]:
+  - Parent Mount File: `[e.g. src/app.rs, src/routes.ts, src/main.rs (MUST be modified to wire this capability)]`
+  - Mount Point / Shell: `[Shell/Container/Dispatcher]`
+  - Route / Command: `[Path/Subcommand/Flag]`
+  - Call-Chain Trace: `[Root Entrypoint -> Parent Shell -> Router/Nav -> Component/Handler]`
+  - Event / Trigger: `[Action that triggers execution/rendering]`
+  - Visual Mock Reference: `[Link to wireframe or HTML mock from spec Section 2.3 if applicable]`
 
 ### 2.5 Hyrum's Law Awareness
 [Document observable behaviors NOT part of the public contract — warns future Smiths against accidental dependencies.]
@@ -39,9 +45,11 @@
 - [Measurable results at the blueprint level.]
 
 <!-- 
-PLANNER WARNING (RE-30, RE-79, RE-81): 
+PLANNER WARNING (RE-30, RE-79, RE-81, RE-83, RE-84): 
 When generating tasks from this blueprint, they MUST be Atomic Vertical Slices. 
 Each task should deliver an integrated, testable capability increment spanning from interface/entrypoint to core and presentation. 
 Strictly avoid horizontal layer-only or crate-only tasks (e.g. DTO-only, DB-only, or isolated unmounted views). 
+For any task creating a UI component, CLI command, or API route, the Parent Mount File MUST be included in the task's Blast Radius (RE-83).
+If decomposed into multiple tasks, the final task MUST be an explicit Assembly, Shell Mounting & Closed-Loop Verification Task that mounts all components to the running app and verifies the specification's End-to-End Walkthrough.
 -->
 

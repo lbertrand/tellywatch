@@ -21,8 +21,20 @@
 - State-driven: WHILE [active / operational], the [system] SHALL display [status / health / state indicator].
 - Unwanted: IF [invalid configuration / error], the [system] SHALL [display actionable error and provide reset / recovery flow].
 
-### 2.3 Observable Presentation / Consumer Interface (RE-79)
-- Event-driven: WHEN [data / state updates], the [system] SHALL immediately reflect the change in [target consumer view / output stream / observable display].
+### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
+- Ubiquitous: The [system] SHALL present this capability at [exact route / navigation entrypoint / CLI command].
+- State-driven: WHILE [no data exists / first run], the [system] SHALL display [Empty State representation].
+- State-driven: WHILE [loading / executing asynchronously], the [system] SHALL display [Loading indicator / progress state].
+- Event-driven: WHEN [data / state updates], the [system] SHALL render [Populated State with observable changes].
+- Unwanted: IF [operation fails / invalid input], the [system] SHALL display [Actionable Error State with recovery action].
+- Optional Wireframe / Mock: [For non-trivial UI, embed an ASCII layout sketch here or link to a self-contained interactive HTML mock file].
+
+### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
+1. Step 1 (Cold Launch): [User boots application or invokes CLI root]
+2. Step 2 (Navigation): [User navigates to target view / route / command]
+3. Step 3 (Initial Observation): [User observes initial/empty state]
+4. Step 4 (Execution): [User performs action / submits input / triggers event]
+5. Step 5 (Final Observation): [User observes updated state and closed loop outcome]
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 

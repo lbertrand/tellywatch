@@ -3,11 +3,13 @@
 ## 1. TECHNICAL DISTILLATE (RE-55)
 > **Goal:** [One sentence technical objective]
 > **Primary Types/Traits:** [e.g., IndustrialMergeService, GitExecutor]
-> **Entrypoint / Mount Point (RE-81, RE-82):** [e.g., Application router, Navigation shell, CLI command dispatcher, Event bus subscriber]
+> **Parent Mount File & Entrypoint (RE-81, RE-82, RE-83):** [The exact existing file (e.g., src/app.rs, router.ts, main.rs) where this is mounted into the running system]
+> **Call-Chain Trace (RE-84):** [Root/Shell -> Parent Container -> Router/Nav -> This Component/Handler]
 > **Key BDD Scenarios:** [The critical path scenarios to implement]
-> **Blast Radius:** [List of files likely to be modified]
+> **Blast Radius:** [List of files touched; MUST include Parent Mount File if introducing user-facing or network-facing functionality (RE-83)]
 
 ## 2. EARS REQUIREMENTS
+- Ubiquitous: The [Parent System] SHALL mount and render [Component/Route] at [Entrypoint].
 - Ubiquitous: The [system] SHALL [behavior].
 
 ## 3. BDD SCENARIOS
