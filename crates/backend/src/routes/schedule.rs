@@ -128,17 +128,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn returns_ok_with_empty_schedule() {
-        let state = mock_schedule_state(
-            Arc::new(MockScheduleStore::new()),
-            Arc::new(MockScheduleProvider::new()),
-        );
-        let res = get_schedule_handler(State(state)).await;
-        assert!(res.is_ok());
-        assert_eq!(res.unwrap().0.len(), 0);
-    }
-
     struct FailingScheduleStore;
     #[async_trait::async_trait]
     impl ScheduleStore for FailingScheduleStore {
@@ -157,47 +146,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn returns_500_when_schedule_store_fails() {
-        let state = mock_schedule_state(
-            Arc::new(FailingScheduleStore),
-            Arc::new(MockScheduleProvider::new()),
-        );
-        let res = get_schedule_handler(State(state)).await;
-        assert!(res.is_err());
-        let (status, msg) = res.unwrap_err();
-        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert!(msg.contains("storage failed"));
-    }
-
-    #[tokio::test]
-    async fn sync_schedule_handler_returns_ok_count() {
-        let items = vec![ScheduleItem {
-            id: "sync_1".into(),
-            show_title: "Line of Duty".into(),
-            episode_title: "Episode 1".into(),
-            season_number: 1,
-            episode_number: 1,
-            air_date: "2024-05-13".into(),
-            air_time: "21:00".into(),
-            provider_id: "bbc_iplayer".into(),
-            provider_name: "BBC iPlayer".into(),
-            is_free_to_air: true,
-            deep_link: None,
-            poster_url: None,
-            description: None,
-        }];
-        let state = mock_schedule_state(
-            Arc::new(MockScheduleStore::new()),
-            Arc::new(MockScheduleProvider::with_items(items)),
-        );
-        let res = sync_schedule_handler(State(state)).await;
-        assert!(res.is_ok());
-        let val = res.unwrap().0;
-        assert_eq!(val["status"], "ok");
-        assert_eq!(val["synced_items"], 1);
-    }
-
     struct FailingProvider;
     #[async_trait::async_trait]
     impl ScheduleProvider for FailingProvider {
@@ -208,19 +156,6 @@ mod tests {
                 "network timeout".into(),
             ))
         }
-    }
-
-    #[tokio::test]
-    async fn sync_schedule_handler_returns_500_on_provider_error() {
-        let state = mock_schedule_state(
-            Arc::new(MockScheduleStore::new()),
-            Arc::new(FailingProvider),
-        );
-        let res = sync_schedule_handler(State(state)).await;
-        assert!(res.is_err());
-        let (status, msg) = res.unwrap_err();
-        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert!(msg.contains("network timeout"));
     }
 
     struct ZeroSyncTrackingScheduleStore {
@@ -264,20 +199,113 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn zero_sync_count_does_not_trigger_secondary_filtered_query() {
-        let store = Arc::new(ZeroSyncTrackingScheduleStore {
-            get_calls: std::sync::atomic::AtomicUsize::new(0),
-        });
-        let state = mock_schedule_state(
-            store.clone(),
-            Arc::new(MockScheduleProvider::new()), // returns empty vec, so count == 0
-        );
+    mod when_handling_get_schedule {
+        use super::*;
 
-        let res = get_schedule_handler(State(state)).await;
-        assert!(res.is_ok());
-        let items = res.unwrap().0;
-        assert_eq!(items.len(), 0);
-        assert_eq!(store.get_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        mod given_empty_schedule {
+            use super::*;
+
+            #[tokio::test]
+            async fn returns_ok_with_empty_schedule() {
+                let state = mock_schedule_state(
+                    Arc::new(MockScheduleStore::new()),
+                    Arc::new(MockScheduleProvider::new()),
+                );
+                let res = get_schedule_handler(State(state)).await;
+                assert!(res.is_ok());
+                assert_eq!(res.unwrap().0.len(), 0);
+            }
+        }
+
+        mod given_failing_schedule_store {
+            use super::*;
+
+            #[tokio::test]
+            async fn returns_500_when_schedule_store_fails() {
+                let state = mock_schedule_state(
+                    Arc::new(FailingScheduleStore),
+                    Arc::new(MockScheduleProvider::new()),
+                );
+                let res = get_schedule_handler(State(state)).await;
+                assert!(res.is_err());
+                let (status, msg) = res.unwrap_err();
+                assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+                assert!(msg.contains("storage failed"));
+            }
+        }
+
+        mod given_empty_store_and_zero_sync_count {
+            use super::*;
+
+            #[tokio::test]
+            async fn zero_sync_count_does_not_trigger_secondary_filtered_query() {
+                let store = Arc::new(ZeroSyncTrackingScheduleStore {
+                    get_calls: std::sync::atomic::AtomicUsize::new(0),
+                });
+                let state = mock_schedule_state(
+                    store.clone(),
+                    Arc::new(MockScheduleProvider::new()), // returns empty vec, so count == 0
+                );
+
+                let res = get_schedule_handler(State(state)).await;
+                assert!(res.is_ok());
+                let items = res.unwrap().0;
+                assert_eq!(items.len(), 0);
+                assert_eq!(store.get_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+            }
+        }
+    }
+
+    mod when_handling_sync_schedule {
+        use super::*;
+
+        mod given_successful_provider {
+            use super::*;
+
+            #[tokio::test]
+            async fn sync_schedule_handler_returns_ok_count() {
+                let items = vec![ScheduleItem {
+                    id: "sync_1".into(),
+                    show_title: "Line of Duty".into(),
+                    episode_title: "Episode 1".into(),
+                    season_number: 1,
+                    episode_number: 1,
+                    air_date: "2024-05-13".into(),
+                    air_time: "21:00".into(),
+                    provider_id: "bbc_iplayer".into(),
+                    provider_name: "BBC iPlayer".into(),
+                    is_free_to_air: true,
+                    deep_link: None,
+                    poster_url: None,
+                    description: None,
+                }];
+                let state = mock_schedule_state(
+                    Arc::new(MockScheduleStore::new()),
+                    Arc::new(MockScheduleProvider::with_items(items)),
+                );
+                let res = sync_schedule_handler(State(state)).await;
+                assert!(res.is_ok());
+                let val = res.unwrap().0;
+                assert_eq!(val["status"], "ok");
+                assert_eq!(val["synced_items"], 1);
+            }
+        }
+
+        mod given_failing_provider {
+            use super::*;
+
+            #[tokio::test]
+            async fn sync_schedule_handler_returns_500_on_provider_error() {
+                let state = mock_schedule_state(
+                    Arc::new(MockScheduleStore::new()),
+                    Arc::new(FailingProvider),
+                );
+                let res = sync_schedule_handler(State(state)).await;
+                assert!(res.is_err());
+                let (status, msg) = res.unwrap_err();
+                assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+                assert!(msg.contains("network timeout"));
+            }
+        }
     }
 }
