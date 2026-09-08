@@ -222,4 +222,62 @@ mod tests {
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert!(msg.contains("network timeout"));
     }
+
+    struct ZeroSyncTrackingScheduleStore {
+        get_calls: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl ScheduleStore for ZeroSyncTrackingScheduleStore {
+        async fn get_filtered_schedule(
+            &self,
+        ) -> Result<Vec<ScheduleItem>, shared::models::EngineError> {
+            let count = self
+                .get_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if count == 0 {
+                Ok(vec![])
+            } else {
+                Ok(vec![ScheduleItem {
+                    id: "unexpected".into(),
+                    show_title: "Should Not Query Again".into(),
+                    episode_title: "Bug".into(),
+                    season_number: 1,
+                    episode_number: 1,
+                    air_date: "2024-05-13".into(),
+                    air_time: "20:00".into(),
+                    provider_id: "bbc_iplayer".into(),
+                    provider_name: "BBC iPlayer".into(),
+                    is_free_to_air: true,
+                    deep_link: None,
+                    poster_url: None,
+                    description: None,
+                }])
+            }
+        }
+
+        async fn insert_schedule_items(
+            &self,
+            _items: &[ScheduleItem],
+        ) -> Result<(), shared::models::EngineError> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn zero_sync_count_does_not_trigger_secondary_filtered_query() {
+        let store = Arc::new(ZeroSyncTrackingScheduleStore {
+            get_calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let state = mock_schedule_state(
+            store.clone(),
+            Arc::new(MockScheduleProvider::new()), // returns empty vec, so count == 0
+        );
+
+        let res = get_schedule_handler(State(state)).await;
+        assert!(res.is_ok());
+        let items = res.unwrap().0;
+        assert_eq!(items.len(), 0);
+        assert_eq!(store.get_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
 }

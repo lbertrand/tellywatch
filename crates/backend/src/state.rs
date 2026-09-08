@@ -156,6 +156,8 @@ mod tests {
             tmdb_provider,
         );
         assert_eq!(state.uptime_seconds(), 0);
+        std::thread::sleep(std::time::Duration::from_millis(1050));
+        assert!(state.uptime_seconds() >= 1);
     }
 
     #[test]
