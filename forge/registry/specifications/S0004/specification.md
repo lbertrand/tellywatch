@@ -1,80 +1,79 @@
-# S0004: Local-First Catalog & Sub-10ms Tier 1 FTS5 Search
+# S0004: Local-First Catalog, Sub-10ms FTS5 Search & Navigation Overhaul
 
 ## 1. STATEMENT OF INTENT
-- INTENT: Implement instant offline title search and catalog indexing end-to-end via SQLite FTS5, background TMDB daily archive seeding, and Leptos predictive search UI.
-- SCOPE: `shows` and `shows_fts` SQLite table migrations, daily archive seeder background worker, `GET /api/v1/shows/search?q=<query>&live=<bool>` REST API endpoint, and Leptos top navigation search bar with live API toggle switch.
-- GOAL: Achieve sub-10ms title search latency completely offline, with live API fallback toggle for unindexed titles.
-- CLOSED LOOP (RE-79): User inputs search query in top navigation bar -> Query `shows_fts` in SQLite (or TMDB fallback) via `/api/v1/shows/search` -> Rank results by BM25 match score -> Display interactive predictive search dropdown with show cards and instant navigation.
+- INTENT: Implement sub-10ms offline title search via SQLite FTS5, streamline top navigation to a lean 2-tab + search bar + settings gear layout, and upgrade first-run onboarding into a friendly 2-step setup.
+- SCOPE: `shows` and `shows_fts` SQLite table migrations, `GET /api/v1/shows/search?q=<query>` REST API endpoint, top navigation header refactoring (`[Home] [Watchlist] [Search] [⚙️]`), unified settings modal/view via gear icon, and 2-step onboarding flow.
+- GOAL: Deliver instant local catalog search while removing header clutter and simplifying settings access.
+- CLOSED LOOP (RE-79): User types query in header search bar -> Query local `shows_fts` via `/api/v1/shows/search` in <10ms -> Render lean predictive search dropdown with clean poster thumbnails -> Clicking a result navigates directly to the show.
 
 ## 2. FUNCTIONAL REQUIREMENTS (EARS) (RE-19)
 
 ### 2.1 Core Capabilities
 - Ubiquitous: The engine SHALL maintain a local SQLite FTS5 virtual table (`shows_fts`) indexing show titles, original titles, and overview descriptions.
-- Event-driven: WHEN `warpstream` launches or when the local index is older than 24 hours, the background sync worker SHALL stream the TMDB daily compressed archive dump (`tv_series_ids_MM_DD_YYYY.json.gz`) to seed global titles into `shows_fts`.
-- State-driven: WHILE network connectivity is offline, the backend search API (`GET /api/v1/shows/search`) SHALL execute queries exclusively against local SQLite `shows_fts` in under 10 milliseconds.
-- Optional: WHERE the user enables the "Live Search" toggle switch, the search API SHALL query external TMDB/TVMaze APIs directly for real-time discovery of unindexed titles.
-- Unwanted: IF archive download fails or corrupts during extraction, the engine SHALL log a warning, preserve existing database search entries, and set retry metadata without crashing.
+- State-driven: WHILE typing in the header search input, the UI SHALL debounce input by 250ms and execute queries against local `shows_fts` in under 10 milliseconds.
+- Ubiquitous: The top navigation header SHALL display exclusively `[Home]`, `[Watchlist]`, an integrated search input, and a `[⚙️]` settings button—strictly omitting standalone schedule and settings tabs.
+- Event-driven: WHEN the application launches unconfigured, the system SHALL present a 2-step onboarding flow (Step 1: Check active UK streaming services; Step 2: Configure TMDB API key).
+- Ubiquitous: The system SHALL unify UK provider management, TMDB key settings, and cache management into a single cohesive Settings hub opened via the gear icon.
 
 ### 2.2 Operational Lifecycle (RE-80)
-- Event-driven: WHEN the application launches for the first time, the system SHALL initialize the `shows_fts` schema and initiate background catalog seeding.
-- Ubiquitous: The system SHALL provide persistent access via the global navigation header to perform catalog searches across all application views.
-- State-driven: WHILE typing in the search input, the system SHALL display search mode indicators (Local vs Live) and active loading spinners during remote fallback queries.
-- Unwanted: IF search index corruption occurs or query execution fails, the system SHALL display an actionable error message and provide a manual "Rebuild Search Index" button in Settings.
+- Event-driven: WHEN first launching, the system SHALL initialize `shows_fts` schema and prompt the 2-step onboarding setup.
+- Ubiquitous: The system SHALL provide persistent access via the global header to search the catalog from any route.
+- State-driven: WHILE the search input has active focus, the UI SHALL display the search dropdown overlay.
+- Unwanted: IF search query execution fails or index is missing, the system SHALL display an actionable error message with a "Rebuild Index" option in Settings.
 
 ### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
-- Ubiquitous: The system SHALL present this capability at the global navigation header (`/`) via a sticky search bar visible on all routes.
-- State-driven: WHILE the search input is empty, the system SHALL display a subtle "Search shows..." placeholder and no dropdown overlay.
-- State-driven: WHILE executing an asynchronous live fallback query, the system SHALL display a shimmering skeleton loader in the dropdown.
-- Event-driven: WHEN the search results update, the system SHALL render a populated dropdown overlay containing poster thumbnails, release years, and a "Live" badge if the result came from an external API.
-- Unwanted: IF the search fails (e.g. database locked or API rate limit), the system SHALL display an inline error message within the dropdown offering a "Retry" or "Rebuild Index" action.
+- Ubiquitous: The system SHALL present the search bar persistently in the top navigation header across all routes.
+- State-driven: WHILE search input is empty (Empty State), the system SHALL display "Search titles..." placeholder and hide the dropdown.
+- State-driven: WHILE searching (Loading State), the system SHALL display a subtle spinner inside the search input.
+- Event-driven: WHEN results match (Populated State), the system SHALL render a clean dropdown overlay containing poster thumbnails, title, and release year.
+- Unwanted: IF no results match, the system SHALL display "No shows found" with a prompt to check spelling.
 - Optional Wireframe / Mock:
   ```text
-  +---------------------------------------------------+
-  |  [WarpStream]         [ Search...      ] [Live?]  |
-  |                       +----------------------+    |
-  |                       | [Poster] Doctor Who  |    |
-  |                       | [Poster] Dr. House   |    |
-  |                       +----------------------+    |
-  +---------------------------------------------------+
+  +-------------------------------------------------------------+
+  | [WarpStream]  [Home] [Watchlist]   [ 🔍 Search... ]     [⚙️] |
+  |                                    +--------------------+   |
+  |                                    | [Poster] Slow Horses|   |
+  |                                    | [Poster] Sherlock   |   |
+  |                                    +--------------------+   |
+  +-------------------------------------------------------------+
   ```
 
 ### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
-1. Step 1 (Cold Launch): User boots application `warpstream` and the web UI opens in the browser.
-2. Step 2 (Navigation): User clicks the search input in the global navigation header.
-3. Step 3 (Initial Observation): User observes the "Search shows..." empty state placeholder.
-4. Step 4 (Execution): User types "Doctor Who".
-5. Step 5 (Final Observation): User observes a dropdown overlay populate instantly (<10ms) with matching show cards.
+1. Step 1 (Cold Launch): User boots `warpstream` and observes the streamlined header with `[Home] [Watchlist] [Search] [⚙️]`.
+2. Step 2 (Navigation): User clicks into the search bar in the header.
+3. Step 3 (Initial Observation): User observes the "Search titles..." placeholder.
+4. Step 4 (Execution): User types "Slow Horses".
+5. Step 5 (Final Observation): User observes matching title cards populate in the dropdown in <10ms, and clicking gear icon opens the unified Settings hub.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 
 ### 3.1 Edge Case Catalog
-- [Instant Offline Search]: GIVEN network disconnected and 50,000 titles indexed in `shows_fts`, WHEN searching "Doctor Who", THEN search results SHALL be returned in < 10 milliseconds.
-- [Live Search Fallback Toggle]: GIVEN "Live Search" toggle enabled, WHEN searching a brand-new unindexed series, THEN the system SHALL query live TMDB API and display results with a "Live" badge.
-- [Corrupt Archive Recovery]: GIVEN a partially downloaded archive file, WHEN seeder runs, THEN corrupt entries SHALL be rejected, valid entries retained, and no database lock error thrown.
-- [Index Rebuild Action]: GIVEN a corrupted search index, WHEN user clicks "Rebuild Search Index" in Settings, THEN the engine SHALL drop, recreate, and re-seed `shows_fts` successfully.
+- [Sub-10ms Offline Search]: GIVEN network disconnected and 10,000 titles in `shows_fts`, WHEN user searches "Sherlock", THEN results SHALL return in < 10 milliseconds.
+- [Settings Gear Interaction]: GIVEN any active view, WHEN user clicks the gear icon `[⚙️]`, THEN the unified Settings modal SHALL open displaying both subscription toggles and TMDB key fields.
+- [2-Step Onboarding Completion]: GIVEN an unconfigured app, WHEN user completes Step 1 (providers) and Step 2 (TMDB key), THEN the onboarding overlay SHALL close and persist both settings atomically.
 
 ### 3.2 Provable Properties (Invariants)
-- P-1 (Search Latency Bounds): Local SQLite FTS5 queries SHALL execute within a 10ms execution budget.
-- P-2 (FTS Consistency Invariant): Every entry inserted into `shows` table SHALL be atomically indexed in `shows_fts`.
+- P-1 (Search Latency Bounds): Local SQLite FTS5 queries SHALL complete in < 10ms.
+- P-2 (Navigation Simplicity Invariant): Header navigation SHALL contain at most two view tabs (`[Home]`, `[Watchlist]`).
 
 ## 4. BOUNDARIES & CONSTRAINTS
 
 ### 4.1 Out-of-Scope (Non-Goals)
-- Non-Goal: Third-party web scraping, torrent search, or unindexed pirate database ingestion.
+- Non-Goal: Third-party torrent search or unindexed web scraping.
 
 ### 4.2 Technical Constraints (RE-35)
-- SQLite FTS5 extension bundled with `sqlx`.
-- `flate2` and `serde_json` for streaming background archive dumps.
+- SQLite FTS5 bundled with `sqlx`.
+- Leptos reactive signals for search debounce and dropdown state.
 
 ### 4.3 Architectural Rationale
-- Selected Approach: SQLite FTS5 full-text search index combined with debounced Leptos reactive search signals and Axum REST endpoints.
-- Alternatives Considered: On-demand live API search only (discarded due to network latency, rate limits, and failure when offline).
-- Expected Consequences: Requires ~5-15MB local disk storage for seeded FTS5 index.
+- Selected Approach: Header-integrated FTS5 search with unified gear-driven settings, eliminating standalone tabs and modal fragmentation.
+- Alternatives Considered: Separate search page (discarded due to unnecessary navigation friction).
+- Expected Consequences: Requires refactoring `Header` and `App` routing signals.
 
 ## 5. TECHNICAL DEVIATIONS
 - N/A
 
 ## 6. SUCCESS CRITERIA
-- Local FTS search responds in < 10ms with accurate title matches.
-- Leptos top navigation search bar displays predictive results with live/local toggle switch.
+- Header renders clean `[Home] [Watchlist] [Search] [⚙️]` layout.
+- FTS5 title search responds in < 10ms with accurate matches.
 - All quality gates pass cleanly.

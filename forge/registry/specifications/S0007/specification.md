@@ -1,70 +1,82 @@
-# S0007: UK Release Drop Alerts & Header Notifications
+# S0007: Unified Home Dashboard & Deduplicated Upcoming Drops
 
 ## 1. STATEMENT OF INTENT
-- INTENT: Provide automated UK release drop detection, in-app "Dropping Today" header banner alerts, non-intrusive toast notifications, and native OS desktop alerts.
-- SCOPE: Release drop calculation engine, `GET /api/v1/dashboard` alert banner feed, native desktop notification integration (`notify-rust`), and Leptos header alert banner & toast component.
-- GOAL: Highlight new UK episode drops on app launch and notify users instantly when tracked shows drop new episodes on enabled UK subscriptions.
-- CLOSED LOOP (RE-79): Sync worker detects today's UK episode release -> Evaluate show tracking status and active user UK subscriptions in SQLite -> Filter drop count and payload -> Mount "Dropping Today" header banner in Leptos UI and dispatch desktop notification.
+- INTENT: Deliver a unified, living Home Dashboard structured around "Up Next", deduplicated "Upcoming Drops", and "Trending in UK", while permanently decommissioning the linear broadcast EPG and static marketing splash page.
+- SCOPE: `GET /api/v1/dashboard` aggregation endpoint, deduplicated upcoming release drop engine (next 14 days), Leptos `HomeView` component, and removal of `ScheduleView` / `MainContainer` splash hero.
+- GOAL: Provide an immediate, calm, and relevant dashboard the moment the user opens the app, answering what to watch next and what drops soon on their active subscriptions.
+- CLOSED LOOP (RE-79): App opens to Home (`/`) -> Query `/api/v1/dashboard` for user's Up Next queue, deduplicated 14-day UK premiere drops, and trending titles -> Render three clean rows of pure poster cards -> User immediately clicks the next unwatched episode or explores a new drop.
 
 ## 2. FUNCTIONAL REQUIREMENTS (EARS) (RE-19)
 
 ### 2.1 Core Capabilities
-- Ubiquitous: The engine SHALL evaluate upcoming UK episode air dates (`air_date_uk`) against tracked shows and user subscriptions on application launch and after sync cycles.
-- Event-driven: WHEN a tracked show drops a new episode today in the UK on an enabled user provider, the Leptos UI SHALL render a prominent "Dropping Today" alert banner in the header with total drop count badge.
-- Event-driven: WHEN `warpstream` launches and detects new episode drops for the current date (`GB` region), the backend SHALL trigger native OS desktop notifications via system notification services.
-- Optional: WHERE the user disables native desktop alerts in `/settings`, the system SHALL suppress OS notification triggers while preserving in-app header alerts.
-- Unwanted: IF no tracked shows drop episodes today, the system SHALL suppress the "Dropping Today" header banner without rendering empty placeholder elements.
+- Ubiquitous: The engine SHALL aggregate user "Up Next" items, deduplicated UK upcoming drops (next 14 days), and trending titles on enabled UK subscriptions via `GET /api/v1/dashboard`.
+- Ubiquitous: The Home view SHALL display exclusively three clean, prioritized horizontal rows: "Up Next", "Upcoming Drops", and "Trending in UK".
+- Ubiquitous: The "Upcoming Drops" engine SHALL evaluate release dates strictly against the user's active UK subscriptions and SHALL enforce strict title deduplication (at most one card per series regardless of episode count).
+- Ubiquitous: The system SHALL permanently replace the linear broadcast EPG schedule grid and the static marketing splash hero with this unified dashboard.
+- Event-driven: WHEN an episode is marked watched, the "Up Next" row on the dashboard SHALL update optimistically in <16ms.
 
 ### 2.2 Operational Lifecycle (RE-80)
-- Event-driven: WHEN the user first launches the application, the system SHALL prompt for desktop notification permissions if supported by the host OS.
-- Ubiquitous: The system SHALL provide persistent access in `/settings` to toggle desktop notifications, quiet hours, and alert sound preferences.
-- State-driven: WHILE viewing the top header, the system SHALL display an interactive bell notification badge indicating the number of unread drop alerts.
-- Unwanted: IF the user dismisses an alert banner or clears all notifications, the system SHALL persist dismissal state in SQLite and avoid re-alerting for the same episode drop.
+- Event-driven: WHEN the app launches configured, the system SHALL route directly to the Home Dashboard.
+- Ubiquitous: The system SHALL provide persistent access via the header `[Home]` tab to return to the dashboard from any view.
+- State-driven: WHILE dashboard sections are loading, the UI SHALL display shimmering horizontal skeleton rows.
+- Unwanted: IF dashboard aggregation fails, the system SHALL display a non-intrusive error banner with a "Refresh Dashboard" action.
 
 ### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
-- Ubiquitous: The system SHALL present this capability in the global navigation header (`/`) via the "Dropping Today" alert banner.
-- State-driven: WHILE there are no new drops (Empty State), the system SHALL hide the alert banner entirely without leaving blank layout space.
-- State-driven: WHILE loading drop evaluations on boot, the system SHALL display a subtle loading indicator on the bell icon.
-- Event-driven: WHEN drops are detected (Populated State), the system SHALL render a high-visibility banner spanning the header width indicating the count of drops and providing a "View Drops" action button.
-- Unwanted: IF desktop notification dispatch fails, the system SHALL silently fallback to in-app banners and log the error without disrupting the UI.
+- Ubiquitous: The system SHALL present this capability as the primary root view at `#home` or `/`.
+- State-driven: WHILE the user has zero tracked shows, the "Up Next" row SHALL gracefully collapse, elevating "Upcoming Drops" and "Trending in UK" to prompt immediate exploration (Empty State).
+- State-driven: WHILE data is fetching (Loading State), the system SHALL render 3 rows of shimmering pure card skeletons.
+- Event-driven: WHEN data is loaded (Populated State), the system SHALL render smooth horizontal scroll rows of pure poster cards with zero colored badge clutter.
+- Unwanted: IF backend is unreachable, the system SHALL display an actionable Error State with a "Retry Connection" button.
+- Optional Wireframe / Mock:
+  ```text
+  +-------------------------------------------------------------+
+  |  UP NEXT                                                    |
+  |  [Poster S3E2]    [Poster S1E4]    [Poster S2E1]            |
+  |                                                             |
+  |  UPCOMING DROPS (Next 14 Days • Your Services)              |
+  |  [Poster: Drops Fri]   [Poster: Drops Mon]                  |
+  |                                                             |
+  |  TRENDING IN THE UK                                         |
+  |  [Poster]   [Poster]   [Poster]   [Poster]   [Poster]       |
+  +-------------------------------------------------------------+
+  ```
 
 ### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
-1. Step 1 (Cold Launch): User boots application `warpstream`.
-2. Step 2 (Navigation): User views the main dashboard header.
-3. Step 3 (Initial Observation): User observes the "Dropping Today" banner mounting dynamically based on today's UK schedule.
-4. Step 4 (Execution): User clicks the banner.
-5. Step 5 (Final Observation): User observes the dashboard feed filter to display only today's releases.
+1. Step 1 (Cold Launch): User boots `warpstream` and is greeted directly by the unified Home Dashboard.
+2. Step 2 (Navigation): User views the "Up Next" row showing their current shows.
+3. Step 3 (Initial Observation): User scrolls down to "Upcoming Drops" and observes single, deduplicated cards for upcoming releases (zero daytime rerun duplicates).
+4. Step 4 (Execution): User clicks the next episode card in "Up Next".
+5. Step 5 (Final Observation): User navigates straight into the Show Detail page to stream or mark the episode complete.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 
 ### 3.1 Edge Case Catalog
-- [Dropping Today Alert Calculation]: GIVEN a tracked show dropping S02E01 today on BBC iPlayer (enabled in settings), WHEN app launches, THEN header SHALL display "Dropping Today: 1 Show" banner and trigger desktop notification.
-- [Disabled Subscription Suppression]: GIVEN a show dropping S01E01 today on NOW (disabled in settings), WHEN app launches, THEN "Dropping Today" banner SHALL NOT count or display the NOW release drop.
-- [Toast Auto-Dismissal]: GIVEN a sync completion toast rendered in UI, WHEN 4 seconds elapse, THEN the toast component SHALL smoothly fade out and unmount.
-- [Alert Notification Dismissal]: GIVEN an active "Dropping Today" header alert, WHEN user clicks "Dismiss All", THEN the banner SHALL unmount and badge count SHALL reset to zero.
+- [Upcoming Drops Deduplication]: GIVEN a show with 5 episodes airing over the next 14 days, WHEN "Upcoming Drops" renders, THEN exactly 1 card for that series SHALL appear showing the earliest drop date.
+- [Linear EPG Decommissioning]: GIVEN the application shell, WHEN inspecting routing and components, THEN the old `ScheduleView` linear EPG grid and marketing splash hero SHALL be completely removed.
+- [Cold Start Graceful Collapse]: GIVEN a brand new user with 0 tracked shows, WHEN Home loads, THEN "Up Next" row SHALL be hidden and "Trending in UK" displayed prominently.
 
 ### 3.2 Provable Properties (Invariants)
-- P-1 (Alert Accuracy Invariant): Total count in "Dropping Today" banner SHALL equal the exact number of distinct tracked shows dropping episodes on active user subscriptions for today's UK date.
-- P-2 (Desktop Alert Idempotency): Native OS desktop alerts SHALL be triggered at most once per calendar day per release drop.
+- P-1 (Upcoming Drops Uniqueness): The set of series in "Upcoming Drops" SHALL contain zero duplicate show IDs.
+- P-2 (Subscription Filtering Invariant): All items in "Upcoming Drops" and "Trending" SHALL be available on at least one user-enabled UK provider.
 
 ## 4. BOUNDARIES & CONSTRAINTS
 
 ### 4.1 Out-of-Scope (Non-Goals)
-- Non-Goal: Third-party SMS or email notification services.
+- Non-Goal: Traditional linear TV schedule feeds, aerial broadcast EPGs, or daytime rerun trackers.
 
 ### 4.2 Technical Constraints (RE-35)
-- `notify-rust` crate for cross-platform desktop notifications.
-- Leptos reactive signals for toast queue management.
+- SQLite queries joining `watchlist`, `shows`, and `subscriptions`.
+- Leptos horizontal scroll containers with keyboard and mouse-drag navigation.
 
 ### 4.3 Architectural Rationale
-- Selected Approach: Local notification evaluation during background sync paired with Leptos header alert banner and native OS notifications.
-- Alternatives Considered: Persistent popup modal (discarded due to intrusive user disruption).
-- Expected Consequences: Requires OS-level notification permission on macOS/Windows.
+- Selected Approach: Unified dashboard consolidating Up Next, Drops, and Discovery into a single cinematic screen, removing fragmented navigation.
+- Alternatives Considered: Retaining separate Schedule and Discover tabs (discarded as obsolete and cluttered).
+- Expected Consequences: Deletion of legacy `ScheduleView` and `MainContainer` components.
 
 ## 5. TECHNICAL DEVIATIONS
-- N/A
+- Decommissions and replaces the S0003 `ScheduleView` with the unified `HomeView`.
 
 ## 6. SUCCESS CRITERIA
-- App launch evaluates UK drops and displays "Dropping Today" header banner when drops occur.
-- Background sync completion triggers auto-dismissing toast notifications.
+- Home dashboard renders Up Next, Upcoming Drops (deduplicated), and Trending rows cleanly.
+- Old Schedule tab and marketing splash screen are completely eradicated.
 - All quality gates pass cleanly.
