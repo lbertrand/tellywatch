@@ -13,35 +13,43 @@ WarpStream is a local-first, privacy-focused personal TV series tracker and disc
 
 ## 3. CORE VALUES & FEATURES
 
-### 3.1 Local-First Architecture & Privacy Ownership
+### 3.1 Local-First Architecture & Privacy Ownership (Provable Properties Catalog)
 * Ubiquitous: The system SHALL store all user tracking state, viewing history, watchlist items, and subscription preferences strictly in a local SQLite database (`~/.warpstream/warpstream.db`) without remote telemetry, background tracking, or user profiling.
+* P-1 (Data Sovereignty): All user data and watchlist state MUST remain on the local filesystem and never be transmitted to external servers.
+* P-2 (Local Performance Bounds): All catalog searches and viewing progress calculations MUST complete in < 10ms.
 
 ### 3.2 Single Binary Portability & Embedded WASM
 * Ubiquitous: The system SHALL compile Axum REST server handlers, SQLite database migrations, compiled Leptos WebAssembly UI binaries, and CSS assets into a single standalone executable file (`warpstream`).
 
-### 3.3 Offline Usability & Sub-Millisecond Search
+### 3.3 Full Operational Lifecycle & Closed Loops
+* Ubiquitous: The system SHALL define complete closed user loops (RE-79) for all data flows, ensuring no orphan data sources or unmounted components (RE-82). Every feature from onboarding to watchlist progress MUST deliver its full lifecycle (RE-80).
+
+### 3.4 Offline Usability & Interactive Discovery
 * State-driven: WHILE network connectivity is unavailable, the system SHALL execute catalog searches, watchlist interactions, and viewing progress calculations locally via SQLite FTS5 in under 10 milliseconds.
+* Ubiquitous: The system SHALL present an interactive Show Detail Page with Expanded Bobble Hover Cards, Playable Trailer Modals, and Categorized Discovery Feeds for an immersive cinematic experience.
 
-### 3.4 Multi-Provider UK Schedule Discovery & Verification
+### 3.5 Multi-Provider UK Schedule Discovery & Verification
 * Event-driven: WHEN the periodic background sync worker executes, the system SHALL query TVMaze GB broadcast schedules (`country=GB`) and TMDB/JustWatch UK streaming availability feeds to index normalized release events into the local database.
+* Event-driven: WHEN fetching incremental updates, the system SHALL execute Delta Synchronization via the TVMaze Updates API to minimize network payload.
 
-### 3.5 Custom Subscription Filtering & In-App / Desktop Alerts
+### 3.6 Custom Subscription Filtering & Alerts
 * State-driven: WHILE filtering upcoming drops and release alerts, the system SHALL evaluate show availability strictly against the user's active UK subscriptions to eliminate notification fatigue.
-* Event-driven: WHEN a tracked series drops a new episode in the UK matching an active subscription, the system SHALL trigger an in-app "Dropping Today" header banner and native OS desktop alerts.
+* Event-driven: WHEN a tracked series drops a new episode in the UK matching an active subscription, the system SHALL trigger an in-app header notification and native OS desktop alerts.
+* Event-driven: WHEN evaluating recommendations, the system SHALL apply a "Because You Watched" personal recommendation engine, filtered by UK Content Ratings and Maturity Guidance controls.
 
 ## 4. ALTERNATIVE EXPLORATION
 * Cloud-Hosted TV Tracker APIs (e.g., Trakt.tv, TV Time): Discarded because third-party cloud APIs introduce tracking telemetry, mandatory user authentication, network downtime risk, and default to US release schedules rather than verified UK broadcast drops.
 
 ## 5. GLOBAL TECHNICAL ENVIRONMENT
 * Primary Language: Rust 2024 Edition (`unsafe_code = "forbid"`)
-* Architecture: Cargo Workspace layout structured as atomic vertical slices (RE-30) delivering closed user loops (RE-79), comprising:
+* Architecture: Cargo Workspace layout structured as atomic vertical slices (RE-30) delivering closed user loops (RE-79), ensuring interactive wiring (RE-81), orphan detection (RE-82), parent blast radius definition (RE-83), and full call-chain traces (RE-84). Comprising:
   * `engine`: Core DB models, SQLite migrations, FTS5 queries, and TMDB/TVMaze API provider adapters (`trait MetadataProvider`).
   * `backend`: Axum HTTP REST server (`127.0.0.1:9090`), background sync tasks, and static asset embedding (`rust-embed`).
   * `frontend`: Leptos WebAssembly (WASM) Single Page Application Web UI.
   * `shared`: Shared domain models, DTOs, and serialization types.
 * State Management: Local SQLite (`~/.warpstream/warpstream.db`) with WAL mode and Tier 1 FTS5 full-text search index.
 * Code Style: Idiomatic Rust enforced via `cargo fmt --check` and strict Clippy lints (`cargo clippy --all-targets -- -D warnings`).
-* Testing Strategy: `cargo test` unit and integration tests using `tempfile` isolated databases and `wiremock` external API stubs, verifying operational and interactive wiring (RE-81) and targeting 90% pure domain coverage.
+* Testing Strategy: `cargo test` unit and integration tests using `tempfile` isolated databases and `wiremock` external API stubs, verifying operational and interactive wiring (RE-81) and targeting 90% pure domain coverage. Personas (Inspector, Auditor, Chief) strictly enforce testing of observable UI state outcomes.
 * UI/UX & Design System Principles:
   * Theme & Palette: "Cinematic Midnight" dark theme with surface backgrounds (`#0B0F19`, `#111827`), high-contrast text (`#F9FAFB`), muted metadata (`#9CA3AF`), and indigo/cyan accent highlights (`#6366F1` / `#38BDF8`).
   * Geometry & Aspect Ratios: Show poster cards SHALL strictly enforce 2:3 aspect ratio (`aspect-[2/3]`); backdrops, stills, and trailer modals SHALL enforce 16:9 aspect ratio (`aspect-video`).
