@@ -21,8 +21,29 @@
 - State-driven: WHILE typing in the search input, the system SHALL display search mode indicators (Local vs Live) and active loading spinners during remote fallback queries.
 - Unwanted: IF search index corruption occurs or query execution fails, the system SHALL display an actionable error message and provide a manual "Rebuild Search Index" button in Settings.
 
-### 2.3 Observable Presentation / Consumer Interface (RE-79)
-- Event-driven: WHEN the user types into the search bar, the UI SHALL debounce keystrokes by 300ms and immediately render matching title cards in a floating dropdown overlay with poster thumbnails and release years.
+### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
+- Ubiquitous: The system SHALL present this capability at the global navigation header (`/`) via a sticky search bar visible on all routes.
+- State-driven: WHILE the search input is empty, the system SHALL display a subtle "Search shows..." placeholder and no dropdown overlay.
+- State-driven: WHILE executing an asynchronous live fallback query, the system SHALL display a shimmering skeleton loader in the dropdown.
+- Event-driven: WHEN the search results update, the system SHALL render a populated dropdown overlay containing poster thumbnails, release years, and a "Live" badge if the result came from an external API.
+- Unwanted: IF the search fails (e.g. database locked or API rate limit), the system SHALL display an inline error message within the dropdown offering a "Retry" or "Rebuild Index" action.
+- Optional Wireframe / Mock:
+  ```text
+  +---------------------------------------------------+
+  |  [WarpStream]         [ Search...      ] [Live?]  |
+  |                       +----------------------+    |
+  |                       | [Poster] Doctor Who  |    |
+  |                       | [Poster] Dr. House   |    |
+  |                       +----------------------+    |
+  +---------------------------------------------------+
+  ```
+
+### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
+1. Step 1 (Cold Launch): User boots application `warpstream` and the web UI opens in the browser.
+2. Step 2 (Navigation): User clicks the search input in the global navigation header.
+3. Step 3 (Initial Observation): User observes the "Search shows..." empty state placeholder.
+4. Step 4 (Execution): User types "Doctor Who".
+5. Step 5 (Final Observation): User observes a dropdown overlay populate instantly (<10ms) with matching show cards.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 
