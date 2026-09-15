@@ -1,40 +1,43 @@
 # B001: Local-First Catalog, Sub-10ms FTS5 Search & Navigation Overhaul
 
 ## 1. OBJECTIVE
-- INTENT: Implement sub-10ms offline title search via SQLite FTS5, cache TMDB show metadata locally into SQLite, streamline top navigation to a lean 2-tab + search bar + settings gear layout, and upgrade first-run onboarding into a friendly 2-step setup.
-- GOAL: Deliver instant local catalog search while caching TMDB metadata into the local database, removing header clutter and simplifying settings access, fulfilling Specification S0004.
+- INTENT: Implement sub-10ms offline title search via SQLite FTS5, cache TMDB show metadata locally into SQLite with local-first offline resilience (zero-crash boot, 24h freshness throttle, and smart cumulative snapshot resolution), streamline top navigation to a lean 2-tab + search bar + settings gear layout, and upgrade first-run onboarding into a friendly 2-step setup.
+- GOAL: Deliver instant local catalog search while caching TMDB metadata into the local database, operating resiliently offline, removing header clutter, and simplifying settings access, fulfilling Specification S0004.
 
 ## 2. TECHNICAL DESIGN (RE-28, RE-29)
 
 ### 2.1 Architecture Overview
 The blueprint decomposes S0004 into modular vertical slices respecting single responsibility (<500 lines per file per RE-28):
 - Pure Core: `crates/engine/src/pure/fts_query.rs` sanitizes search queries to escape special characters and format token prefix searches.
-- SQLite Store: `crates/engine/src/sqlite/catalog.rs` encapsulates `CatalogStore` implementation and FTS5 table interactions without inflating `sqlite.rs`.
-- Ingestion Worker: `crates/engine/src/tmdb/seeder.rs` handles TMDB metadata seeding, mounted into background startup in `crates/backend/src/main.rs`.
-- REST Routing: `crates/backend/src/routes/catalog.rs` provides `GET /api/v1/shows/search` and `POST /api/v1/catalog/rebuild`, registered in `crates/backend/src/lib.rs` and `state.rs`.
+- SQLite Store: `crates/engine/src/sqlite/catalog.rs` encapsulates `CatalogStore` implementation, FTS5 table interactions, and `catalog_sync_metadata` table management without inflating `sqlite.rs`.
+- Ingestion Worker: `crates/engine/src/tmdb/seeder.rs` implements local-first sync with 24h cooldown check, cumulative date resolution (today -> yesterday fallback), and non-fatal offline error handling, mounted during server boot in `crates/backend/src/main.rs`.
+- REST Routing: `crates/backend/src/routes/catalog.rs` provides `GET /api/v1/shows/search`, `GET /api/v1/catalog/status`, and `POST /api/v1/catalog/sync`, registered in `crates/backend/src/lib.rs` and `state.rs`.
 - Streamlined Header: `crates/frontend/src/components/header.rs` renders `[Home] [Watchlist]` tabs, debounced search input, and `[⚙️]` gear button wired to `on_open_settings`.
-- Unified Settings & 2-Step Onboarding: `crates/frontend/src/components/settings/` and `crates/frontend/src/components/onboarding.rs` implement 2-step setup (Providers -> TMDB Key) and catalog re-indexing.
+- Unified Settings & 2-Step Onboarding: `crates/frontend/src/components/settings/` and `crates/frontend/src/components/onboarding.rs` implement 2-step setup (Providers -> TMDB Key), catalog sync status display, and manual "Sync Now" trigger.
 
 ### 2.2 Interface Contracts (RE-29)
 - `CatalogStore`:
   - `async fn search_shows(&self, query: &str) -> Result<Vec<ShowSearchResult>, EngineError>`
   - `async fn get_catalog_stats(&self) -> Result<CatalogStats, EngineError>`
+  - `async fn get_sync_metadata(&self, key: &str) -> Result<Option<String>, EngineError>`
+  - `async fn set_sync_metadata(&self, key: &str, value: &str) -> Result<(), EngineError>`
   - `async fn rebuild_index(&self) -> Result<(), EngineError>`
 - `TmdbSeeder`:
-  - `async fn seed_catalog(&self, store: &dyn CatalogStore) -> Result<(), EngineError>`
+  - `async fn sync_catalog(&self, store: &dyn CatalogStore, force: bool) -> Result<SyncOutcome, EngineError>`
 - DTOs (in `crates/shared/src/models.rs`):
   - `pub struct ShowSearchResult { pub id: String, pub title: String, pub original_title: Option<String>, pub poster_path: Option<String>, pub overview: Option<String>, pub release_year: Option<String> }`
-  - `pub struct CatalogStats { pub total_shows: usize }`
+  - `pub struct CatalogStats { pub total_shows: usize, pub last_synced_dump_date: Option<String>, pub last_sync_timestamp: Option<u64>, pub sync_status: String }`
+  - `pub enum SyncOutcome { Updated { shows_indexed: usize }, SkippedUpToDate, OfflineDeferred }`
 
 ### 2.3 I/O Boundary & Trait Abstractions (RE-28, RE-26)
 - Database I/O: Trait: `CatalogStore` | Real impl: `engine/src/sqlite/catalog.rs` | Test double: `engine/src/mock.rs`
 - Network I/O (TMDB Ingestion): Trait: `TmdbSeeder` | Real impl: `engine/src/tmdb/seeder.rs` | Test double: `engine/src/tmdb/mock.rs`
 
 ### 2.4 Integration, Mounting & Routing Architecture (RE-81, RE-82, RE-83, RE-84)
-- Search & Rebuild Endpoints (`GET /api/v1/shows/search`, `POST /api/v1/catalog/rebuild`):
+- Search & Catalog Endpoints (`GET /api/v1/shows/search`, `GET /api/v1/catalog/status`, `POST /api/v1/catalog/sync`):
   - Parent Mount File: `crates/backend/src/lib.rs` (registered via `crates/backend/src/state.rs` and `crates/backend/src/routes/mod.rs`)
   - Mount Point / Shell: Axum Router
-  - Route: `/api/v1/shows/search`, `/api/v1/catalog/rebuild`
+  - Route: `/api/v1/shows/search`, `/api/v1/catalog/status`, `/api/v1/catalog/sync`
   - Call-Chain Trace: `Axum App Router -> routes::catalog::search_handler -> CatalogStore::search_shows -> SQLite FTS5`
   - Event / Trigger: Client HTTP requests.
 - Header Search Bar & Navigation:
@@ -45,11 +48,12 @@ The blueprint decomposes S0004 into modular vertical slices respecting single re
 - Unified Settings Modal & 2-Step Onboarding:
   - Parent Mount File: `crates/frontend/src/components/mod.rs`
   - Mount Point / Shell: Modal Overlay
-  - Call-Chain Trace: `App Root -> click [⚙️] -> toggle show_settings -> SettingsModal (providers, key, rebuild index)`
+  - Call-Chain Trace: `App Root -> click [⚙️] -> toggle show_settings -> SettingsModal (providers, key, sync status & trigger)`
   - Event / Trigger: First-run unconfigured state or header gear click.
 
 ### 2.5 Hyrum's Law Awareness
-- The 250ms debounce on the frontend search input relies on the assumption that SQLite FTS5 queries remain sub-10ms to avoid overlapping race conditions in UI state.
+- The 250ms debounce on frontend search input assumes SQLite FTS5 queries execute in <10ms to prevent state thrashing.
+- TMDB dumps are cumulative daily snapshots, allowing catch-up from arbitrary offline durations without incremental diff replay.
 
 ### 2.6 External Dependencies (RE-35)
 - Standard library and existing workspace dependencies (`sqlx` with sqlite feature, `reqwest`, `leptos`). No unapproved external dependencies are introduced.
@@ -59,18 +63,22 @@ The blueprint decomposes S0004 into modular vertical slices respecting single re
 ### 3.1 Edge Case Catalog
 - [Sub-10ms Offline Search]: GIVEN network disconnected and 10,000 titles in `shows_fts`, WHEN user searches "Sherlock", THEN results SHALL return in < 10 milliseconds.
 - [Special Character Query Sanitization]: GIVEN a user query containing quotes or colons "Doctor: Who", WHEN the query is sanitized, THEN FTS5 executes safely without syntax errors.
-- [Local DB Metadata Ingestion]: GIVEN a remote TMDB metadata fetch, WHEN the response arrives, THEN show metadata SHALL be persisted into local SQLite `shows` and `shows_fts` tables atomically in the background.
-- [Settings Gear Interaction]: GIVEN any active view, WHEN user clicks the gear icon `[⚙️]`, THEN the unified Settings modal SHALL open displaying subscription toggles, TMDB key, and rebuild index button.
+- [Offline Startup Resilience]: GIVEN the network is disconnected on application boot, WHEN the seeder worker executes, THEN it logs a warning, sets status to OfflineDeferred, and the application boots successfully without errors.
+- [24-Hour Freshness Throttle]: GIVEN a successful sync occurred less than 24 hours ago, WHEN the application boots without manual force, THEN the seeder worker skips downloading the export dump.
+- [Smart Cumulative Snapshot Resolution]: GIVEN today's export file returns 404 because it has not yet generated, WHEN the seeder runs, THEN it falls back to yesterday's snapshot date and populates the database.
+- [Manual Sync Now Override]: GIVEN a catalog synced recently, WHEN the user clicks "Sync Now" in Settings, THEN the system bypasses the 24-hour throttle and executes synchronization immediately.
 - [2-Step Onboarding Completion]: GIVEN an unconfigured app, WHEN user completes Step 1 (providers) and Step 2 (TMDB key), THEN the onboarding overlay SHALL close and persist both settings atomically.
-- [Rebuild Index Trigger]: GIVEN an empty or corrupted index, WHEN user triggers "Rebuild Index" from Settings, THEN the catalog store SHALL re-index titles and report updated stats.
 
 ### 3.2 Provable Properties (Invariants)
 - P-1 (Search Latency Bounds): Local SQLite FTS5 queries SHALL complete in < 10ms.
 - P-2 (Local Cache Consistency): Every show record in `shows` table SHALL be atomically indexed in `shows_fts`.
-- P-3 (Navigation Simplicity Invariant): Header navigation SHALL contain at most two view tabs (`[Home]`, `[Watchlist]`).
+- P-3 (24h Freshness Invariant): Automated background sync SHALL NOT download an export dump if the last successful sync was completed within 24 hours.
+- P-4 (Offline Startup Safety): Network disconnection during background seeding SHALL NOT panic, fail, or abort application boot.
 
 ## 4. SUCCESS CRITERIA
 - TMDB metadata is cached locally in SQLite `shows` and indexed in `shows_fts`.
+- System functions completely offline when disconnected from the internet.
+- Background worker enforces 24-hour throttle and smart date fallback.
 - Header renders clean `[Home] [Watchlist] [Search] [⚙️]` layout.
-- FTS5 title search responds in < 10ms with accurate matches including release year.
+- Settings modal displays sync status and provides manual "Sync Now" trigger.
 - All quality gates pass cleanly without file line limit breaches.
