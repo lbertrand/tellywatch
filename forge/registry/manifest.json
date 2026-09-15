@@ -321,7 +321,38 @@
     {
       "id": "S0004",
       "title": "Local-First Catalog, Sub-10ms FTS5 Search & Navigation Overhaul",
-      "blueprints": []
+      "blueprints": [
+        {
+          "id": "B001",
+          "title": "Local-First Catalog, Sub-10ms FTS5 Search & Navigation Overhaul",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "SQLite Schema & Catalog Store (Pure Core)"
+            },
+            {
+              "id": "T02",
+              "title": "TMDB Export Ingestion Worker (Effectful Shell)"
+            },
+            {
+              "id": "T03",
+              "title": "Search API Endpoint & Backend Assembly (Mounting)"
+            },
+            {
+              "id": "T04",
+              "title": "Settings Hub & 2-Step Onboarding Overhaul (UI)"
+            },
+            {
+              "id": "T05",
+              "title": "Header Navigation Refactor & Search Bar Component"
+            },
+            {
+              "id": "T06",
+              "title": "UI Assembly & End-to-End Walkthrough (Closed Loop)"
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "S0005",
