@@ -328,27 +328,55 @@
           "tasks": [
             {
               "id": "T01",
-              "title": "SQLite Schema & Catalog Store (Pure Core)"
+              "title": "SQLite Schema & Catalog Store (Pure Core)",
+              "blocks": [
+                "T02",
+                "T03"
+              ]
             },
             {
               "id": "T02",
-              "title": "TMDB Export Ingestion Worker (Effectful Shell)"
+              "title": "TMDB Export Ingestion Worker (Effectful Shell)",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T06"
+              ]
             },
             {
               "id": "T03",
-              "title": "Search API Endpoint & Backend Assembly (Mounting)"
+              "title": "Search API Endpoint & Backend Assembly (Mounting)",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T06"
+              ]
             },
             {
               "id": "T04",
-              "title": "Settings Hub & 2-Step Onboarding Overhaul (UI)"
+              "title": "Settings Hub & 2-Step Onboarding Overhaul (UI)",
+              "blocks": [
+                "T06"
+              ]
             },
             {
               "id": "T05",
-              "title": "Header Navigation Refactor & Search Bar Component"
+              "title": "Header Navigation Refactor & Search Bar Component",
+              "blocks": [
+                "T06"
+              ]
             },
             {
               "id": "T06",
-              "title": "UI Assembly & End-to-End Walkthrough (Closed Loop)"
+              "title": "UI Assembly & End-to-End Walkthrough (Closed Loop)",
+              "depends_on": [
+                "T02",
+                "T03",
+                "T04",
+                "T05"
+              ]
             }
           ]
         }
