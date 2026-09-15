@@ -27,7 +27,7 @@
 - State-driven: WHILE [loading / executing asynchronously], the [system] SHALL display [Loading indicator / progress state].
 - Event-driven: WHEN [data / state updates], the [system] SHALL render [Populated State with observable changes].
 - Unwanted: IF [operation fails / invalid input], the [system] SHALL display [Actionable Error State with recovery action].
-- Optional Wireframe / Mock: [For non-trivial UI, embed an ASCII layout sketch here or link to a self-contained interactive HTML mock file].
+**Wireframe / Mock:** [For non-trivial UI, embed an ASCII layout sketch here (enclosed in a fenced code block ```text ... ```) or link to a self-contained interactive HTML mock file].
 
 ### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
 1. Step 1 (Cold Launch): [User boots application or invokes CLI root]

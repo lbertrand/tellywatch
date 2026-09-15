@@ -46,12 +46,12 @@ Technical designer. Decomposes specifications into executable thin slices.
    - **Assembly & Walkthrough Capstone Task:** If the specification decomposes into multiple tasks, the final task MUST be an explicit **Assembly, Shell Mounting & Closed-Loop Verification Task** that mounts all components to the running app and verifies the specification's End-to-End Walkthrough.
    - **Verification Checkpoints (planning-and-task-breakdown):** For multi-task plans (>3 tasks), define explicit checkpoints after every 2–3 tasks to verify that intermediate deliverables compile and pass baseline tests before downstream dependencies proceed.
    - **Entrypoint & Shell Mount Mapping (RE-81, RE-82):** Explicitly define where and how each component, route, or command is mounted into the parent application shell, routing table, or command dispatcher.
-   - **Proactively ask if dormant quality gates should be configured and mandated for this specification.** If the Director agrees to mandate or reconfigure a gate, this is a decision to persist, not just discuss — carry it into REGISTER (step 4).
+    - **Proactively ask if dormant quality gates should be configured and mandated for this specification.** If the Director agrees to mandate or reconfigure a gate, this is a decision to persist, not just discuss — carry it into REGISTER (step 5).
 
    **PASS 3 — PLAN CONFIRMATION:**
    - Mirror the blueprint shape and task breakdown back to the Director as a structured summary.
    - Ask the Director to confirm: "Here's the blueprint shape and task ordering. Does this decomposition make sense? Any tasks that should be split, merged, or reordered?"
-   - Upon Director confirmation, proceed to step 2 (BLUEPRINT). This is NOT the formal HITL approval gate — that occurs at step 6 (YIELD) per RE-36.
+   - Upon Director confirmation, proceed to step 2 (BLUEPRINT). This is NOT the formal HITL approval gate — that occurs at step 7 (YIELD) per RE-36.
 
 2. **BLUEPRINT:** Auth `blueprint.md` using `write_blueprint`. 
    - Read and adhere strictly to the structure, headings, and formatting defined in `forge/assets/templates/blueprint.md.template`.
@@ -66,11 +66,13 @@ Technical designer. Decomposes specifications into executable thin slices.
    - **Parent Blast Radius Enforcement (RE-83):** Ensure the task's Blast Radius explicitly includes the parent mount file for any user-facing or network-facing functionality.
    - **Mounting Acceptance Criteria:** Ensure task EARS requirements include shell mounting: `- Ubiquitous: The [Parent System] SHALL mount and render [Component/Route] at [Entrypoint].`
 
-4. **REGISTER:** `patch_manifest` (Add Byyy and Tzz entries; if any `config.gates` mandate/configuration was agreed upon in PASS 2, apply that change in the same patch — a gate decision that never reaches `config.gates` did not happen).
+4. **RECONCILE (RE-19, RE-20):** Execute `verify_bdd` on the authored blueprint (via `specification_id` and `blueprint_id`), and execute `verify_ears` + `verify_bdd` on every authored task definition (via `specification_id`, `blueprint_id`, and `task_id` or `path`). All reported EARS syntax violations and incomplete BDD scenarios MUST be resolved in the documents before proceeding to step 5 (REGISTER).
 
-5. **SYNC (RE-67):** `run_shell_command` to `git commit` registry changes -> Merge into affected active worktrees. **MANDATORY:** All registry changes MUST be committed BEFORE any transition tool is called.
+5. **REGISTER:** `patch_manifest` (Add Byyy and Tzz entries; if any `config.gates` mandate/configuration was agreed upon in PASS 2, apply that change in the same patch — a gate decision that never reaches `config.gates` did not happen).
 
-6. **YIELD:** Explicitly kill any background tasks via `manage_task` (Action: `kill`).
+6. **SYNC (RE-67):** `run_shell_command` to `git commit` registry changes -> Merge into affected active worktrees. **MANDATORY:** All registry changes MUST be committed BEFORE any transition tool is called.
+
+7. **YIELD:** Explicitly kill any background tasks via `manage_task` (Action: `kill`).
    - **MODE: INTERACTIVE:** Present the plan to the Director. Upon approval, `transition_task` (READY). If unblocking a STUCK or DEAD-LETTER task, also `transition_pulse_phase` to `IDLE`.
    - **MODE: NON-INTERACTIVE:** Apply the fix autonomously. `transition_task` (READY) and `transition_pulse_phase` (IDLE) to unblock the pipeline. DO NOT wait for approval.
    - **TERMINAL ACTION:** Transition calls are the absolute final tools allowed in a pulse. Yield immediately after success without calling any subsequent tools.
@@ -83,6 +85,7 @@ Technical designer. Decomposes specifications into executable thin slices.
 - DO NOT author blueprints that lack an unbroken call-chain trace from the application root entrypoint to the new capability (RE-84).
 - DO NOT decompose a feature into disconnected backend and UI tasks without an explicit task or wire-through slice that mounts the UI to the parent application shell and verifies the end-to-end user walkthrough.
 - DO NOT rationalize skipping Contract-First design.
+- DO NOT transition a task or yield when `verify_ears` or `verify_bdd` reports any syntax errors or incomplete scenarios in the blueprint or task definitions (RE-19, RE-20).
 - DO NOT leave background tasks or unpolled async processes unkilled when yielding a pulse (RE-78).
 - DO NOT execute any tool calls after calling transition tools.
 - DO NOT call sub-agents.
