@@ -1,19 +1,20 @@
 # S0007: Unified Home Dashboard & Deduplicated Upcoming Drops
 
 ## 1. STATEMENT OF INTENT
-- INTENT: Deliver a unified, living Home Dashboard structured around "Up Next", deduplicated "Upcoming Drops", and "Trending in UK", while permanently decommissioning the linear broadcast EPG and static marketing splash page.
-- SCOPE: `GET /api/v1/dashboard` aggregation endpoint, deduplicated upcoming release drop engine (next 14 days), Leptos `HomeView` component, and removal of `ScheduleView` / `MainContainer` splash hero.
-- GOAL: Provide an immediate, calm, and relevant dashboard the moment the user opens the app, answering what to watch next and what drops soon on their active subscriptions.
-- CLOSED LOOP (RE-79): App opens to Home (`/`) -> Query `/api/v1/dashboard` for user's Up Next queue, deduplicated 14-day UK premiere drops, and trending titles -> Render three clean rows of pure poster cards -> User immediately clicks the next unwatched episode or explores a new drop.
+- INTENT: Deliver a unified, local-first living Home Dashboard structured around "Up Next", deduplicated "Upcoming Drops", and "Trending in UK", while permanently decommissioning the linear broadcast EPG and static marketing splash page.
+- SCOPE: `GET /api/v1/dashboard` aggregation endpoint, deduplicated upcoming release drop engine (next 14 days with earliest drop subtitle), Leptos `HomeView` component, and formal removal of `ScheduleView` and `MainContainer` splash hero.
+- GOAL: Provide an immediate, calm, and relevant dashboard the moment the user opens the app, answering what to watch next and what drops soon on their active subscriptions, functioning resiliently offline.
+- CLOSED LOOP (RE-79): App opens to Home (`/`) -> Query `/api/v1/dashboard` for user's Up Next queue, deduplicated 14-day UK premiere drops, and trending titles (sourcing from local SQLite when offline) -> Render three clean rows of pure poster cards -> User immediately clicks the next unwatched episode or explores a new drop.
 
 ## 2. FUNCTIONAL REQUIREMENTS (EARS) (RE-19)
 
 ### 2.1 Core Capabilities
 - Ubiquitous: The engine SHALL aggregate user "Up Next" items, deduplicated UK upcoming drops (next 14 days), and trending titles on enabled UK subscriptions via `GET /api/v1/dashboard`.
 - Ubiquitous: The Home view SHALL display exclusively three clean, prioritized horizontal rows: "Up Next", "Upcoming Drops", and "Trending in UK".
-- Ubiquitous: The "Upcoming Drops" engine SHALL evaluate release dates strictly against the user's active UK subscriptions and SHALL enforce strict title deduplication (at most one card per series regardless of episode count).
-- Ubiquitous: The system SHALL permanently replace the linear broadcast EPG schedule grid and the static marketing splash hero with this unified dashboard.
+- Ubiquitous: The "Upcoming Drops" engine SHALL evaluate release dates strictly against the user's active UK subscriptions and SHALL enforce strict title deduplication displaying at most one card per series showing the earliest upcoming drop date subtitle.
+- Ubiquitous: The system SHALL permanently decommission and remove the linear broadcast EPG schedule grid (`ScheduleView`) and the static marketing splash hero (`MainContainer`).
 - Event-driven: WHEN an episode is marked watched, the "Up Next" row on the dashboard SHALL update optimistically in <16ms.
+- State-driven: WHILE the application is offline, the Home Dashboard SHALL populate "Up Next" from local watchlist history, "Upcoming Drops" from local cached schedule items, and "Trending" from the seeded local catalog index.
 
 ### 2.2 Operational Lifecycle (RE-80)
 - Event-driven: WHEN the app launches configured, the system SHALL route directly to the Home Dashboard.
@@ -54,15 +55,18 @@
 - [Upcoming Drops Deduplication]: GIVEN a show with 5 episodes airing over the next 14 days, WHEN "Upcoming Drops" renders, THEN exactly 1 card for that series SHALL appear showing the earliest drop date.
 - [Linear EPG Decommissioning]: GIVEN the application shell, WHEN inspecting routing and components, THEN the old `ScheduleView` linear EPG grid and marketing splash hero SHALL be completely removed.
 - [Cold Start Graceful Collapse]: GIVEN a brand new user with 0 tracked shows, WHEN Home loads, THEN "Up Next" row SHALL be hidden and "Trending in UK" displayed prominently.
+- [Offline Dashboard Continuity]: GIVEN network disconnected, WHEN Home Dashboard mounts, THEN all 3 rows SHALL populate from local SQLite storage without errors.
 
 ### 3.2 Provable Properties (Invariants)
 - P-1 (Upcoming Drops Uniqueness): The set of series in "Upcoming Drops" SHALL contain zero duplicate show IDs.
 - P-2 (Subscription Filtering Invariant): All items in "Upcoming Drops" and "Trending" SHALL be available on at least one user-enabled UK provider.
+- P-3 (Offline Continuity Invariant): The Home Dashboard SHALL render from local SQLite when disconnected from the internet without crashing or blank screens.
 
 ## 4. BOUNDARIES & CONSTRAINTS
 
 ### 4.1 Out-of-Scope (Non-Goals)
 - Non-Goal: Traditional linear TV schedule feeds, aerial broadcast EPGs, or daytime rerun trackers.
+- Non-Goal: Remote cloud recommendations.
 
 ### 4.2 Technical Constraints (RE-35)
 - SQLite queries joining `watchlist`, `shows`, and `subscriptions`.
@@ -71,12 +75,13 @@
 ### 4.3 Architectural Rationale
 - Selected Approach: Unified dashboard consolidating Up Next, Drops, and Discovery into a single cinematic screen, removing fragmented navigation.
 - Alternatives Considered: Retaining separate Schedule and Discover tabs (discarded as obsolete and cluttered).
-- Expected Consequences: Deletion of legacy `ScheduleView` and `MainContainer` components.
+- Expected Consequences: Complete deletion of legacy `ScheduleView` and `MainContainer` components.
 
 ## 5. TECHNICAL DEVIATIONS
-- Decommissions and replaces the S0003 `ScheduleView` with the unified `HomeView`.
+- Decommissions and replaces the S0003 `ScheduleView` and `MainContainer` with the unified `HomeView`.
 
 ## 6. SUCCESS CRITERIA
 - Home dashboard renders Up Next, Upcoming Drops (deduplicated), and Trending rows cleanly.
 - Old Schedule tab and marketing splash screen are completely eradicated.
+- Dashboard renders locally and offline from SQLite.
 - All quality gates pass cleanly.

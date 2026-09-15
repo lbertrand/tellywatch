@@ -1,31 +1,34 @@
 # S0005: Watchlist & Pure Card Design ("Up Next" Progress Engine)
 
 ## 1. STATEMENT OF INTENT
-- INTENT: Implement watchlist management and episode tracking with an "Up Next" calculation engine, while establishing a minimalist Pure Card Design across the entire application.
-- SCOPE: `watchlist` and `user_watch_history` SQLite tables, `/api/v1/watchlist` and `/api/v1/watch/*` REST endpoints, Leptos `/watchlist` grid, "Up Next" progress calculation, and the universal `PureShowCard` component.
-- GOAL: Allow users to track series, record episode progress, view their next unwatched episodes, and view clean visual poster cards free of colored badge clutter.
+- INTENT: Implement local-first watchlist management, season/episode progress tracking with an "Up Next" calculation engine, and establish the universal minimalist Pure Card Design across the entire application.
+- SCOPE: `seasons`, `episodes`, `watchlist`, and `user_watch_history` SQLite tables, TMDB season/episode count hydration, `/api/v1/watchlist` and `/api/v1/watch/*` REST endpoints, Leptos `/watchlist` grid, "Up Next" progress calculation, and the universal `PureShowCard` component.
+- GOAL: Allow users to track series, record episode progress, view their next unwatched episodes, and view clean visual poster cards free of colored badge clutter, operating 100% offline.
 - CLOSED LOOP (RE-79): User clicks a subtle watchlist toggle on a show -> Persist to `watchlist` in SQLite -> Calculate completion percentage and next unwatched episode -> Render updated pure poster card with sleek accent progress bar in <16ms.
 
 ## 2. FUNCTIONAL REQUIREMENTS (EARS) (RE-19)
 
 ### 2.1 Core Capabilities
-- Ubiquitous: The engine SHALL store tracked show records in `watchlist` and episode timestamps in `user_watch_history`.
+- Ubiquitous: The engine SHALL maintain `seasons`, `episodes`, `watchlist`, and `user_watch_history` tables in the local SQLite database.
 - Ubiquitous: The system SHALL render show poster cards across all views using a standardized `PureShowCard` layout displaying exclusively: 2:3 poster artwork, title, an optional single subtle hover action (`+` / `✓`), and an ultra-thin bottom progress bar for in-progress series.
 - Ubiquitous: The `PureShowCard` component SHALL strictly omit colored provider pills, free-to-air tags, broadcast air times, and explicit text button links from the card surface.
-- Event-driven: WHEN an episode watch status is toggled, the engine SHALL recompute the next unwatched episode ("Up Next") and update completion percentage.
+- Event-driven: WHEN an episode watch status is toggled, the engine SHALL recompute the next unwatched episode ("Up Next") and update completion percentage in local SQLite.
 - Optional: WHERE a user marks an entire season watched, the engine SHALL update all child episode records in a single atomic transaction.
+- State-driven: WHILE the application is offline, watch status toggling and "Up Next" recalculation SHALL execute 100% locally from SQLite in under 16ms without network dependency.
+- Event-driven: WHEN a user unmarks an episode or resets progress on a series, the engine SHALL atomically remove the corresponding history records and recalculate progress.
 
 ### 2.2 Operational Lifecycle (RE-80)
 - Event-driven: WHEN user navigates to `/watchlist` with zero tracked shows, the UI SHALL display a calm, guided empty state with an actionable "Find Shows" prompt.
-- Ubiquitous: The system SHALL provide persistent access via the header `[Watchlist]` tab to inspect all tracked series and completion stats.
-- State-driven: WHILE watch status is updating over the network, the UI SHALL apply optimistic state immediately (<16ms).
+- Ubiquitous: The system SHALL provide persistent access via the header `[Watchlist]` tab to inspect all tracked series, completion percentages, and next unwatched episodes.
+- State-driven: WHILE watch status is updating over the network or local database, the UI SHALL apply optimistic state immediately (<16ms).
+- Event-driven: WHEN viewing a tracked show, the UI SHALL provide a "Reset Progress" action to clear watch history and return the series to unstarted state.
 - Unwanted: IF an API request fails, the UI SHALL rollback the optimistic update and display a subtle, non-blocking error toast.
 
 ### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
 - Ubiquitous: The system SHALL present this capability at the `/watchlist` route and via the universal `PureShowCard` across all views.
 - State-driven: WHILE the watchlist is empty (Empty State), the system SHALL render a calm "Your Watchlist is Empty" state with a button to search or explore titles.
 - State-driven: WHILE fetching watchlist data (Loading State), the system SHALL render shimmering skeleton poster cards.
-- Event-driven: WHEN watchlist entries exist (Populated State), the system SHALL render a responsive grid of pure poster cards with subtle progress bars.
+- Event-driven: WHEN watchlist entries exist (Populated State), the system SHALL render a responsive grid of pure poster cards with subtle progress bars sorted by in-progress titles first.
 - Unwanted: IF fetching fails, the system SHALL display an actionable error message with a "Retry" button.
   Optional Wireframe / Mock:
   ```text
@@ -56,15 +59,19 @@
 - [Pure Card Clutter Elimination]: GIVEN any show rendered via `PureShowCard`, WHEN inspecting DOM, THEN zero provider badges, broadcast times, or "Stream on..." text buttons SHALL exist on the card.
 - [Atomic Season Mark]: GIVEN a season with 12 episodes, WHEN marked watched, THEN all 12 episodes SHALL update in SQLite atomically and progress bar reflect 100%.
 - [Up Next Computation]: GIVEN S01E01 watched on an 8-episode season, WHEN computing progress, THEN "Up Next" SHALL recommend S01E02.
+- [Offline Progress Mutation]: GIVEN network disconnected, WHEN user toggles episode watch state, THEN SQLite updates and progress bar recalculates locally in <16ms.
+- [Reset Progress Lifecycle]: GIVEN a show with 5 watched episodes, WHEN user clicks "Reset Progress", THEN all watch history for that show SHALL be cleared and status return to Not Started.
 
 ### 3.2 Provable Properties (Invariants)
 - P-1 (Progress Bounds): Calculated watch progress SHALL strictly satisfy `0.0 <= progress <= 100.0`.
 - P-2 (Watch History Idempotency): No duplicate episode records SHALL exist in `user_watch_history`.
+- P-3 (Local-First Offline Progress): All watch mutations and Up Next calculations SHALL execute against local SQLite without requiring external network connectivity.
 
 ## 4. BOUNDARIES & CONSTRAINTS
 
 ### 4.1 Out-of-Scope (Non-Goals)
 - Non-Goal: Third-party cloud sync (Trakt/TV Time cloud accounts).
+- Non-Goal: Video playback or media file downloading.
 
 ### 4.2 Technical Constraints (RE-35)
 - SQLite transactions for atomic batch watch updates.
@@ -73,7 +80,7 @@
 ### 4.3 Architectural Rationale
 - Selected Approach: Local SQLite progress tracking paired with pure, un-cluttered poster cards to establish a clean media visual standard.
 - Alternatives Considered: Retaining provider badges on cards (discarded due to visual fatigue and user rejection).
-- Expected Consequences: Provider and schedule metadata moves to the Show Detail page.
+- Expected Consequences: Provider and schedule metadata moves exclusively to the Show Detail page.
 
 ## 5. TECHNICAL DEVIATIONS
 - N/A
@@ -81,4 +88,5 @@
 ## 6. SUCCESS CRITERIA
 - Clicking watch status updates progress bar in <16ms optimistically.
 - Watchlist cards display pure artwork and progress without badge clutter.
+- Episode tracking and Up Next math function completely offline.
 - All quality gates pass cleanly.
