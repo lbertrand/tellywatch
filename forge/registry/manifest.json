@@ -460,7 +460,58 @@
     {
       "id": "S0006",
       "title": "Modern Show Detail Page & Media Hub",
-      "blueprints": []
+      "blueprints": [
+        {
+          "id": "B001",
+          "title": "Modern Show Detail Page & Media Hub",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "TMDB Rich Hydration & BBFC Rating Parser (Pure Core & TMDB Shell)",
+              "status": "READY",
+              "blocks": [
+                "T02",
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Show Detail SQLite Store & Schema Migrations (Store)",
+              "status": "READY",
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "REST Endpoint GET /api/v1/shows/:id & Stale-While-Revalidate Engine (Backend)",
+              "depends_on": [
+                "T01",
+                "T02"
+              ],
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Show Detail Hero, BBFC Badge & UK Provider Launchers (UI)",
+              "status": "READY",
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T05",
+              "title": "YouTube Trailer Player, Season Accordions & Capstone Assembly (Closed Loop)",
+              "depends_on": [
+                "T03",
+                "T04"
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "S0007",
