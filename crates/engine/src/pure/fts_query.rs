@@ -22,7 +22,8 @@ impl FtsQuerySanitizer {
             .chars()
             .map(|c| match c {
                 // Remove syntax characters that cause FTS5 parse errors
-                ':' | '"' | '\'' | '*' | '(' | ')' | '-' | '^' | '{' | '}' | '[' | ']' | '?' | '+' | '~' => ' ',
+                ':' | '"' | '\'' | '*' | '(' | ')' | '-' | '^' | '{' | '}' | '[' | ']' | '?'
+                | '+' | '~' => ' ',
                 _ => c,
             })
             .collect();
@@ -69,7 +70,10 @@ mod tests {
         assert_eq!(sanitize("\"doctor\" 'who'"), "\"doctor\"* \"who\"*");
         assert_eq!(sanitize("doc*"), "\"doc\"*");
         assert_eq!(sanitize("(doctor) -who"), "\"doctor\"* \"who\"*");
-        assert_eq!(sanitize("test^123 {abc} [xyz]"), "\"test\"* \"123\"* \"abc\"* \"xyz\"*");
+        assert_eq!(
+            sanitize("test^123 {abc} [xyz]"),
+            "\"test\"* \"123\"* \"abc\"* \"xyz\"*"
+        );
     }
 
     #[test]

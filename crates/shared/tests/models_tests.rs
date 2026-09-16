@@ -486,3 +486,69 @@ mod when_testing_schedule_item {
         assert!(debug_str.contains("apple_tv_plus"));
     }
 }
+
+mod when_testing_catalog_models {
+    use super::*;
+
+    #[test]
+    fn serializes_and_deserializes_show_search_result() {
+        let result = ShowSearchResult {
+            id: "show_123".into(),
+            title: "Doctor Who".into(),
+            release_year: Some(2005),
+            overview: Some("Time lord travels in TARDIS".into()),
+            poster_url: Some("https://example.com/poster.jpg".into()),
+            provider_ids: vec!["bbc_iplayer".into()],
+        };
+        let json = serde_json::to_string(&result).expect("Failed to serialize ShowSearchResult");
+        let deserialized: ShowSearchResult =
+            serde_json::from_str(&json).expect("Failed to deserialize ShowSearchResult");
+        assert_eq!(deserialized, result);
+        let cloned = result.clone();
+        assert_eq!(cloned, result);
+        let debug_str = format!("{result:?}");
+        assert!(debug_str.contains("Doctor Who"));
+        assert!(debug_str.contains("bbc_iplayer"));
+    }
+
+    #[test]
+    fn serializes_and_deserializes_catalog_stats() {
+        let stats = CatalogStats {
+            total_shows: 100,
+            last_synced_at: Some("2026-09-16T12:00:00Z".into()),
+        };
+        let json = serde_json::to_string(&stats).expect("Failed to serialize CatalogStats");
+        let deserialized: CatalogStats =
+            serde_json::from_str(&json).expect("Failed to deserialize CatalogStats");
+        assert_eq!(deserialized, stats);
+        let cloned = stats.clone();
+        assert_eq!(cloned, stats);
+        let debug_str = format!("{stats:?}");
+        assert!(debug_str.contains("100"));
+    }
+
+    #[test]
+    fn serializes_and_deserializes_sync_outcome_and_metadata() {
+        let outcomes = vec![
+            SyncOutcome::Success,
+            SyncOutcome::PartialFailure("1 provider timeout".into()),
+            SyncOutcome::Failed("all providers failed".into()),
+        ];
+        for outcome in outcomes {
+            let meta = CatalogSyncMetadata {
+                last_synced_at: "2026-09-16T12:00:00Z".into(),
+                outcome: outcome.clone(),
+                total_synced: 42,
+            };
+            let json =
+                serde_json::to_string(&meta).expect("Failed to serialize CatalogSyncMetadata");
+            let deserialized: CatalogSyncMetadata =
+                serde_json::from_str(&json).expect("Failed to deserialize CatalogSyncMetadata");
+            assert_eq!(deserialized, meta);
+            let cloned = meta.clone();
+            assert_eq!(cloned, meta);
+            let debug_str = format!("{meta:?}");
+            assert!(debug_str.contains("42"));
+        }
+    }
+}

@@ -9,7 +9,7 @@ pub mod tvmaze;
 
 pub use config::fs::FsConfigStore;
 pub use config::mock::MockConfigStore;
-pub use mock::{MockScheduleStore, MockStorageEngine, MockSubscriptionStore};
+pub use mock::{MockCatalogStore, MockScheduleStore, MockStorageEngine, MockSubscriptionStore};
 pub use pure::{merge_schedules, sanitize_fts_query, FtsQuerySanitizer, ScheduleMerger};
 pub use shell::{MockMetadataProvider, TmdbScheduleAdapter};
 pub use sqlite::SqliteEngine;

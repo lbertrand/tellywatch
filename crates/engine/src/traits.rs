@@ -94,8 +94,9 @@ pub trait CatalogStore: Send + Sync {
     async fn get_catalog_stats(&self) -> Result<shared::models::CatalogStats, EngineError>;
 
     /// Retrieves synchronization metadata for the catalog store.
-    async fn get_sync_metadata(&self)
-        -> Result<Option<shared::models::CatalogSyncMetadata>, EngineError>;
+    async fn get_sync_metadata(
+        &self,
+    ) -> Result<Option<shared::models::CatalogSyncMetadata>, EngineError>;
 
     /// Updates synchronization metadata after a sync run.
     async fn set_sync_metadata(
