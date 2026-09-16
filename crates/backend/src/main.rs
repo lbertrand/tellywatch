@@ -252,10 +252,9 @@ mod tests {
 
         #[tokio::test]
         async fn background_worker_handles_offline_outcome_gracefully() {
-            let mock_seeder = Arc::new(
-                MockTmdbSeeder::new()
-                    .with_outcome(SyncOutcome::Failed("Offline: network unreachable".to_string())),
-            );
+            let mock_seeder = Arc::new(MockTmdbSeeder::new().with_outcome(SyncOutcome::Failed(
+                "Offline: network unreachable".to_string(),
+            )));
             let mock_store = Arc::new(MockCatalogStore::new());
 
             let handle = spawn_tmdb_seeder_worker(mock_seeder.clone(), mock_store.clone());

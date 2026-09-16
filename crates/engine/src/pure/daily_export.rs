@@ -122,7 +122,6 @@ pub fn ymd_to_days(y: i32, m: u32, d: u32) -> u64 {
     let y = (if m <= 2 { y - 1 } else { y }) as i64;
     let era = (if y >= 0 { y } else { y - 399 }) / 400;
     let yoe = (y - era * 400) as u32;
-    let m = m as u32;
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     (era * 146097 + doe as i64 - 719468) as u64
@@ -169,7 +168,7 @@ pub fn parse_rfc3339_to_timestamp(s: &str) -> Option<u64> {
     let min = trimmed[14..16].parse::<u64>().ok()?;
     let sec = trimmed[17..19].parse::<u64>().ok()?;
 
-    if month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || min > 59 || sec > 60 {
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 60 {
         return None;
     }
 

@@ -231,8 +231,8 @@ mod tests {
 
         #[tokio::test]
         async fn returns_configured_outcome_and_tracks_force() {
-            let mock = MockTmdbSeeder::default()
-                .with_outcome(SyncOutcome::Failed("Offline".to_string()));
+            let mock =
+                MockTmdbSeeder::default().with_outcome(SyncOutcome::Failed("Offline".to_string()));
             let store = MockCatalogStore::new();
             let result = mock.sync_catalog(&store, true).await;
             assert_eq!(result, Ok(SyncOutcome::Failed("Offline".to_string())));

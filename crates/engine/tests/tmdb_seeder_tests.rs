@@ -281,7 +281,8 @@ async fn test_sync_catalog_both_snapshots_404_records_failure() {
     let engine = SqliteEngine::new(&db_path);
     engine.initialize().await.unwrap();
 
-    let app = Router::new().fallback(|| async { (StatusCode::NOT_FOUND, "Not Found").into_response() });
+    let app =
+        Router::new().fallback(|| async { (StatusCode::NOT_FOUND, "Not Found").into_response() });
     let base_url = spawn_test_server(app).await;
 
     let seeder = TmdbExportSeeder::new().with_base_url(base_url);
@@ -302,7 +303,8 @@ async fn test_sync_catalog_corrupt_non_empty_snapshot_records_failure() {
     let engine = SqliteEngine::new(&db_path);
     engine.initialize().await.unwrap();
 
-    let app = Router::new().fallback(|| async { (StatusCode::OK, "not json\nalso invalid").into_response() });
+    let app = Router::new()
+        .fallback(|| async { (StatusCode::OK, "not json\nalso invalid").into_response() });
     let base_url = spawn_test_server(app).await;
 
     let seeder = TmdbExportSeeder::new().with_base_url(base_url);

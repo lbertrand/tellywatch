@@ -152,7 +152,8 @@ impl TmdbSeeder for TmdbExportSeeder {
             }
             Ok(resp) => (resp, false),
             Err(network_error) => {
-                let err_msg = format!("Network disconnected while fetching TMDB snapshot: {network_error}");
+                let err_msg =
+                    format!("Network disconnected while fetching TMDB snapshot: {network_error}");
                 tracing::warn!("{err_msg}");
                 let outcome = SyncOutcome::Failed(err_msg);
                 let meta = CatalogSyncMetadata {
