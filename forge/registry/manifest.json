@@ -358,6 +358,7 @@
             {
               "id": "T04",
               "title": "Settings Hub & 2-Step Onboarding Overhaul (UI)",
+              "status": "READY",
               "blocks": [
                 "T06"
               ]
