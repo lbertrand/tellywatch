@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+pub use crate::tmdb::mock::MockTmdbSeeder;
 use shared::models::{DbStatus, EngineError};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

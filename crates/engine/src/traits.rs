@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-pub use shared::models::{ConfigError, ValidatorError};
+pub use shared::models::{ConfigError, SyncOutcome, ValidatorError};
 use shared::models::{DbStatus, EngineError};
 
 /// Core storage engine interface providing database lifecycle and health operations.
@@ -103,4 +103,16 @@ pub trait CatalogStore: Send + Sync {
         &self,
         metadata: &shared::models::CatalogSyncMetadata,
     ) -> Result<(), EngineError>;
+}
+
+/// TMDB catalog seeder interface for background synchronization of TMDB cumulative snapshots.
+#[async_trait]
+pub trait TmdbSeeder: Send + Sync {
+    /// Synchronizes the local catalog store with the latest TMDB cumulative snapshot.
+    /// If `force` is false, skips downloading if the last successful sync was within 24 hours.
+    async fn sync_catalog(
+        &self,
+        store: &dyn CatalogStore,
+        force: bool,
+    ) -> Result<shared::models::SyncOutcome, EngineError>;
 }

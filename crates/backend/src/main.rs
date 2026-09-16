@@ -1,6 +1,7 @@
 use backend::{BrowserLauncher, ServerState, SystemBrowserLauncher};
 use engine::{
-    FsConfigStore, SqliteEngine, StorageEngine, TmdbClient, TmdbScheduleAdapter, TvMazeClient,
+    FsConfigStore, SqliteEngine, StorageEngine, TmdbClient, TmdbExportSeeder, TmdbScheduleAdapter,
+    TmdbSeeder, TvMazeClient,
 };
 use std::sync::Arc;
 use tokio::net::TcpListener;
@@ -58,6 +59,10 @@ where
         tracing::warn!("Initial TVMaze schedule ingestion warning: {error}");
     }
 
+    // Spawn background TMDB cumulative snapshot seeder worker (Event-driven: on app boot):
+    let seeder = Arc::new(TmdbExportSeeder::new());
+    spawn_tmdb_seeder_worker(seeder, engine.clone());
+
     let state = ServerState::new(
         engine.clone(),
         engine.clone(),
@@ -76,6 +81,23 @@ pub async fn run_app_with_launcher<L: BrowserLauncher>(
     launcher: L,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     run_app_with_shutdown(bind_addr, launcher, backend::shutdown_signal()).await
+}
+
+/// Spawns the background TMDB cumulative snapshot seeder worker.
+pub fn spawn_tmdb_seeder_worker<S: TmdbSeeder + 'static, E: engine::CatalogStore + 'static>(
+    seeder: Arc<S>,
+    store: Arc<E>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        match seeder.sync_catalog(&*store, false).await {
+            Ok(outcome) => {
+                info!("Background TMDB catalog seeder completed with outcome: {outcome:?}");
+            }
+            Err(error) => {
+                tracing::warn!("Background TMDB catalog seeder error: {error}");
+            }
+        }
+    })
 }
 
 pub fn init_tracing() {
@@ -208,6 +230,38 @@ mod tests {
             assert!(result.is_err());
             let error_message = result.unwrap_err().to_string();
             assert!(error_message.contains("Port collision error"));
+        }
+    }
+
+    mod when_spawning_tmdb_seeder_worker {
+        use super::*;
+        use engine::MockCatalogStore;
+        use engine::MockTmdbSeeder;
+        use shared::models::SyncOutcome;
+
+        #[tokio::test]
+        async fn background_worker_spawns_and_completes_without_crashing() {
+            let mock_seeder = Arc::new(MockTmdbSeeder::new().with_outcome(SyncOutcome::Success));
+            let mock_store = Arc::new(MockCatalogStore::new());
+
+            let handle = spawn_tmdb_seeder_worker(mock_seeder.clone(), mock_store.clone());
+            let res = handle.await;
+            assert!(res.is_ok());
+            assert_eq!(mock_seeder.call_count(), 1);
+        }
+
+        #[tokio::test]
+        async fn background_worker_handles_offline_outcome_gracefully() {
+            let mock_seeder = Arc::new(
+                MockTmdbSeeder::new()
+                    .with_outcome(SyncOutcome::Failed("Offline: network unreachable".to_string())),
+            );
+            let mock_store = Arc::new(MockCatalogStore::new());
+
+            let handle = spawn_tmdb_seeder_worker(mock_seeder.clone(), mock_store.clone());
+            let res = handle.await;
+            assert!(res.is_ok());
+            assert_eq!(mock_seeder.call_count(), 1);
         }
     }
 
