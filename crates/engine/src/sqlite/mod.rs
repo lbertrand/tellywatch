@@ -8,6 +8,7 @@ use tokio::sync::RwLock;
 use tracing::info;
 
 use crate::traits::StorageEngine;
+pub mod catalog;
 
 /// SQLite database storage engine implementation with WAL mode and embedded migrations.
 #[derive(Debug, Clone)]

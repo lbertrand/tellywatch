@@ -247,6 +247,84 @@ impl crate::traits::ScheduleStore for MockScheduleStore {
     }
 }
 
+/// Mock implementation of `CatalogStore` for unit and integration testing.
+#[derive(Debug, Clone, Default)]
+pub struct MockCatalogStore {
+    shows: Arc<tokio::sync::RwLock<Vec<shared::models::ShowSearchResult>>>,
+    metadata: Arc<tokio::sync::RwLock<Option<shared::models::CatalogSyncMetadata>>>,
+}
+
+impl MockCatalogStore {
+    /// Creates a new empty `MockCatalogStore`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+#[async_trait]
+impl crate::traits::CatalogStore for MockCatalogStore {
+    async fn search_shows(
+        &self,
+        query: &str,
+    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
+        let guard = self.shows.read().await;
+        let query_lower = query.to_lowercase();
+        let results = guard
+            .iter()
+            .filter(|show| {
+                show.title.to_lowercase().contains(&query_lower)
+                    || show
+                        .overview
+                        .as_ref()
+                        .map(|o| o.to_lowercase().contains(&query_lower))
+                        .unwrap_or(false)
+            })
+            .cloned()
+            .collect();
+        Ok(results)
+    }
+
+    async fn upsert_shows(
+        &self,
+        shows: &[shared::models::ShowSearchResult],
+    ) -> Result<(), EngineError> {
+        let mut guard = self.shows.write().await;
+        for show in shows {
+            if let Some(pos) = guard.iter().position(|existing| existing.id == show.id) {
+                guard[pos] = show.clone();
+            } else {
+                guard.push(show.clone());
+            }
+        }
+        Ok(())
+    }
+
+    async fn get_catalog_stats(&self) -> Result<shared::models::CatalogStats, EngineError> {
+        let guard = self.shows.read().await;
+        let meta_guard = self.metadata.read().await;
+        Ok(shared::models::CatalogStats {
+            total_shows: guard.len() as u64,
+            last_synced_at: meta_guard.as_ref().map(|m| m.last_synced_at.clone()),
+        })
+    }
+
+    async fn get_sync_metadata(
+        &self,
+    ) -> Result<Option<shared::models::CatalogSyncMetadata>, EngineError> {
+        let guard = self.metadata.read().await;
+        Ok(guard.clone())
+    }
+
+    async fn set_sync_metadata(
+        &self,
+        metadata: &shared::models::CatalogSyncMetadata,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.metadata.write().await;
+        *guard = Some(metadata.clone());
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,5 +384,58 @@ mod tests {
         assert!(!engine.is_initialized());
         assert!(engine.initialize().await.is_ok());
         assert!(engine.is_initialized());
+    }
+
+    #[tokio::test]
+    async fn test_mock_catalog_store_operations() {
+        use crate::traits::CatalogStore;
+        use shared::models::{CatalogSyncMetadata, ShowSearchResult, SyncOutcome};
+
+        let store = MockCatalogStore::new();
+        assert_eq!(store.get_catalog_stats().await.unwrap().total_shows, 0);
+        assert!(store.get_sync_metadata().await.unwrap().is_none());
+
+        let shows = vec![
+            ShowSearchResult {
+                id: "show_1".into(),
+                title: "Doctor Who".into(),
+                release_year: Some(2005),
+                overview: Some("Time travel adventures".into()),
+                poster_url: Some("https://example.com/poster.jpg".into()),
+                provider_ids: vec!["bbc_iplayer".into()],
+            },
+            ShowSearchResult {
+                id: "show_2".into(),
+                title: "Slow Horses".into(),
+                release_year: Some(2022),
+                overview: Some("MI5 slough house".into()),
+                poster_url: None,
+                provider_ids: vec!["apple_tv_plus".into()],
+            },
+        ];
+
+        store.upsert_shows(&shows).await.unwrap();
+        let stats = store.get_catalog_stats().await.unwrap();
+        assert_eq!(stats.total_shows, 2);
+
+        let results = store.search_shows("doctor").await.unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].title, "Doctor Who");
+
+        let results_overview = store.search_shows("slough").await.unwrap();
+        assert_eq!(results_overview.len(), 1);
+        assert_eq!(results_overview[0].title, "Slow Horses");
+
+        let meta = CatalogSyncMetadata {
+            last_synced_at: "2026-09-16T12:00:00Z".into(),
+            outcome: SyncOutcome::Success,
+            total_synced: 2,
+        };
+        store.set_sync_metadata(&meta).await.unwrap();
+
+        let retrieved_meta = store.get_sync_metadata().await.unwrap().unwrap();
+        assert_eq!(retrieved_meta.last_synced_at, "2026-09-16T12:00:00Z");
+        assert_eq!(retrieved_meta.total_synced, 2);
+        assert_eq!(retrieved_meta.outcome, SyncOutcome::Success);
     }
 }
