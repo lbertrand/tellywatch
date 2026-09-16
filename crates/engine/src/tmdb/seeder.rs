@@ -1,0 +1,229 @@
+pub use crate::pure::daily_export::DailyExportParser;
+use crate::pure::daily_export::{
+    format_date_tmdb, format_rfc3339, parse_rfc3339_to_timestamp, yesterday_timestamp,
+};
+use crate::traits::CatalogStore;
+pub use crate::traits::TmdbSeeder;
+use async_trait::async_trait;
+use shared::models::{CatalogSyncMetadata, EngineError, SyncOutcome};
+use std::sync::Arc;
+use std::time::Duration;
+
+pub const DEFAULT_TMDB_EXPORTS_BASE_URL: &str = "http://files.tmdb.org";
+pub const DEFAULT_TIMEOUT_SECS: u64 = 15;
+pub const COOLDOWN_SECS: u64 = 86_400; // 24 hours
+
+/// Production TMDB cumulative snapshot seeder worker implementing `TmdbSeeder`.
+#[derive(Clone)]
+pub struct TmdbExportSeeder {
+    client: reqwest::Client,
+    base_url: String,
+    clock: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
+}
+
+impl Default for TmdbExportSeeder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TmdbExportSeeder {
+    /// Creates a new `TmdbExportSeeder` with default configuration.
+    pub fn new() -> Self {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
+            .build()
+            .unwrap_or_default();
+
+        Self {
+            client,
+            base_url: DEFAULT_TMDB_EXPORTS_BASE_URL.to_string(),
+            clock: None,
+        }
+    }
+
+    /// Overrides the base URL (useful for testing against local mock servers).
+    pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
+        self.base_url = base_url.into();
+        self
+    }
+
+    /// Sets a custom `reqwest::Client`.
+    pub fn with_client(mut self, client: reqwest::Client) -> Self {
+        self.client = client;
+        self
+    }
+
+    /// Sets a custom request timeout.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.client = reqwest::Client::builder()
+            .timeout(timeout)
+            .build()
+            .unwrap_or_default();
+        self
+    }
+
+    /// Injects a custom clock returning unix timestamp seconds (useful for deterministic tests).
+    pub fn with_clock<F: Fn() -> u64 + Send + Sync + 'static>(mut self, clock: F) -> Self {
+        self.clock = Some(Arc::new(clock));
+        self
+    }
+
+    /// Returns the configured exports base URL.
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    fn current_timestamp(&self) -> u64 {
+        if let Some(ref clock_fn) = self.clock {
+            clock_fn()
+        } else {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs()
+        }
+    }
+
+    fn format_export_url(&self, date_str: &str) -> String {
+        format!(
+            "{}/p/exports/tv_series_ids_{date_str}.json.gz",
+            self.base_url.trim_end_matches('/')
+        )
+    }
+}
+
+#[async_trait]
+impl TmdbSeeder for TmdbExportSeeder {
+    async fn sync_catalog(
+        &self,
+        store: &dyn CatalogStore,
+        force: bool,
+    ) -> Result<SyncOutcome, EngineError> {
+        let now = self.current_timestamp();
+        let now_rfc3339 = format_rfc3339(now);
+        let stats = store.get_catalog_stats().await?;
+
+        // 24-hour cooldown check: skip downloading if last sync was < 24h ago, unforced, and catalog has shows
+        if !force && stats.total_shows > 0 {
+            if let Some(meta) = store.get_sync_metadata().await? {
+                if matches!(meta.outcome, SyncOutcome::Success) {
+                    if let Some(last_sync) = parse_rfc3339_to_timestamp(&meta.last_synced_at) {
+                        if now.saturating_sub(last_sync) < COOLDOWN_SECS {
+                            tracing::info!(
+                                "TMDB catalog sync skipped: last successful sync occurred within 24-hour cooldown window"
+                            );
+                            return Ok(SyncOutcome::Success);
+                        }
+                    }
+                }
+            }
+        }
+
+        let today_date = format_date_tmdb(now);
+        let yesterday_date = format_date_tmdb(yesterday_timestamp(now));
+
+        let today_url = self.format_export_url(&today_date);
+        let yesterday_url = self.format_export_url(&yesterday_date);
+
+        // Smart date fallback: try today's snapshot, fallback to yesterday on 404
+        let today_result = self.client.get(&today_url).send().await;
+
+        let (response, used_fallback) = match today_result {
+            Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => {
+                tracing::info!(
+                    "Today's snapshot returned 404 ({today_url}); falling back to yesterday's snapshot ({yesterday_url})"
+                );
+                match self.client.get(&yesterday_url).send().await {
+                    Ok(yesterday_resp) => (yesterday_resp, true),
+                    Err(network_error) => {
+                        let err_msg = format!("Network disconnected while fetching yesterday snapshot: {network_error}");
+                        tracing::warn!("{err_msg}");
+                        let outcome = SyncOutcome::Failed(err_msg);
+                        let meta = CatalogSyncMetadata {
+                            last_synced_at: now_rfc3339,
+                            outcome: outcome.clone(),
+                            total_synced: stats.total_shows,
+                        };
+                        let _ = store.set_sync_metadata(&meta).await;
+                        return Ok(outcome);
+                    }
+                }
+            }
+            Ok(resp) => (resp, false),
+            Err(network_error) => {
+                let err_msg =
+                    format!("Network disconnected while fetching TMDB snapshot: {network_error}");
+                tracing::warn!("{err_msg}");
+                let outcome = SyncOutcome::Failed(err_msg);
+                let meta = CatalogSyncMetadata {
+                    last_synced_at: now_rfc3339,
+                    outcome: outcome.clone(),
+                    total_synced: stats.total_shows,
+                };
+                let _ = store.set_sync_metadata(&meta).await;
+                return Ok(outcome);
+            }
+        };
+
+        let status = response.status();
+        if !status.is_success() {
+            let err_msg = if used_fallback && status == reqwest::StatusCode::NOT_FOUND {
+                "Snapshot not found: both today and yesterday returned 404".to_string()
+            } else {
+                format!("HTTP error {status} fetching snapshot")
+            };
+            tracing::warn!("{err_msg}");
+            let outcome = SyncOutcome::Failed(err_msg);
+            let meta = CatalogSyncMetadata {
+                last_synced_at: now_rfc3339,
+                outcome: outcome.clone(),
+                total_synced: stats.total_shows,
+            };
+            let _ = store.set_sync_metadata(&meta).await;
+            return Ok(outcome);
+        }
+
+        let body = match response.text().await {
+            Ok(text) => text,
+            Err(read_error) => {
+                let err_msg = format!("Failed reading snapshot response body: {read_error}");
+                tracing::warn!("{err_msg}");
+                let outcome = SyncOutcome::Failed(err_msg);
+                let meta = CatalogSyncMetadata {
+                    last_synced_at: now_rfc3339,
+                    outcome: outcome.clone(),
+                    total_synced: stats.total_shows,
+                };
+                let _ = store.set_sync_metadata(&meta).await;
+                return Ok(outcome);
+            }
+        };
+
+        let shows = DailyExportParser::parse(&body);
+        if !body.trim().is_empty() && shows.is_empty() {
+            let err_msg = "Corrupted snapshot dump: no valid show entries parsed".to_string();
+            tracing::warn!("{err_msg}");
+            let outcome = SyncOutcome::Failed(err_msg);
+            let meta = CatalogSyncMetadata {
+                last_synced_at: now_rfc3339,
+                outcome: outcome.clone(),
+                total_synced: stats.total_shows,
+            };
+            let _ = store.set_sync_metadata(&meta).await;
+            return Ok(outcome);
+        }
+
+        let total_synced = shows.len() as u64;
+        store.upsert_shows(&shows).await?;
+
+        let meta = CatalogSyncMetadata {
+            last_synced_at: now_rfc3339,
+            outcome: SyncOutcome::Success,
+            total_synced,
+        };
+        store.set_sync_metadata(&meta).await?;
+
+        Ok(SyncOutcome::Success)
+    }
+}

@@ -1,7 +1,7 @@
-use crate::traits::TmdbValidator;
+use crate::traits::{CatalogStore, TmdbSeeder, TmdbValidator};
 use async_trait::async_trait;
-use shared::models::ValidatorError;
-use std::sync::atomic::{AtomicBool, Ordering};
+use shared::models::{EngineError, SyncOutcome, ValidatorError};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -80,6 +80,79 @@ impl TmdbValidator for MockTmdbValidator {
     }
 }
 
+/// Mock implementation of `TmdbSeeder` for unit and integration testing.
+#[derive(Debug, Clone)]
+pub struct MockTmdbSeeder {
+    outcome: Arc<Mutex<SyncOutcome>>,
+    call_count: Arc<AtomicUsize>,
+    last_force: Arc<AtomicBool>,
+    fail_with_engine_error: Arc<Mutex<Option<EngineError>>>,
+}
+
+impl MockTmdbSeeder {
+    /// Creates a new `MockTmdbSeeder` with default `SyncOutcome::Success`.
+    pub fn new() -> Self {
+        Self {
+            outcome: Arc::new(Mutex::new(SyncOutcome::Success)),
+            call_count: Arc::new(AtomicUsize::new(0)),
+            last_force: Arc::new(AtomicBool::new(false)),
+            fail_with_engine_error: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// Configures the mock to return a specific `SyncOutcome`.
+    pub fn with_outcome(self, outcome: SyncOutcome) -> Self {
+        *self.outcome.try_lock().expect("lock error") = outcome;
+        self
+    }
+
+    /// Configures the mock to fail with an `EngineError`.
+    pub fn with_engine_error(self, error: EngineError) -> Self {
+        *self.fail_with_engine_error.try_lock().expect("lock error") = Some(error);
+        self
+    }
+
+    /// Returns the number of times `sync_catalog` was called.
+    pub fn call_count(&self) -> usize {
+        self.call_count.load(Ordering::SeqCst)
+    }
+
+    /// Returns the `force` flag passed to the last invocation.
+    pub fn last_force(&self) -> bool {
+        self.last_force.load(Ordering::SeqCst)
+    }
+
+    /// Mutates the outcome on an existing mock instance.
+    pub fn set_outcome(&self, outcome: SyncOutcome) {
+        *self.outcome.try_lock().expect("lock error") = outcome;
+    }
+}
+
+impl Default for MockTmdbSeeder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[async_trait]
+impl TmdbSeeder for MockTmdbSeeder {
+    async fn sync_catalog(
+        &self,
+        _store: &dyn CatalogStore,
+        force: bool,
+    ) -> Result<SyncOutcome, EngineError> {
+        self.call_count.fetch_add(1, Ordering::SeqCst);
+        self.last_force.store(force, Ordering::SeqCst);
+
+        if let Some(err) = self.fail_with_engine_error.lock().await.as_ref() {
+            return Err(err.clone());
+        }
+
+        let outcome = self.outcome.lock().await.clone();
+        Ok(outcome)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +212,57 @@ mod tests {
             assert_eq!(cloned.validate_key("test").await, Ok(true));
             let debug_str = format!("{cloned:?}");
             assert!(debug_str.contains("MockTmdbValidator"));
+        }
+    }
+
+    mod when_seeding_with_mock {
+        use super::*;
+        use crate::mock::MockCatalogStore;
+
+        #[tokio::test]
+        async fn returns_default_success_outcome() {
+            let mock = MockTmdbSeeder::new();
+            let store = MockCatalogStore::new();
+            let result = mock.sync_catalog(&store, false).await;
+            assert_eq!(result, Ok(SyncOutcome::Success));
+            assert_eq!(mock.call_count(), 1);
+            assert!(!mock.last_force());
+        }
+
+        #[tokio::test]
+        async fn returns_configured_outcome_and_tracks_force() {
+            let mock =
+                MockTmdbSeeder::default().with_outcome(SyncOutcome::Failed("Offline".to_string()));
+            let store = MockCatalogStore::new();
+            let result = mock.sync_catalog(&store, true).await;
+            assert_eq!(result, Ok(SyncOutcome::Failed("Offline".to_string())));
+            assert_eq!(mock.call_count(), 1);
+            assert!(mock.last_force());
+
+            mock.set_outcome(SyncOutcome::Success);
+            assert_eq!(
+                mock.sync_catalog(&store, false).await,
+                Ok(SyncOutcome::Success)
+            );
+            assert_eq!(mock.call_count(), 2);
+        }
+
+        #[tokio::test]
+        async fn returns_configured_engine_error() {
+            let mock = MockTmdbSeeder::new().with_engine_error(EngineError::DatabaseError(
+                "Simulated DB failure".to_string(),
+            ));
+            let store = MockCatalogStore::new();
+            let result = mock.sync_catalog(&store, false).await;
+            assert!(matches!(result, Err(EngineError::DatabaseError(_))));
+        }
+
+        #[test]
+        fn mock_tmdb_seeder_clone_and_debug() {
+            let mock = MockTmdbSeeder::new();
+            let cloned = mock.clone();
+            let debug_str = format!("{cloned:?}");
+            assert!(debug_str.contains("MockTmdbSeeder"));
         }
     }
 }

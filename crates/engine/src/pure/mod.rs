@@ -1,5 +1,7 @@
+pub mod daily_export;
 pub mod fts_query;
 pub mod schedule_merger;
 
+pub use daily_export::DailyExportParser;
 pub use fts_query::{sanitize as sanitize_fts_query, FtsQuerySanitizer};
 pub use schedule_merger::{merge_schedules, ScheduleMerger};
