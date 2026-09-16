@@ -338,7 +338,7 @@
             {
               "id": "T02",
               "title": "TMDB Export Ingestion Worker (Effectful Shell)",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "depends_on": [
                 "T01"
               ],
