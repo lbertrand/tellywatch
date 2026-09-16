@@ -1,0 +1,376 @@
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::Json;
+use serde::{Deserialize, Serialize};
+use shared::models::{CatalogStats, CatalogSyncMetadata, ShowSearchResult, SyncOutcome};
+
+pub use crate::state::CatalogState;
+
+/// Query parameters for show search.
+#[derive(Debug, Default, Deserialize)]
+pub struct SearchQuery {
+    pub q: Option<String>,
+}
+
+/// Query parameters for catalog synchronization.
+#[derive(Debug, Default, Deserialize)]
+pub struct SyncQuery {
+    #[serde(default)]
+    pub force: bool,
+}
+
+/// Combined catalog status response payload.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CatalogStatusResponse {
+    pub total_shows: u64,
+    pub last_synced_at: Option<String>,
+    pub sync_metadata: Option<CatalogSyncMetadata>,
+    pub stats: CatalogStats,
+}
+
+/// Response payload for catalog sync request.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SyncResponse {
+    pub status: String,
+    pub outcome: SyncOutcome,
+}
+
+/// Searches the show catalog by query string via FTS5 index.
+///
+/// WHEN GET `/api/v1/shows/search?q=query` is requested:
+/// - If `q` is non-empty, queries `CatalogStore::search_shows`.
+/// - If `q` is empty or missing, returns an empty array with 200 OK.
+pub async fn search_shows_handler(
+    State(state): State<CatalogState>,
+    Query(query): Query<SearchQuery>,
+) -> Result<Json<Vec<ShowSearchResult>>, (StatusCode, String)> {
+    let q = query.q.as_deref().unwrap_or("").trim();
+    if q.is_empty() {
+        return Ok(Json(Vec::new()));
+    }
+
+    match state.catalog_store.search_shows(q).await {
+        Ok(results) => Ok(Json(results)),
+        Err(error) => Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to search shows: {error}"),
+        )),
+    }
+}
+
+/// Alias for `search_shows_handler`.
+pub use search_shows_handler as search_handler;
+
+/// Retrieves the current catalog statistics and synchronization metadata.
+///
+/// WHEN GET `/api/v1/catalog/status` is requested:
+/// - Fetches `CatalogStats` and `CatalogSyncMetadata` from `CatalogStore`.
+/// - Returns 200 OK with `CatalogStatusResponse`.
+pub async fn get_catalog_status_handler(
+    State(state): State<CatalogState>,
+) -> Result<Json<CatalogStatusResponse>, (StatusCode, String)> {
+    let stats = state
+        .catalog_store
+        .get_catalog_stats()
+        .await
+        .map_err(|error| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to retrieve catalog stats: {error}"),
+            )
+        })?;
+
+    let sync_metadata = state
+        .catalog_store
+        .get_sync_metadata()
+        .await
+        .map_err(|error| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to retrieve sync metadata: {error}"),
+            )
+        })?;
+
+    Ok(Json(CatalogStatusResponse {
+        total_shows: stats.total_shows,
+        last_synced_at: stats.last_synced_at.clone(),
+        sync_metadata,
+        stats,
+    }))
+}
+
+/// Alias for `get_catalog_status_handler`.
+pub use get_catalog_status_handler as catalog_status_handler;
+
+/// Triggers manual catalog synchronization with TMDB cumulative snapshot.
+///
+/// WHEN POST `/api/v1/catalog/sync?force=true` is requested:
+/// - Invokes `TmdbSeeder::sync_catalog` with the specified `force` flag.
+/// - Returns 200 OK with `SyncResponse`.
+pub async fn sync_catalog_handler(
+    State(state): State<CatalogState>,
+    Query(query): Query<SyncQuery>,
+) -> Result<Json<SyncResponse>, (StatusCode, String)> {
+    match state
+        .tmdb_seeder
+        .sync_catalog(&*state.catalog_store, query.force)
+        .await
+    {
+        Ok(outcome) => Ok(Json(SyncResponse {
+            status: "ok".to_string(),
+            outcome,
+        })),
+        Err(error) => Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to synchronize catalog: {error}"),
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine::{CatalogStore, MockCatalogStore, MockTmdbSeeder, TmdbSeeder};
+    use shared::models::EngineError;
+    use std::sync::Arc;
+
+    struct FailingCatalogStore;
+
+    #[async_trait::async_trait]
+    impl CatalogStore for FailingCatalogStore {
+        async fn search_shows(&self, _query: &str) -> Result<Vec<ShowSearchResult>, EngineError> {
+            Err(EngineError::DatabaseError("search disk failure".into()))
+        }
+
+        async fn upsert_shows(&self, _shows: &[ShowSearchResult]) -> Result<(), EngineError> {
+            Ok(())
+        }
+
+        async fn get_catalog_stats(&self) -> Result<CatalogStats, EngineError> {
+            Err(EngineError::DatabaseError("stats disk failure".into()))
+        }
+
+        async fn get_sync_metadata(&self) -> Result<Option<CatalogSyncMetadata>, EngineError> {
+            Err(EngineError::DatabaseError("meta disk failure".into()))
+        }
+
+        async fn set_sync_metadata(
+            &self,
+            _metadata: &CatalogSyncMetadata,
+        ) -> Result<(), EngineError> {
+            Ok(())
+        }
+    }
+
+    struct FailingSeeder;
+
+    #[async_trait::async_trait]
+    impl TmdbSeeder for FailingSeeder {
+        async fn sync_catalog(
+            &self,
+            _store: &dyn CatalogStore,
+            _force: bool,
+        ) -> Result<SyncOutcome, EngineError> {
+            Err(EngineError::ConnectionFailed(
+                "upstream seeder error".into(),
+            ))
+        }
+    }
+
+    fn test_catalog_state(
+        store: Arc<dyn CatalogStore>,
+        seeder: Arc<dyn TmdbSeeder>,
+    ) -> CatalogState {
+        CatalogState {
+            catalog_store: store,
+            tmdb_seeder: seeder,
+        }
+    }
+
+    mod when_searching_shows {
+        use super::*;
+
+        mod given_empty_query {
+            use super::*;
+
+            #[tokio::test]
+            async fn returns_empty_vector_without_querying_store() {
+                let state = test_catalog_state(
+                    Arc::new(MockCatalogStore::new()),
+                    Arc::new(MockTmdbSeeder::new()),
+                );
+
+                let res = search_shows_handler(State(state), Query(SearchQuery { q: None })).await;
+                assert!(res.is_ok());
+                assert!(res.unwrap().0.is_empty());
+
+                let res_empty_str = search_shows_handler(
+                    State(test_catalog_state(
+                        Arc::new(MockCatalogStore::new()),
+                        Arc::new(MockTmdbSeeder::new()),
+                    )),
+                    Query(SearchQuery {
+                        q: Some("   ".into()),
+                    }),
+                )
+                .await;
+                assert!(res_empty_str.is_ok());
+                assert!(res_empty_str.unwrap().0.is_empty());
+            }
+        }
+
+        mod given_matching_shows {
+            use super::*;
+
+            #[tokio::test]
+            async fn returns_matching_results() {
+                let store = Arc::new(MockCatalogStore::new());
+                let shows = vec![ShowSearchResult {
+                    id: "show_1".into(),
+                    title: "Line of Duty".into(),
+                    release_year: Some(2012),
+                    overview: Some("Police corruption unit".into()),
+                    poster_url: None,
+                    provider_ids: vec!["bbc_iplayer".into()],
+                }];
+                store.upsert_shows(&shows).await.unwrap();
+
+                let state = test_catalog_state(store, Arc::new(MockTmdbSeeder::new()));
+
+                let res = search_shows_handler(
+                    State(state),
+                    Query(SearchQuery {
+                        q: Some("Duty".into()),
+                    }),
+                )
+                .await;
+                assert!(res.is_ok());
+                let results = res.unwrap().0;
+                assert_eq!(results.len(), 1);
+                assert_eq!(results[0].title, "Line of Duty");
+            }
+        }
+
+        mod given_failing_catalog_store {
+            use super::*;
+
+            #[tokio::test]
+            async fn returns_500_on_store_failure() {
+                let state = test_catalog_state(
+                    Arc::new(FailingCatalogStore),
+                    Arc::new(MockTmdbSeeder::new()),
+                );
+
+                let res = search_shows_handler(
+                    State(state),
+                    Query(SearchQuery {
+                        q: Some("test".into()),
+                    }),
+                )
+                .await;
+                assert!(res.is_err());
+                let (status, msg) = res.unwrap_err();
+                assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+                assert!(msg.contains("search disk failure"));
+            }
+        }
+    }
+
+    mod when_getting_catalog_status {
+        use super::*;
+
+        mod given_populated_catalog {
+            use super::*;
+
+            #[tokio::test]
+            async fn returns_status_with_stats_and_metadata() {
+                let store = Arc::new(MockCatalogStore::new());
+                let shows = vec![ShowSearchResult {
+                    id: "show_1".into(),
+                    title: "Doctor Who".into(),
+                    release_year: Some(2005),
+                    overview: None,
+                    poster_url: None,
+                    provider_ids: vec!["bbc_iplayer".into()],
+                }];
+                store.upsert_shows(&shows).await.unwrap();
+
+                let metadata = CatalogSyncMetadata {
+                    last_synced_at: "2026-09-16T10:00:00Z".into(),
+                    outcome: SyncOutcome::Success,
+                    total_synced: 1,
+                };
+                store.set_sync_metadata(&metadata).await.unwrap();
+
+                let state = test_catalog_state(store, Arc::new(MockTmdbSeeder::new()));
+
+                let res = get_catalog_status_handler(State(state)).await;
+                assert!(res.is_ok());
+                let response = res.unwrap().0;
+                assert_eq!(response.total_shows, 1);
+                assert_eq!(
+                    response.last_synced_at.as_deref(),
+                    Some("2026-09-16T10:00:00Z")
+                );
+                assert!(response.sync_metadata.is_some());
+                assert_eq!(response.stats.total_shows, 1);
+            }
+        }
+
+        mod given_failing_catalog_store {
+            use super::*;
+
+            #[tokio::test]
+            async fn returns_500_on_stats_failure() {
+                let state = test_catalog_state(
+                    Arc::new(FailingCatalogStore),
+                    Arc::new(MockTmdbSeeder::new()),
+                );
+
+                let res = get_catalog_status_handler(State(state)).await;
+                assert!(res.is_err());
+                let (status, msg) = res.unwrap_err();
+                assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+                assert!(msg.contains("stats disk failure"));
+            }
+        }
+    }
+
+    mod when_syncing_catalog {
+        use super::*;
+
+        mod given_successful_sync {
+            use super::*;
+
+            #[tokio::test]
+            async fn returns_ok_with_outcome() {
+                let seeder = Arc::new(MockTmdbSeeder::new().with_outcome(SyncOutcome::Success));
+                let state = test_catalog_state(Arc::new(MockCatalogStore::new()), seeder);
+
+                let res =
+                    sync_catalog_handler(State(state), Query(SyncQuery { force: true })).await;
+                assert!(res.is_ok());
+                let val = res.unwrap().0;
+                assert_eq!(val.status, "ok");
+                assert_eq!(val.outcome, SyncOutcome::Success);
+            }
+        }
+
+        mod given_failing_seeder {
+            use super::*;
+
+            #[tokio::test]
+            async fn returns_500_on_seeder_failure() {
+                let state =
+                    test_catalog_state(Arc::new(MockCatalogStore::new()), Arc::new(FailingSeeder));
+
+                let res =
+                    sync_catalog_handler(State(state), Query(SyncQuery { force: false })).await;
+                assert!(res.is_err());
+                let (status, msg) = res.unwrap_err();
+                assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+                assert!(msg.contains("upstream seeder error"));
+            }
+        }
+    }
+}

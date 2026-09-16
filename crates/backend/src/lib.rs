@@ -9,13 +9,15 @@ use axum::{routing::get, Router};
 pub use assets::{static_asset_handler, EmbeddedAssets};
 pub use launcher::{BrowserLauncher, LauncherError, NoopBrowserLauncher, SystemBrowserLauncher};
 pub use routes::{
-    get_config_handler, get_schedule_handler, get_subscriptions_handler, health_handler,
-    set_config_handler, sync_schedule_handler, sync_uk_schedule, update_subscriptions_handler,
-    ConfigState, ScheduleState, SubscriptionState,
+    catalog_status_handler, get_catalog_status_handler, get_config_handler, get_schedule_handler,
+    get_subscriptions_handler, health_handler, search_handler, search_shows_handler,
+    set_config_handler, sync_catalog_handler, sync_schedule_handler, sync_uk_schedule,
+    update_subscriptions_handler, CatalogState, CatalogStatusResponse, ConfigState, ScheduleState,
+    SubscriptionState, SyncResponse,
 };
 pub use state::ServerState;
 
-/// Constructs the Axum application router with health endpoint, config endpoints, schedule endpoint, and static asset fallback.
+/// Constructs the Axum application router with health endpoint, config endpoints, schedule endpoint, catalog endpoints, and static asset fallback.
 pub fn create_router(state: ServerState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health_handler))
@@ -31,6 +33,12 @@ pub fn create_router(state: ServerState) -> Router {
         .route(
             "/api/v1/schedule/sync",
             axum::routing::post(sync_schedule_handler),
+        )
+        .route("/api/v1/shows/search", get(search_shows_handler))
+        .route("/api/v1/catalog/status", get(get_catalog_status_handler))
+        .route(
+            "/api/v1/catalog/sync",
+            axum::routing::post(sync_catalog_handler),
         )
         .fallback(static_asset_handler)
         .with_state(state)
