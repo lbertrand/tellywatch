@@ -396,6 +396,42 @@
               ]
             }
           ]
+        },
+        {
+          "id": "B002",
+          "title": "Top-N Popularity Metadata Prefetch & Live Search Enrichment",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "Top-N Popularity Prefetch Worker & Rate Limiter (Pure Core & Shell)",
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Live Hybrid Search Enrichment Engine (Backend)",
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Search Dropdown Rich Poster Thumbnails & Visual Polish (UI)",
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Prefetch Worker Mounting, Closed-Loop Assembly & Walkthrough Verification (Assembly)",
+              "depends_on": [
+                "T01",
+                "T02",
+                "T03"
+              ]
+            }
+          ]
         }
       ]
     },
