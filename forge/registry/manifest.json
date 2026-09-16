@@ -329,6 +329,7 @@
             {
               "id": "T01",
               "title": "SQLite Schema & Catalog Store (Pure Core)",
+              "status": "READY",
               "blocks": [
                 "T02",
                 "T03"
