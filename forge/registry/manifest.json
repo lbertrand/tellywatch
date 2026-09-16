@@ -349,7 +349,7 @@
             {
               "id": "T03",
               "title": "Search API Endpoint & Backend Assembly (Mounting)",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "depends_on": [
                 "T01"
               ],
