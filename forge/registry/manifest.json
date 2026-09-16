@@ -516,7 +516,57 @@
     {
       "id": "S0007",
       "title": "Unified Home Dashboard & Deduplicated Upcoming Drops",
-      "blueprints": []
+      "blueprints": [
+        {
+          "id": "B001",
+          "title": "Unified Home Dashboard & Deduplicated Upcoming Drops",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "14-Day Upcoming Drops Aggregator & Pure Deduplication Engine (Core)",
+              "status": "READY",
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Watchlist Cross-Referencer & Returning Series Delta Sweeper (Engine)",
+              "status": "READY",
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Trending in UK Aggregator & REST Endpoint GET /api/v1/dashboard (Backend)",
+              "depends_on": [
+                "T01",
+                "T02"
+              ],
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Living HomeView Component & Horizontal Scroll Containers (UI)",
+              "status": "READY",
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T05",
+              "title": "Legacy EPG Decommissioning, Shell Mounting & Capstone Walkthrough (Closed Loop)",
+              "depends_on": [
+                "T03",
+                "T04"
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }
