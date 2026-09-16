@@ -61,16 +61,18 @@ where
 
     // Spawn background TMDB cumulative snapshot seeder worker (Event-driven: on app boot):
     let seeder = Arc::new(TmdbExportSeeder::new());
-    spawn_tmdb_seeder_worker(seeder, engine.clone());
+    spawn_tmdb_seeder_worker(seeder.clone(), engine.clone());
 
-    let state = ServerState::new(
+    let state = ServerState::with_catalog(
         engine.clone(),
         engine.clone(),
-        engine,
+        engine.clone(),
+        engine.clone(),
         Arc::new(config_store),
         Arc::new(tmdb_client),
         tvmaze_client,
         tmdb_adapter,
+        seeder,
     );
 
     backend::run_server_with_shutdown(state, listener, launcher, signal).await
