@@ -420,6 +420,7 @@
             {
               "id": "T03",
               "title": "Search Dropdown Rich Poster Thumbnails & Visual Polish (UI)",
+              "status": "READY",
               "blocks": [
                 "T04"
               ]
