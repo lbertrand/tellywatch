@@ -10,7 +10,7 @@
 The blueprint decomposes S0004 into modular vertical slices respecting single responsibility (<500 lines per file per RE-28):
 - Pure Core: `crates/engine/src/pure/fts_query.rs` sanitizes search queries to escape special characters and format token prefix searches.
 - SQLite Store: `crates/engine/src/sqlite/catalog.rs` encapsulates `CatalogStore` implementation, FTS5 table interactions, and `catalog_sync_metadata` table management without inflating `sqlite.rs`.
-- Ingestion Worker: `crates/engine/src/tmdb/seeder.rs` implements local-first sync with 24h cooldown check, cumulative date resolution (today -> yesterday fallback), and non-fatal offline error handling, mounted during server boot in `crates/backend/src/main.rs`.
+- Ingestion Worker: `crates/engine/src/tmdb/seeder.rs` implements local-first sync with 24h cooldown check, cumulative date resolution (today -> yesterday fallback), non-fatal offline error handling, and pure Rust `flate2` streaming decompression for `.json.gz` dumps, mounted during server boot in `crates/backend/src/main.rs`.
 - REST Routing: `crates/backend/src/routes/catalog.rs` provides `GET /api/v1/shows/search`, `GET /api/v1/catalog/status`, and `POST /api/v1/catalog/sync`, registered in `crates/backend/src/lib.rs` and `state.rs`.
 - Streamlined Header: `crates/frontend/src/components/header.rs` renders `[Home] [Watchlist]` tabs, debounced search input, and `[⚙️]` gear button wired to `on_open_settings`.
 - Unified Settings & 2-Step Onboarding: `crates/frontend/src/components/settings/` and `crates/frontend/src/components/onboarding.rs` implement 2-step setup (Providers -> TMDB Key with optional skip), catalog sync status display, and manual "Sync Now" trigger.
@@ -53,10 +53,11 @@ The blueprint decomposes S0004 into modular vertical slices respecting single re
 
 ### 2.5 Hyrum's Law Awareness
 - The 250ms debounce on frontend search input assumes SQLite FTS5 queries execute in <10ms to prevent state thrashing.
-- TMDB dumps are cumulative daily snapshots, allowing catch-up from arbitrary offline durations without incremental diff replay.
+- TMDB dumps are cumulative daily snapshots compressed with gzip (`.json.gz`), requiring wire decompression before line-delimited JSON parsing.
 
 ### 2.6 External Dependencies (RE-35)
-- Standard library and existing workspace dependencies (`sqlx` with sqlite feature, `reqwest`, `leptos`). No unapproved external dependencies are introduced.
+- Standard library and existing workspace dependencies (`sqlx` with sqlite feature, `reqwest`, `leptos`).
+- `flate2 = { version = "1.0", default-features = false, features = ["rust_backend"] }`: Required for pure Rust streaming decompression of TMDB cumulative `.json.gz` export dumps without external C library dependencies.
 
 ## 3. BDD SCENARIOS (RE-20)
 
@@ -66,6 +67,7 @@ The blueprint decomposes S0004 into modular vertical slices respecting single re
 - [Offline Startup Resilience]: GIVEN the network is disconnected on application boot, WHEN the seeder worker executes, THEN it logs a warning, sets status to OfflineDeferred, and the application boots successfully without errors.
 - [24-Hour Freshness Throttle]: GIVEN a successful sync occurred less than 24 hours ago, WHEN the application boots without manual force, THEN the seeder worker skips downloading the export dump.
 - [Smart Cumulative Snapshot Resolution]: GIVEN today's export file returns 404 because it has not yet generated, WHEN the seeder runs, THEN it falls back to yesterday's snapshot date and populates the database.
+- [Gzip Compressed Dump Ingestion]: GIVEN a TMDB cumulative export endpoint returning a gzip-compressed `.json.gz` archive, WHEN the seeder fetches the dump, THEN it SHALL decompress the binary stream and parse the valid show records into the catalog.
 - [Manual Sync Now Override]: GIVEN a catalog synced recently, WHEN the user clicks "Sync Now" in Settings, THEN the system bypasses the 24-hour throttle and executes synchronization immediately.
 - [2-Step Onboarding Completion]: GIVEN an unconfigured app, WHEN user completes Step 1 (providers) and Step 2 (TMDB key), THEN the onboarding overlay SHALL close and persist both settings atomically.
 - [Optional TMDB Key Onboarding]: GIVEN Step 2 of onboarding, WHEN user clicks "Skip for now", THEN onboarding SHALL complete, saving active providers and marking setup complete.
