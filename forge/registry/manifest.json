@@ -402,7 +402,60 @@
     {
       "id": "S0005",
       "title": "Watchlist & Pure Card Design (\"Up Next\" Progress Engine)",
-      "blueprints": []
+      "blueprints": [
+        {
+          "id": "B001",
+          "title": "Watchlist & Pure Card Design (\"Up Next\" Progress Engine)",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "Watchlist & Episode Storage Schema (Pure Core & SQLite)",
+              "status": "READY",
+              "blocks": [
+                "T02",
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "TMDB Season/Episode JIT Hydrator & Offline Auto-Sync Queue (Shell)",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Pure \"Up Next\" Engine & REST Routing (Core & Shell)",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Universal PureShowCard Component & Optimistic State (UI)",
+              "status": "READY",
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T05",
+              "title": "Watchlist View, Shell Mounting & Capstone Walkthrough (Closed Loop)",
+              "depends_on": [
+                "T02",
+                "T03",
+                "T04"
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
       "id": "S0006",
