@@ -237,3 +237,29 @@ async fn test_sqlite_catalog_store_uninitialized_returns_error() {
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn test_sqlite_catalog_store_sync_metadata_fallback() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("fallback.db");
+    let engine = SqliteEngine::new(&db_path);
+
+    engine.initialize().await.unwrap();
+    let pool = engine.pool().await.unwrap();
+
+    // Directly insert a non-JSON string outcome into catalog_sync_metadata
+    sqlx::query(
+        "INSERT INTO catalog_sync_metadata (id, last_synced_at, outcome, total_synced) VALUES (1, '2026-09-16T12:00:00Z', 'raw_unstructured_failure_message', 5)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let meta = engine.get_sync_metadata().await.unwrap().unwrap();
+    assert_eq!(meta.last_synced_at, "2026-09-16T12:00:00Z");
+    assert_eq!(meta.total_synced, 5);
+    assert_eq!(
+        meta.outcome,
+        SyncOutcome::Failed("raw_unstructured_failure_message".to_string())
+    );
+}
