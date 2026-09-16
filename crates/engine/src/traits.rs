@@ -74,3 +74,32 @@ pub trait MetadataProvider: Send + Sync {
         providers: &[String],
     ) -> Result<Vec<shared::models::ScheduleItem>, EngineError>;
 }
+
+/// Catalog persistence interface for searching TV shows and tracking catalog synchronization.
+#[async_trait]
+pub trait CatalogStore: Send + Sync {
+    /// Searches for shows matching the query via FTS5 index.
+    async fn search_shows(
+        &self,
+        query: &str,
+    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError>;
+
+    /// Upserts a batch of shows and refreshes the FTS5 index.
+    async fn upsert_shows(
+        &self,
+        shows: &[shared::models::ShowSearchResult],
+    ) -> Result<(), EngineError>;
+
+    /// Returns catalog statistics including total show count and last sync timestamp.
+    async fn get_catalog_stats(&self) -> Result<shared::models::CatalogStats, EngineError>;
+
+    /// Retrieves synchronization metadata for the catalog store.
+    async fn get_sync_metadata(&self)
+        -> Result<Option<shared::models::CatalogSyncMetadata>, EngineError>;
+
+    /// Updates synchronization metadata after a sync run.
+    async fn set_sync_metadata(
+        &self,
+        metadata: &shared::models::CatalogSyncMetadata,
+    ) -> Result<(), EngineError>;
+}

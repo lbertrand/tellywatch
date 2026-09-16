@@ -112,3 +112,38 @@ pub struct ScheduleItem {
     #[serde(default)]
     pub description: Option<String>,
 }
+
+/// Search result for a TV show from the local FTS5 catalog.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ShowSearchResult {
+    pub id: String,
+    pub title: String,
+    pub release_year: Option<u32>,
+    pub overview: Option<String>,
+    pub poster_url: Option<String>,
+    pub provider_ids: Vec<String>,
+}
+
+/// Statistics about the local show catalog.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CatalogStats {
+    pub total_shows: u64,
+    pub last_synced_at: Option<String>,
+}
+
+/// Outcome of a catalog synchronization run.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncOutcome {
+    Success,
+    PartialFailure(String),
+    Failed(String),
+}
+
+/// Synchronization metadata for the catalog store.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CatalogSyncMetadata {
+    pub last_synced_at: String,
+    pub outcome: SyncOutcome,
+    pub total_synced: u64,
+}
