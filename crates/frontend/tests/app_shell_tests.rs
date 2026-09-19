@@ -729,9 +729,18 @@ mod when_rendering_component_views {
             error_message,
             on_submit: None,
             on_close: Some(close_callback),
+            total_shows: None,
+            last_synced_at: None,
+            sync_outcome: None,
+            is_syncing: None,
+            sync_error: None,
+            on_sync_now: None,
+            providers: None,
+            on_provider_toggle: None,
         })
         .into_view()
         .to_html();
+
 
         assert!(html.contains("settings-overlay"));
         assert!(html.contains("settings-card"));
@@ -781,10 +790,17 @@ mod when_rendering_component_views {
             api_key,
             is_submitting,
             error_message,
+            step: None,
+            providers: None,
             on_submit: None,
+            on_next_step: None,
+            on_prev_step: None,
+            on_skip: None,
+            on_provider_toggle: None,
         })
         .into_view()
         .to_html();
+
 
         assert!(html.contains("onboarding-overlay"));
         assert!(html.contains("FIRST-RUN SETUP"));
