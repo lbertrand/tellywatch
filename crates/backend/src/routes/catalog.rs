@@ -19,21 +19,8 @@ pub struct SyncQuery {
     pub force: bool,
 }
 
-/// Combined catalog status response payload.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct CatalogStatusResponse {
-    pub total_shows: u64,
-    pub last_synced_at: Option<String>,
-    pub sync_metadata: Option<CatalogSyncMetadata>,
-    pub stats: CatalogStats,
-}
+pub use shared::models::{CatalogStatusResponse, SyncResponse};
 
-/// Response payload for catalog sync request.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SyncResponse {
-    pub status: String,
-    pub outcome: SyncOutcome,
-}
 
 /// Searches the show catalog by query string via FTS5 index.
 ///
