@@ -54,7 +54,10 @@ pub fn SettingsModal(
     #[cfg(target_arch = "wasm32")]
     {
         leptos::task::spawn_local(async move {
-            if let Ok(res) = gloo_net::http::Request::get("/api/v1/catalog/status").send().await {
+            if let Ok(res) = gloo_net::http::Request::get("/api/v1/catalog/status")
+                .send()
+                .await
+            {
                 if res.ok() {
                     if let Ok(status) = res.json::<shared::models::CatalogStatusResponse>().await {
                         total_shows.set(status.total_shows);
@@ -75,7 +78,10 @@ pub fn SettingsModal(
         });
 
         leptos::task::spawn_local(async move {
-            if let Ok(response) = gloo_net::http::Request::get("/api/v1/config/subscriptions").send().await {
+            if let Ok(response) = gloo_net::http::Request::get("/api/v1/config/subscriptions")
+                .send()
+                .await
+            {
                 if response.ok() {
                     if let Ok(fetched) = response.json::<Vec<ProviderInfo>>().await {
                         providers.set(fetched);

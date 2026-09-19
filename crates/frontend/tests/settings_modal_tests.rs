@@ -117,7 +117,6 @@ impl SettingsModalInteractiveDriver {
         .to_html()
     }
 
-
     pub fn dispatch_backdrop_click(&self, target_is_overlay: bool, target_is_card: bool) -> bool {
         handle_backdrop_click_target(target_is_overlay, target_is_card, Some(self.on_close))
     }
@@ -646,7 +645,6 @@ mod when_rendering_settings_modal {
                     sync_outcome: None,
                     on_sync_now: None,
                 })
-
                 .into_view()
                 .to_html();
 
@@ -1224,4 +1222,3 @@ mod when_verifying_unified_settings_hub {
         assert_eq!(sync_outcome.get(), Some("success".into()));
     }
 }
-

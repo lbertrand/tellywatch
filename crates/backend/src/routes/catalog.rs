@@ -21,7 +21,6 @@ pub struct SyncQuery {
 
 pub use shared::models::{CatalogStatusResponse, SyncResponse};
 
-
 /// Searches the show catalog by query string via FTS5 index.
 ///
 /// WHEN GET `/api/v1/shows/search?q=query` is requested:

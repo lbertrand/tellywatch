@@ -49,7 +49,10 @@ pub fn format_sync_outcome_badge(outcome: Option<&str>) -> (&'static str, String
 
 /// Sends a catalog synchronization request and retrieves updated catalog status.
 pub async fn send_catalog_sync_request() -> CatalogSyncResult {
-    let sync_req = match Request::post("/api/v1/catalog/sync?force=true").send().await {
+    let sync_req = match Request::post("/api/v1/catalog/sync?force=true")
+        .send()
+        .await
+    {
         Ok(res) if res.ok() => match res.json::<SyncResponse>().await {
             Ok(data) => data,
             Err(e) => return CatalogSyncResult::Error(format!("JSON decode error: {e}")),
@@ -127,9 +130,9 @@ pub fn CatalogStatusCard(
     #[prop(optional)] on_sync_now: Option<Callback<()>>,
 ) -> impl IntoView {
     let is_syncing = is_syncing.unwrap_or_else(|| RwSignal::new(false));
-    let total_shows = total_shows.unwrap_or_else(|| RwSignal::new(initial_total_shows.unwrap_or(0)));
-    let last_synced_at =
-        last_synced_at.unwrap_or_else(|| RwSignal::new(initial_last_synced_at));
+    let total_shows =
+        total_shows.unwrap_or_else(|| RwSignal::new(initial_total_shows.unwrap_or(0)));
+    let last_synced_at = last_synced_at.unwrap_or_else(|| RwSignal::new(initial_last_synced_at));
     let sync_outcome = sync_outcome.unwrap_or_else(|| RwSignal::new(initial_outcome));
     let sync_error = sync_error.unwrap_or_else(|| RwSignal::new(None::<String>));
 

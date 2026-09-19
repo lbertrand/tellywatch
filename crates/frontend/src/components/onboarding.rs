@@ -126,10 +126,7 @@ where
     is_submitting.set(true);
     error_message.set(None);
 
-    let result = api_post(TmdbKeyRequest {
-        api_key: key_value,
-    })
-    .await;
+    let result = api_post(TmdbKeyRequest { api_key: key_value }).await;
     is_submitting.set(false);
 
     match result {
@@ -176,14 +173,8 @@ where
     FSub: FnOnce(Vec<String>) -> FutSub,
     FutSub: std::future::Future<Output = Result<(), String>>,
 {
-    let key_success = execute_key_submission(
-        raw_key,
-        is_submitting,
-        error_message,
-        None,
-        api_post_key,
-    )
-    .await;
+    let key_success =
+        execute_key_submission(raw_key, is_submitting, error_message, None, api_post_key).await;
 
     if !key_success {
         return false;
@@ -501,7 +492,6 @@ pub fn OnboardingModal(
             on_provider_toggle=on_provider_toggle
         />
     }
-
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

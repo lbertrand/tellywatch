@@ -741,7 +741,6 @@ mod when_rendering_component_views {
         .into_view()
         .to_html();
 
-
         assert!(html.contains("settings-overlay"));
         assert!(html.contains("settings-card"));
         assert!(html.contains("TMDB Configuration"));
@@ -800,7 +799,6 @@ mod when_rendering_component_views {
         })
         .into_view()
         .to_html();
-
 
         assert!(html.contains("onboarding-overlay"));
         assert!(html.contains("FIRST-RUN SETUP"));

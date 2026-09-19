@@ -163,4 +163,3 @@ pub struct SyncResponse {
     pub status: String,
     pub outcome: SyncOutcome,
 }
-

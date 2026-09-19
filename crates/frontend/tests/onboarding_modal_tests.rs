@@ -131,7 +131,8 @@ mod when_rendering_onboarding_modal {
                     "Modal must render link to TMDB API key settings"
                 );
                 assert!(
-                    html_step2.contains("Save &amp; Continue") || html_step2.contains("Save & Continue"),
+                    html_step2.contains("Save &amp; Continue")
+                        || html_step2.contains("Save & Continue"),
                     "Modal must render submit button text"
                 );
                 assert!(
@@ -145,7 +146,6 @@ mod when_rendering_onboarding_modal {
             })
             .await;
     }
-
 
     #[tokio::test]
     async fn renders_onboarding_modal_with_inline_error_message_when_error_set() {
@@ -176,7 +176,6 @@ mod when_rendering_onboarding_modal {
                     .into_view()
                     .to_html()
                 };
-
 
                 // 1. Initially when error_message is None: error container is hidden
                 let html_init = render_view();
@@ -247,7 +246,6 @@ mod when_rendering_onboarding_modal {
                     .to_html()
                 };
 
-
                 // 1. Initial idle state: not disabled, spinner hidden, button text visible
                 let html_idle = render_view();
                 assert!(
@@ -307,7 +305,6 @@ mod when_rendering_onboarding_modal {
                     initial_step: None,
                     initial_providers: None,
                 })
-
                 .into_view()
                 .to_html();
 
@@ -811,7 +808,6 @@ mod when_executing_key_submission_additional_branches {
                     on_skip: None,
                     on_provider_toggle: None,
                 })
-
                 .into_view()
                 .to_html();
 
@@ -948,4 +944,3 @@ mod when_navigating_two_step_onboarding {
         assert_eq!(error_message.get(), None);
     }
 }
-

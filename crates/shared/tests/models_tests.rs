@@ -567,7 +567,8 @@ mod when_testing_catalog_models {
                 last_synced_at: Some("2026-09-19T20:00:00Z".into()),
             },
         };
-        let json = serde_json::to_string(&status).expect("Failed to serialize CatalogStatusResponse");
+        let json =
+            serde_json::to_string(&status).expect("Failed to serialize CatalogStatusResponse");
         let deserialized: CatalogStatusResponse =
             serde_json::from_str(&json).expect("Failed to deserialize CatalogStatusResponse");
         assert_eq!(deserialized, status);
@@ -576,7 +577,8 @@ mod when_testing_catalog_models {
             status: "ok".into(),
             outcome: SyncOutcome::Success,
         };
-        let sync_json = serde_json::to_string(&sync_resp).expect("Failed to serialize SyncResponse");
+        let sync_json =
+            serde_json::to_string(&sync_resp).expect("Failed to serialize SyncResponse");
         let deserialized_sync: SyncResponse =
             serde_json::from_str(&sync_json).expect("Failed to deserialize SyncResponse");
         assert_eq!(deserialized_sync, sync_resp);
