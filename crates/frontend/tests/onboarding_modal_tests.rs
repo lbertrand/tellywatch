@@ -85,47 +85,67 @@ mod when_rendering_onboarding_modal {
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
-                let html = OnboardingModal(OnboardingModalProps {
+                let html_step1 = OnboardingModal(OnboardingModalProps {
                     on_configured: None,
+                    initial_step: Some(frontend::components::onboarding::OnboardingStep::Providers),
+                    initial_providers: None,
                 })
                 .into_view()
                 .to_html();
 
                 assert!(
-                    html.contains("onboarding-overlay"),
+                    html_step1.contains("onboarding-overlay"),
                     "Modal must render onboarding-overlay container"
                 );
                 assert!(
-                    html.contains("onboarding-card"),
+                    html_step1.contains("onboarding-card"),
                     "Modal must render onboarding-card dialog"
                 );
                 assert!(
-                    html.contains("FIRST-RUN SETUP"),
+                    html_step1.contains("FIRST-RUN SETUP"),
                     "Modal must render FIRST-RUN SETUP badge"
                 );
                 assert!(
-                    html.contains("Welcome to WarpStream"),
+                    html_step1.contains("Welcome to WarpStream"),
                     "Modal must render welcome heading"
                 );
                 assert!(
-                    html.contains("TMDB API Key"),
+                    html_step1.contains("BBC iPlayer"),
+                    "Step 1 must render UK provider options"
+                );
+
+                let html_step2 = OnboardingModal(OnboardingModalProps {
+                    on_configured: None,
+                    initial_step: Some(frontend::components::onboarding::OnboardingStep::TmdbKey),
+                    initial_providers: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(
+                    html_step2.contains("TMDB API Key"),
                     "Modal must render TMDB API Key prompt label"
                 );
                 assert!(
-                    html.contains("https://www.themoviedb.org/settings/api"),
+                    html_step2.contains("https://www.themoviedb.org/settings/api"),
                     "Modal must render link to TMDB API key settings"
                 );
                 assert!(
-                    html.contains("Save &amp; Continue") || html.contains("Save & Continue"),
+                    html_step2.contains("Save &amp; Continue") || html_step2.contains("Save & Continue"),
                     "Modal must render submit button text"
                 );
                 assert!(
-                    html.contains("~/.warpstream/warpstream.toml"),
+                    html_step2.contains("Skip for now"),
+                    "Modal must render Skip for now button"
+                );
+                assert!(
+                    html_step2.contains("~/.warpstream/warpstream.toml"),
                     "Modal must mention local configuration file path"
                 );
             })
             .await;
     }
+
 
     #[tokio::test]
     async fn renders_onboarding_modal_with_inline_error_message_when_error_set() {
@@ -145,11 +165,18 @@ mod when_rendering_onboarding_modal {
                         api_key,
                         is_submitting,
                         error_message,
+                        step: None,
+                        providers: None,
                         on_submit: None,
+                        on_next_step: None,
+                        on_prev_step: None,
+                        on_skip: None,
+                        on_provider_toggle: None,
                     })
                     .into_view()
                     .to_html()
                 };
+
 
                 // 1. Initially when error_message is None: error container is hidden
                 let html_init = render_view();
@@ -208,11 +235,18 @@ mod when_rendering_onboarding_modal {
                         api_key,
                         is_submitting,
                         error_message,
+                        step: None,
+                        providers: None,
                         on_submit: None,
+                        on_next_step: None,
+                        on_prev_step: None,
+                        on_skip: None,
+                        on_provider_toggle: None,
                     })
                     .into_view()
                     .to_html()
                 };
+
 
                 // 1. Initial idle state: not disabled, spinner hidden, button text visible
                 let html_idle = render_view();
@@ -270,7 +304,10 @@ mod when_rendering_onboarding_modal {
 
                 let html = OnboardingModal(OnboardingModalProps {
                     on_configured: Some(callback),
+                    initial_step: None,
+                    initial_providers: None,
                 })
+
                 .into_view()
                 .to_html();
 
@@ -766,8 +803,15 @@ mod when_executing_key_submission_additional_branches {
                     api_key,
                     is_submitting,
                     error_message,
+                    step: None,
+                    providers: None,
                     on_submit: Some(submit_callback),
+                    on_next_step: None,
+                    on_prev_step: None,
+                    on_skip: None,
+                    on_provider_toggle: None,
                 })
+
                 .into_view()
                 .to_html();
 
@@ -777,3 +821,131 @@ mod when_executing_key_submission_additional_branches {
             .await;
     }
 }
+
+mod when_navigating_two_step_onboarding {
+    use super::*;
+    use frontend::components::onboarding::OnboardingStep;
+
+    #[tokio::test]
+    async fn step_1_renders_active_uk_providers_and_continue_button() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let html = OnboardingModal(OnboardingModalProps {
+                    on_configured: None,
+                    initial_step: Some(OnboardingStep::Providers),
+                    initial_providers: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("STEP 1 OF 2"));
+                assert!(html.contains("BBC iPlayer"));
+                assert!(html.contains("ITVX"));
+                assert!(html.contains("Channel 4"));
+                assert!(html.contains("Continue to TMDB Setup") || html.contains("btn-next-step"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn step_2_renders_tmdb_key_prompt_skip_button_and_back_button() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let html = OnboardingModal(OnboardingModalProps {
+                    on_configured: None,
+                    initial_step: Some(OnboardingStep::TmdbKey),
+                    initial_providers: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("STEP 2 OF 2"));
+                assert!(html.contains("TMDB API Key"));
+                assert!(html.contains("Skip for now"));
+                assert!(html.contains("Back to Providers") || html.contains("btn-back-step"));
+                assert!(html.contains("Save &amp; Continue") || html.contains("Save & Continue"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn skip_for_now_saves_providers_and_marks_setup_complete() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+        let configured = RwSignal::new(false);
+        let configured_cb = Callback::new(move |()| configured.set(true));
+
+        let mut saved_ids = Vec::new();
+        let success = frontend::components::onboarding::execute_skip_onboarding(
+            is_submitting,
+            error_message,
+            vec!["bbc_iplayer".into(), "itvx".into()],
+            Some(configured_cb),
+            |ids| {
+                saved_ids = ids;
+                async { Ok(()) }
+            },
+        )
+        .await;
+
+        assert!(success);
+        assert_eq!(saved_ids, vec!["bbc_iplayer", "itvx"]);
+        assert!(configured.get());
+        assert_eq!(error_message.get(), None);
+    }
+
+    #[tokio::test]
+    async fn two_step_submission_saves_key_and_providers_atomically() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+        let configured = RwSignal::new(false);
+        let configured_cb = Callback::new(move |()| configured.set(true));
+
+        let mut saved_key = String::new();
+        let mut saved_ids = Vec::new();
+
+        let success = frontend::components::onboarding::execute_two_step_submission(
+            "valid_tmdb_key_123",
+            vec!["bbc_iplayer".into(), "sky_tv".into()],
+            is_submitting,
+            error_message,
+            Some(configured_cb),
+            |ids| {
+                saved_ids = ids;
+                async { Ok(()) }
+            },
+            |req| {
+                saved_key = req.api_key;
+                async {
+                    SubmitKeyResult::Success(ConfigResponse {
+                        is_configured: true,
+                    })
+                }
+            },
+        )
+        .await;
+
+        assert!(success);
+        assert_eq!(saved_key, "valid_tmdb_key_123");
+        assert_eq!(saved_ids, vec!["bbc_iplayer", "sky_tv"]);
+        assert!(configured.get());
+        assert_eq!(error_message.get(), None);
+    }
+}
+
