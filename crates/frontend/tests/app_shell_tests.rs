@@ -1144,3 +1144,200 @@ mod when_rendering_component_views {
         assert!(search_html.contains("search-input"));
     }
 }
+
+mod when_testing_app_interactive_driver_and_hash_sync {
+    use super::*;
+    use frontend::components::{
+        get_current_url_hash, handle_app_configured, handle_app_hash_change,
+        handle_app_settings_close, handle_app_tab_select, parse_tab_from_hash,
+        set_simulated_url_hash, AppInteractiveDriver,
+    };
+
+    #[test]
+    fn test_handle_app_tab_select_and_settings() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let active_tab = RwSignal::new("discover".to_string());
+        let show_settings = RwSignal::new(false);
+
+        handle_app_tab_select("schedule".to_string(), active_tab, show_settings);
+        assert_eq!(active_tab.get(), "schedule");
+        assert!(!show_settings.get());
+
+        handle_app_tab_select("settings".to_string(), active_tab, show_settings);
+        assert_eq!(active_tab.get(), "settings");
+        assert!(!show_settings.get());
+
+        show_settings.set(true);
+        handle_app_settings_close(active_tab, show_settings);
+        assert!(!show_settings.get());
+        assert_eq!(active_tab.get(), "settings");
+    }
+
+    #[test]
+    fn test_handle_app_configured_state() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_configured = RwSignal::new(false);
+        handle_app_configured(is_configured);
+        assert!(is_configured.get());
+    }
+
+    #[tokio::test]
+    async fn test_app_interactive_driver_lifecycle() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = AppInteractiveDriver::new(false, false, "discover");
+                assert_eq!(driver.active_tab.get(), "discover");
+                assert!(!driver.is_configured.get());
+
+                driver.select_tab("schedule");
+                assert_eq!(driver.active_tab.get(), "schedule");
+
+                driver.select_tab("watchlist");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+
+                driver.select_tab("settings");
+                assert_eq!(driver.active_tab.get(), "settings");
+                assert!(!driver.show_settings.get());
+
+                driver.trigger_update_tmdb_key();
+                assert!(driver.show_settings.get());
+
+                driver.dispatch_settings_close();
+                assert!(!driver.show_settings.get());
+                assert_eq!(driver.active_tab.get(), "settings");
+
+                driver.dispatch_configured();
+                assert!(driver.is_configured.get());
+
+                let rendered_html = driver.render();
+                assert!(rendered_html.contains("app-shell"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_app_component_renders_and_wires_callbacks() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let is_configured = RwSignal::new(true);
+                let active_tab = RwSignal::new("discover".to_string());
+                let show_settings = RwSignal::new(false);
+
+                let callbacks = create_app_callbacks(is_configured, active_tab, show_settings);
+                callbacks.on_tab_select.run("schedule".to_string());
+                assert_eq!(active_tab.get(), "schedule");
+
+                callbacks.on_tab_select.run("settings".to_string());
+                assert_eq!(active_tab.get(), "settings");
+                assert!(!show_settings.get());
+
+                callbacks.on_open_settings.run(());
+                assert!(show_settings.get());
+
+                callbacks.on_tab_select.run("schedule".to_string());
+                assert_eq!(active_tab.get(), "schedule");
+
+                let html = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: Some("schedule".to_string()),
+                    active_tab: Some(active_tab),
+                    show_settings: Some(show_settings),
+                    is_configured: Some(is_configured),
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("schedule-container"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_url_hash_synchronization_and_direct_navigation() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                // 1. Parsing variations
+                assert_eq!(parse_tab_from_hash("#schedule"), "schedule");
+                assert_eq!(parse_tab_from_hash("#/schedule"), "schedule");
+                assert_eq!(parse_tab_from_hash("watchlist"), "watchlist");
+                assert_eq!(parse_tab_from_hash("#settings"), "settings");
+                assert_eq!(parse_tab_from_hash("#"), "discover");
+                assert_eq!(parse_tab_from_hash(""), "discover");
+                assert_eq!(parse_tab_from_hash("#unknown"), "discover");
+
+                // 2. Synchronization on tab selection
+                let active_tab = RwSignal::new("discover".to_string());
+                let show_settings = RwSignal::new(false);
+
+                handle_app_tab_select("schedule".to_string(), active_tab, show_settings);
+                assert_eq!(active_tab.get(), "schedule");
+                assert_eq!(get_current_url_hash(), Some("schedule".to_string()));
+
+                handle_app_tab_select("watchlist".to_string(), active_tab, show_settings);
+                assert_eq!(active_tab.get(), "watchlist");
+                assert_eq!(get_current_url_hash(), Some("watchlist".to_string()));
+
+                // 3. Settings tab selection does not open modal
+                handle_app_tab_select("settings".to_string(), active_tab, show_settings);
+                assert_eq!(active_tab.get(), "settings");
+                assert!(!show_settings.get());
+                assert_eq!(get_current_url_hash(), Some("settings".to_string()));
+
+                show_settings.set(true);
+                handle_app_settings_close(active_tab, show_settings);
+                assert_eq!(active_tab.get(), "settings");
+                assert!(!show_settings.get());
+
+                // 4. hashchange event handling
+                handle_app_hash_change("#schedule", active_tab, show_settings);
+                assert_eq!(active_tab.get(), "schedule");
+                assert!(!show_settings.get());
+
+                handle_app_hash_change("#settings", active_tab, show_settings);
+                assert_eq!(active_tab.get(), "settings");
+                assert!(!show_settings.get());
+
+                handle_app_hash_change("#discover", active_tab, show_settings);
+                assert_eq!(active_tab.get(), "discover");
+                assert!(!show_settings.get());
+
+                // 5. Direct navigation on App mount
+                set_simulated_url_hash("#schedule");
+                let html_direct = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: None,
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
+                })
+                .into_view()
+                .to_html();
+                assert!(
+                    html_direct.contains("schedule-container"),
+                    "Direct navigation to #schedule must mount schedule-container"
+                );
+            })
+            .await;
+    }
+}
