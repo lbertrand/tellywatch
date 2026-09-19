@@ -1,10 +1,13 @@
+pub mod catalog_status;
 pub mod grid;
 pub mod handlers;
 pub mod view;
 
+pub use catalog_status::*;
 pub use grid::*;
 pub use handlers::*;
 pub use view::*;
+
 
 use leptos::prelude::*;
 
