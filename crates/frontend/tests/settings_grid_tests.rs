@@ -257,4 +257,31 @@ mod settings_grid_tests {
             "handle_app_tab_select SHALL NOT set show_settings = true when navigating to settings tab"
         );
     }
+
+    #[tokio::test]
+    async fn test_settings_view_renders_catalog_status_card_and_sync_now_trigger() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let html = SettingsView(SettingsViewProps {
+                    initial_providers: None,
+                    initial_tmdb_configured: None,
+                    is_configured: None,
+                    on_update_tmdb_key: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("catalog-status-card"));
+                assert!(html.contains("Catalog Status"));
+                assert!(html.contains("btn-sync-now"));
+                assert!(html.contains("Sync Now"));
+            })
+            .await;
+    }
 }
+

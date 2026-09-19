@@ -104,10 +104,19 @@ impl SettingsModalInteractiveDriver {
             error_message: self.error_message,
             on_submit: None,
             on_close: Some(self.on_close),
+            total_shows: None,
+            last_synced_at: None,
+            sync_outcome: None,
+            is_syncing: None,
+            sync_error: None,
+            on_sync_now: None,
+            providers: None,
+            on_provider_toggle: None,
         })
         .into_view()
         .to_html()
     }
+
 
     pub fn dispatch_backdrop_click(&self, target_is_overlay: bool, target_is_card: bool) -> bool {
         handle_backdrop_click_target(target_is_overlay, target_is_card, Some(self.on_close))
@@ -631,7 +640,13 @@ mod when_rendering_settings_modal {
                 let html = SettingsModal(SettingsModalProps {
                     on_close: None,
                     on_configured: None,
+                    initial_providers: None,
+                    total_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    on_sync_now: None,
                 })
+
                 .into_view()
                 .to_html();
 
@@ -1129,3 +1144,84 @@ mod when_testing_scroll_lock_helpers {
         unlock_body_scroll();
     }
 }
+
+mod when_verifying_unified_settings_hub {
+    use super::*;
+    use frontend::components::settings::catalog_status::CatalogSyncResult;
+    use shared::models::{CatalogStatusResponse, SyncOutcome, SyncResponse};
+
+    #[tokio::test]
+    async fn unified_settings_modal_renders_subscriptions_tmdb_and_catalog_status() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let html = SettingsModal(SettingsModalProps {
+                    on_close: None,
+                    on_configured: None,
+                    initial_providers: None,
+                    total_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    on_sync_now: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("settings-overlay"));
+                assert!(html.contains("settings-card"));
+                assert!(html.contains("catalog-status-card"));
+                assert!(html.contains("Catalog Status"));
+                assert!(html.contains("btn-sync-now"));
+                assert!(html.contains("tmdb-settings-key-input"));
+                assert!(html.contains("UK Provider Subscriptions"));
+                assert!(html.contains("BBC iPlayer"));
+                assert!(html.contains("Netflix UK"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn settings_modal_sync_now_invokes_sync_and_updates_status() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let is_syncing = RwSignal::new(false);
+        let total_shows = RwSignal::new(0);
+        let last_synced_at = RwSignal::new(None::<String>);
+        let sync_outcome = RwSignal::new(None::<String>);
+        let sync_error = RwSignal::new(None::<String>);
+
+        let success = frontend::components::settings::catalog_status::execute_catalog_sync(
+            is_syncing,
+            total_shows,
+            last_synced_at,
+            sync_outcome,
+            sync_error,
+            || async {
+                CatalogSyncResult::Success(
+                    SyncResponse {
+                        status: "ok".into(),
+                        outcome: SyncOutcome::Success,
+                    },
+                    CatalogStatusResponse {
+                        total_shows: 1500,
+                        last_synced_at: Some("2026-09-19T22:30:00Z".into()),
+                        sync_metadata: None,
+                        stats: Default::default(),
+                    },
+                )
+            },
+        )
+        .await;
+
+        assert!(success);
+        assert_eq!(total_shows.get(), 1500);
+        assert_eq!(last_synced_at.get(), Some("2026-09-19T22:30:00Z".into()));
+        assert_eq!(sync_outcome.get(), Some("success".into()));
+    }
+}
+
