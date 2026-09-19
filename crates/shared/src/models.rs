@@ -147,3 +147,19 @@ pub struct CatalogSyncMetadata {
     pub outcome: SyncOutcome,
     pub total_synced: u64,
 }
+
+/// Combined catalog status response payload.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CatalogStatusResponse {
+    pub total_shows: u64,
+    pub last_synced_at: Option<String>,
+    pub sync_metadata: Option<CatalogSyncMetadata>,
+    pub stats: CatalogStats,
+}
+
+/// Response payload for catalog sync request.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SyncResponse {
+    pub status: String,
+    pub outcome: SyncOutcome,
+}

@@ -1,6 +1,7 @@
 use super::handlers::{handle_backdrop_click_target, handle_close_click};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
+use shared::models::ProviderInfo;
 
 /// Presentational view for the Settings modal that binds reactive signals to DOM elements.
 #[component]
@@ -10,7 +11,23 @@ pub fn SettingsModalView(
     error_message: RwSignal<Option<String>>,
     #[prop(optional)] on_submit: Option<Callback<leptos::web_sys::SubmitEvent>>,
     #[prop(optional)] on_close: Option<Callback<()>>,
+    #[prop(optional)] total_shows: Option<RwSignal<u64>>,
+    #[prop(optional)] last_synced_at: Option<RwSignal<Option<String>>>,
+    #[prop(optional)] sync_outcome: Option<RwSignal<Option<String>>>,
+    #[prop(optional)] is_syncing: Option<RwSignal<bool>>,
+    #[prop(optional)] sync_error: Option<RwSignal<Option<String>>>,
+    #[prop(optional)] on_sync_now: Option<Callback<()>>,
+    #[prop(optional)] providers: Option<RwSignal<Vec<ProviderInfo>>>,
+    #[prop(optional)] on_provider_toggle: Option<Callback<String>>,
 ) -> impl IntoView {
+    let total_shows = total_shows.unwrap_or_else(|| RwSignal::new(0));
+    let last_synced_at = last_synced_at.unwrap_or_else(|| RwSignal::new(None::<String>));
+    let sync_outcome = sync_outcome.unwrap_or_else(|| RwSignal::new(None::<String>));
+    let is_syncing_signal = is_syncing.unwrap_or_else(|| RwSignal::new(false));
+    let sync_error = sync_error.unwrap_or_else(|| RwSignal::new(None::<String>));
+    let providers_signal =
+        providers.unwrap_or_else(|| RwSignal::new(super::grid::default_uk_providers()));
+
     let on_backdrop_click = move |event: leptos::web_sys::MouseEvent| {
         // If the user clicked directly on the overlay backdrop
         if let Some(target) = event.target() {
@@ -53,6 +70,19 @@ pub fn SettingsModalView(
                         "Update your TMDB API Key used for metadata search, cast info, and UK TV schedule tracking."
                     </p>
                 </div>
+
+                {super::catalog_status::CatalogStatusCard(super::catalog_status::CatalogStatusCardProps {
+                    initial_total_shows: None,
+                    initial_last_synced_at: None,
+                    initial_outcome: None,
+                    is_syncing: Some(is_syncing_signal),
+                    total_shows: Some(total_shows),
+                    last_synced_at: Some(last_synced_at),
+                    sync_outcome: Some(sync_outcome),
+                    sync_error: Some(sync_error),
+                    on_sync_now,
+                })}
+
 
                 <form
                     class="settings-form"
@@ -125,6 +155,26 @@ pub fn SettingsModalView(
                         </button>
                     </div>
                 </form>
+
+                <div class="settings-subscriptions-section">
+                    <div class="settings-section-header">
+                        <h3 class="settings-section-title">"UK Provider Subscriptions"</h3>
+                        <p class="settings-section-subtitle">
+                            "Manage enabled broadcast and streaming providers."
+                        </p>
+                    </div>
+                    <super::grid::ProviderToggleGrid
+                        providers=providers_signal
+                        on_toggle=Callback::new(move |id: String| {
+                            if let Some(cb) = on_provider_toggle {
+                                cb.run(id);
+                            } else {
+                                super::grid::handle_provider_toggle_optimistic(&id, providers_signal);
+                            }
+                        })
+                    />
+
+                </div>
             </div>
         </div>
     }
@@ -155,6 +205,14 @@ mod tests {
                     error_message,
                     on_submit: None,
                     on_close: Some(close_callback),
+                    total_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    on_sync_now: None,
+                    providers: None,
+                    on_provider_toggle: None,
                 })
                 .into_view()
                 .to_html();
@@ -174,6 +232,14 @@ mod tests {
                     error_message,
                     on_submit: None,
                     on_close: None,
+                    total_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    on_sync_now: None,
+                    providers: None,
+                    on_provider_toggle: None,
                 })
                 .into_view()
                 .to_html();
@@ -189,6 +255,14 @@ mod tests {
                     error_message,
                     on_submit: None,
                     on_close: None,
+                    total_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    on_sync_now: None,
+                    providers: None,
+                    on_provider_toggle: None,
                 })
                 .into_view()
                 .to_html();
@@ -208,6 +282,14 @@ mod tests {
                     error_message,
                     on_submit: Some(submit_callback),
                     on_close: Some(close_callback),
+                    total_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    on_sync_now: None,
+                    providers: None,
+                    on_provider_toggle: None,
                 })
                 .into_view()
                 .to_html();
@@ -235,6 +317,14 @@ mod tests {
                     error_message,
                     on_submit: None,
                     on_close: None,
+                    total_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    on_sync_now: None,
+                    providers: None,
+                    on_provider_toggle: None,
                 })
                 .into_view()
                 .to_html();
@@ -248,6 +338,8 @@ mod tests {
                 assert!(html.contains("settings-close-btn"));
                 assert!(html.contains("tmdb-settings-key-input"));
                 assert!(html.contains("form-hint"));
+                assert!(html.contains("catalog-status-card"));
+                assert!(html.contains("UK Provider Subscriptions"));
             })
             .await;
     }

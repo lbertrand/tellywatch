@@ -301,7 +301,10 @@ pub fn SettingsView(
                     </div>
                 </div>
 
+                <super::catalog_status::CatalogStatusCard />
+
                 <section class="settings-integration-section" aria-label="TMDB API Integration">
+
                     <div class="integration-header">
                         <div class="integration-info">
                             <h2 class="integration-title">"TMDB API Integration"</h2>

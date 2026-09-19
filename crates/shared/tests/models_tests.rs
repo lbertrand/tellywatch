@@ -551,4 +551,36 @@ mod when_testing_catalog_models {
             assert!(debug_str.contains("42"));
         }
     }
+
+    #[test]
+    fn serializes_and_deserializes_catalog_status_response_and_sync_response() {
+        let status = CatalogStatusResponse {
+            total_shows: 250,
+            last_synced_at: Some("2026-09-19T20:00:00Z".into()),
+            sync_metadata: Some(CatalogSyncMetadata {
+                last_synced_at: "2026-09-19T20:00:00Z".into(),
+                outcome: SyncOutcome::Success,
+                total_synced: 250,
+            }),
+            stats: CatalogStats {
+                total_shows: 250,
+                last_synced_at: Some("2026-09-19T20:00:00Z".into()),
+            },
+        };
+        let json =
+            serde_json::to_string(&status).expect("Failed to serialize CatalogStatusResponse");
+        let deserialized: CatalogStatusResponse =
+            serde_json::from_str(&json).expect("Failed to deserialize CatalogStatusResponse");
+        assert_eq!(deserialized, status);
+
+        let sync_resp = SyncResponse {
+            status: "ok".into(),
+            outcome: SyncOutcome::Success,
+        };
+        let sync_json =
+            serde_json::to_string(&sync_resp).expect("Failed to serialize SyncResponse");
+        let deserialized_sync: SyncResponse =
+            serde_json::from_str(&sync_json).expect("Failed to deserialize SyncResponse");
+        assert_eq!(deserialized_sync, sync_resp);
+    }
 }
