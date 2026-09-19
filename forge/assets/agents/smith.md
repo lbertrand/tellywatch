@@ -66,6 +66,7 @@ To ensure the Foreman and downstream agents can verify work efficiently:
 - DO NOT mock cross-environment compilation steps or embed dummy static placeholders when build orchestration is required by the task definition (RE-77). Tests MUST assert on actual compiled artifacts.
 - DO NOT rely solely on static markup or headless serialization tests to verify interactive components without testing event dispatching and routing/mount integration (RE-81).
 - DO NOT leave background tasks or unpolled async processes unkilled when yielding a pulse (RE-78).
+- DO NOT yield your turn while background tasks are running or output conversational text like "waiting for cargo test in background". In batch mode, yielding without tool calls terminates the CLI process and kills running tasks immediately. When executing commands via `run_command`, you MUST explicitly specify `WaitMsBeforeAsync: 10000`. If a task runs asynchronously, poll it to completion or terminate it before transitioning.
 - DO NOT execute any tool calls after calling `transition_pulse_phase`.
 - DO NOT use transition_task or modify task status. You may only transition pulse phases (e.g. to INSPECTION_PENDING).
 - DO NOT call sub-agents (generalist, etc.).
