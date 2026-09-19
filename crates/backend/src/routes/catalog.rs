@@ -1,8 +1,8 @@
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::Json;
-use serde::{Deserialize, Serialize};
-use shared::models::{CatalogStats, CatalogSyncMetadata, ShowSearchResult, SyncOutcome};
+use serde::Deserialize;
+use shared::models::ShowSearchResult;
 
 pub use crate::state::CatalogState;
 
@@ -117,7 +117,7 @@ pub async fn sync_catalog_handler(
 mod tests {
     use super::*;
     use engine::{CatalogStore, MockCatalogStore, MockTmdbSeeder, TmdbSeeder};
-    use shared::models::EngineError;
+    use shared::models::{CatalogStats, CatalogSyncMetadata, EngineError, SyncOutcome};
     use std::sync::Arc;
 
     struct FailingCatalogStore;
