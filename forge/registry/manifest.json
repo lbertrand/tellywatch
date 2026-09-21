@@ -405,7 +405,7 @@
             {
               "id": "T01",
               "title": "Top-N Popularity Prefetch Worker & Rate Limiter (Pure Core & Shell)",
-              "status": "READY",
+              "status": "IN_PROGRESS",
               "blocks": [
                 "T04"
               ]
