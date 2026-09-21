@@ -324,6 +324,52 @@ impl crate::traits::CatalogStore for MockCatalogStore {
         *guard = Some(metadata.clone());
         Ok(())
     }
+
+    async fn get_unhydrated_popular_shows(&self, limit: usize) -> Result<Vec<String>, EngineError> {
+        let guard = self.shows.read().await;
+        let ids = guard
+            .iter()
+            .filter(|show| match &show.poster_url {
+                Some(url) => {
+                    !url.starts_with("/api/v1/images/posters/") && !url.contains("/posters/")
+                }
+                None => true,
+            })
+            .take(limit)
+            .map(|s| s.id.clone())
+            .collect();
+        Ok(ids)
+    }
+
+    async fn update_show_metadata(
+        &self,
+        id: &str,
+        poster_url: Option<&str>,
+        release_year: Option<u32>,
+        overview: Option<&str>,
+    ) -> Result<(), EngineError> {
+        let mut guard = self.shows.write().await;
+        if let Some(show) = guard.iter_mut().find(|s| s.id == id) {
+            if let Some(url) = poster_url {
+                show.poster_url = Some(url.to_string());
+            }
+            if let Some(year) = release_year {
+                show.release_year = Some(year);
+            }
+            if let Some(ov) = overview {
+                show.overview = Some(ov.to_string());
+            }
+        }
+        Ok(())
+    }
+
+    async fn get_show_by_id(
+        &self,
+        id: &str,
+    ) -> Result<Option<shared::models::ShowSearchResult>, EngineError> {
+        let guard = self.shows.read().await;
+        Ok(guard.iter().find(|s| s.id == id).cloned())
+    }
 }
 
 #[cfg(test)]

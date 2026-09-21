@@ -1,3 +1,4 @@
+pub mod cache;
 pub mod config;
 pub mod mock;
 pub mod pure;
@@ -7,11 +8,13 @@ pub mod tmdb;
 pub mod traits;
 pub mod tvmaze;
 
+pub use cache::{ImageCacheStore, LocalImageStore, MockImageStore};
 pub use config::fs::FsConfigStore;
 pub use config::mock::MockConfigStore;
 pub use mock::{
     MockCatalogStore, MockScheduleStore, MockStorageEngine, MockSubscriptionStore, MockTmdbSeeder,
 };
+
 pub use pure::{
     merge_schedules, sanitize_fts_query, DailyExportParser, FtsQuerySanitizer, ScheduleMerger,
 };
@@ -19,9 +22,12 @@ pub use shell::{MockMetadataProvider, TmdbScheduleAdapter};
 pub use sqlite::SqliteEngine;
 pub use tmdb::client::TmdbClient;
 pub use tmdb::mock::MockTmdbValidator;
+pub use tmdb::mock_enricher::MockCatalogEnricher;
+pub use tmdb::prefetch::TmdbPrefetcher;
 pub use tmdb::seeder::TmdbExportSeeder;
 pub use traits::{
-    CatalogStore, ConfigStore, MetadataProvider, ScheduleProvider, ScheduleStore, StorageEngine,
-    SubscriptionStore, TmdbSeeder, TmdbValidator, ValidatorError,
+    CatalogEnricher, CatalogStore, ConfigStore, MetadataProvider, ScheduleProvider, ScheduleStore,
+    StorageEngine, SubscriptionStore, TmdbSeeder, TmdbValidator, ValidatorError,
 };
+
 pub use tvmaze::{MockScheduleProvider, TvMazeClient};

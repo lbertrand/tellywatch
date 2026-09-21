@@ -1,7 +1,7 @@
 use backend::{BrowserLauncher, ServerState, SystemBrowserLauncher};
 use engine::{
-    FsConfigStore, SqliteEngine, StorageEngine, TmdbClient, TmdbExportSeeder, TmdbScheduleAdapter,
-    TmdbSeeder, TvMazeClient,
+    FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient, TmdbExportSeeder,
+    TmdbPrefetcher, TmdbScheduleAdapter, TmdbSeeder, TvMazeClient,
 };
 use std::sync::Arc;
 use tokio::net::TcpListener;
@@ -29,6 +29,16 @@ pub fn resolve_fallback_config_path() -> std::path::PathBuf {
 pub fn resolve_config_store() -> FsConfigStore {
     FsConfigStore::new()
         .unwrap_or_else(|_| FsConfigStore::with_path(resolve_fallback_config_path()))
+}
+
+pub fn resolve_image_store() -> LocalImageStore {
+    LocalImageStore::new_default().unwrap_or_else(|_| {
+        LocalImageStore::new(
+            dirs::home_dir()
+                .map(|home| home.join(".warpstream").join("cache").join("posters"))
+                .unwrap_or_else(|| std::path::PathBuf::from("posters")),
+        )
+    })
 }
 
 pub async fn run_app_with_shutdown<L: BrowserLauncher, F>(
@@ -63,6 +73,11 @@ where
     let seeder = Arc::new(TmdbExportSeeder::new());
     spawn_tmdb_seeder_worker(seeder.clone(), engine.clone());
 
+    // Spawn background TMDB prefetch worker for top popular shows (Event-driven: on app boot):
+    let image_store = Arc::new(resolve_image_store());
+    let prefetcher = Arc::new(TmdbPrefetcher::new());
+    spawn_tmdb_prefetch_worker(prefetcher, engine.clone(), image_store.clone());
+
     let state = ServerState::with_catalog(
         engine.clone(),
         engine.clone(),
@@ -73,7 +88,8 @@ where
         tvmaze_client,
         tmdb_adapter,
         seeder,
-    );
+    )
+    .with_image_store(image_store);
 
     backend::run_server_with_shutdown(state, listener, launcher, signal).await
 }
@@ -97,6 +113,34 @@ pub fn spawn_tmdb_seeder_worker<S: TmdbSeeder + 'static, E: engine::CatalogStore
             }
             Err(error) => {
                 tracing::warn!("Background TMDB catalog seeder error: {error}");
+            }
+        }
+    })
+}
+
+/// Spawns the background TMDB prefetch worker for top popular shows and local poster caching.
+pub fn spawn_tmdb_prefetch_worker<
+    P: engine::traits::CatalogEnricher + 'static,
+    E: engine::CatalogStore + 'static,
+    I: engine::traits::ImageCacheStore + 'static,
+>(
+    prefetcher: Arc<P>,
+    store: Arc<E>,
+    image_store: Arc<I>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        match prefetcher
+            .prefetch_top_popular(&*store, &*image_store, 200)
+            .await
+        {
+            Ok(outcome) => {
+                info!(
+                    "Background TMDB prefetch worker completed: enriched={}, skipped={}, throttled={}",
+                    outcome.shows_enriched, outcome.skipped, outcome.is_throttled
+                );
+            }
+            Err(error) => {
+                tracing::warn!("Background TMDB prefetch worker error: {error}");
             }
         }
     })
@@ -223,6 +267,16 @@ mod tests {
         }
     }
 
+    mod when_resolving_image_store {
+        use super::*;
+
+        #[test]
+        fn returns_valid_image_store() {
+            let store = resolve_image_store();
+            assert!(store.base_dir().to_string_lossy().contains("posters"));
+        }
+    }
+
     mod when_running_main_app {
         use super::*;
 
@@ -263,6 +317,45 @@ mod tests {
             let res = handle.await;
             assert!(res.is_ok());
             assert_eq!(mock_seeder.call_count(), 1);
+        }
+    }
+
+    mod when_spawning_tmdb_prefetch_worker {
+        use super::*;
+        use engine::cache::MockImageStore;
+        use engine::tmdb::mock_enricher::MockCatalogEnricher;
+        use engine::MockCatalogStore;
+
+        #[tokio::test]
+        async fn background_worker_spawns_and_completes_without_crashing() {
+            let mock_enricher = Arc::new(MockCatalogEnricher::new());
+            let mock_store = Arc::new(MockCatalogStore::new());
+            let mock_image_store = Arc::new(MockImageStore::new());
+
+            let handle = spawn_tmdb_prefetch_worker(
+                mock_enricher.clone(),
+                mock_store.clone(),
+                mock_image_store.clone(),
+            );
+            let res = handle.await;
+            assert!(res.is_ok());
+            assert_eq!(mock_enricher.call_count(), 1);
+        }
+
+        #[tokio::test]
+        async fn background_worker_handles_offline_outcome_gracefully() {
+            let mock_enricher = Arc::new(MockCatalogEnricher::new().with_offline(true));
+            let mock_store = Arc::new(MockCatalogStore::new());
+            let mock_image_store = Arc::new(MockImageStore::new());
+
+            let handle = spawn_tmdb_prefetch_worker(
+                mock_enricher.clone(),
+                mock_store.clone(),
+                mock_image_store.clone(),
+            );
+            let res = handle.await;
+            assert!(res.is_ok());
+            assert_eq!(mock_enricher.call_count(), 1);
         }
     }
 

@@ -146,6 +146,29 @@ mod tests {
         ) -> Result<(), EngineError> {
             Ok(())
         }
+
+        async fn get_unhydrated_popular_shows(
+            &self,
+            _limit: usize,
+        ) -> Result<Vec<String>, EngineError> {
+            Err(EngineError::DatabaseError("unhydrated disk failure".into()))
+        }
+
+        async fn update_show_metadata(
+            &self,
+            _id: &str,
+            _poster_url: Option<&str>,
+            _release_year: Option<u32>,
+            _overview: Option<&str>,
+        ) -> Result<(), EngineError> {
+            Err(EngineError::DatabaseError(
+                "update metadata disk failure".into(),
+            ))
+        }
+
+        async fn get_show_by_id(&self, _id: &str) -> Result<Option<ShowSearchResult>, EngineError> {
+            Err(EngineError::DatabaseError("get_show disk failure".into()))
+        }
     }
 
     struct FailingSeeder;
