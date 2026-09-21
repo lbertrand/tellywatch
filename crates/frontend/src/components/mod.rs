@@ -427,6 +427,7 @@ pub fn App(
             <Header
                 active_tab=active_tab
                 on_tab_select=callbacks.on_tab_select
+                on_open_settings=callbacks.on_open_settings
             />
             {move || {
                 render_app_tab_content_with_actions(

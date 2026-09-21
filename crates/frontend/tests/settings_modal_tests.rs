@@ -39,6 +39,9 @@ impl HeaderInteractiveDriver {
         Header(HeaderProps {
             active_tab: Some(self.active_tab),
             on_tab_select: Some(self.on_tab_select),
+            on_open_settings: None,
+            search_query: None,
+            on_search: None,
         })
         .into_view()
         .to_html()
@@ -543,14 +546,14 @@ mod when_dispatching_header_navigation_events {
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
-                let driver = HeaderInteractiveDriver::new("settings");
+                let driver = HeaderInteractiveDriver::new("watchlist");
                 let html = driver.render();
 
                 assert!(
-                    html.contains("href=\"#settings\" class=\"nav-tab active\"")
-                        || html.contains("class=\"nav-tab active\" href=\"#settings\"")
-                        || (html.contains("href=\"#settings\"") && html.contains("active")),
-                    "Settings tab must have active class when active_tab is settings"
+                    html.contains("href=\"#watchlist\" class=\"nav-tab active\"")
+                        || html.contains("class=\"nav-tab active\" href=\"#watchlist\"")
+                        || (html.contains("href=\"#watchlist\"") && html.contains("active")),
+                    "Watchlist tab must have active class when active_tab is watchlist"
                 );
             })
             .await;
@@ -565,15 +568,15 @@ mod when_dispatching_header_navigation_events {
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
-                let driver = HeaderInteractiveDriver::new("discover");
-                assert_eq!(driver.active_tab.get(), "discover");
+                let driver = HeaderInteractiveDriver::new("home");
+                assert_eq!(driver.active_tab.get(), "home");
 
-                driver.dispatch_tab_click("settings");
-                assert_eq!(driver.active_tab.get(), "settings");
-                assert_eq!(driver.last_emitted_tab(), Some("settings".to_string()));
+                driver.dispatch_tab_click("watchlist");
+                assert_eq!(driver.active_tab.get(), "watchlist");
+                assert_eq!(driver.last_emitted_tab(), Some("watchlist".to_string()));
 
                 let html = driver.render();
-                assert!(html.contains("href=\"#settings\" class=\"nav-tab active\""));
+                assert!(html.contains("href=\"#watchlist\" class=\"nav-tab active\""));
             })
             .await;
     }

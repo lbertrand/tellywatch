@@ -5,30 +5,33 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NavTab {
     #[default]
-    Discover,
-    Schedule,
+    Home,
     Watchlist,
+    Schedule,
     Settings,
+    Discover,
 }
 
 impl NavTab {
     /// Returns the lowercase string identifier for the tab.
     pub fn as_str(&self) -> &'static str {
         match self {
-            NavTab::Discover => "discover",
-            NavTab::Schedule => "schedule",
+            NavTab::Home => "home",
             NavTab::Watchlist => "watchlist",
+            NavTab::Schedule => "schedule",
             NavTab::Settings => "settings",
+            NavTab::Discover => "discover",
         }
     }
 
     /// Returns the human-readable display name for the tab.
     pub fn display_name(&self) -> &'static str {
         match self {
-            NavTab::Discover => "Discover",
-            NavTab::Schedule => "Schedule",
+            NavTab::Home => "Home",
             NavTab::Watchlist => "Watchlist",
+            NavTab::Schedule => "Schedule",
             NavTab::Settings => "Settings",
+            NavTab::Discover => "Discover",
         }
     }
 
@@ -36,10 +39,12 @@ impl NavTab {
     #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         match s.to_lowercase().as_str() {
-            "schedule" => NavTab::Schedule,
             "watchlist" => NavTab::Watchlist,
+            "schedule" => NavTab::Schedule,
             "settings" => NavTab::Settings,
-            _ => NavTab::Discover,
+            "discover" => NavTab::Discover,
+            "home" => NavTab::Home,
+            _ => NavTab::Home,
         }
     }
 }
@@ -65,10 +70,11 @@ pub fn handle_tab_navigation(
     on_tab_select: Option<Callback<String>>,
 ) {
     let sanitized = match tab_name.to_lowercase().as_str() {
-        "schedule" => "schedule",
         "watchlist" => "watchlist",
+        "schedule" => "schedule",
         "settings" => "settings",
-        _ => "discover",
+        "discover" => "discover",
+        _ => "home",
     };
     if let Some(signal) = active_tab {
         signal.set(sanitized.to_string());
@@ -76,6 +82,33 @@ pub fn handle_tab_navigation(
     crate::components::sync_url_hash(sanitized);
     if let Some(callback) = on_tab_select {
         callback.run(sanitized.to_string());
+    }
+}
+
+/// Renders the lean 2-tab navigation header section ([Home], [Watchlist]).
+#[component]
+pub fn HeaderNav(
+    #[prop(optional)] active_tab: Option<RwSignal<String>>,
+    #[prop(optional)] on_tab_select: Option<Callback<String>>,
+) -> impl IntoView {
+    let current_tab = move || {
+        active_tab
+            .map(|signal| signal.get().to_lowercase())
+            .unwrap_or_else(|| "home".to_string())
+    };
+
+    let is_home_active = move || {
+        let tab = current_tab();
+        tab == "home" || tab == "discover"
+    };
+
+    let is_watchlist_active = move || current_tab() == "watchlist";
+
+    view! {
+        <nav class="nav-tabs" aria-label="Main Navigation">
+            {render_nav_tab_link("home", "Home", is_home_active, make_tab_click_handler("home", active_tab, on_tab_select))}
+            {render_nav_tab_link("watchlist", "Watchlist", is_watchlist_active, make_tab_click_handler("watchlist", active_tab, on_tab_select))}
+        </nav>
     }
 }
 
@@ -176,24 +209,28 @@ mod tests {
 
     #[test]
     fn nav_tab_enum_variants_and_conversions() {
-        assert_eq!(NavTab::default(), NavTab::Discover);
-        assert_eq!(NavTab::Discover.as_str(), "discover");
-        assert_eq!(NavTab::Schedule.as_str(), "schedule");
+        assert_eq!(NavTab::default(), NavTab::Home);
+        assert_eq!(NavTab::Home.as_str(), "home");
         assert_eq!(NavTab::Watchlist.as_str(), "watchlist");
+        assert_eq!(NavTab::Schedule.as_str(), "schedule");
         assert_eq!(NavTab::Settings.as_str(), "settings");
+        assert_eq!(NavTab::Discover.as_str(), "discover");
 
-        assert_eq!(NavTab::Discover.display_name(), "Discover");
-        assert_eq!(NavTab::Schedule.display_name(), "Schedule");
+        assert_eq!(NavTab::Home.display_name(), "Home");
         assert_eq!(NavTab::Watchlist.display_name(), "Watchlist");
+        assert_eq!(NavTab::Schedule.display_name(), "Schedule");
         assert_eq!(NavTab::Settings.display_name(), "Settings");
+        assert_eq!(NavTab::Discover.display_name(), "Discover");
 
+        assert_eq!(NavTab::from_str("HOME"), NavTab::Home);
         assert_eq!(NavTab::from_str("DISCOVER"), NavTab::Discover);
         assert_eq!(NavTab::from_str("Schedule"), NavTab::Schedule);
         assert_eq!(NavTab::from_str("watchlist"), NavTab::Watchlist);
         assert_eq!(NavTab::from_str("SETTINGS"), NavTab::Settings);
-        assert_eq!(NavTab::from_str("unknown"), NavTab::Discover);
+        assert_eq!(NavTab::from_str("unknown"), NavTab::Home);
 
         use std::str::FromStr;
+        assert_eq!(<NavTab as FromStr>::from_str("home").unwrap(), NavTab::Home);
         assert_eq!(
             <NavTab as FromStr>::from_str("discover").unwrap(),
             NavTab::Discover
@@ -211,10 +248,42 @@ mod tests {
             NavTab::Settings
         );
 
+        assert_eq!(format!("{}", NavTab::Home), "home");
         assert_eq!(format!("{}", NavTab::Discover), "discover");
         assert_eq!(format!("{}", NavTab::Schedule), "schedule");
         assert_eq!(format!("{}", NavTab::Watchlist), "watchlist");
         assert_eq!(format!("{}", NavTab::Settings), "settings");
+    }
+
+    #[test]
+    fn test_header_nav_component_renders_home_and_watchlist_only() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let tab_sig = RwSignal::new("home".to_string());
+        let html = HeaderNav(HeaderNavProps {
+            active_tab: Some(tab_sig),
+            on_tab_select: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(html.contains("href=\"#home\" class=\"nav-tab active\""));
+        assert!(html.contains("href=\"#watchlist\" class=\"nav-tab\""));
+        assert!(!html.contains("href=\"#schedule\""));
+        assert!(!html.contains("href=\"#settings\""));
+
+        // Switch to watchlist
+        tab_sig.set("watchlist".to_string());
+        let html_watchlist = HeaderNav(HeaderNavProps {
+            active_tab: Some(tab_sig),
+            on_tab_select: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(html_watchlist.contains("href=\"#watchlist\" class=\"nav-tab active\""));
+        assert!(html_watchlist.contains("href=\"#home\" class=\"nav-tab\""));
     }
 
     #[test]

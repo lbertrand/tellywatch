@@ -170,6 +170,34 @@ body {
   box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
 }
 
+.settings-gear-btn {
+  background: transparent;
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 1.125rem;
+  line-height: 1;
+  padding: 0.4rem 0.6rem;
+  margin-left: 0.75rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.settings-gear-btn:hover {
+  background-color: rgba(99, 102, 241, 0.15);
+  border-color: var(--accent-primary);
+  transform: rotate(15deg);
+}
+
+.settings-gear-btn:focus-visible {
+  outline: none;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+}
+
 /* Main Content Container */
 .midnight-main {
   flex: 1;

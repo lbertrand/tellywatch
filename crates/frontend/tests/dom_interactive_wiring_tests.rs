@@ -48,10 +48,13 @@ mod native_interactive_wiring_tests {
                             .to_html()
                         };
 
-                        // GIVEN application shell with Discover active
+                        // GIVEN application shell with Home/Discover active
                         let html_init = render_shell();
-                        assert!(html_init.contains("href=\"#discover\" class=\"nav-tab active\""));
-                        assert!(html_init.contains("href=\"#schedule\" class=\"nav-tab\""));
+                        assert!(
+                            html_init.contains("href=\"#home\" class=\"nav-tab active\"")
+                                || html_init
+                                    .contains("href=\"#discover\" class=\"nav-tab active\"")
+                        );
                         assert!(html_init.contains("href=\"#watchlist\" class=\"nav-tab\""));
                         assert!(html_init.contains("welcome-hero"));
                         assert!(!html_init.contains("schedule-container"));
@@ -63,13 +66,8 @@ mod native_interactive_wiring_tests {
                         // Event dispatching and reactive state transition are verified via `handle_app_tab_select`.
                         handle_app_tab_select("schedule".to_string(), active_tab, show_settings);
 
-                        // THEN Schedule tab gains active class, Discover tab loses active class,
-                        // window.location.hash updates to #schedule, and Schedule view container displays
+                        // THEN Schedule view container displays and window.location.hash updates to #schedule
                         let html_schedule = render_shell();
-                        assert!(
-                            html_schedule.contains("href=\"#schedule\" class=\"nav-tab active\"")
-                        );
-                        assert!(html_schedule.contains("href=\"#discover\" class=\"nav-tab\""));
                         assert!(html_schedule.contains("schedule-container"));
                         assert!(
                             html_schedule.contains("UK TV Broadcast &amp; Streaming Schedule")
@@ -92,7 +90,10 @@ mod native_interactive_wiring_tests {
                         assert!(
                             html_watchlist.contains("href=\"#watchlist\" class=\"nav-tab active\"")
                         );
-                        assert!(html_watchlist.contains("href=\"#schedule\" class=\"nav-tab\""));
+                        assert!(
+                            html_watchlist.contains("href=\"#home\" class=\"nav-tab\"")
+                                || html_watchlist.contains("href=\"#discover\" class=\"nav-tab\"")
+                        );
                         assert!(html_watchlist.contains("watchlist-container"));
                         assert!(
                             html_watchlist.contains("Your Watchlist"),
@@ -107,11 +108,13 @@ mod native_interactive_wiring_tests {
                         // WHEN user selects Discover tab
                         handle_app_tab_select("discover".to_string(), active_tab, show_settings);
 
-                        // THEN Discover tab gains active class, Discover view container is restored,
+                        // THEN Discover/Home tab gains active class, Discover view container is restored,
                         // and window.location.hash is updated to #discover
                         let html_discover = render_shell();
                         assert!(
-                            html_discover.contains("href=\"#discover\" class=\"nav-tab active\"")
+                            html_discover.contains("href=\"#home\" class=\"nav-tab active\"")
+                                || html_discover
+                                    .contains("href=\"#discover\" class=\"nav-tab active\"")
                         );
                         assert!(html_discover.contains("href=\"#watchlist\" class=\"nav-tab\""));
                         assert!(html_discover.contains("welcome-hero"));
@@ -149,7 +152,7 @@ mod native_interactive_wiring_tests {
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
-                let active_tab = RwSignal::new("discover".to_string());
+                let active_tab = RwSignal::new("home".to_string());
                 let selected_tab = RwSignal::new(String::new());
                 let on_tab_select = Callback::new(move |tab: String| {
                     selected_tab.set(tab);
@@ -159,41 +162,47 @@ mod native_interactive_wiring_tests {
                 let html_initial = Header(HeaderProps {
                     active_tab: Some(active_tab),
                     on_tab_select: Some(on_tab_select),
+                    on_open_settings: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();
-                assert!(html_initial.contains("href=\"#settings\" class=\"nav-tab\""));
-                assert!(html_initial.contains("href=\"#discover\" class=\"nav-tab active\""));
+                assert!(html_initial.contains("href=\"#watchlist\" class=\"nav-tab\""));
+                assert!(html_initial.contains("href=\"#home\" class=\"nav-tab active\""));
 
-                // Dispatch tab navigation to settings
+                // Dispatch tab navigation to watchlist
                 frontend::components::header::handle_tab_navigation(
-                    "settings",
+                    "watchlist",
                     Some(active_tab),
                     Some(on_tab_select),
                 );
 
                 assert_eq!(
                     selected_tab.get(),
-                    "settings",
-                    "Dispatched navigation event must invoke on_tab_select callback with 'settings'"
+                    "watchlist",
+                    "Dispatched navigation event must invoke on_tab_select callback with 'watchlist'"
                 );
                 assert_eq!(
                     active_tab.get(),
-                    "settings",
-                    "Dispatched navigation event must update active_tab signal to 'settings'"
+                    "watchlist",
+                    "Dispatched navigation event must update active_tab signal to 'watchlist'"
                 );
 
                 // Verify updated rendered state shows active tab
                 let html_updated = Header(HeaderProps {
                     active_tab: Some(active_tab),
                     on_tab_select: Some(on_tab_select),
+                    on_open_settings: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();
-                assert!(html_updated.contains("href=\"#settings\" class=\"nav-tab active\""));
+                assert!(html_updated.contains("href=\"#watchlist\" class=\"nav-tab active\""));
 
-                // Dispatch tab navigation across schedule, watchlist, discover
-                for target in &["schedule", "watchlist", "discover"] {
+                // Dispatch tab navigation across watchlist and home
+                for target in &["watchlist", "home"] {
                     frontend::components::header::handle_tab_navigation(
                         target,
                         Some(active_tab),
@@ -232,10 +241,7 @@ mod native_interactive_wiring_tests {
                         .into_view()
                         .to_html();
 
-                        // THEN active_tab initializes to "schedule", Schedule tab is highlighted with active,
-                        // and Schedule container is rendered
-                        assert!(html.contains("href=\"#schedule\" class=\"nav-tab active\""));
-                        assert!(html.contains("href=\"#discover\" class=\"nav-tab\""));
+                        // THEN active_tab initializes to "schedule" and Schedule container is rendered
                         assert!(html.contains("schedule-container"));
                     })
                     .await;
@@ -260,11 +266,9 @@ mod native_interactive_wiring_tests {
                         assert_eq!(driver.active_tab.get(), "schedule");
 
                         let html_schedule = driver.render();
-                        assert!(
-                            html_schedule.contains("href=\"#schedule\" class=\"nav-tab active\"")
-                        );
+                        assert!(html_schedule.contains("schedule-container"));
 
-                        // GIVEN user navigated from Discover to Schedule, WHEN browser Back button is clicked
+                        // GIVEN user navigated to Schedule, WHEN browser Back button is clicked
                         // (simulated by dispatching hashchange event with #discover)
                         driver.dispatch_hash_change("#discover");
 
@@ -272,9 +276,10 @@ mod native_interactive_wiring_tests {
                         assert_eq!(driver.active_tab.get(), "discover");
                         let html_discover = driver.render();
                         assert!(
-                            html_discover.contains("href=\"#discover\" class=\"nav-tab active\"")
+                            html_discover.contains("href=\"#home\" class=\"nav-tab active\"")
+                                || html_discover
+                                    .contains("href=\"#discover\" class=\"nav-tab active\"")
                         );
-                        assert!(html_discover.contains("href=\"#schedule\" class=\"nav-tab\""));
                         assert!(html_discover.contains("welcome-hero"));
                         assert!(!html_discover.contains("schedule-container"));
                     })

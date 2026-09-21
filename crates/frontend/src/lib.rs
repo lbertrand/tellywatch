@@ -226,6 +226,7 @@ mod tests {
             );
             assert!(css_content.contains(".search-container"));
             assert!(css_content.contains(".search-input"));
+            assert!(css_content.contains(".settings-gear-btn"));
             assert!(css_content.contains(".welcome-hero"));
             assert!(css_content.contains(".hero-title"));
             assert!(css_content.contains(".hero-subtitle"));

@@ -17,6 +17,9 @@ mod when_rendering_component_views {
         let html = Header(HeaderProps {
             active_tab: None,
             on_tab_select: None,
+            on_open_settings: None,
+            search_query: None,
+            on_search: None,
         })
         .into_view()
         .to_html();
@@ -33,20 +36,24 @@ mod when_rendering_component_views {
             "Header must render UK TV tracker tagline"
         );
         assert!(
-            html.contains("Discover"),
-            "Header must render Discover navigation tab"
-        );
-        assert!(
-            html.contains("Schedule"),
-            "Header must render Schedule navigation tab"
+            html.contains("Home"),
+            "Header must render Home navigation tab"
         );
         assert!(
             html.contains("Watchlist"),
             "Header must render Watchlist navigation tab"
         );
         assert!(
-            html.contains("Settings"),
-            "Header must render Settings navigation tab"
+            html.contains("settings-gear-btn") || html.contains("⚙️"),
+            "Header must render settings gear button"
+        );
+        assert!(
+            !html.contains("href=\"#schedule\""),
+            "Header must strictly omit standalone schedule tab"
+        );
+        assert!(
+            !html.contains("href=\"#settings\""),
+            "Header must strictly omit standalone settings tab"
         );
         assert!(
             html.contains("search") || html.contains("Search"),
@@ -528,23 +535,27 @@ mod when_rendering_component_views {
         use frontend::components::header::NavTab;
         use std::str::FromStr;
 
-        assert_eq!(NavTab::default(), NavTab::Discover);
+        assert_eq!(NavTab::default(), NavTab::Home);
+        assert_eq!(NavTab::Home.as_str(), "home");
         assert_eq!(NavTab::Discover.as_str(), "discover");
         assert_eq!(NavTab::Schedule.as_str(), "schedule");
         assert_eq!(NavTab::Watchlist.as_str(), "watchlist");
         assert_eq!(NavTab::Settings.as_str(), "settings");
 
+        assert_eq!(NavTab::Home.display_name(), "Home");
         assert_eq!(NavTab::Discover.display_name(), "Discover");
         assert_eq!(NavTab::Schedule.display_name(), "Schedule");
         assert_eq!(NavTab::Watchlist.display_name(), "Watchlist");
         assert_eq!(NavTab::Settings.display_name(), "Settings");
 
+        assert_eq!(NavTab::from_str("home"), NavTab::Home);
         assert_eq!(NavTab::from_str("discover"), NavTab::Discover);
         assert_eq!(NavTab::from_str("SCHEDULE"), NavTab::Schedule);
         assert_eq!(NavTab::from_str("Watchlist"), NavTab::Watchlist);
         assert_eq!(NavTab::from_str("SETTINGS"), NavTab::Settings);
-        assert_eq!(NavTab::from_str("unknown_tab"), NavTab::Discover);
+        assert_eq!(NavTab::from_str("unknown_tab"), NavTab::Home);
 
+        assert_eq!(<NavTab as FromStr>::from_str("home").unwrap(), NavTab::Home);
         assert_eq!(
             <NavTab as FromStr>::from_str("discover").unwrap(),
             NavTab::Discover
@@ -562,6 +573,7 @@ mod when_rendering_component_views {
             NavTab::Settings
         );
 
+        assert_eq!(format!("{}", NavTab::Home), "home");
         assert_eq!(format!("{}", NavTab::Discover), "discover");
         assert_eq!(format!("{}", NavTab::Schedule), "schedule");
         assert_eq!(format!("{}", NavTab::Watchlist), "watchlist");
@@ -858,11 +870,13 @@ mod when_rendering_component_views {
     fn test_nav_tab_all_variants_and_conversions() {
         use frontend::components::header::NavTab;
 
+        assert_eq!(NavTab::Home.as_str(), "home");
         assert_eq!(NavTab::Discover.as_str(), "discover");
         assert_eq!(NavTab::Schedule.as_str(), "schedule");
         assert_eq!(NavTab::Watchlist.as_str(), "watchlist");
         assert_eq!(NavTab::Settings.as_str(), "settings");
 
+        assert_eq!(NavTab::Home.display_name(), "Home");
         assert_eq!(NavTab::Discover.display_name(), "Discover");
         assert_eq!(NavTab::Schedule.display_name(), "Schedule");
         assert_eq!(NavTab::Watchlist.display_name(), "Watchlist");
@@ -871,7 +885,7 @@ mod when_rendering_component_views {
         assert_eq!(NavTab::from_str("SCHEDULE"), NavTab::Schedule);
         assert_eq!(NavTab::from_str("Watchlist"), NavTab::Watchlist);
         assert_eq!(NavTab::from_str("settings"), NavTab::Settings);
-        assert_eq!(NavTab::from_str("anything_else"), NavTab::Discover);
+        assert_eq!(NavTab::from_str("anything_else"), NavTab::Home);
 
         assert_eq!(
             <NavTab as std::str::FromStr>::from_str("schedule").unwrap(),
@@ -880,10 +894,10 @@ mod when_rendering_component_views {
         assert_eq!(format!("{}", NavTab::Schedule), "schedule");
 
         let default_tab = NavTab::default();
-        assert_eq!(default_tab, NavTab::Discover);
+        assert_eq!(default_tab, NavTab::Home);
         let cloned_tab = default_tab;
-        assert_eq!(cloned_tab, NavTab::Discover);
-        assert_eq!(format!("{cloned_tab:?}"), "Discover");
+        assert_eq!(cloned_tab, NavTab::Home);
+        assert_eq!(format!("{cloned_tab:?}"), "Home");
     }
 
     #[test]
@@ -1056,11 +1070,14 @@ mod when_rendering_component_views {
         let _owner = leptos::reactive::owner::Owner::new();
         _owner.set();
 
-        for tab_name in ["discover", "schedule", "watchlist", "settings"] {
+        for tab_name in ["home", "watchlist"] {
             let tab = RwSignal::new(tab_name.to_string());
             let html = Header(HeaderProps {
                 active_tab: Some(tab),
                 on_tab_select: None,
+                on_open_settings: None,
+                search_query: None,
+                on_search: None,
             })
             .into_view()
             .to_html();
