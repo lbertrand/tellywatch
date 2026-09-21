@@ -398,7 +398,10 @@
             },
             {
               "id": "T08",
-              "title": "Settings Modal CSS Expansion & Responsive Multi-Column Grid (UI Hotfix)"
+              "title": "Settings Modal CSS Expansion & Responsive Multi-Column Grid (UI Hotfix)",
+              "depends_on": [
+                "T04"
+              ]
             }
           ]
         },
