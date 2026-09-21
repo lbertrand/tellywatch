@@ -368,7 +368,7 @@
             {
               "id": "T05",
               "title": "Header Navigation Refactor & Search Bar Component",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "blocks": [
                 "T06"
               ]
