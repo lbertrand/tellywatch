@@ -1,7 +1,7 @@
 # B001: Local-First Catalog, Sub-10ms FTS5 Search & Navigation Overhaul
 
 ## 1. OBJECTIVE
-- INTENT: Implement sub-10ms offline title search via SQLite FTS5, cache TMDB show metadata locally into SQLite with local-first offline resilience (zero-crash boot, 24h freshness throttle, and smart cumulative snapshot resolution), streamline top navigation to a lean 2-tab + search bar + settings gear layout, and upgrade first-run onboarding into a friendly 2-step setup with an optional TMDB key.
+- INTENT: Implement sub-10ms offline title search via SQLite FTS5, cache TMDB show metadata locally into SQLite with local-first offline resilience (zero-crash boot, 24h freshness throttle, and smart cumulative snapshot resolution), streamline top navigation to a lean 2-tab + search bar + settings gear layout, and upgrade first-run onboarding into a friendly 2-step setup with an optional TMDB key. Include a responsive, multi-column wide modal for settings to prevent vertical overflow.
 - GOAL: Deliver instant local catalog search while caching TMDB metadata into the local database, operating resiliently offline, removing header clutter, and simplifying settings access, fulfilling Specification S0004.
 
 ## 2. TECHNICAL DESIGN (RE-28, RE-29)
@@ -14,6 +14,7 @@ The blueprint decomposes S0004 into modular vertical slices respecting single re
 - REST Routing: `crates/backend/src/routes/catalog.rs` provides `GET /api/v1/shows/search`, `GET /api/v1/catalog/status`, and `POST /api/v1/catalog/sync`, registered in `crates/backend/src/lib.rs` and `state.rs`.
 - Streamlined Header: `crates/frontend/src/components/header.rs` renders `[Home] [Watchlist]` tabs, debounced search input, and `[⚙️]` gear button wired to `on_open_settings`.
 - Unified Settings & 2-Step Onboarding: `crates/frontend/src/components/settings/` and `crates/frontend/src/components/onboarding.rs` implement 2-step setup (Providers -> TMDB Key with optional skip), catalog sync status display, and manual "Sync Now" trigger.
+- Settings UI Hotfix (T08): `crates/frontend/style/main.css` expands `.settings-card` to 800px max-width, introduces 85vh max-height with vertical scrolling, and refines `.provider-toggle-grid` to allow a responsive 2-to-3 column layout for UK providers.
 
 ### 2.2 Interface Contracts (RE-29)
 - `CatalogStore`:
@@ -50,6 +51,8 @@ The blueprint decomposes S0004 into modular vertical slices respecting single re
   - Mount Point / Shell: Modal Overlay
   - Call-Chain Trace: `App Root -> click [⚙️] -> toggle show_settings -> SettingsModal (providers, key, sync status & trigger)`
   - Event / Trigger: First-run unconfigured state or header gear click.
+- Settings UI Hotfix (T08):
+  - Parent Mount File: `crates/frontend/style/main.css`
 
 ### 2.5 Hyrum's Law Awareness
 - The 250ms debounce on frontend search input assumes SQLite FTS5 queries execute in <10ms to prevent state thrashing.
@@ -71,6 +74,7 @@ The blueprint decomposes S0004 into modular vertical slices respecting single re
 - [Manual Sync Now Override]: GIVEN a catalog synced recently, WHEN the user clicks "Sync Now" in Settings, THEN the system bypasses the 24-hour throttle and executes synchronization immediately.
 - [2-Step Onboarding Completion]: GIVEN an unconfigured app, WHEN user completes Step 1 (providers) and Step 2 (TMDB key), THEN the onboarding overlay SHALL close and persist both settings atomically.
 - [Optional TMDB Key Onboarding]: GIVEN Step 2 of onboarding, WHEN user clicks "Skip for now", THEN onboarding SHALL complete, saving active providers and marking setup complete.
+- [Responsive Modal Flow]: GIVEN the unified Settings Modal is opened, WHEN the viewport is narrower than 800px, THEN the grid SHALL gracefully collapse columns, AND if content exceeds 85vh, the modal SHALL scroll internally without extending beyond the screen.
 
 ### 3.2 Provable Properties (Invariants)
 - P-1 (Search Latency Bounds): Local SQLite FTS5 queries SHALL complete in < 10ms.
@@ -85,4 +89,5 @@ The blueprint decomposes S0004 into modular vertical slices respecting single re
 - Header renders clean `[Home] [Watchlist] [Search] [⚙️]` layout.
 - First-run onboarding allows optional TMDB key configuration.
 - Settings modal displays sync status and provides manual "Sync Now" trigger.
+- Settings modal prevents vertical overflow by scrolling internally and utilizing a multi-column grid layout for providers.
 - All quality gates pass cleanly without file line limit breaches.
