@@ -138,7 +138,7 @@ mod tests {
     }
 
     #[test]
-    fn clicking_gear_button_invokes_on_open_settings() {
+    fn handle_gear_click_invokes_callback_and_is_safe_with_none() {
         let _owner = leptos::reactive::owner::Owner::new();
         _owner.set();
 

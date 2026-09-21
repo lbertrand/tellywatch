@@ -40,8 +40,7 @@ pub fn parse_tab_from_hash(hash: &str) -> String {
 /// Synchronizes the browser URL location hash to `#{tab_name}`.
 pub fn sync_url_hash(tab_name: &str) {
     let clean = tab_name
-        .trim_start_matches('#')
-        .trim_start_matches('/')
+        .trim_start_matches(['#', '/'])
         .trim()
         .to_lowercase();
     let target = if clean.is_empty() {
@@ -52,19 +51,12 @@ pub fn sync_url_hash(tab_name: &str) {
     let new_hash = format!("#{target}");
 
     #[cfg(target_arch = "wasm32")]
-    {
-        if let Some(window) = leptos::web_sys::window() {
-            let location = window.location();
-            let _ = location.set_hash(&new_hash);
-        }
+    if let Some(window) = leptos::web_sys::window() {
+        let _ = window.location().set_hash(&new_hash);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    {
-        SIMULATED_URL_HASH.with(|cell| {
-            *cell.borrow_mut() = new_hash;
-        });
-    }
+    SIMULATED_URL_HASH.with(|cell| *cell.borrow_mut() = new_hash);
 }
 
 /// Retrieves the current URL hash from the browser window (or simulated state).
@@ -217,8 +209,15 @@ impl AppInteractiveDriver {
         }
     }
 
-    /// Dispatches a tab selection event.
+    /// Dispatches a tab selection event or interactive trigger.
     pub fn select_tab(&self, tab_name: &str) {
+        if matches!(
+            tab_name.to_lowercase().as_str(),
+            "gear" | "settings-gear-btn" | ".settings-gear-btn"
+        ) {
+            self.click_gear_button();
+            return;
+        }
         let tab = match tab_name.to_lowercase().as_str() {
             "schedule" | "a[href=\"#schedule\"]" | "#schedule" => "schedule",
             "watchlist" | "a[href=\"#watchlist\"]" | "#watchlist" => "watchlist",
@@ -226,6 +225,11 @@ impl AppInteractiveDriver {
             _ => "discover",
         };
         self.on_tab_select.run(tab.to_string());
+    }
+
+    /// Dispatches clicking the settings gear button to open the settings modal.
+    pub fn click_gear_button(&self) {
+        self.on_open_settings.run(());
     }
 
     /// Dispatches a trigger to open the TMDB settings modal.

@@ -569,6 +569,110 @@ mod native_interactive_wiring_tests {
                     .await;
             }
         }
+
+        mod given_header_gear_button_interaction {
+            use super::*;
+
+            #[tokio::test]
+            async fn test_clicking_gear_button_mounts_settings_modal_in_app_shell() {
+                let local = tokio::task::LocalSet::new();
+                local
+                    .run_until(async {
+                        let _ = Executor::init_tokio();
+                        let _owner = leptos::reactive::owner::Owner::new();
+                        _owner.set();
+
+                        let driver = frontend::components::AppInteractiveDriver::new(
+                            true, false, "home",
+                        );
+
+                        // GIVEN App shell rendered initially without settings modal
+                        let html_init = driver.render();
+                        assert!(
+                            html_init.contains("settings-gear-btn"),
+                            "Header must render settings gear button (.settings-gear-btn)"
+                        );
+                        assert!(
+                            !html_init.contains("settings-overlay"),
+                            "Settings modal overlay must not be mounted initially"
+                        );
+                        assert!(!driver.show_settings.get());
+
+                        // WHEN user clicks the gear button in the header via driver
+                        driver.click_gear_button();
+
+                        // THEN show_settings signal updates to true and Settings modal is mounted in App shell
+                        assert!(driver.show_settings.get());
+                        let html_modal = driver.render();
+                        assert!(
+                            html_modal.contains("settings-overlay"),
+                            "Settings modal overlay must be mounted in DOM after clicking gear button"
+                        );
+                        assert!(
+                            html_modal.contains("settings-card"),
+                            "Settings modal card must be visible"
+                        );
+
+                        // AND WHEN closing settings modal
+                        driver.dispatch_settings_close();
+
+                        // THEN Settings modal is unmounted from DOM
+                        assert!(!driver.show_settings.get());
+                        let html_closed = driver.render();
+                        assert!(
+                            !html_closed.contains("settings-overlay"),
+                            "Settings modal overlay must be unmounted after close"
+                        );
+
+                        // Also verify select_tab('.settings-gear-btn') triggers gear button click
+                        driver.select_tab(".settings-gear-btn");
+                        assert!(driver.show_settings.get());
+                        let html_modal_again = driver.render();
+                        assert!(html_modal_again.contains("settings-overlay"));
+                    })
+                    .await;
+            }
+
+            #[tokio::test]
+            async fn test_header_gear_button_wired_to_on_open_settings_callback() {
+                let local = tokio::task::LocalSet::new();
+                local
+                    .run_until(async {
+                        let _ = Executor::init_tokio();
+                        let _owner = leptos::reactive::owner::Owner::new();
+                        _owner.set();
+
+                        let is_opened = RwSignal::new(false);
+                        let on_open_settings = Callback::new(move |()| {
+                            is_opened.set(true);
+                        });
+
+                        let html = Header(HeaderProps {
+                            active_tab: None,
+                            on_tab_select: None,
+                            on_open_settings: Some(on_open_settings),
+                            search_query: None,
+                            on_search: None,
+                        })
+                        .into_view()
+                        .to_html();
+
+                        assert!(
+                            html.contains("settings-gear-btn"),
+                            "Header must render button with class settings-gear-btn"
+                        );
+                        assert!(!is_opened.get());
+
+                        // Trigger the button's click handler
+                        frontend::components::header::handle_gear_click(Some(on_open_settings));
+                        assert!(
+                            is_opened.get(),
+                            "Click handler must invoke the on_open_settings callback"
+                        );
+                    })
+                    .await;
+            }
+        }
     }
 
     mod when_exercising_app_interactive_driver_and_state_helpers {
@@ -892,31 +996,41 @@ mod wasm32_interactive_wiring_tests {
 
                 let window = leptos::web_sys::window().expect("Window must exist in browser test");
 
-                // GIVEN application shell with Discover active
-                let discover_tab = container
-                    .query_selector("a[href=\"#discover\"]")
+                // GIVEN application shell with Home active in lean 2-tab layout
+                let home_tab = container
+                    .query_selector("a[href=\"#home\"]")
                     .unwrap()
-                    .expect("Discover tab link");
-                let schedule_tab = container
-                    .query_selector("a[href=\"#schedule\"]")
-                    .unwrap()
-                    .expect("Schedule tab link");
+                    .expect("Home tab link");
                 let watchlist_tab = container
                     .query_selector("a[href=\"#watchlist\"]")
                     .unwrap()
                     .expect("Watchlist tab link");
-                let settings_tab = container
-                    .query_selector("a[href=\"#settings\"]")
+                let gear_btn = container
+                    .query_selector(".settings-gear-btn")
                     .unwrap()
-                    .expect("Settings tab link");
+                    .expect("Settings gear button");
 
                 assert!(
-                    discover_tab.class_list().contains("active"),
-                    "Discover tab must have active class initially"
+                    home_tab.class_list().contains("active"),
+                    "Home tab must have active class initially"
                 );
-                assert!(!schedule_tab.class_list().contains("active"));
                 assert!(!watchlist_tab.class_list().contains("active"));
-                assert!(!settings_tab.class_list().contains("active"));
+
+                // Strictly omit standalone schedule and settings tabs from header (RE-19, T05)
+                assert!(
+                    container
+                        .query_selector("a[href=\"#schedule\"]")
+                        .unwrap()
+                        .is_none(),
+                    "Standalone schedule tab must be omitted from header"
+                );
+                assert!(
+                    container
+                        .query_selector("a[href=\"#settings\"]")
+                        .unwrap()
+                        .is_none(),
+                    "Standalone settings tab must be omitted from header"
+                );
 
                 assert!(
                     container.query_selector(".welcome-hero").unwrap().is_some()
@@ -924,81 +1038,50 @@ mod wasm32_interactive_wiring_tests {
                             .query_selector(".midnight-main")
                             .unwrap()
                             .is_some(),
-                    "Discover view must be rendered initially"
+                    "Home view must be rendered initially"
                 );
-                assert!(container
-                    .query_selector(".schedule-container")
-                    .unwrap()
-                    .is_none());
                 assert!(container
                     .query_selector(".watchlist-container")
                     .unwrap()
                     .is_none());
-
-                // WHEN user clicks Schedule nav tab in DOM
-                dispatch_click(&schedule_tab);
-                leptos::task::tick().await;
-
-                // THEN Schedule tab gains active class, Discover tab loses active class,
-                // window.location.hash is #schedule, and Schedule container is mounted
-                assert!(schedule_tab.class_list().contains("active"));
-                assert!(!discover_tab.class_list().contains("active"));
-                assert_eq!(window.location().hash().unwrap_or_default(), "#schedule");
-                assert!(container
-                    .query_selector(".schedule-container")
-                    .unwrap()
-                    .is_some());
-                assert!(container.query_selector(".welcome-hero").unwrap().is_none());
 
                 // WHEN user clicks Watchlist nav tab in DOM
                 dispatch_click(&watchlist_tab);
                 leptos::task::tick().await;
 
-                // THEN Watchlist tab gains active class, Schedule tab loses active class,
-                // window.location.hash is #watchlist, Watchlist container is mounted, and Schedule container is unmounted
+                // THEN Watchlist tab gains active class, Home tab loses active class,
+                // window.location.hash is #watchlist, and Watchlist container is mounted
                 assert!(watchlist_tab.class_list().contains("active"));
-                assert!(!schedule_tab.class_list().contains("active"));
+                assert!(!home_tab.class_list().contains("active"));
                 assert_eq!(window.location().hash().unwrap_or_default(), "#watchlist");
                 assert!(container
                     .query_selector(".watchlist-container")
                     .unwrap()
                     .is_some());
-                assert!(container
-                    .query_selector(".schedule-container")
-                    .unwrap()
-                    .is_none());
 
-                // WHEN user clicks Discover nav tab in DOM
-                dispatch_click(&discover_tab);
+                // WHEN user clicks Home nav tab in DOM
+                dispatch_click(&home_tab);
                 leptos::task::tick().await;
 
-                // THEN Discover tab gains active class, Watchlist loses active class,
-                // window.location.hash is #discover, Discover view is mounted, and Watchlist container is unmounted
-                assert!(discover_tab.class_list().contains("active"));
+                // THEN Home tab gains active class, Watchlist loses active class,
+                // window.location.hash is #home, and Home view is mounted
+                assert!(home_tab.class_list().contains("active"));
                 assert!(!watchlist_tab.class_list().contains("active"));
-                assert_eq!(window.location().hash().unwrap_or_default(), "#discover");
-                assert!(
-                    container.query_selector(".welcome-hero").unwrap().is_some()
-                        || container
-                            .query_selector(".midnight-main")
-                            .unwrap()
-                            .is_some()
-                );
+                assert_eq!(window.location().hash().unwrap_or_default(), "#home");
                 assert!(container
                     .query_selector(".watchlist-container")
                     .unwrap()
                     .is_none());
 
-                // WHEN user clicks Settings nav tab in DOM
-                dispatch_click(&settings_tab);
+                // WHEN user clicks Settings gear button in DOM
+                dispatch_click(&gear_btn);
                 leptos::task::tick().await;
 
-                // THEN Settings modal is mounted in DOM and window.location.hash is #settings
+                // THEN Settings modal is mounted in DOM
                 assert!(container
                     .query_selector(".settings-overlay")
                     .unwrap()
                     .is_some());
-                assert_eq!(window.location().hash().unwrap_or_default(), "#settings");
 
                 drop(handle);
             }
@@ -1244,15 +1327,15 @@ mod wasm32_interactive_wiring_tests {
             }
         }
 
-        mod given_app_shell_with_settings_tab {
+        mod given_app_shell_with_settings_gear_button {
             use super::*;
 
             #[wasm_bindgen_test]
-            async fn test_settings_tab_click_mounts_modal_and_closing_resets_tab_and_hash() {
+            async fn test_clicking_gear_button_in_dom_mounts_settings_modal_in_app_shell() {
                 let container = create_test_container();
 
                 let is_configured = RwSignal::new(true);
-                let active_tab = RwSignal::new("discover".to_string());
+                let active_tab = RwSignal::new("home".to_string());
                 let show_settings = RwSignal::new(false);
 
                 let on_tab_select = Callback::new(move |tab: String| {
@@ -1261,6 +1344,9 @@ mod wasm32_interactive_wiring_tests {
                 let on_settings_close = Callback::new(move |()| {
                     handle_app_settings_close(active_tab, show_settings);
                 });
+                let on_open_settings = Callback::new(move |()| {
+                    show_settings.set(true);
+                });
 
                 let handle = leptos::mount::mount_to(container.clone(), move || {
                     view! {
@@ -1268,6 +1354,7 @@ mod wasm32_interactive_wiring_tests {
                             <Header
                                 active_tab=active_tab
                                 on_tab_select=on_tab_select
+                                on_open_settings=on_open_settings
                             />
                             <main class="main-content">
                                 <p>"App Content"</p>
@@ -1289,6 +1376,7 @@ mod wasm32_interactive_wiring_tests {
                         </div>
                     }
                 });
+                leptos::task::tick().await;
 
                 // Verify settings modal is NOT initially mounted in DOM
                 assert!(
@@ -1296,39 +1384,38 @@ mod wasm32_interactive_wiring_tests {
                         .query_selector(".settings-overlay")
                         .unwrap()
                         .is_none(),
-                    "Settings modal overlay must not be present in initial configured state"
+                    "Settings modal overlay must not be present in initial state"
                 );
 
-                // 1. Click Settings nav tab in DOM
-                let settings_tab = container
-                    .query_selector("a[href=\"#settings\"]")
+                // 1. Query .settings-gear-btn in DOM
+                let gear_btn = container
+                    .query_selector(".settings-gear-btn")
                     .unwrap()
-                    .expect("Settings nav tab link must exist");
-                dispatch_click(&settings_tab);
+                    .expect(".settings-gear-btn must exist in Header DOM");
 
+                // 2. Dispatch real DOM click event to .settings-gear-btn
+                dispatch_click(&gear_btn);
                 leptos::task::tick().await;
 
-                // Verify Settings modal is now mounted in DOM
+                // 3. Verify Settings modal is now mounted in DOM
                 let modal = container
                     .query_selector(".settings-overlay")
                     .unwrap()
                     .expect(
-                        "Settings modal overlay must be mounted in DOM after Settings tab click",
+                        "Settings modal overlay must be mounted in DOM after clicking gear button",
                     );
                 assert!(modal.class_list().contains("settings-overlay"));
-                assert_eq!(active_tab.get_untracked(), "settings");
                 assert!(show_settings.get_untracked());
 
-                // 2. Click Close button in Settings modal DOM
+                // 4. Click Close button in Settings modal DOM
                 let close_btn = container
                     .query_selector(".settings-close-btn")
                     .unwrap()
                     .expect("Settings close button must exist in mounted modal");
                 dispatch_click(&close_btn);
-
                 leptos::task::tick().await;
 
-                // Verify Settings modal is unmounted from DOM and active tab reset
+                // 5. Verify Settings modal is unmounted from DOM
                 assert!(
                     container
                         .query_selector(".settings-overlay")
@@ -1336,12 +1423,53 @@ mod wasm32_interactive_wiring_tests {
                         .is_none(),
                     "Settings modal overlay must be unmounted from DOM after clicking close button"
                 );
-                assert_eq!(
-                    active_tab.get_untracked(),
-                    "discover",
-                    "Closing settings modal must reset active_tab to 'discover'"
-                );
                 assert!(!show_settings.get_untracked());
+
+                drop(handle);
+            }
+
+            #[wasm_bindgen_test]
+            async fn test_app_component_mounts_settings_modal_when_gear_button_clicked() {
+                let container = create_test_container();
+
+                let handle = leptos::mount::mount_to(container.clone(), move || {
+                    view! {
+                        <App
+                            initial_configured=true
+                            initial_show_settings=false
+                            initial_active_tab="home".to_string()
+                        />
+                    }
+                });
+                leptos::task::tick().await;
+
+                // Verify settings modal is NOT initially mounted in DOM
+                assert!(
+                    container
+                        .query_selector(".settings-overlay")
+                        .unwrap()
+                        .is_none(),
+                    "Settings modal overlay must not be present initially"
+                );
+
+                // 1. Query .settings-gear-btn in DOM
+                let gear_btn = container
+                    .query_selector(".settings-gear-btn")
+                    .unwrap()
+                    .expect(".settings-gear-btn must exist in App header");
+
+                // 2. Dispatch real DOM click event to .settings-gear-btn
+                dispatch_click(&gear_btn);
+                leptos::task::tick().await;
+
+                // 3. Verify Settings modal is mounted in DOM
+                assert!(
+                    container
+                        .query_selector(".settings-overlay")
+                        .unwrap()
+                        .is_some(),
+                    "Settings modal overlay must be mounted in DOM after clicking .settings-gear-btn"
+                );
 
                 drop(handle);
             }
