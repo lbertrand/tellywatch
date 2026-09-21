@@ -376,7 +376,7 @@
             {
               "id": "T06",
               "title": "UI Assembly & End-to-End Walkthrough (Closed Loop)",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "depends_on": [
                 "T02",
                 "T03",
