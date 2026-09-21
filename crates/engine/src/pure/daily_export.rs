@@ -100,6 +100,17 @@ impl DailyExportParser {
     pub fn parse(content: &str) -> Vec<ShowSearchResult> {
         content.lines().filter_map(Self::parse_line).collect()
     }
+
+    /// Parses newline-delimited JSON from any `BufRead` reader into a vector of `ShowSearchResult`s.
+    ///
+    /// Reads and processes lines sequentially without buffering the entire payload in memory.
+    pub fn parse_reader<R: std::io::BufRead>(reader: R) -> Vec<ShowSearchResult> {
+        reader
+            .lines()
+            .map_while(Result::ok)
+            .filter_map(|line| Self::parse_line(&line))
+            .collect()
+    }
 }
 
 /// Converts days since Unix epoch (1970-01-01) into (year, month, day) in the Gregorian calendar.
@@ -237,6 +248,18 @@ mod tests {
         assert_eq!(results[0].title, "Show A");
         assert_eq!(results[1].title, "Show B");
         assert_eq!(results[2].title, "Show C");
+    }
+
+    #[test]
+    fn test_parse_reader_multiple_lines() {
+        let content = "{\"id\":10,\"name\":\"Streamed Show A\"}\n\ncorrupt\n{\"id\":20,\"name\":\"Streamed Show B\"}";
+        let cursor = std::io::Cursor::new(content.as_bytes());
+        let results = DailyExportParser::parse_reader(cursor);
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].id, "10");
+        assert_eq!(results[0].title, "Streamed Show A");
+        assert_eq!(results[1].id, "20");
+        assert_eq!(results[1].title, "Streamed Show B");
     }
 
     #[test]

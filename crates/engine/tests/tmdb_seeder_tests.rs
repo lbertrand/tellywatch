@@ -13,6 +13,18 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
 
+use flate2::write::GzEncoder;
+use flate2::Compression;
+use std::io::Write;
+
+fn compress_to_gzip(input: &str) -> Vec<u8> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(input.as_bytes())
+        .expect("Failed to compress test input");
+    encoder.finish().expect("Failed to finish gzip compression")
+}
+
 async fn spawn_test_server(app: Router) -> String {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
@@ -38,14 +50,22 @@ async fn test_sync_catalog_empty_catalog_fetches_today_snapshot_atomically() {
     let expected_route = format!("/p/exports/tv_series_ids_{today_date}.json.gz");
 
     let sample_dump = "{\"id\":1001,\"name\":\"Slow Horses\",\"release_year\":2022,\"overview\":\"Slough House MI5\",\"poster_path\":\"/slow.jpg\"}\n{\"id\":1002,\"name\":\"Sherlock\",\"first_air_date\":\"2010-07-25\",\"overview\":\"Baker Street\",\"poster_url\":\"https://example.com/sherlock.jpg\"}\n";
+    let compressed_bytes = compress_to_gzip(sample_dump);
 
     let app = Router::new().route(
         &expected_route,
         get({
-            let body = sample_dump.to_string();
+            let body = compressed_bytes.clone();
             move || {
                 let b = body.clone();
-                async move { (StatusCode::OK, b).into_response() }
+                async move {
+                    (
+                        StatusCode::OK,
+                        [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+                        b,
+                    )
+                        .into_response()
+                }
             }
         }),
     );
@@ -99,6 +119,7 @@ async fn test_sync_catalog_today_404_falls_back_to_yesterday_snapshot() {
     let yesterday_route = format!("/p/exports/tv_series_ids_{yesterday_date}.json.gz");
 
     let sample_dump = "{\"id\":2001,\"name\":\"Doctor Who\",\"release_year\":2005,\"overview\":\"Time Lord adventures\"}\n";
+    let compressed_dump = compress_to_gzip(sample_dump);
 
     let app = Router::new()
         .route(
@@ -108,10 +129,17 @@ async fn test_sync_catalog_today_404_falls_back_to_yesterday_snapshot() {
         .route(
             &yesterday_route,
             get({
-                let body = sample_dump.to_string();
+                let body = compressed_dump.clone();
                 move || {
                     let b = body.clone();
-                    async move { (StatusCode::OK, b).into_response() }
+                    async move {
+                        (
+                            StatusCode::OK,
+                            [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+                            b,
+                        )
+                            .into_response()
+                    }
                 }
             }),
         );
@@ -215,14 +243,22 @@ async fn test_sync_catalog_bypasses_cooldown_when_forced() {
     let today_date = format_date_tmdb(fixed_now);
     let today_route = format!("/p/exports/tv_series_ids_{today_date}.json.gz");
     let dump = "{\"id\":3001,\"name\":\"Forced Ingest Show\",\"release_year\":2024}\n";
+    let compressed_forced_dump = compress_to_gzip(dump);
 
     let app = Router::new().route(
         &today_route,
         get({
-            let d = dump.to_string();
+            let d = compressed_forced_dump.clone();
             move || {
                 let body = d.clone();
-                async move { (StatusCode::OK, body).into_response() }
+                async move {
+                    (
+                        StatusCode::OK,
+                        [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+                        body,
+                    )
+                        .into_response()
+                }
             }
         }),
     );
@@ -313,6 +349,46 @@ async fn test_sync_catalog_corrupt_non_empty_snapshot_records_failure() {
     match outcome {
         SyncOutcome::Failed(msg) => {
             assert!(msg.contains("no valid show entries parsed"));
+        }
+        other => panic!("Expected SyncOutcome::Failed, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn test_sync_catalog_corrupt_gzip_stream_records_failure_without_crashing() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_seeder_corrupt_gz.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    // 0x1f, 0x8b indicates gzip magic header, followed by random corrupt truncated garbage
+    let corrupt_gzip_bytes = vec![0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef];
+
+    let app = Router::new().fallback({
+        let b = corrupt_gzip_bytes.clone();
+        move || {
+            let body = b.clone();
+            async move {
+                (
+                    StatusCode::OK,
+                    [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+                    body,
+                )
+                    .into_response()
+            }
+        }
+    });
+    let base_url = spawn_test_server(app).await;
+
+    let seeder = TmdbExportSeeder::new().with_base_url(base_url);
+    let outcome = seeder.sync_catalog(&engine, false).await.unwrap();
+
+    match outcome {
+        SyncOutcome::Failed(msg) => {
+            assert!(
+                msg.contains("gzip decompression failed"),
+                "Expected gzip decompression failure message, got: {msg}"
+            );
         }
         other => panic!("Expected SyncOutcome::Failed, got {other:?}"),
     }

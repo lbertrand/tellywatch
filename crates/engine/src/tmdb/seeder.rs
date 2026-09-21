@@ -5,7 +5,9 @@ use crate::pure::daily_export::{
 use crate::traits::CatalogStore;
 pub use crate::traits::TmdbSeeder;
 use async_trait::async_trait;
+use flate2::read::GzDecoder;
 use shared::models::{CatalogSyncMetadata, EngineError, SyncOutcome};
+use std::io::{BufRead, BufReader, Cursor};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -184,8 +186,8 @@ impl TmdbSeeder for TmdbExportSeeder {
             return Ok(outcome);
         }
 
-        let body = match response.text().await {
-            Ok(text) => text,
+        let bytes = match response.bytes().await {
+            Ok(b) => b,
             Err(read_error) => {
                 let err_msg = format!("Failed reading snapshot response body: {read_error}");
                 tracing::warn!("{err_msg}");
@@ -200,8 +202,65 @@ impl TmdbSeeder for TmdbExportSeeder {
             }
         };
 
-        let shows = DailyExportParser::parse(&body);
-        if !body.trim().is_empty() && shows.is_empty() {
+        if bytes.is_empty() {
+            let err_msg = "Corrupted snapshot dump: empty payload received".to_string();
+            tracing::warn!("{err_msg}");
+            let outcome = SyncOutcome::Failed(err_msg);
+            let meta = CatalogSyncMetadata {
+                last_synced_at: now_rfc3339,
+                outcome: outcome.clone(),
+                total_synced: stats.total_shows,
+            };
+            let _ = store.set_sync_metadata(&meta).await;
+            return Ok(outcome);
+        }
+
+        // Check if payload starts with gzip magic header (0x1f, 0x8b)
+        let shows = if bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b {
+            let gz_decoder = GzDecoder::new(Cursor::new(&bytes));
+            let mut reader = BufReader::new(gz_decoder);
+            let mut parsed_shows = Vec::new();
+            let mut line = String::new();
+            let mut had_read_error = false;
+
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) => break, // EOF reached cleanly
+                    Ok(_) => {
+                        if let Some(show) = DailyExportParser::parse_line(&line) {
+                            parsed_shows.push(show);
+                        }
+                    }
+                    Err(decode_err) => {
+                        tracing::warn!("Failed decompressing gzip stream: {decode_err}");
+                        had_read_error = true;
+                        break;
+                    }
+                }
+            }
+
+            if had_read_error {
+                let err_msg = "Corrupted snapshot dump: gzip decompression failed".to_string();
+                tracing::warn!("{err_msg}");
+                let outcome = SyncOutcome::Failed(err_msg);
+                let meta = CatalogSyncMetadata {
+                    last_synced_at: now_rfc3339,
+                    outcome: outcome.clone(),
+                    total_synced: stats.total_shows,
+                };
+                let _ = store.set_sync_metadata(&meta).await;
+                return Ok(outcome);
+            }
+
+            parsed_shows
+        } else {
+            // Uncompressed payload fallback
+            let reader = BufReader::new(Cursor::new(&bytes));
+            DailyExportParser::parse_reader(reader)
+        };
+
+        if shows.is_empty() {
             let err_msg = "Corrupted snapshot dump: no valid show entries parsed".to_string();
             tracing::warn!("{err_msg}");
             let outcome = SyncOutcome::Failed(err_msg);
