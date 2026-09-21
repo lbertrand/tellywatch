@@ -44,6 +44,7 @@ pub fn Header(
                     search_results: None,
                     is_dropdown_open: None,
                     is_searching: None,
+                    search_error: None,
                     on_select_show: None,
                 })}
                 <button

@@ -73,10 +73,12 @@ pub fn SearchDropdown(
     #[prop(into)] results: Signal<Vec<ShowSearchResult>>,
     #[prop(optional)] is_open: Option<Signal<bool>>,
     #[prop(optional)] is_loading: Option<Signal<bool>>,
+    #[prop(optional)] error_message: Option<Signal<Option<String>>>,
     #[prop(optional)] on_select_show: Option<Callback<ShowSearchResult>>,
 ) -> impl IntoView {
     let open_signal = is_open.unwrap_or_else(|| Signal::derive(|| true));
     let loading_signal = is_loading.unwrap_or_else(|| Signal::derive(|| false));
+    let error_signal = error_message.unwrap_or_else(|| Signal::derive(|| None));
 
     view! {
         {move || {
@@ -86,6 +88,7 @@ pub fn SearchDropdown(
 
             let current_results = results.get();
             let loading = loading_signal.get();
+            let error = error_signal.get();
 
             view! {
                 <div class="search-dropdown" role="region" aria-label="Search Results">
@@ -93,6 +96,13 @@ pub fn SearchDropdown(
                         view! {
                             <div class="search-dropdown-loading">
                                 <span class="loading-text">"Searching shows..."</span>
+                            </div>
+                        }.into_any()
+                    } else if let Some(err) = error {
+                        view! {
+                            <div class="search-dropdown-error">
+                                <p class="error-title">"Search failed"</p>
+                                <p class="error-message">{err}</p>
                             </div>
                         }.into_any()
                     } else if current_results.is_empty() {

@@ -86,6 +86,7 @@ pub fn SearchInput(
     #[prop(optional)] search_results: Option<Signal<Vec<ShowSearchResult>>>,
     #[prop(optional)] is_dropdown_open: Option<Signal<bool>>,
     #[prop(optional)] is_searching: Option<Signal<bool>>,
+    #[prop(optional)] search_error: Option<Signal<Option<String>>>,
     #[prop(optional)] on_select_show: Option<Callback<ShowSearchResult>>,
 ) -> impl IntoView {
     let debounced_query = search_query.unwrap_or_else(|| RwSignal::new(String::new()));
@@ -156,6 +157,7 @@ pub fn SearchInput(
                         results,
                         is_open: Some(open_sig),
                         is_loading: is_searching,
+                        error_message: search_error,
                         on_select_show: Some(handle_select),
                     })
                     .into_any()
@@ -177,6 +179,7 @@ pub fn SearchInput(
                             results: results_sig,
                             is_open: Some(open_sig),
                             is_loading: is_searching,
+                            error_message: search_error,
                             on_select_show: Some(handle_select),
                         })
                         .into_any()
@@ -207,6 +210,7 @@ mod tests {
             search_results: None,
             is_dropdown_open: None,
             is_searching: None,
+            search_error: None,
             on_select_show: None,
         })
         .into_view()

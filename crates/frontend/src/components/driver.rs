@@ -17,6 +17,7 @@ pub struct AppInteractiveDriver {
     pub search_results: RwSignal<Vec<ShowSearchResult>>,
     pub is_dropdown_open: RwSignal<bool>,
     pub is_searching: RwSignal<bool>,
+    pub search_error: RwSignal<Option<String>>,
     pub selected_show: RwSignal<Option<ShowSearchResult>>,
     pub on_tab_select: Callback<String>,
     pub on_settings_close: Callback<()>,
@@ -35,6 +36,7 @@ impl AppInteractiveDriver {
         let search_results = RwSignal::new(Vec::new());
         let is_dropdown_open = RwSignal::new(false);
         let is_searching = RwSignal::new(false);
+        let search_error = RwSignal::new(None);
         let selected_show = RwSignal::new(None);
 
         let on_tab_select = Callback::new(move |tab: String| {
@@ -75,6 +77,7 @@ impl AppInteractiveDriver {
             search_results,
             is_dropdown_open,
             is_searching,
+            search_error,
             selected_show,
             on_tab_select,
             on_settings_close,
@@ -132,6 +135,25 @@ impl AppInteractiveDriver {
     pub fn dispatch_search_results(&self, results: Vec<ShowSearchResult>) {
         self.search_results.set(results);
         self.is_dropdown_open.set(true);
+    }
+
+    /// Sets searching / loading state.
+    pub fn set_searching(&self, searching: bool) {
+        self.is_searching.set(searching);
+        if searching {
+            self.is_dropdown_open.set(true);
+        }
+    }
+
+    /// Dispatches a simulated search error to the driver.
+    pub fn dispatch_search_error(&self, err: &str) {
+        self.search_error.set(Some(err.to_string()));
+        self.is_dropdown_open.set(true);
+    }
+
+    /// Clears any search error.
+    pub fn clear_search_error(&self) {
+        self.search_error.set(None);
     }
 
     /// Selects a show from search results and navigates to it.
