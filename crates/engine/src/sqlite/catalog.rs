@@ -191,4 +191,89 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
 
         Ok(())
     }
+
+    async fn get_unhydrated_popular_shows(&self, limit: usize) -> Result<Vec<String>, EngineError> {
+        let pool = self.acquire_pool().await?;
+        let rows: Vec<(String,)> = sqlx::query_as(
+            r#"
+            SELECT id
+            FROM shows
+            WHERE poster_url IS NULL OR (poster_url NOT LIKE '/api/v1/images/posters/%' AND poster_url NOT LIKE '%/posters/%')
+            ORDER BY rowid ASC
+            LIMIT ?
+            "#,
+        )
+        .bind(limit as i64)
+        .fetch_all(&pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(rows.into_iter().map(|(id,)| id).collect())
+    }
+
+    async fn update_show_metadata(
+        &self,
+        id: &str,
+        poster_url: Option<&str>,
+        release_year: Option<u32>,
+        overview: Option<&str>,
+    ) -> Result<(), EngineError> {
+        let pool = self.acquire_pool().await?;
+        sqlx::query(
+            r#"
+            UPDATE shows SET
+                poster_url = COALESCE(?, poster_url),
+                release_year = COALESCE(?, release_year),
+                overview = COALESCE(?, overview),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            "#,
+        )
+        .bind(poster_url)
+        .bind(release_year.map(|y| y as i64))
+        .bind(overview)
+        .bind(id)
+        .execute(&pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(())
+    }
+
+    async fn get_show_by_id(&self, id: &str) -> Result<Option<ShowSearchResult>, EngineError> {
+        let pool = self.acquire_pool().await?;
+        let row: Option<(
+            String,
+            String,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+            String,
+        )> = sqlx::query_as(
+            r#"
+            SELECT id, title, release_year, overview, poster_url, provider_ids
+            FROM shows
+            WHERE id = ?
+            "#,
+        )
+        .bind(id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(row.map(
+            |(id, title, release_year, overview, poster_url, provider_ids_json)| {
+                let provider_ids: Vec<String> =
+                    serde_json::from_str(&provider_ids_json).unwrap_or_default();
+                ShowSearchResult {
+                    id,
+                    title,
+                    release_year: release_year.map(|y| y as u32),
+                    overview,
+                    poster_url,
+                    provider_ids,
+                }
+            },
+        ))
+    }
 }

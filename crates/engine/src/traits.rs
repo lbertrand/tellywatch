@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-pub use shared::models::{ConfigError, SyncOutcome, ValidatorError};
+pub use shared::models::{ConfigError, PrefetchOutcome, SyncOutcome, ValidatorError};
 use shared::models::{DbStatus, EngineError};
 
 /// Core storage engine interface providing database lifecycle and health operations.
@@ -103,6 +103,24 @@ pub trait CatalogStore: Send + Sync {
         &self,
         metadata: &shared::models::CatalogSyncMetadata,
     ) -> Result<(), EngineError>;
+
+    /// Returns unhydrated popular show IDs up to the specified limit.
+    async fn get_unhydrated_popular_shows(&self, limit: usize) -> Result<Vec<String>, EngineError>;
+
+    /// Updates show metadata (poster_url, release_year, overview) in the catalog store.
+    async fn update_show_metadata(
+        &self,
+        id: &str,
+        poster_url: Option<&str>,
+        release_year: Option<u32>,
+        overview: Option<&str>,
+    ) -> Result<(), EngineError>;
+
+    /// Retrieves a single show by its unique identifier, if present.
+    async fn get_show_by_id(
+        &self,
+        id: &str,
+    ) -> Result<Option<shared::models::ShowSearchResult>, EngineError>;
 }
 
 /// TMDB catalog seeder interface for background synchronization of TMDB cumulative snapshots.
@@ -115,4 +133,37 @@ pub trait TmdbSeeder: Send + Sync {
         store: &dyn CatalogStore,
         force: bool,
     ) -> Result<shared::models::SyncOutcome, EngineError>;
+}
+
+/// Interface for persistent local disk image store for show posters.
+#[async_trait]
+pub trait ImageCacheStore: Send + Sync {
+    /// Retrieves cached poster image bytes from local disk, returning `Ok(None)` if not found.
+    async fn get_poster_bytes(&self, filename: &str) -> Result<Option<Vec<u8>>, EngineError>;
+
+    /// Persists poster image bytes to local disk cache, returning the local URL path.
+    async fn save_poster_bytes(&self, filename: &str, data: &[u8]) -> Result<String, EngineError>;
+
+    /// Checks if a poster image is already cached on local disk.
+    async fn has_poster(&self, filename: &str) -> Result<bool, EngineError>;
+}
+
+/// TMDB prefetch worker interface for background catalog enrichment and poster prefetching.
+#[async_trait]
+pub trait CatalogEnricher: Send + Sync {
+    /// Prefetches metadata and posters for the top N unhydrated popular shows.
+    async fn prefetch_top_popular(
+        &self,
+        store: &dyn CatalogStore,
+        image_store: &dyn ImageCacheStore,
+        limit: usize,
+    ) -> Result<shared::models::PrefetchOutcome, EngineError>;
+
+    /// Enriches search query results with artwork from remote CDN/API if unhydrated.
+    async fn enrich_query(
+        &self,
+        query: &str,
+        store: &dyn CatalogStore,
+        image_store: &dyn ImageCacheStore,
+    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError>;
 }

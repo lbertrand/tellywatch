@@ -263,3 +263,75 @@ async fn test_sqlite_catalog_store_sync_metadata_fallback() {
         SyncOutcome::Failed("raw_unstructured_failure_message".to_string())
     );
 }
+
+#[tokio::test]
+async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("unhydrated.db");
+    let engine = SqliteEngine::new(&db_path);
+
+    engine.initialize().await.unwrap();
+
+    let shows = vec![
+        ShowSearchResult {
+            id: "show_unhydrated_1".into(),
+            title: "Unhydrated Show 1".into(),
+            release_year: None,
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+        },
+        ShowSearchResult {
+            id: "show_unhydrated_2".into(),
+            title: "Unhydrated Show 2".into(),
+            release_year: Some(2020),
+            overview: Some("Some overview".into()),
+            poster_url: Some("https://image.tmdb.org/t/p/w500/remote.jpg".into()),
+            provider_ids: vec![],
+        },
+        ShowSearchResult {
+            id: "show_hydrated_3".into(),
+            title: "Hydrated Show 3".into(),
+            release_year: Some(2021),
+            overview: Some("Hydrated overview".into()),
+            poster_url: Some("/api/v1/images/posters/hydrated.jpg".into()),
+            provider_ids: vec![],
+        },
+    ];
+
+    engine.upsert_shows(&shows).await.unwrap();
+
+    // Query unhydrated shows: show 1 and show 2 should be returned, show 3 already has local poster
+    let unhydrated = engine.get_unhydrated_popular_shows(10).await.unwrap();
+    assert_eq!(unhydrated.len(), 2);
+    assert!(unhydrated.contains(&"show_unhydrated_1".to_string()));
+    assert!(unhydrated.contains(&"show_unhydrated_2".to_string()));
+    assert!(!unhydrated.contains(&"show_hydrated_3".to_string()));
+
+    // Now update show 1 metadata
+    engine
+        .update_show_metadata(
+            "show_unhydrated_1",
+            Some("/api/v1/images/posters/show_1.jpg"),
+            Some(2023),
+            Some("New enriched overview"),
+        )
+        .await
+        .unwrap();
+
+    let updated = engine
+        .get_show_by_id("show_unhydrated_1")
+        .await
+        .unwrap()
+        .expect("Show should exist");
+    assert_eq!(updated.release_year, Some(2023));
+    assert_eq!(updated.overview.as_deref(), Some("New enriched overview"));
+    assert_eq!(
+        updated.poster_url.as_deref(),
+        Some("/api/v1/images/posters/show_1.jpg")
+    );
+
+    // After hydration, querying unhydrated should only return show 2
+    let remaining = engine.get_unhydrated_popular_shows(10).await.unwrap();
+    assert_eq!(remaining, vec!["show_unhydrated_2".to_string()]);
+}
