@@ -387,7 +387,7 @@
             {
               "id": "T07",
               "title": "TMDB Export Gzip Decompression & Wire Format Ingestion Hotfix",
-              "status": "REVIEW",
+              "status": "PROPOSED",
               "depends_on": [
                 "T02"
               ],
