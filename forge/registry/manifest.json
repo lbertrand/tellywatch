@@ -436,6 +436,16 @@
               ]
             }
           ]
+        },
+        {
+          "id": "B003",
+          "title": "Settings Hub Layout & Multi-Column Grid Fix",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "Settings Modal CSS Expansion & Responsive Multi-Column Grid (UI Hotfix)"
+            }
+          ]
         }
       ]
     },
