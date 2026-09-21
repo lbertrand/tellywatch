@@ -72,6 +72,9 @@ pub async fn execute_search_debounce(
     }
 }
 
+use super::dropdown::SearchDropdown;
+use shared::models::ShowSearchResult;
+
 /// Debounced FTS search input component for the top navigation header.
 #[component]
 pub fn SearchInput(
@@ -79,10 +82,42 @@ pub fn SearchInput(
     #[prop(optional)] on_search: Option<Callback<String>>,
     #[prop(optional, default = 250)] debounce_ms: u64,
     #[prop(optional, into)] placeholder: Option<String>,
+    #[prop(optional)] active_tab: Option<RwSignal<String>>,
+    #[prop(optional)] search_results: Option<Signal<Vec<ShowSearchResult>>>,
+    #[prop(optional)] is_dropdown_open: Option<Signal<bool>>,
+    #[prop(optional)] is_searching: Option<Signal<bool>>,
+    #[prop(optional)] search_error: Option<Signal<Option<String>>>,
+    #[prop(optional)] on_select_show: Option<Callback<ShowSearchResult>>,
 ) -> impl IntoView {
     let debounced_query = search_query.unwrap_or_else(|| RwSignal::new(String::new()));
-    let raw_input = RwSignal::new(debounced_query.get());
+    let raw_input = RwSignal::new(debounced_query.get_untracked());
     let active_generation = RwSignal::new(0u64);
+
+    #[cfg(target_arch = "wasm32")]
+    let search_resource = LocalResource::new(move || {
+        let q = debounced_query.get();
+        async move {
+            let trimmed = q.trim();
+            if trimmed.is_empty() {
+                Vec::new()
+            } else {
+                super::dropdown::fetch_search_shows(trimmed)
+                    .await
+                    .unwrap_or_default()
+            }
+        }
+    });
+
+    let handle_select = Callback::new(move |show: ShowSearchResult| {
+        if let Some(cb) = on_select_show {
+            cb.run(show.clone());
+        }
+        if let Some(tab_sig) = active_tab {
+            let nav_target = format!("show/{}", show.id);
+            tab_sig.set(nav_target.clone());
+            crate::components::router::sync_url_hash(&nav_target);
+        }
+    });
 
     let placeholder_text =
         placeholder.unwrap_or_else(|| "Search UK TV shows, channels...".to_string());
@@ -115,6 +150,42 @@ pub fn SearchInput(
                     );
                 }
             />
+            {move || {
+                if let Some(results) = search_results {
+                    let open_sig = is_dropdown_open.unwrap_or_else(|| Signal::derive(|| true));
+                    SearchDropdown(super::dropdown::SearchDropdownProps {
+                        results,
+                        is_open: Some(open_sig),
+                        is_loading: is_searching,
+                        error_message: search_error,
+                        on_select_show: Some(handle_select),
+                    })
+                    .into_any()
+                } else {
+                    let q = debounced_query.get();
+                    if q.trim().is_empty() {
+                        view! { <span class="search-dropdown-hidden" /> }.into_any()
+                    } else {
+                        let open_sig = is_dropdown_open.unwrap_or_else(|| Signal::derive(|| true));
+                        #[cfg(target_arch = "wasm32")]
+                        let results_sig = {
+                            let fetched = search_resource.get().unwrap_or_default();
+                            Signal::derive(move || fetched.clone())
+                        };
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let results_sig = Signal::derive(Vec::<ShowSearchResult>::new);
+
+                        SearchDropdown(super::dropdown::SearchDropdownProps {
+                            results: results_sig,
+                            is_open: Some(open_sig),
+                            is_loading: is_searching,
+                            error_message: search_error,
+                            on_select_show: Some(handle_select),
+                        })
+                        .into_any()
+                    }
+                }
+            }}
         </div>
     }
 }
@@ -135,6 +206,12 @@ mod tests {
             on_search: None,
             debounce_ms: 250,
             placeholder: None,
+            active_tab: None,
+            search_results: None,
+            is_dropdown_open: None,
+            is_searching: None,
+            search_error: None,
+            on_select_show: None,
         })
         .into_view()
         .to_html();

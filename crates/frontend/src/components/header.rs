@@ -1,8 +1,10 @@
 pub mod brand;
+pub mod dropdown;
 pub mod nav;
 pub mod search;
 
 pub use brand::*;
+pub use dropdown::*;
 pub use nav::*;
 pub use search::*;
 
@@ -38,6 +40,12 @@ pub fn Header(
                     on_search,
                     debounce_ms: 250,
                     placeholder: None,
+                    active_tab,
+                    search_results: None,
+                    is_dropdown_open: None,
+                    is_searching: None,
+                    search_error: None,
+                    on_select_show: None,
                 })}
                 <button
                     type="button"
