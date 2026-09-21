@@ -281,6 +281,8 @@ impl AppShellInteractiveDriver {
             active_tab: Some(self.active_tab),
             show_settings: Some(self.show_settings),
             is_configured: Some(self.is_configured),
+            search_query: None,
+            on_search: None,
         })
         .into_view()
         .to_html()
@@ -760,6 +762,8 @@ mod when_verifying_settings_app_interactive_wiring {
                     active_tab: None,
                     show_settings: None,
                     is_configured: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();
@@ -796,6 +800,8 @@ mod when_verifying_settings_app_interactive_wiring {
                     active_tab: None,
                     show_settings: None,
                     is_configured: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();

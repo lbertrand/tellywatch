@@ -137,6 +137,8 @@ mod when_rendering_component_views {
                     active_tab: None,
                     show_settings: None,
                     is_configured: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();
@@ -184,6 +186,8 @@ mod when_rendering_component_views {
                     active_tab: None,
                     show_settings: None,
                     is_configured: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();
@@ -224,6 +228,8 @@ mod when_rendering_component_views {
                     active_tab: None,
                     show_settings: None,
                     is_configured: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();
@@ -346,6 +352,8 @@ mod when_rendering_component_views {
                     active_tab: None,
                     show_settings: None,
                     is_configured: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();
@@ -378,6 +386,8 @@ mod when_rendering_component_views {
                     active_tab: None,
                     show_settings: None,
                     is_configured: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();
@@ -414,6 +424,8 @@ mod when_rendering_component_views {
                     active_tab: None,
                     show_settings: None,
                     is_configured: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();
@@ -1275,6 +1287,8 @@ mod when_testing_app_interactive_driver_and_hash_sync {
                     active_tab: Some(active_tab),
                     show_settings: Some(show_settings),
                     is_configured: Some(is_configured),
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();
@@ -1347,12 +1361,46 @@ mod when_testing_app_interactive_driver_and_hash_sync {
                     active_tab: None,
                     show_settings: None,
                     is_configured: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();
                 assert!(
                     html_direct.contains("schedule-container"),
                     "Direct navigation to #schedule must mount schedule-container"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_app_shell_interactive_search_wiring() {
+        use frontend::components::AppInteractiveDriver;
+
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = AppInteractiveDriver::new(true, false, "discover");
+                assert_eq!(driver.current_search_query(), "");
+                assert_eq!(driver.search_query.get(), "");
+
+                driver.dispatch_search("Sherlock");
+                assert_eq!(driver.current_search_query(), "Sherlock");
+                assert_eq!(driver.search_query.get(), "Sherlock");
+
+                let html = driver.render();
+                assert!(
+                    html.contains("search-input"),
+                    "App rendered view must contain search input"
+                );
+                assert!(
+                    html.contains("Sherlock"),
+                    "App rendered view must contain updated search query in search input"
                 );
             })
             .await;

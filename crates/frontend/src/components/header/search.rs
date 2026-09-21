@@ -94,6 +94,14 @@ pub fn SearchInput(
                 class="search-input"
                 placeholder=placeholder_text
                 aria-label="Search shows"
+                value=move || {
+                    let raw = raw_input.get();
+                    if raw.is_empty() {
+                        debounced_query.get()
+                    } else {
+                        raw
+                    }
+                }
                 prop:value=move || raw_input.get()
                 on:input=move |ev| {
                     let val = event_target_value(&ev);

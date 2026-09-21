@@ -573,6 +573,8 @@ mod when_verifying_app_shell_integration {
                     active_tab: None,
                     show_settings: None,
                     is_configured: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();
@@ -613,6 +615,8 @@ mod when_verifying_app_shell_integration {
                     active_tab: None,
                     show_settings: None,
                     is_configured: None,
+                    search_query: None,
+                    on_search: None,
                 })
                 .into_view()
                 .to_html();

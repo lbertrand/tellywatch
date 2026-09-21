@@ -24,16 +24,15 @@ std::thread_local! {
 /// Normalizes and parses a tab name identifier from a URL hash string.
 /// Defaults to "discover" if absent, empty, or unknown.
 pub fn parse_tab_from_hash(hash: &str) -> String {
-    let cleaned = hash
-        .trim_start_matches('#')
-        .trim_start_matches('/')
+    match hash
+        .trim_start_matches(['#', '/'])
         .trim()
-        .to_lowercase();
-    match cleaned.as_str() {
+        .to_lowercase()
+        .as_str()
+    {
         "schedule" => "schedule".to_string(),
         "watchlist" => "watchlist".to_string(),
         "settings" => "settings".to_string(),
-        "discover" => "discover".to_string(),
         _ => "discover".to_string(),
     }
 }
@@ -153,15 +152,29 @@ pub fn handle_app_configured(is_configured: RwSignal<bool>) {
     is_configured.set(true);
 }
 
+/// Handles search query updates inside the App shell.
+pub fn handle_app_search(
+    query: String,
+    search_query: RwSignal<String>,
+    on_search: Option<Callback<String>>,
+) {
+    search_query.set(query.clone());
+    if let Some(callback) = on_search {
+        callback.run(query);
+    }
+}
+
 /// Interactive test driver for simulating UI actions and DOM events on the App shell.
 pub struct AppInteractiveDriver {
     pub is_configured: RwSignal<bool>,
     pub active_tab: RwSignal<String>,
     pub show_settings: RwSignal<bool>,
+    pub search_query: RwSignal<String>,
     pub on_tab_select: Callback<String>,
     pub on_settings_close: Callback<()>,
     pub on_configured: Callback<()>,
     pub on_open_settings: Callback<()>,
+    pub on_search: Callback<String>,
 }
 
 impl AppInteractiveDriver {
@@ -169,6 +182,7 @@ impl AppInteractiveDriver {
         let is_configured = RwSignal::new(initial_configured);
         let active_tab = RwSignal::new(initial_tab.to_string());
         let show_settings = RwSignal::new(initial_show_settings);
+        let search_query = RwSignal::new(String::new());
 
         let on_tab_select = Callback::new(move |tab: String| {
             handle_app_tab_select(tab, active_tab, show_settings);
@@ -186,14 +200,20 @@ impl AppInteractiveDriver {
             show_settings.set(true);
         });
 
+        let on_search = Callback::new(move |query: String| {
+            handle_app_search(query, search_query, None);
+        });
+
         Self {
             is_configured,
             active_tab,
             show_settings,
+            search_query,
             on_tab_select,
             on_settings_close,
             on_configured,
             on_open_settings,
+            on_search,
         }
     }
 
@@ -223,6 +243,16 @@ impl AppInteractiveDriver {
         self.on_configured.run(());
     }
 
+    /// Dispatches a simulated search query to the driver.
+    pub fn dispatch_search(&self, query: &str) {
+        self.on_search.run(query.to_string());
+    }
+
+    /// Gets the current search query string.
+    pub fn current_search_query(&self) -> String {
+        self.search_query.get()
+    }
+
     /// Dispatches a simulated hashchange event to the driver.
     pub fn dispatch_hash_change(&self, hash: &str) {
         #[cfg(not(target_arch = "wasm32"))]
@@ -244,6 +274,8 @@ impl AppInteractiveDriver {
             active_tab: Some(self.active_tab),
             show_settings: Some(self.show_settings),
             is_configured: Some(self.is_configured),
+            search_query: Some(self.search_query),
+            on_search: Some(self.on_search),
         })
         .into_view()
         .to_html()
@@ -305,18 +337,10 @@ pub fn render_app_modal(
     on_settings_configured: Callback<()>,
 ) -> impl IntoView {
     if !is_configured {
-        view! {
-            <OnboardingModal on_configured=on_configured />
-        }
-        .into_any()
+        view! { <OnboardingModal on_configured=on_configured /> }.into_any()
     } else if show_settings {
-        view! {
-            <SettingsModal
-                on_close=on_settings_close
-                on_configured=on_settings_configured
-            />
-        }
-        .into_any()
+        view! { <SettingsModal on_close=on_settings_close on_configured=on_settings_configured /> }
+            .into_any()
     } else {
         view! { <span class="onboarding-completed" /> }.into_any()
     }
@@ -329,6 +353,7 @@ pub struct AppCallbacks {
     pub on_settings_close: Callback<()>,
     pub on_settings_configured: Callback<()>,
     pub on_open_settings: Callback<()>,
+    pub on_search: Callback<String>,
 }
 
 /// Constructs the reactive event callbacks used across the App shell.
@@ -337,24 +362,29 @@ pub fn create_app_callbacks(
     active_tab: RwSignal<String>,
     show_settings: RwSignal<bool>,
 ) -> AppCallbacks {
-    let on_configured = Callback::new(move |()| {
-        handle_app_configured(is_configured);
-    });
+    let search_query = RwSignal::new(String::new());
+    create_app_callbacks_with_search(is_configured, active_tab, show_settings, search_query, None)
+}
 
+/// Constructs the reactive event callbacks with search query tracking used across the App shell.
+pub fn create_app_callbacks_with_search(
+    is_configured: RwSignal<bool>,
+    active_tab: RwSignal<String>,
+    show_settings: RwSignal<bool>,
+    search_query: RwSignal<String>,
+    external_on_search: Option<Callback<String>>,
+) -> AppCallbacks {
+    let on_configured = Callback::new(move |()| handle_app_configured(is_configured));
     let on_tab_select = Callback::new(move |tab: String| {
         handle_app_tab_select(tab, active_tab, show_settings);
     });
-
     let on_settings_close = Callback::new(move |()| {
         handle_app_settings_close(active_tab, show_settings);
     });
-
-    let on_settings_configured = Callback::new(move |()| {
-        handle_app_configured(is_configured);
-    });
-
-    let on_open_settings = Callback::new(move |()| {
-        show_settings.set(true);
+    let on_settings_configured = Callback::new(move |()| handle_app_configured(is_configured));
+    let on_open_settings = Callback::new(move |()| show_settings.set(true));
+    let on_search = Callback::new(move |query: String| {
+        handle_app_search(query, search_query, external_on_search);
     });
 
     AppCallbacks {
@@ -363,6 +393,7 @@ pub fn create_app_callbacks(
         on_settings_close,
         on_settings_configured,
         on_open_settings,
+        on_search,
     }
 }
 
@@ -374,6 +405,8 @@ pub fn App(
     #[prop(optional)] active_tab: Option<RwSignal<String>>,
     #[prop(optional)] show_settings: Option<RwSignal<bool>>,
     #[prop(optional)] is_configured: Option<RwSignal<bool>>,
+    #[prop(optional)] search_query: Option<RwSignal<String>>,
+    #[prop(optional)] on_search: Option<Callback<String>>,
 ) -> impl IntoView {
     let is_configured =
         is_configured.unwrap_or_else(|| RwSignal::new(initial_configured.unwrap_or(false)));
@@ -385,6 +418,7 @@ pub fn App(
     let active_tab = active_tab.unwrap_or_else(|| RwSignal::new(resolved_initial_tab));
     let show_settings =
         show_settings.unwrap_or_else(|| RwSignal::new(initial_show_settings.unwrap_or(false)));
+    let search_query = search_query.unwrap_or_else(|| RwSignal::new(String::new()));
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -420,7 +454,13 @@ pub fn App(
         }
     });
 
-    let callbacks = create_app_callbacks(is_configured, active_tab, show_settings);
+    let callbacks = create_app_callbacks_with_search(
+        is_configured,
+        active_tab,
+        show_settings,
+        search_query,
+        on_search,
+    );
 
     view! {
         <div class="app-shell">
@@ -428,6 +468,8 @@ pub fn App(
                 active_tab=active_tab
                 on_tab_select=callbacks.on_tab_select
                 on_open_settings=callbacks.on_open_settings
+                search_query=search_query
+                on_search=callbacks.on_search
             />
             {move || {
                 render_app_tab_content_with_actions(

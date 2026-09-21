@@ -43,6 +43,8 @@ mod native_interactive_wiring_tests {
                                 active_tab: Some(active_tab),
                                 show_settings: Some(show_settings),
                                 is_configured: Some(is_configured),
+                                search_query: None,
+                                on_search: None,
                             })
                             .into_view()
                             .to_html()
@@ -237,6 +239,8 @@ mod native_interactive_wiring_tests {
                             active_tab: None,
                             show_settings: None,
                             is_configured: None,
+                            search_query: None,
+                            on_search: None,
                         })
                         .into_view()
                         .to_html();
@@ -716,6 +720,8 @@ mod native_interactive_wiring_tests {
                             active_tab: None,
                             show_settings: None,
                             is_configured: None,
+                            search_query: None,
+                            on_search: None,
                         })
                         .into_view()
                         .to_html();
@@ -730,6 +736,8 @@ mod native_interactive_wiring_tests {
                             active_tab: None,
                             show_settings: None,
                             is_configured: None,
+                            search_query: None,
+                            on_search: None,
                         })
                         .into_view()
                         .to_html();
