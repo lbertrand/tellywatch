@@ -32,7 +32,22 @@ pub fn format_catalog_count(count: u64) -> String {
 /// Formats the last synchronized timestamp into human-readable text.
 pub fn format_last_synced(timestamp: Option<&str>) -> String {
     match timestamp {
-        Some(ts) if !ts.trim().is_empty() => ts.trim().to_string(),
+        Some(ts) if !ts.trim().is_empty() => {
+            let s = ts.trim();
+            if let Some((date, time_part)) = s.split_once('T') {
+                let (time_str, tz_label) = if let Some(stripped) = time_part.strip_suffix('Z') {
+                    (stripped, " UTC")
+                } else if let Some(stripped) = time_part.strip_suffix("+00:00") {
+                    (stripped, " UTC")
+                } else {
+                    (time_part, "")
+                };
+                let clean_time = time_str.split('.').next().unwrap_or(time_str);
+                format!("{date} {clean_time}{tz_label}")
+            } else {
+                s.to_string()
+            }
+        }
         _ => "Never synced".to_string(),
     }
 }
@@ -40,9 +55,9 @@ pub fn format_last_synced(timestamp: Option<&str>) -> String {
 /// Formats the catalog synchronization outcome into a CSS class and label string.
 pub fn format_sync_outcome_badge(outcome: Option<&str>) -> (&'static str, String) {
     match outcome.map(|s| s.to_lowercase()).as_deref() {
-        Some("success") => ("status-success", "Synced".to_string()),
-        Some("partial_failure") => ("status-partial", "Partial".to_string()),
-        Some("failed") => ("status-failed", "Failed".to_string()),
+        Some("success") | Some("synced") | Some("ok") => ("status-success", "Synced".to_string()),
+        Some("partial_failure") | Some("partial") => ("status-partial", "Partial".to_string()),
+        Some("failed") | Some("failure") | Some("error") => ("status-failed", "Failed".to_string()),
         _ => ("status-idle", "Idle".to_string()),
     }
 }
@@ -116,6 +131,32 @@ where
     }
 }
 
+/// Handles the Sync Now action click event, invoking custom callback if provided or executing catalog sync.
+pub fn handle_sync_click_action(
+    on_sync_now: Option<Callback<()>>,
+    is_syncing: RwSignal<bool>,
+    total_shows: RwSignal<u64>,
+    last_synced_at: RwSignal<Option<String>>,
+    sync_outcome: RwSignal<Option<String>>,
+    sync_error: RwSignal<Option<String>>,
+) {
+    if let Some(cb) = on_sync_now {
+        cb.run(());
+    } else {
+        leptos::task::spawn_local(async move {
+            execute_catalog_sync(
+                is_syncing,
+                total_shows,
+                last_synced_at,
+                sync_outcome,
+                sync_error,
+                send_catalog_sync_request,
+            )
+            .await;
+        });
+    }
+}
+
 /// Catalog status and manual sync trigger card component.
 #[component]
 pub fn CatalogStatusCard(
@@ -161,21 +202,14 @@ pub fn CatalogStatusCard(
     }
 
     let handle_sync_click = move |_| {
-        if let Some(cb) = on_sync_now {
-            cb.run(());
-        } else {
-            leptos::task::spawn_local(async move {
-                execute_catalog_sync(
-                    is_syncing,
-                    total_shows,
-                    last_synced_at,
-                    sync_outcome,
-                    sync_error,
-                    send_catalog_sync_request,
-                )
-                .await;
-            });
-        }
+        handle_sync_click_action(
+            on_sync_now,
+            is_syncing,
+            total_shows,
+            last_synced_at,
+            sync_outcome,
+            sync_error,
+        );
     };
 
     view! {

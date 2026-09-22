@@ -3,6 +3,7 @@
 use any_spawner::Executor;
 use frontend::components::header::{handle_tab_navigation, Header, HeaderProps};
 use frontend::components::onboarding::{execute_key_submission, SubmitKeyResult};
+use frontend::components::settings::catalog_status::{handle_sync_click_action, CatalogSyncResult};
 use frontend::components::settings::{
     format_settings_error, handle_backdrop_click_target, handle_close_click,
     handle_settings_keydown, handle_settings_submit, should_dismiss_on_backdrop, SettingsModal,
@@ -68,6 +69,13 @@ pub struct SettingsModalInteractiveDriver {
     pub configured_count: RwSignal<usize>,
     pub on_close: Callback<()>,
     pub on_configured: Callback<()>,
+    pub total_shows: RwSignal<u64>,
+    pub last_synced_at: RwSignal<Option<String>>,
+    pub sync_outcome: RwSignal<Option<String>>,
+    pub is_syncing: RwSignal<bool>,
+    pub sync_error: RwSignal<Option<String>>,
+    pub sync_now_count: RwSignal<usize>,
+    pub on_sync_now: Callback<()>,
 }
 
 impl Default for SettingsModalInteractiveDriver {
@@ -89,6 +97,15 @@ impl SettingsModalInteractiveDriver {
         let on_configured = Callback::new(move |()| {
             configured_count.update(|c| *c += 1);
         });
+        let total_shows = RwSignal::new(0);
+        let last_synced_at = RwSignal::new(None::<String>);
+        let sync_outcome = RwSignal::new(None::<String>);
+        let is_syncing = RwSignal::new(false);
+        let sync_error = RwSignal::new(None::<String>);
+        let sync_now_count = RwSignal::new(0);
+        let on_sync_now = Callback::new(move |()| {
+            sync_now_count.update(|c| *c += 1);
+        });
         Self {
             api_key,
             is_submitting,
@@ -97,6 +114,13 @@ impl SettingsModalInteractiveDriver {
             configured_count,
             on_close,
             on_configured,
+            total_shows,
+            last_synced_at,
+            sync_outcome,
+            is_syncing,
+            sync_error,
+            sync_now_count,
+            on_sync_now,
         }
     }
 
@@ -107,14 +131,30 @@ impl SettingsModalInteractiveDriver {
             error_message: self.error_message,
             on_submit: None,
             on_close: Some(self.on_close),
-            total_shows: None,
-            last_synced_at: None,
-            sync_outcome: None,
-            is_syncing: None,
-            sync_error: None,
-            on_sync_now: None,
+            total_shows: Some(self.total_shows),
+            last_synced_at: Some(self.last_synced_at),
+            sync_outcome: Some(self.sync_outcome),
+            is_syncing: Some(self.is_syncing),
+            sync_error: Some(self.sync_error),
+            on_sync_now: Some(self.on_sync_now),
             providers: None,
             on_provider_toggle: None,
+        })
+        .into_view()
+        .to_html()
+    }
+
+    pub fn render_modal(&self) -> String {
+        SettingsModal(SettingsModalProps {
+            on_close: Some(self.on_close),
+            on_configured: Some(self.on_configured),
+            initial_providers: None,
+            total_shows: Some(self.total_shows),
+            last_synced_at: Some(self.last_synced_at),
+            sync_outcome: Some(self.sync_outcome),
+            is_syncing: Some(self.is_syncing),
+            sync_error: Some(self.sync_error),
+            on_sync_now: Some(self.on_sync_now),
         })
         .into_view()
         .to_html()
@@ -130,6 +170,35 @@ impl SettingsModalInteractiveDriver {
 
     pub fn dispatch_cancel_button_click(&self) {
         handle_close_click(Some(self.on_close));
+    }
+
+    pub fn dispatch_sync_now_click(&self) {
+        // Operational wiring proof: invoke sync click action
+        handle_sync_click_action(
+            Some(self.on_sync_now),
+            self.is_syncing,
+            self.total_shows,
+            self.last_synced_at,
+            self.sync_outcome,
+            self.sync_error,
+        );
+    }
+
+    pub async fn trigger_catalog_sync<F, Fut>(&self, sync_fn: F) -> bool
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = CatalogSyncResult>,
+    {
+        self.dispatch_sync_now_click();
+        frontend::components::settings::catalog_status::execute_catalog_sync(
+            self.is_syncing,
+            self.total_shows,
+            self.last_synced_at,
+            self.sync_outcome,
+            self.sync_error,
+            sync_fn,
+        )
+        .await
     }
 
     pub fn dispatch_keydown(
@@ -648,6 +717,8 @@ mod when_rendering_settings_modal {
                     total_shows: None,
                     last_synced_at: None,
                     sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
                     on_sync_now: None,
                 })
                 .into_view()
@@ -1173,6 +1244,8 @@ mod when_verifying_unified_settings_hub {
                     total_shows: None,
                     last_synced_at: None,
                     sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
                     on_sync_now: None,
                 })
                 .into_view()
@@ -1229,5 +1302,91 @@ mod when_verifying_unified_settings_hub {
         assert_eq!(total_shows.get(), 1500);
         assert_eq!(last_synced_at.get(), Some("2026-09-19T22:30:00Z".into()));
         assert_eq!(sync_outcome.get(), Some("success".into()));
+    }
+
+    #[tokio::test]
+    async fn settings_modal_renders_metric_tiles_with_labels_values_and_sync_now_button() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let driver = SettingsModalInteractiveDriver::new();
+                let initial_html = driver.render_modal();
+
+                // Metric grid container and initial structure
+                assert!(initial_html.contains("catalog-status-stats"));
+                assert!(initial_html.contains("catalog-stat-item"));
+                assert!(initial_html.contains("stat-label"));
+                assert!(initial_html.contains("stat-value"));
+                assert!(initial_html.contains("Indexed Shows"));
+                assert!(initial_html.contains("0 shows"));
+                assert!(initial_html.contains("Last Synced"));
+                assert!(initial_html.contains("Never synced"));
+                assert!(initial_html.contains("Sync State"));
+                assert!(initial_html.contains("catalog-sync-badge status-idle"));
+                assert!(initial_html.contains("Idle"));
+                assert!(initial_html.contains("btn-sync-now"));
+                assert!(initial_html.contains("Sync Now"));
+
+                // Prove operational event dispatching: clicking Sync Now fires callback
+                driver.dispatch_sync_now_click();
+                assert_eq!(
+                    driver.sync_now_count.get(),
+                    1,
+                    "Sync Now click must dispatch registered on_sync_now callback"
+                );
+
+                // Trigger sync execution with outcome and verify state mutation propagation
+                let success = driver
+                    .trigger_catalog_sync(|| async {
+                        CatalogSyncResult::Success(
+                            SyncResponse {
+                                status: "ok".into(),
+                                outcome: SyncOutcome::Success,
+                            },
+                            CatalogStatusResponse {
+                                total_shows: 2450,
+                                last_synced_at: Some("2026-09-20T10:15:00Z".into()),
+                                sync_metadata: None,
+                                stats: Default::default(),
+                            },
+                        )
+                    })
+                    .await;
+
+                assert!(success);
+                assert_eq!(driver.sync_now_count.get(), 2);
+                assert_eq!(driver.total_shows.get(), 2450);
+                assert_eq!(
+                    driver.last_synced_at.get(),
+                    Some("2026-09-20T10:15:00Z".to_string())
+                );
+                assert_eq!(driver.sync_outcome.get(), Some("success".to_string()));
+
+                // Re-render and verify the view reactively reflects the mutated state
+                let updated_html = driver.render_modal();
+                assert!(updated_html.contains("catalog-status-stats"));
+                assert!(updated_html.contains("2,450 shows"));
+                assert!(updated_html.contains("2026-09-20 10:15:00 UTC"));
+                assert!(updated_html.contains("catalog-sync-badge status-success"));
+                assert!(updated_html.contains("Synced"));
+                assert!(updated_html.contains("btn-sync-now"));
+                assert!(updated_html.contains("Sync Now"));
+
+                // Verify reactive loading state mutation propagation
+                driver.is_syncing.set(true);
+                let loading_html = driver.render_modal();
+                assert!(loading_html.contains("disabled"));
+                assert!(loading_html.contains("Syncing..."));
+
+                driver.is_syncing.set(false);
+                let idle_html = driver.render_modal();
+                assert!(!idle_html.contains("disabled"));
+                assert!(idle_html.contains("Sync Now"));
+            })
+            .await;
     }
 }

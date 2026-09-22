@@ -1244,6 +1244,213 @@ body {
   cursor: not-allowed;
 }
 
+/* Catalog Status Card in Settings Modal */
+.catalog-status-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: 8px;
+  padding: 1.5rem;
+  margin-bottom: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.catalog-status-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.catalog-status-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.catalog-status-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.catalog-status-subtitle {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.catalog-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.btn-sync-now {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1.2rem;
+  background-color: #1F2937;
+  color: var(--text-primary);
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.btn-sync-now:hover:not(:disabled) {
+  background-color: #374151;
+  border-color: var(--accent-secondary);
+  transform: translateY(-1px);
+}
+
+.btn-sync-now:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.sync-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sync-idle {
+  display: inline-flex;
+  align-items: center;
+}
+
+.catalog-status-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+}
+
+@media (max-width: 640px) {
+  .catalog-status-stats {
+    grid-template-columns: 1fr;
+  }
+}
+
+.catalog-stat-item {
+  background-color: var(--surface-dark);
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+  padding: 1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  transition: border-color 0.15s ease;
+}
+
+.catalog-stat-item:hover {
+  border-color: rgba(99, 102, 241, 0.4);
+}
+
+.stat-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-secondary);
+}
+
+.stat-value {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  min-height: 1.75rem;
+}
+
+.catalog-stat-count {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.catalog-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.2rem 0.65rem;
+  border-radius: 9999px;
+  letter-spacing: 0.25px;
+}
+
+.catalog-sync-badge.status-success {
+  background-color: rgba(16, 185, 129, 0.15);
+  color: var(--status-green);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.catalog-sync-badge.status-partial {
+  background-color: rgba(245, 158, 11, 0.15);
+  color: var(--status-orange);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.catalog-sync-badge.status-failed {
+  background-color: rgba(239, 68, 68, 0.15);
+  color: var(--status-red);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
+.catalog-sync-badge.status-idle {
+  background-color: rgba(107, 114, 128, 0.15);
+  color: var(--status-gray);
+  border: 1px solid rgba(107, 114, 128, 0.4);
+}
+
+.catalog-sync-error {
+  background-color: rgba(239, 68, 68, 0.15);
+  border: 1px solid var(--status-red);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #FCA5A5;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+/* Settings Subscriptions Section Styling */
+.settings-subscriptions-section {
+  border-top: 1px solid var(--surface-border);
+  padding-top: 2rem;
+  margin-top: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.settings-section-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+
+.settings-section-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.settings-section-subtitle {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
 /* UK Provider Subscriptions Settings View & Toggle Grid */
 .settings-container {
   max-width: 1200px;
