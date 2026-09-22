@@ -20,6 +20,8 @@ pub fn SettingsModal(
     #[prop(optional)] total_shows: Option<RwSignal<u64>>,
     #[prop(optional)] last_synced_at: Option<RwSignal<Option<String>>>,
     #[prop(optional)] sync_outcome: Option<RwSignal<Option<String>>>,
+    #[prop(optional)] is_syncing: Option<RwSignal<bool>>,
+    #[prop(optional)] sync_error: Option<RwSignal<Option<String>>>,
     #[prop(optional)] on_sync_now: Option<Callback<()>>,
 ) -> impl IntoView {
     let api_key = RwSignal::new(String::new());
@@ -29,8 +31,8 @@ pub fn SettingsModal(
     let total_shows = total_shows.unwrap_or_else(|| RwSignal::new(0));
     let last_synced_at = last_synced_at.unwrap_or_else(|| RwSignal::new(None::<String>));
     let sync_outcome = sync_outcome.unwrap_or_else(|| RwSignal::new(None::<String>));
-    let is_syncing = RwSignal::new(false);
-    let sync_error = RwSignal::new(None::<String>);
+    let is_syncing = is_syncing.unwrap_or_else(|| RwSignal::new(false));
+    let sync_error = sync_error.unwrap_or_else(|| RwSignal::new(None::<String>));
 
     // Lock body scrolling while mounted
     lock_body_scroll();
@@ -250,6 +252,8 @@ mod tests {
                     total_shows: None,
                     last_synced_at: None,
                     sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
                     on_sync_now: None,
                 })
                 .into_view()
@@ -311,6 +315,8 @@ mod tests {
                     total_shows: None,
                     last_synced_at: None,
                     sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
                     on_sync_now: None,
                 })
                 .into_view()

@@ -131,6 +131,32 @@ where
     }
 }
 
+/// Handles the Sync Now action click event, invoking custom callback if provided or executing catalog sync.
+pub fn handle_sync_click_action(
+    on_sync_now: Option<Callback<()>>,
+    is_syncing: RwSignal<bool>,
+    total_shows: RwSignal<u64>,
+    last_synced_at: RwSignal<Option<String>>,
+    sync_outcome: RwSignal<Option<String>>,
+    sync_error: RwSignal<Option<String>>,
+) {
+    if let Some(cb) = on_sync_now {
+        cb.run(());
+    } else {
+        leptos::task::spawn_local(async move {
+            execute_catalog_sync(
+                is_syncing,
+                total_shows,
+                last_synced_at,
+                sync_outcome,
+                sync_error,
+                send_catalog_sync_request,
+            )
+            .await;
+        });
+    }
+}
+
 /// Catalog status and manual sync trigger card component.
 #[component]
 pub fn CatalogStatusCard(
@@ -176,21 +202,14 @@ pub fn CatalogStatusCard(
     }
 
     let handle_sync_click = move |_| {
-        if let Some(cb) = on_sync_now {
-            cb.run(());
-        } else {
-            leptos::task::spawn_local(async move {
-                execute_catalog_sync(
-                    is_syncing,
-                    total_shows,
-                    last_synced_at,
-                    sync_outcome,
-                    sync_error,
-                    send_catalog_sync_request,
-                )
-                .await;
-            });
-        }
+        handle_sync_click_action(
+            on_sync_now,
+            is_syncing,
+            total_shows,
+            last_synced_at,
+            sync_outcome,
+            sync_error,
+        );
     };
 
     view! {
