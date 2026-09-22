@@ -185,6 +185,43 @@ mod tests {
         }
 
         #[test]
+        fn css_settings_modal_expansion_and_responsive_grid_rules() {
+            let css_path = concat!(env!("CARGO_MANIFEST_DIR"), "/style/main.css");
+            let css_content =
+                fs::read_to_string(css_path).expect("Failed to read Midnight theme main.css file");
+
+            let settings_card_block = css_content
+                .split(".settings-card {")
+                .nth(1)
+                .and_then(|s| s.split('}').next())
+                .expect(".settings-card block must exist");
+
+            assert!(
+                settings_card_block.contains("max-width: 800px;"),
+                ".settings-card must specify max-width: 800px;"
+            );
+            assert!(
+                settings_card_block.contains("max-height: 85vh;"),
+                ".settings-card must specify max-height: 85vh;"
+            );
+            assert!(
+                settings_card_block.contains("overflow-y: auto;"),
+                ".settings-card must specify overflow-y: auto;"
+            );
+
+            let provider_grid_block = css_content
+                .split(".provider-toggle-grid {")
+                .nth(1)
+                .and_then(|s| s.split('}').next())
+                .expect(".provider-toggle-grid block must exist");
+
+            assert!(
+                provider_grid_block.contains("grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));"),
+                ".provider-toggle-grid must specify grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));"
+            );
+        }
+
+        #[test]
         fn index_html_structure_is_valid() {
             let html_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../index.html");
             let html_content =
