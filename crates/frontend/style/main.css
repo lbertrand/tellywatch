@@ -1089,7 +1089,9 @@ body {
   border: 1px solid var(--surface-border);
   border-top: 4px solid var(--accent-primary);
   border-radius: 12px;
-  max-width: 540px;
+  max-width: 800px;
+  max-height: 85vh;
+  overflow-y: auto;
   width: 100%;
   padding: 2.5rem;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.8);
@@ -1307,7 +1309,7 @@ body {
 
 .provider-toggle-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 1.25rem;
 }
 
