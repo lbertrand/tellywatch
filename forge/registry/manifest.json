@@ -403,6 +403,13 @@
               "depends_on": [
                 "T04"
               ]
+            },
+            {
+              "id": "T09",
+              "title": "Settings Modal Catalog Status Redesign & Polish",
+              "depends_on": [
+                "T08"
+              ]
             }
           ]
         },
