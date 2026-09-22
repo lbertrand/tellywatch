@@ -410,7 +410,7 @@
             {
               "id": "T09",
               "title": "Settings Modal Catalog Status Redesign & Polish",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "depends_on": [
                 "T08"
               ]
