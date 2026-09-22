@@ -1230,4 +1230,50 @@ mod when_verifying_unified_settings_hub {
         assert_eq!(last_synced_at.get(), Some("2026-09-19T22:30:00Z".into()));
         assert_eq!(sync_outcome.get(), Some("success".into()));
     }
+
+    #[tokio::test]
+    async fn settings_modal_renders_metric_tiles_with_labels_values_and_sync_now_button() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let total_shows = RwSignal::new(2450);
+                let last_synced_at = RwSignal::new(Some("2026-09-20T10:15:00Z".to_string()));
+                let sync_outcome = RwSignal::new(Some("success".to_string()));
+
+                let html = SettingsModal(SettingsModalProps {
+                    on_close: None,
+                    on_configured: None,
+                    initial_providers: None,
+                    total_shows: Some(total_shows),
+                    last_synced_at: Some(last_synced_at),
+                    sync_outcome: Some(sync_outcome),
+                    on_sync_now: None,
+                })
+                .into_view()
+                .to_html();
+
+                // Metric grid container
+                assert!(html.contains("catalog-status-stats"));
+                // Stat items
+                assert!(html.contains("catalog-stat-item"));
+                assert!(html.contains("stat-label"));
+                assert!(html.contains("stat-value"));
+                // Label and value contents
+                assert!(html.contains("Indexed Shows"));
+                assert!(html.contains("2,450 shows"));
+                assert!(html.contains("Last Synced"));
+                assert!(html.contains("2026-09-20 10:15:00 UTC"));
+                assert!(html.contains("Sync State"));
+                assert!(html.contains("catalog-sync-badge status-success"));
+                assert!(html.contains("Synced"));
+                // Sync Now secondary action button
+                assert!(html.contains("btn-sync-now"));
+                assert!(html.contains("Sync Now"));
+            })
+            .await;
+    }
 }

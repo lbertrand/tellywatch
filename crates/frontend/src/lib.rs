@@ -222,6 +222,74 @@ mod tests {
         }
 
         #[test]
+        fn css_contains_catalog_status_card_and_badges_styling_rules() {
+            let css_path = concat!(env!("CARGO_MANIFEST_DIR"), "/style/main.css");
+            let css_content =
+                fs::read_to_string(css_path).expect("Failed to read Midnight theme main.css file");
+
+            assert!(
+                css_content.contains(".catalog-status-card"),
+                "main.css must contain .catalog-status-card"
+            );
+            assert!(
+                css_content.contains(".catalog-status-stats"),
+                "main.css must contain .catalog-status-stats"
+            );
+            assert!(
+                css_content.contains(".catalog-stat-item"),
+                "main.css must contain .catalog-stat-item"
+            );
+            assert!(
+                css_content.contains(".stat-label"),
+                "main.css must contain .stat-label"
+            );
+            assert!(
+                css_content.contains(".stat-value"),
+                "main.css must contain .stat-value"
+            );
+            assert!(
+                css_content.contains(".btn-sync-now"),
+                "main.css must contain .btn-sync-now"
+            );
+            assert!(
+                css_content.contains(".catalog-sync-badge"),
+                "main.css must contain .catalog-sync-badge"
+            );
+            assert!(
+                css_content.contains(".status-success"),
+                "main.css must contain .status-success"
+            );
+            assert!(
+                css_content.contains(".status-partial"),
+                "main.css must contain .status-partial"
+            );
+            assert!(
+                css_content.contains(".status-failed"),
+                "main.css must contain .status-failed"
+            );
+            assert!(
+                css_content.contains(".status-idle"),
+                "main.css must contain .status-idle"
+            );
+            assert!(
+                css_content.contains(".settings-subscriptions-section"),
+                "main.css must contain .settings-subscriptions-section"
+            );
+
+            let stats_grid_block = css_content
+                .split(".catalog-status-stats {")
+                .nth(1)
+                .and_then(|s| s.split('}').next())
+                .expect(".catalog-status-stats block must exist");
+
+            assert!(
+                stats_grid_block.contains("grid-template-columns: repeat(3, 1fr)")
+                    || stats_grid_block.contains("repeat(3, 1fr)"),
+                ".catalog-status-stats must define 3-column metric grid"
+            );
+        }
+
+        #[test]
         fn index_html_structure_is_valid() {
             let html_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../index.html");
             let html_content =

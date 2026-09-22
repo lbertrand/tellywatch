@@ -20,9 +20,18 @@ fn test_format_catalog_count() {
 fn test_format_last_synced() {
     assert_eq!(format_last_synced(None), "Never synced");
     assert_eq!(format_last_synced(Some("")), "Never synced");
+    assert_eq!(format_last_synced(Some("   ")), "Never synced");
     assert_eq!(
         format_last_synced(Some("2026-09-19T20:00:00Z")),
-        "2026-09-19T20:00:00Z"
+        "2026-09-19 20:00:00 UTC"
+    );
+    assert_eq!(
+        format_last_synced(Some("2026-09-19T20:00:00+00:00")),
+        "2026-09-19 20:00:00 UTC"
+    );
+    assert_eq!(
+        format_last_synced(Some("2026-09-19 20:00:00")),
+        "2026-09-19 20:00:00"
     );
 }
 
@@ -43,6 +52,14 @@ fn test_format_sync_outcome_badge() {
     let (cls_failed, text_failed) = format_sync_outcome_badge(Some("failed"));
     assert_eq!(cls_failed, "status-failed");
     assert_eq!(text_failed, "Failed");
+
+    let (cls_failed2, text_failed2) = format_sync_outcome_badge(Some("FAILURE"));
+    assert_eq!(cls_failed2, "status-failed");
+    assert_eq!(text_failed2, "Failed");
+
+    let (cls_partial2, text_partial2) = format_sync_outcome_badge(Some("partial"));
+    assert_eq!(cls_partial2, "status-partial");
+    assert_eq!(text_partial2, "Partial");
 }
 
 #[tokio::test]
@@ -108,7 +125,7 @@ async fn renders_catalog_status_card_with_populated_signals() {
             .to_html();
 
             assert!(html.contains("1,250 shows"));
-            assert!(html.contains("2026-09-19T20:00:00Z"));
+            assert!(html.contains("2026-09-19 20:00:00 UTC"));
             assert!(html.contains("status-success"));
             assert!(html.contains("Synced"));
         })
@@ -250,4 +267,40 @@ async fn test_execute_catalog_sync_error_flow() {
         sync_error.get(),
         Some("Failed to synchronize catalog: 500 Internal Server Error".into())
     );
+}
+
+#[tokio::test]
+async fn renders_catalog_status_card_failed_sync_badge_styling() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let total_shows = RwSignal::new(350);
+            let last_synced_at = RwSignal::new(Some("2026-09-18T14:30:00Z".to_string()));
+            let sync_outcome = RwSignal::new(Some("failed".to_string()));
+
+            let html = CatalogStatusCard(CatalogStatusCardProps {
+                initial_total_shows: Some(350),
+                initial_last_synced_at: Some("2026-09-18T14:30:00Z".to_string()),
+                initial_outcome: Some("failed".to_string()),
+                is_syncing: None,
+                total_shows: Some(total_shows),
+                last_synced_at: Some(last_synced_at),
+                sync_outcome: Some(sync_outcome),
+                sync_error: None,
+                on_sync_now: None,
+            })
+            .into_view()
+            .to_html();
+
+            assert!(html.contains("350 shows"));
+            assert!(html.contains("2026-09-18 14:30:00 UTC"));
+            assert!(html.contains("catalog-sync-badge status-failed"));
+            assert!(html.contains("Failed"));
+            assert!(html.contains("btn-sync-now"));
+        })
+        .await;
 }
