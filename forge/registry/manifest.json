@@ -402,6 +402,9 @@
               "status": "COMPLETED",
               "depends_on": [
                 "T04"
+              ],
+              "blocks": [
+                "T09"
               ]
             },
             {
