@@ -455,6 +455,45 @@
               ]
             }
           ]
+        },
+        {
+          "id": "B003",
+          "title": "Catalog Sync Concurrency Lock, Smart Delta Ingestion & Reactive Status UI",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "SQLite busy_timeout, Adult Filtering & Smart Delta Diffing",
+              "status": "READY",
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Concurrency Lock, 409 Conflict Guard & Backend Status API",
+              "status": "READY",
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Reactive Polling, Disabled Button State & Conflict Handling",
+              "status": "READY",
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Concurrency Mounting, Closed-Loop Assembly & Walkthrough Verification",
+              "depends_on": [
+                "T01",
+                "T02",
+                "T03"
+              ]
+            }
+          ]
         }
       ]
     },
