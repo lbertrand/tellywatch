@@ -12,7 +12,7 @@ pub use crate::state::ImageState;
 /// - If found, returns 200 OK with `image/jpeg` (or guessed mime type) and Cache-Control header.
 /// - If not found, returns 404 NOT_FOUND.
 /// - If error, returns 500 INTERNAL_SERVER_ERROR.
-pub async fn get_poster_image_handler(
+pub async fn get_poster_handler(
     State(state): State<ImageState>,
     Path(filename): Path<String>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
@@ -40,5 +40,3 @@ pub async fn get_poster_image_handler(
         )),
     }
 }
-
-pub use get_poster_image_handler as get_poster_handler;

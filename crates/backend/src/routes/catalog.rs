@@ -30,14 +30,14 @@ pub async fn search_shows_handler(
     State(state): State<CatalogState>,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Vec<ShowSearchResult>>, (StatusCode, String)> {
-    let q = query.q.as_deref().unwrap_or("").trim();
-    if q.is_empty() {
+    let search_query = query.q.as_deref().unwrap_or("").trim();
+    if search_query.is_empty() {
         return Ok(Json(Vec::new()));
     }
 
     match state
         .catalog_enricher
-        .enrich_query(q, &*state.catalog_store, &*state.image_store)
+        .enrich_query(search_query, &*state.catalog_store, &*state.image_store)
         .await
     {
         Ok(results) => Ok(Json(results)),
