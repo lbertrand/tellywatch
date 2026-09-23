@@ -462,7 +462,7 @@
           "tasks": [
             {
               "id": "T01",
-              "title": "SQLite busy_timeout, Adult Filtering & Smart Delta Diffing",
+              "title": "SQLite busy_timeout, Popularity Migration & Smart Delta Diffing",
               "status": "READY",
               "blocks": [
                 "T04"
@@ -470,7 +470,7 @@
             },
             {
               "id": "T02",
-              "title": "Concurrency Lock, 409 Conflict Guard & Backend Status API",
+              "title": "Concurrency Lock, 409 Guard & Async Non-Blocking Search Enrichment",
               "status": "READY",
               "blocks": [
                 "T04"
