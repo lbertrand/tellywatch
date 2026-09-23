@@ -154,6 +154,93 @@ mod when_serving_cached_poster_images {
             assert!(body_text.contains("not found"));
         }
     }
+
+    mod given_image_store_errors_or_unknown_mime {
+        use super::*;
+
+        struct FailingImageStore;
+
+        #[async_trait::async_trait]
+        impl ImageCacheStore for FailingImageStore {
+            async fn get_poster_bytes(
+                &self,
+                _filename: &str,
+            ) -> Result<Option<Vec<u8>>, shared::models::EngineError> {
+                Err(shared::models::EngineError::DatabaseError(
+                    "disk read failure".into(),
+                ))
+            }
+            async fn save_poster_bytes(
+                &self,
+                _filename: &str,
+                _data: &[u8],
+            ) -> Result<String, shared::models::EngineError> {
+                Err(shared::models::EngineError::DatabaseError(
+                    "disk write failure".into(),
+                ))
+            }
+            async fn has_poster(
+                &self,
+                _filename: &str,
+            ) -> Result<bool, shared::models::EngineError> {
+                Err(shared::models::EngineError::DatabaseError(
+                    "disk check failure".into(),
+                ))
+            }
+        }
+
+        #[tokio::test]
+        async fn returns_500_on_image_store_failure() {
+            let mock_engine = Arc::new(engine::MockStorageEngine::new());
+            let state =
+                ServerState::with_engine(mock_engine).with_image_store(Arc::new(FailingImageStore));
+            let app = create_router(state);
+
+            let request = Request::builder()
+                .uri("/api/v1/images/posters/error.jpg")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+            let body_bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let body_text = String::from_utf8_lossy(&body_bytes);
+            assert!(body_text.contains("Failed to retrieve poster image"));
+        }
+
+        #[tokio::test]
+        async fn falls_back_to_jpeg_content_type_when_extension_is_unknown() {
+            let mock_engine = Arc::new(engine::MockStorageEngine::new());
+            let image_store = Arc::new(MockImageStore::new());
+            let sample_bytes = vec![0x12, 0x34, 0x56];
+            image_store
+                .save_poster_bytes("poster.unknown_ext_xyz", &sample_bytes)
+                .await
+                .unwrap();
+
+            let state = ServerState::with_engine(mock_engine).with_image_store(image_store);
+            let app = create_router(state);
+
+            let request = Request::builder()
+                .uri("/api/v1/images/posters/poster.unknown_ext_xyz")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+
+            let content_type = response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap();
+            assert_eq!(content_type, "image/jpeg");
+        }
+    }
 }
 
 mod when_searching_shows_with_hybrid_enrichment {
