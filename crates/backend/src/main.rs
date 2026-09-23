@@ -76,7 +76,7 @@ where
     // Spawn background TMDB prefetch worker for top popular shows (Event-driven: on app boot):
     let image_store = Arc::new(resolve_image_store());
     let prefetcher = Arc::new(TmdbPrefetcher::new());
-    spawn_tmdb_prefetch_worker(prefetcher, engine.clone(), image_store.clone());
+    spawn_tmdb_prefetch_worker(prefetcher.clone(), engine.clone(), image_store.clone());
 
     let state = ServerState::with_catalog(
         engine.clone(),
@@ -89,7 +89,8 @@ where
         tmdb_adapter,
         seeder,
     )
-    .with_image_store(image_store);
+    .with_image_store(image_store)
+    .with_catalog_enricher(prefetcher);
 
     backend::run_server_with_shutdown(state, listener, launcher, signal).await
 }

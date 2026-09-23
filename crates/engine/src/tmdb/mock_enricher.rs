@@ -87,6 +87,20 @@ impl CatalogEnricher for MockCatalogEnricher {
             let filename = format!("{}.jpg", show.id);
             if let Ok(true) = image_store.has_poster(&filename).await {
                 show.poster_url = Some(format!("/api/v1/images/posters/{filename}"));
+            } else if !self.is_offline.load(Ordering::SeqCst) {
+                let dummy_bytes = vec![0xFF, 0xD8, 0xFF, 0xE0];
+                if let Ok(local_url) = image_store.save_poster_bytes(&filename, &dummy_bytes).await
+                {
+                    let _ = store
+                        .update_show_metadata(
+                            &show.id,
+                            Some(&local_url),
+                            show.release_year,
+                            show.overview.as_deref(),
+                        )
+                        .await;
+                    show.poster_url = Some(local_url);
+                }
             }
         }
         Ok(results)
