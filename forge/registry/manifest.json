@@ -432,7 +432,7 @@
             {
               "id": "T02",
               "title": "Live Hybrid Search Enrichment Engine (Backend)",
-              "status": "READY",
+              "status": "IN_PROGRESS",
               "blocks": [
                 "T04"
               ]
