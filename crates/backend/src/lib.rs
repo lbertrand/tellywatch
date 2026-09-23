@@ -9,7 +9,7 @@ use axum::{routing::get, Router};
 pub use assets::{static_asset_handler, EmbeddedAssets};
 pub use launcher::{BrowserLauncher, LauncherError, NoopBrowserLauncher, SystemBrowserLauncher};
 pub use routes::{
-    catalog_status_handler, get_catalog_status_handler, get_config_handler,
+    catalog_status_handler, get_catalog_status_handler, get_config_handler, get_poster_handler,
     get_poster_image_handler, get_schedule_handler, get_subscriptions_handler, health_handler,
     search_handler, search_shows_handler, set_config_handler, sync_catalog_handler,
     sync_schedule_handler, sync_uk_schedule, update_subscriptions_handler, CatalogState,
@@ -40,10 +40,7 @@ pub fn create_router(state: ServerState) -> Router {
             "/api/v1/catalog/sync",
             axum::routing::post(sync_catalog_handler),
         )
-        .route(
-            "/api/v1/images/posters/{filename}",
-            get(get_poster_image_handler),
-        )
+        .route("/api/v1/images/posters/{filename}", get(get_poster_handler))
         .fallback(static_asset_handler)
         .with_state(state)
 }

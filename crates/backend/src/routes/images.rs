@@ -40,3 +40,5 @@ pub async fn get_poster_image_handler(
         )),
     }
 }
+
+pub use get_poster_image_handler as get_poster_handler;

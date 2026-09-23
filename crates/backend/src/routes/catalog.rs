@@ -35,7 +35,11 @@ pub async fn search_shows_handler(
         return Ok(Json(Vec::new()));
     }
 
-    match state.catalog_store.search_shows(q).await {
+    match state
+        .catalog_enricher
+        .enrich_query(q, &*state.catalog_store, &*state.image_store)
+        .await
+    {
         Ok(results) => Ok(Json(results)),
         Err(error) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -193,6 +197,8 @@ mod tests {
         CatalogState {
             catalog_store: store,
             tmdb_seeder: seeder,
+            catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
+            image_store: Arc::new(engine::MockImageStore::new()),
         }
     }
 

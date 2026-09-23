@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use engine::{
-    CatalogStore, ConfigStore, ImageCacheStore, MetadataProvider, ScheduleProvider, ScheduleStore,
-    StorageEngine, SubscriptionStore, TmdbSeeder, TmdbValidator,
+    CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore, MetadataProvider,
+    ScheduleProvider, ScheduleStore, StorageEngine, SubscriptionStore, TmdbSeeder, TmdbValidator,
 };
 
 /// Application state shared across Axum routes.
@@ -18,6 +18,7 @@ pub struct ServerState {
     pub schedule_provider: Arc<dyn ScheduleProvider>,
     pub tmdb_provider: Arc<dyn MetadataProvider>,
     pub tmdb_seeder: Arc<dyn TmdbSeeder>,
+    pub catalog_enricher: Arc<dyn CatalogEnricher>,
     pub image_store: Arc<dyn ImageCacheStore>,
     pub start_time: Instant,
 }
@@ -42,6 +43,7 @@ impl ServerState {
             schedule_provider,
             tmdb_provider,
             tmdb_seeder: Arc::new(engine::MockTmdbSeeder::new()),
+            catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
             image_store: Arc::new(engine::MockImageStore::new()),
             start_time: Instant::now(),
         }
@@ -69,6 +71,7 @@ impl ServerState {
             schedule_provider,
             tmdb_provider,
             tmdb_seeder,
+            catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
             image_store: Arc::new(engine::MockImageStore::new()),
             start_time: Instant::now(),
         }
@@ -85,6 +88,7 @@ impl ServerState {
             schedule_provider: Arc::new(engine::MockScheduleProvider::new()),
             tmdb_provider: Arc::new(engine::shell::MockMetadataProvider::new()),
             tmdb_seeder: Arc::new(engine::MockTmdbSeeder::new()),
+            catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
             image_store: Arc::new(engine::MockImageStore::new()),
             start_time: Instant::now(),
         }
@@ -104,6 +108,7 @@ impl ServerState {
             schedule_provider: Arc::new(engine::MockScheduleProvider::new()),
             tmdb_provider: Arc::new(engine::shell::MockMetadataProvider::new()),
             tmdb_seeder: Arc::new(engine::MockTmdbSeeder::new()),
+            catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
             image_store: Arc::new(engine::MockImageStore::new()),
             start_time: Instant::now(),
         }
@@ -116,6 +121,11 @@ impl ServerState {
 
     pub fn with_tmdb_seeder(mut self, tmdb_seeder: Arc<dyn TmdbSeeder>) -> Self {
         self.tmdb_seeder = tmdb_seeder;
+        self
+    }
+
+    pub fn with_catalog_enricher(mut self, catalog_enricher: Arc<dyn CatalogEnricher>) -> Self {
+        self.catalog_enricher = catalog_enricher;
         self
     }
 
@@ -186,6 +196,8 @@ impl axum::extract::FromRef<ServerState> for ScheduleState {
 pub struct CatalogState {
     pub catalog_store: Arc<dyn CatalogStore>,
     pub tmdb_seeder: Arc<dyn TmdbSeeder>,
+    pub catalog_enricher: Arc<dyn CatalogEnricher>,
+    pub image_store: Arc<dyn ImageCacheStore>,
 }
 
 impl axum::extract::FromRef<ServerState> for CatalogState {
@@ -193,6 +205,8 @@ impl axum::extract::FromRef<ServerState> for CatalogState {
         Self {
             catalog_store: state.catalog_store.clone(),
             tmdb_seeder: state.tmdb_seeder.clone(),
+            catalog_enricher: state.catalog_enricher.clone(),
+            image_store: state.image_store.clone(),
         }
     }
 }
@@ -302,6 +316,11 @@ mod tests {
                 let cat_state = CatalogState::from_ref(&state);
                 assert!(Arc::ptr_eq(&state.catalog_store, &cat_state.catalog_store));
                 assert!(Arc::ptr_eq(&state.tmdb_seeder, &cat_state.tmdb_seeder));
+                assert!(Arc::ptr_eq(
+                    &state.catalog_enricher,
+                    &cat_state.catalog_enricher
+                ));
+                assert!(Arc::ptr_eq(&state.image_store, &cat_state.image_store));
 
                 let img_state = ImageState::from_ref(&state);
                 assert!(Arc::ptr_eq(&state.image_store, &img_state.image_store));
@@ -375,6 +394,14 @@ mod tests {
                 assert!(Arc::ptr_eq(
                     &cat_state.tmdb_seeder,
                     &cloned_cat_state.tmdb_seeder
+                ));
+                assert!(Arc::ptr_eq(
+                    &cat_state.catalog_enricher,
+                    &cloned_cat_state.catalog_enricher
+                ));
+                assert!(Arc::ptr_eq(
+                    &cat_state.image_store,
+                    &cloned_cat_state.image_store
                 ));
 
                 let img_state = ImageState::from_ref(&cloned_state);

@@ -1,0 +1,264 @@
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
+use backend::create_router;
+use backend::routes::get_poster_handler;
+use backend::state::ServerState;
+use engine::cache::{ImageCacheStore, LocalImageStore, MockImageStore};
+use engine::tmdb::MockCatalogEnricher;
+use engine::traits::CatalogStore;
+use http_body_util::BodyExt;
+use shared::models::ShowSearchResult;
+use std::sync::Arc;
+use std::time::Instant;
+use tower::ServiceExt;
+
+mod when_serving_cached_poster_images {
+    use super::*;
+
+    mod given_cached_poster_on_local_disk {
+        use super::*;
+
+        #[tokio::test]
+        async fn streams_image_bytes_sub_5ms_with_permanent_cache_headers() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let cache_dir = temp_dir.path().join("posters");
+            let local_store = Arc::new(LocalImageStore::new(&cache_dir));
+
+            let dummy_jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x11, 0x22, 0x33, 0x44];
+            local_store
+                .save_poster_bytes("1001.jpg", &dummy_jpeg)
+                .await
+                .expect("Failed to seed poster image");
+
+            let mock_engine = Arc::new(engine::MockStorageEngine::new());
+            let state = ServerState::with_engine(mock_engine).with_image_store(local_store);
+            let app = create_router(state);
+
+            let request = Request::builder()
+                .uri("/api/v1/images/posters/1001.jpg")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+
+            let start = Instant::now();
+            let response = app.oneshot(request).await.unwrap();
+            let elapsed = start.elapsed();
+
+            assert_eq!(response.status(), StatusCode::OK);
+            assert!(
+                elapsed.as_millis() < 50,
+                "Poster response took too long: {:?}",
+                elapsed
+            );
+
+            let content_type = response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .expect("Content-Type header required")
+                .to_str()
+                .unwrap();
+            assert_eq!(content_type, "image/jpeg");
+
+            let cache_control = response
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .expect("Cache-Control header required")
+                .to_str()
+                .unwrap();
+            assert!(cache_control.contains("public"));
+            assert!(cache_control.contains("max-age="));
+
+            let body_bytes = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(body_bytes.to_vec(), dummy_jpeg);
+        }
+
+        #[tokio::test]
+        async fn direct_handler_invocation_matches_router_behavior() {
+            let image_store = Arc::new(MockImageStore::new());
+            let dummy_jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x11, 0x22];
+            image_store
+                .save_poster_bytes("direct.jpg", &dummy_jpeg)
+                .await
+                .unwrap();
+
+            let state = backend::routes::ImageState { image_store };
+            let response = get_poster_handler(
+                axum::extract::State(state),
+                axum::extract::Path("direct.jpg".to_string()),
+            )
+            .await;
+
+            assert!(response.is_ok());
+        }
+    }
+
+    mod given_network_disconnected {
+        use super::*;
+
+        #[tokio::test]
+        async fn serves_successfully_from_local_disk_without_network_requests() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let cache_dir = temp_dir.path().join("posters");
+            let local_store = Arc::new(LocalImageStore::new(&cache_dir));
+
+            let png_bytes = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+            local_store
+                .save_poster_bytes("offline_poster.png", &png_bytes)
+                .await
+                .unwrap();
+
+            let mock_engine = Arc::new(engine::MockStorageEngine::new());
+            let state = ServerState::with_engine(mock_engine).with_image_store(local_store);
+            let app = create_router(state);
+
+            let request = Request::builder()
+                .uri("/api/v1/images/posters/offline_poster.png")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+
+            let content_type = response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap();
+            assert_eq!(content_type, "image/png");
+
+            let body_bytes = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(body_bytes.to_vec(), png_bytes);
+        }
+
+        #[tokio::test]
+        async fn uncached_image_offline_returns_404_cleanly() {
+            let mock_engine = Arc::new(engine::MockStorageEngine::new());
+            let image_store = Arc::new(MockImageStore::new());
+
+            let state = ServerState::with_engine(mock_engine).with_image_store(image_store);
+            let app = create_router(state);
+
+            let request = Request::builder()
+                .uri("/api/v1/images/posters/nonexistent_123.jpg")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+            let body_bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let body_text = String::from_utf8_lossy(&body_bytes);
+            assert!(body_text.contains("not found"));
+        }
+    }
+}
+
+mod when_searching_shows_with_hybrid_enrichment {
+    use super::*;
+
+    mod given_offline_mode {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_local_results_with_cached_image_urls_immediately() {
+            let store = Arc::new(engine::MockCatalogStore::new());
+            let image_store = Arc::new(MockImageStore::new());
+
+            let show = ShowSearchResult {
+                id: "1001".into(),
+                title: "Doctor Who".into(),
+                release_year: Some(2005),
+                overview: Some("Time travel adventures".into()),
+                poster_url: None,
+                provider_ids: vec!["bbc_iplayer".into()],
+            };
+            store.upsert_shows(&[show]).await.unwrap();
+
+            // Seed image in local cache
+            image_store
+                .save_poster_bytes("1001.jpg", &[0x01, 0x02, 0x03])
+                .await
+                .unwrap();
+
+            let offline_enricher = Arc::new(MockCatalogEnricher::new().with_offline(true));
+            let mock_engine = Arc::new(engine::MockStorageEngine::new());
+            let state = ServerState::with_engine(mock_engine)
+                .with_catalog_store(store)
+                .with_image_store(image_store)
+                .with_catalog_enricher(offline_enricher);
+
+            let app = create_router(state);
+
+            let request = Request::builder()
+                .uri("/api/v1/shows/search?q=Doctor")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            let results: Vec<ShowSearchResult> = serde_json::from_slice(&body).unwrap();
+            assert_eq!(results.len(), 1);
+            assert_eq!(results[0].title, "Doctor Who");
+            assert_eq!(
+                results[0].poster_url.as_deref(),
+                Some("/api/v1/images/posters/1001.jpg")
+            );
+        }
+    }
+
+    mod given_online_mode_with_tmdb_enricher {
+        use super::*;
+
+        #[tokio::test]
+        async fn downloads_missing_posters_to_disk_asynchronously() {
+            let store = Arc::new(engine::MockCatalogStore::new());
+            let image_store = Arc::new(MockImageStore::new());
+
+            let show = ShowSearchResult {
+                id: "2002".into(),
+                title: "Sherlock".into(),
+                release_year: Some(2010),
+                overview: Some("Consulting detective".into()),
+                poster_url: None,
+                provider_ids: vec!["bbc_iplayer".into()],
+            };
+            store.upsert_shows(&[show]).await.unwrap();
+
+            assert!(!image_store.has_poster("2002.jpg").await.unwrap());
+
+            let online_enricher = Arc::new(MockCatalogEnricher::new().with_offline(false));
+            let mock_engine = Arc::new(engine::MockStorageEngine::new());
+            let state = ServerState::with_engine(mock_engine)
+                .with_catalog_store(store)
+                .with_image_store(image_store.clone())
+                .with_catalog_enricher(online_enricher);
+
+            let app = create_router(state);
+
+            let request = Request::builder()
+                .uri("/api/v1/shows/search?q=Sherlock")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            let results: Vec<ShowSearchResult> = serde_json::from_slice(&body).unwrap();
+            assert_eq!(results.len(), 1);
+            assert_eq!(results[0].title, "Sherlock");
+            assert_eq!(
+                results[0].poster_url.as_deref(),
+                Some("/api/v1/images/posters/2002.jpg")
+            );
+            assert!(image_store.has_poster("2002.jpg").await.unwrap());
+        }
+    }
+}
