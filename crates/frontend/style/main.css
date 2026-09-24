@@ -211,6 +211,7 @@ body {
 .search-poster-thumbnail {
   width: 40px;
   height: 60px;
+  aspect-ratio: 2 / 3;
   object-fit: cover;
   border-radius: 4px;
   flex-shrink: 0;
@@ -221,14 +222,38 @@ body {
 .poster-thumbnail-fallback {
   width: 40px;
   height: 60px;
+  aspect-ratio: 2 / 3;
   border-radius: 4px;
   flex-shrink: 0;
-  background-color: #0F172A;
+  background: linear-gradient(180deg, #1E293B 0%, #0F172A 100%);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-size: 1.25rem;
+  gap: 2px;
   border: 1px solid var(--surface-border, #334155);
+  overflow: hidden;
+  padding: 2px;
+  box-sizing: border-box;
+}
+
+.poster-thumbnail-fallback .fallback-silhouette {
+  width: 18px;
+  height: 18px;
+  color: var(--accent-primary, #6366F1);
+  flex-shrink: 0;
+}
+
+.poster-thumbnail-fallback .silhouette-title-text {
+  font-size: 0.55rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-align: center;
+  max-width: 36px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1;
 }
 
 .search-result-info {
@@ -256,9 +281,11 @@ body {
   color: var(--text-secondary);
 }
 
-.search-result-year {
+.search-result-year,
+.release-year-badge {
   color: var(--accent-cyan, #38BDF8);
   font-weight: 500;
+  display: inline-block;
 }
 
 .search-empty-state {
