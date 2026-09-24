@@ -73,8 +73,8 @@ pub async fn execute_search_debounce(
 }
 
 pub use super::dropdown::{
-    PosterThumbnail, PosterThumbnailProps, SearchDropdown, SearchDropdownProps, SearchItemCard,
-    SearchItemCardProps,
+    handle_search_item_click, PosterThumbnail, PosterThumbnailProps, SearchDropdown,
+    SearchDropdownProps, SearchItemCard, SearchItemCardProps,
 };
 use shared::models::ShowSearchResult;
 

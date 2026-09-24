@@ -132,6 +132,19 @@ pub fn PosterThumbnail(
     }
 }
 
+/// Dispatches an item click event from a SearchItemCard to either a parent callback or the router hash.
+pub fn handle_search_item_click(
+    show: &ShowSearchResult,
+    on_select: Option<Callback<ShowSearchResult>>,
+) {
+    if let Some(cb) = on_select {
+        cb.run(show.clone());
+    } else {
+        let nav_target = format!("show/{}", show.id);
+        crate::components::router::sync_url_hash(&nav_target);
+    }
+}
+
 /// Individual item card in the search dropdown results list.
 #[component]
 pub fn SearchItemCard(
@@ -149,12 +162,7 @@ pub fn SearchItemCard(
             tabindex="0"
             data-id=show.id.clone()
             on:click=move |_| {
-                if let Some(cb) = on_select {
-                    cb.run(show_for_click.clone());
-                } else {
-                    let nav_target = format!("show/{}", show_for_click.id);
-                    crate::components::router::sync_url_hash(&nav_target);
-                }
+                handle_search_item_click(&show_for_click, on_select);
             }
         >
             {PosterThumbnail(PosterThumbnailProps {

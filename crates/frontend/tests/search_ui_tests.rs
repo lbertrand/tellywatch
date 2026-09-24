@@ -1,9 +1,12 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+use frontend::components::driver::AppInteractiveDriver;
 use frontend::components::header::{
-    PosterThumbnail, PosterThumbnailProps, SearchDropdown, SearchDropdownProps, SearchItemCard,
-    SearchItemCardProps,
+    fetch_search_shows, handle_search_item_click, percent_encode, resolve_poster_url,
+    HttpSearchFetcher, PosterThumbnail, PosterThumbnailProps, SearchDropdown, SearchDropdownProps,
+    SearchFetcher, SearchInput, SearchInputProps, SearchItemCard, SearchItemCardProps,
 };
+use frontend::components::router::{get_current_url_hash, set_simulated_url_hash};
 use leptos::prelude::*;
 use shared::models::ShowSearchResult;
 
@@ -194,13 +197,203 @@ mod when_rendering_typography_silhouette_fallbacks {
     }
 }
 
-mod when_clicking_search_dropdown_item_cards {
+mod when_rendering_search_dropdown_four_state_surface {
     use super::*;
-    use frontend::components::header::{SearchInput, SearchInputProps};
-    use frontend::components::router::{get_current_url_hash, set_simulated_url_hash};
 
     #[test]
-    fn clicking_card_invokes_on_select_callback_with_selected_show() {
+    fn renders_loading_state_with_searching_indicator_when_is_loading_is_true() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let html = SearchDropdown(SearchDropdownProps {
+            results: Signal::derive(Vec::new),
+            is_open: Some(Signal::derive(|| true)),
+            is_loading: Some(Signal::derive(|| true)),
+            error_message: None,
+            on_select_show: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("search-dropdown-loading"),
+            "Must render loading container"
+        );
+        assert!(
+            html.contains("Searching shows..."),
+            "Must render searching feedback text"
+        );
+        assert!(
+            !html.contains("search-dropdown-list"),
+            "Must not render list in loading state"
+        );
+        assert!(
+            !html.contains("search-empty-state"),
+            "Must not render empty state while loading"
+        );
+        assert!(
+            !html.contains("search-dropdown-error"),
+            "Must not render error state while loading"
+        );
+    }
+
+    #[test]
+    fn renders_error_state_with_diagnostic_message_when_error_is_set() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let html = SearchDropdown(SearchDropdownProps {
+            results: Signal::derive(Vec::new),
+            is_open: Some(Signal::derive(|| true)),
+            is_loading: Some(Signal::derive(|| false)),
+            error_message: Some(Signal::derive(|| {
+                Some("Failed to contact search service".to_string())
+            })),
+            on_select_show: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("search-dropdown-error"),
+            "Must render error container"
+        );
+        assert!(
+            html.contains("Search failed"),
+            "Must render Search failed heading"
+        );
+        assert!(
+            html.contains("Failed to contact search service"),
+            "Must display the error message payload"
+        );
+        assert!(
+            !html.contains("search-dropdown-loading"),
+            "Must not render loading state when error is active"
+        );
+        assert!(
+            !html.contains("search-empty-state"),
+            "Must not render empty state when error is active"
+        );
+    }
+
+    #[test]
+    fn renders_empty_state_with_spelling_guidance_when_results_are_empty() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let html = SearchDropdown(SearchDropdownProps {
+            results: Signal::derive(Vec::new),
+            is_open: Some(Signal::derive(|| true)),
+            is_loading: Some(Signal::derive(|| false)),
+            error_message: Some(Signal::derive(|| None)),
+            on_select_show: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("search-empty-state"),
+            "Must render search-empty-state container"
+        );
+        assert!(
+            html.contains("No shows found"),
+            "Must render No shows found title"
+        );
+        assert!(
+            html.contains("Please check your spelling or try another title."),
+            "Must render spelling guidance prompt"
+        );
+        assert!(
+            !html.contains("search-dropdown-loading"),
+            "Must not render loading state"
+        );
+        assert!(
+            !html.contains("search-dropdown-error"),
+            "Must not render error state"
+        );
+        assert!(
+            !html.contains("search-dropdown-list"),
+            "Must not render list container"
+        );
+    }
+
+    #[test]
+    fn renders_populated_state_with_all_result_cards() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let show1 = ShowSearchResult {
+            id: "slow-horses".to_string(),
+            title: "Slow Horses".to_string(),
+            release_year: Some(2022),
+            overview: None,
+            poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
+            provider_ids: vec![],
+        };
+        let show2 = ShowSearchResult {
+            id: "luther".to_string(),
+            title: "Luther".to_string(),
+            release_year: Some(2010),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+        };
+
+        let results = vec![show1, show2];
+        let html = SearchDropdown(SearchDropdownProps {
+            results: Signal::derive(move || results.clone()),
+            is_open: Some(Signal::derive(|| true)),
+            is_loading: Some(Signal::derive(|| false)),
+            error_message: None,
+            on_select_show: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("search-dropdown-list"),
+            "Must render search-dropdown-list"
+        );
+        assert!(html.contains("Slow Horses"));
+        assert!(html.contains("2022"));
+        assert!(html.contains("Luther"));
+        assert!(html.contains("2010"));
+        assert!(!html.contains("search-empty-state"));
+        assert!(!html.contains("search-dropdown-loading"));
+        assert!(!html.contains("search-dropdown-error"));
+    }
+
+    #[test]
+    fn renders_hidden_placeholder_when_is_open_is_false() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let html = SearchDropdown(SearchDropdownProps {
+            results: Signal::derive(Vec::new),
+            is_open: Some(Signal::derive(|| false)),
+            is_loading: None,
+            error_message: None,
+            on_select_show: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("search-dropdown-hidden"),
+            "Must render hidden marker"
+        );
+        assert!(
+            !html.contains("class=\"search-dropdown\""),
+            "Must not render visible dropdown container"
+        );
+    }
+}
+
+mod when_clicking_search_dropdown_item_cards {
+    use super::*;
+
+    #[test]
+    fn handle_search_item_click_invokes_on_select_callback_with_selected_show() {
         let _owner = leptos::reactive::owner::Owner::new();
         _owner.set();
 
@@ -218,24 +411,28 @@ mod when_clicking_search_dropdown_item_cards {
             provider_ids: vec![],
         };
 
-        let card = SearchItemCard(SearchItemCardProps {
+        let card_html = SearchItemCard(SearchItemCardProps {
             show: target_show.clone(),
             on_select: Some(on_select),
-        });
+        })
+        .into_view()
+        .to_html();
 
-        // Trigger selection
-        on_select.run(target_show.clone());
+        assert!(card_html.contains("class=\"search-result-card\""));
+        assert!(card_html.contains("role=\"option\""));
+        assert!(card_html.contains("tabindex=\"0\""));
+        assert!(card_html.contains("data-id=\"slow-horses\""));
+        assert!(card_html.contains("Slow Horses"));
+
+        // Execute the extracted event handler wired to on:click (RE-81)
+        handle_search_item_click(&target_show, Some(on_select));
 
         assert_eq!(selected.get().unwrap().id, "slow-horses");
         assert_eq!(selected.get().unwrap().title, "Slow Horses");
-
-        let html = card.into_view().to_html();
-        assert!(html.contains("data-id=\"slow-horses\""));
-        assert!(html.contains("Slow Horses"));
     }
 
     #[test]
-    fn clicking_card_without_callback_synchronizes_url_hash_to_show_id() {
+    fn handle_search_item_click_without_callback_synchronizes_url_hash_to_show_id() {
         let _owner = leptos::reactive::owner::Owner::new();
         _owner.set();
 
@@ -251,14 +448,56 @@ mod when_clicking_search_dropdown_item_cards {
             provider_ids: vec![],
         };
 
-        let _card = SearchItemCard(SearchItemCardProps {
+        let card_html = SearchItemCard(SearchItemCardProps {
             show: target_show.clone(),
             on_select: None,
-        });
+        })
+        .into_view()
+        .to_html();
 
-        // Simulating item click fallback navigation
-        frontend::components::router::sync_url_hash(&format!("show/{}", target_show.id));
+        assert!(card_html.contains("data-id=\"luther\""));
+
+        // Execute the extracted event handler wired to on:click (RE-81)
+        handle_search_item_click(&target_show, None);
+
         assert_eq!(get_current_url_hash(), Some("show/luther".to_string()));
+    }
+
+    #[test]
+    fn app_interactive_driver_executes_search_selection_and_router_navigation() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let driver = AppInteractiveDriver::new(true, false, "discover");
+        let target_show = ShowSearchResult {
+            id: "slow-horses".to_string(),
+            title: "Slow Horses".to_string(),
+            release_year: Some(2022),
+            overview: None,
+            poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
+            provider_ids: vec![],
+        };
+
+        driver.dispatch_search("slow");
+        assert_eq!(driver.current_search_query(), "slow");
+        driver.dispatch_search_results(vec![target_show.clone()]);
+        assert!(driver.is_dropdown_visible());
+        assert_eq!(driver.current_search_results().len(), 1);
+
+        // WHEN user selects show result
+        driver.select_show_result(target_show.clone());
+
+        // THEN active tab is updated to show/:id and URL hash is synchronized
+        assert_eq!(driver.active_tab.get(), "show/slow-horses");
+        assert_eq!(
+            driver.current_url_hash(),
+            Some("show/slow-horses".to_string())
+        );
+        assert_eq!(
+            driver.current_selected_show().map(|s| s.id),
+            Some("slow-horses".to_string())
+        );
+        assert!(!driver.is_dropdown_visible());
     }
 
     #[test]
@@ -304,5 +543,53 @@ mod when_clicking_search_dropdown_item_cards {
         assert!(html.contains("2005"));
         assert!(html.contains("search-poster-thumbnail"));
         assert!(html.contains("/api/v1/images/posters/doctor_who.jpg"));
+    }
+}
+
+mod when_resolving_poster_urls_and_encoding_queries {
+    use super::*;
+
+    #[test]
+    fn resolves_local_filenames_remote_urls_and_empty_strings() {
+        assert_eq!(resolve_poster_url(""), "");
+        assert_eq!(resolve_poster_url("   "), "");
+        assert_eq!(
+            resolve_poster_url("slow_horses.jpg"),
+            "/api/v1/images/posters/slow_horses.jpg"
+        );
+        assert_eq!(
+            resolve_poster_url("/custom/posters/slow.jpg"),
+            "/custom/posters/slow.jpg"
+        );
+        assert_eq!(
+            resolve_poster_url("https://image.tmdb.org/t/p/w500/abc.jpg"),
+            "https://image.tmdb.org/t/p/w500/abc.jpg"
+        );
+        assert_eq!(
+            resolve_poster_url("http://image.tmdb.org/t/p/w500/abc.jpg"),
+            "http://image.tmdb.org/t/p/w500/abc.jpg"
+        );
+    }
+
+    #[test]
+    fn percent_encodes_special_characters_and_spaces() {
+        assert_eq!(
+            percent_encode("Peaky Blinders & Friends"),
+            "Peaky+Blinders+%26+Friends"
+        );
+        assert_eq!(percent_encode("a-z_A-Z.0-9~"), "a-z_A-Z.0-9~");
+    }
+
+    #[tokio::test]
+    async fn fetch_search_shows_returns_empty_vector_for_blank_query() {
+        let res = fetch_search_shows("   ").await;
+        assert_eq!(res.unwrap(), Vec::<ShowSearchResult>::new());
+    }
+
+    #[tokio::test]
+    async fn http_search_fetcher_trait_implementation_forwards_to_fetch_search_shows() {
+        let fetcher = HttpSearchFetcher;
+        let res = fetcher.search("").await;
+        assert_eq!(res.unwrap(), Vec::<ShowSearchResult>::new());
     }
 }
