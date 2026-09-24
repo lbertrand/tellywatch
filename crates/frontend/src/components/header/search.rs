@@ -72,10 +72,7 @@ pub async fn execute_search_debounce(
     }
 }
 
-pub use super::dropdown::{
-    handle_search_item_click, PosterThumbnail, PosterThumbnailProps, SearchDropdown,
-    SearchDropdownProps, SearchItemCard, SearchItemCardProps,
-};
+use super::dropdown::SearchDropdown;
 use shared::models::ShowSearchResult;
 
 /// Debounced FTS search input component for the top navigation header.
