@@ -1,6 +1,9 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use frontend::components::header::{PosterThumbnail, PosterThumbnailProps, SearchDropdown, SearchDropdownProps, SearchItemCard, SearchItemCardProps};
+use frontend::components::header::{
+    PosterThumbnail, PosterThumbnailProps, SearchDropdown, SearchDropdownProps, SearchItemCard,
+    SearchItemCardProps,
+};
 use leptos::prelude::*;
 use shared::models::ShowSearchResult;
 
@@ -303,6 +306,3 @@ mod when_clicking_search_dropdown_item_cards {
         assert!(html.contains("/api/v1/images/posters/doctor_who.jpg"));
     }
 }
-
-
-
