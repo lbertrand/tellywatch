@@ -1,9 +1,9 @@
 # S0008: Project Rebrand to TellyWatch & Visual Asset Integration
 
 ## 1. STATEMENT OF INTENT
-- INTENT: Rename the project, binary executable, configuration storage path, and UI branding from WarpStream to TellyWatch, eliminating naming collisions with external infrastructure projects and integrating a unified visual identity.
-- SCOPE: Cargo workspace binary target configuration, local filesystem database and cache path resolution, frontend navigation header brand components and HTML title/favicon metadata, static asset distribution endpoints, and brand documentation.
-- GOAL: The compiled binary executes under the name `tellywatch`, manages state strictly in `~/.tellywatch/`, and renders the TellyWatch brand identity across all user-facing interfaces with zero regressions across existing quality gates.
+- INTENT: Rename the project, binary executable, configuration storage path, documentation, and UI branding from WarpStream to TellyWatch, eliminating naming collisions with external infrastructure projects and integrating a unified visual identity.
+- SCOPE: Cargo workspace binary target configuration, local filesystem database and cache path resolution, frontend navigation header brand components and HTML title/favicon metadata, static asset distribution endpoints, README.md, architectural and product requirements documentation (docs/prd.md, docs/ard.md), and project vision (vision.md).
+- GOAL: The compiled binary executes under the name `tellywatch`, manages state strictly in `~/.tellywatch/`, all documentation files reference TellyWatch, and renders the TellyWatch brand identity across all user-facing interfaces with zero regressions across existing quality gates.
 - CLOSED LOOP (RE-79): CLI/Browser Launch (`tellywatch`) -> State Resolution (`~/.tellywatch/tellywatch.db`) -> Static Asset Hydration (`/tellywatch-logo.png`, `/tellywatch-icon.svg`) -> Observable Presentation (Browser title "TellyWatch", header brand badge "TELLYWATCH", tagline "Local-First TV Series Tracker", and crisp vector favicon in browser tab).
 
 ## 2. FUNCTIONAL REQUIREMENTS (EARS) (RE-19)
@@ -12,6 +12,7 @@
 - Ubiquitous: The system SHALL build and package the primary backend binary under the executable name `tellywatch`.
 - Ubiquitous: The system SHALL resolve its default configuration, SQLite database, and image cache directory to `~/.tellywatch/`.
 - Ubiquitous: The system SHALL serve the new visual assets via HTTP endpoints at `/tellywatch-logo.png`, `/tellywatch-icon.png`, and `/tellywatch-icon.svg`.
+- Ubiquitous: The system SHALL update README.md, docs/prd.md, docs/ard.md, and forge/registry/vision.md to consistently reference the TellyWatch name, `tellywatch` CLI commands, and new brand assets.
 - Event-driven: WHEN the frontend mounts in a browser, the system SHALL set the document title to "TellyWatch - Local-First TV Series Tracker".
 - Event-driven: WHEN rendering the navigation header, the system SHALL render the brand section with the two-tone typography "TELLYWATCH" and tagline "Local-First TV Series Tracker".
 - State-driven: WHILE the browser tab is displayed, the system SHALL display the faithful vector TV and antenna icon as the browser favicon.
@@ -35,7 +36,7 @@
 2. Step 2 (Navigation): User observes the terminal startup banner confirming `tellywatch` initialized storage at `~/.tellywatch/tellywatch.db` and is listening on `127.0.0.1:9090`.
 3. Step 3 (Initial Observation): User opens `http://127.0.0.1:9090` in a browser and observes the browser tab title "TellyWatch - Local-First TV Series Tracker" and the glowing cyan/indigo TV vector favicon.
 4. Step 4 (Execution): User inspects the top navigation bar and verifies the brand section displays the inline vector `IconMark`, the two-tone typography "TELLYWATCH", and the tagline "Local-First TV Series Tracker".
-5. Step 5 (Final Observation): User opens the Settings dialog via the gear icon and verifies the database path reflects `~/.tellywatch/tellywatch.db`.
+5. Step 5 (Final Observation): User opens README.md, docs/prd.md, and docs/ard.md and verifies all titles, examples, run instructions, and asset links reference TellyWatch and `tellywatch`.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 
@@ -45,9 +46,10 @@
 - static_asset_brand_endpoints: GIVEN the running backend HTTP server WHEN requesting GET `/tellywatch-logo.png` and GET `/tellywatch-icon.svg` THEN the server SHALL respond with HTTP 200 and valid image content types.
 - header_brand_dom_text: GIVEN the mounted Leptos frontend shell WHEN inspecting the brand DOM elements THEN the container SHALL contain text "TELLY", "WATCH", and "Local-First TV Series Tracker".
 - html_document_title_and_favicon: GIVEN the root HTML document WHEN parsed by the browser THEN the title tag SHALL be "TellyWatch - Local-First TV Series Tracker" and the favicon link SHALL target the TellyWatch icon.
+- project_documentation_consistency: GIVEN project documentation files WHEN evaluated for brand identity THEN README.md, docs/prd.md, docs/ard.md, and vision.md SHALL reference TellyWatch, `tellywatch` commands, and the updated asset paths.
 
 ### 3.2 Provable Properties (Invariants)
-- P-1 (Zero Legacy String Leakage): No user-facing text, binary targets, default paths, or active route URLs SHALL contain the substring "warpstream" (case-insensitive) except in archival historical changelogs.
+- P-1 (Zero Legacy String Leakage): No user-facing text, binary targets, default paths, active route URLs, or primary documentation files SHALL contain the substring "warpstream" (case-insensitive) except in archival historical changelogs.
 - P-2 (Local Path Containment): All persistent files created by default application execution SHALL reside strictly within the user's `~/.tellywatch/` home directory.
 
 ## 4. BOUNDARIES & CONSTRAINTS
@@ -61,7 +63,7 @@
 - Standard Tooling: Uses existing Cargo workspace configuration, Leptos WASM components, and Axum static embedding without introducing new external dependencies.
 
 ### 4.3 Architectural Rationale
-- Selected Approach: Comprehensive atomic rebrand across binary name, paths, UI assets, and metadata to eliminate third-party naming collision with the WarpStream Kafka platform while establishing a strong British television identity.
+- Selected Approach: Comprehensive atomic rebrand across binary name, paths, UI assets, documentation, and metadata to eliminate third-party naming collision with the WarpStream Kafka platform while establishing a strong British television identity.
 - Alternatives Considered: Retaining the binary name `warpstream` while only changing UI text (discarded: causes developer and user confusion); adopting "NextWatch" (discarded: active trademark and product collisions in TV tracking); using raster-only favicon (discarded: blurry downscaling in 16px browser tabs).
 - Expected Consequences: Existing local databases at `~/.warpstream/` will not be read automatically; fresh installations will begin with a clean database at `~/.tellywatch/`.
 
@@ -73,3 +75,4 @@
 - `cargo test --all` passes 100% of unit and integration tests across the workspace.
 - `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check` pass with zero violations.
 - Document title, favicon, header brandmark, and settings path reflect TellyWatch.
+- README.md, docs/prd.md, docs/ard.md, and vision.md completely reflect TellyWatch branding, commands, and visual assets.
