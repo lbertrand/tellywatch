@@ -123,3 +123,72 @@ mod when_rendering_release_year_badges {
     }
 }
 
+mod when_rendering_typography_silhouette_fallbacks {
+    use super::*;
+
+    #[test]
+    fn renders_clean_svg_typography_silhouette_when_poster_url_is_none() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let html = PosterThumbnail(PosterThumbnailProps {
+            poster_url: None,
+            title: "Peaky Blinders".to_string(),
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("poster-thumbnail-fallback"),
+            "Must have poster-thumbnail-fallback class"
+        );
+        assert!(
+            html.contains("typography-silhouette"),
+            "Must have typography-silhouette class"
+        );
+        assert!(
+            html.contains("<svg") && html.contains("fallback-silhouette"),
+            "Must render fallback SVG silhouette icon"
+        );
+        assert!(
+            html.contains("Peaky Blinders"),
+            "Must render title text in typography silhouette"
+        );
+        assert!(
+            html.contains("silhouette-title-text"),
+            "Must render silhouette-title-text container"
+        );
+        assert!(
+            html.contains("data-aspect-ratio=\"2:3\""),
+            "Must enforce 2:3 aspect ratio without layout shift"
+        );
+    }
+
+    #[test]
+    fn renders_silhouette_fallback_when_poster_url_is_empty_string() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let html = PosterThumbnail(PosterThumbnailProps {
+            poster_url: Some("   ".to_string()),
+            title: "Line of Duty".to_string(),
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("typography-silhouette"),
+            "Whitespace-only poster_url must fallback to typography silhouette"
+        );
+        assert!(
+            !html.contains("<img"),
+            "Must not render img tag for empty poster_url"
+        );
+        assert!(
+            html.contains("Line of Duty"),
+            "Must render title in silhouette fallback"
+        );
+    }
+}
+
+
