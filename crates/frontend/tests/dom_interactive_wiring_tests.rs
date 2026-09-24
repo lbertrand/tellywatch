@@ -673,6 +673,47 @@ mod native_interactive_wiring_tests {
                     .await;
             }
         }
+
+        mod given_search_dropdown_item_interaction {
+            use super::*;
+            use frontend::components::header::handle_search_item_click;
+            use shared::models::ShowSearchResult;
+
+            #[tokio::test]
+            async fn test_clicking_search_result_card_dispatches_callback_and_navigates() {
+                let local = tokio::task::LocalSet::new();
+                local
+                    .run_until(async {
+                        let _ = Executor::init_tokio();
+                        let _owner = leptos::reactive::owner::Owner::new();
+                        _owner.set();
+
+                        let selected = RwSignal::new(None::<ShowSearchResult>);
+                        let on_select = Callback::new(move |s: ShowSearchResult| {
+                            selected.set(Some(s));
+                        });
+
+                        let show = ShowSearchResult {
+                            id: "slow-horses".to_string(),
+                            title: "Slow Horses".to_string(),
+                            release_year: Some(2022),
+                            overview: None,
+                            poster_url: None,
+                            provider_ids: vec![],
+                        };
+
+                        handle_search_item_click(&show, Some(on_select));
+                        assert_eq!(selected.get().unwrap().id, "slow-horses");
+
+                        handle_search_item_click(&show, None);
+                        assert_eq!(
+                            frontend::components::router::get_current_url_hash(),
+                            Some("show/slow-horses".to_string())
+                        );
+                    })
+                    .await;
+            }
+        }
     }
 
     mod when_exercising_app_interactive_driver_and_state_helpers {
@@ -1579,6 +1620,102 @@ mod wasm32_interactive_wiring_tests {
                         .expect("Query selector")
                         .is_none(),
                     "Toast element must be unmounted from DOM after auto-dismiss timer expires"
+                );
+
+                drop(handle);
+            }
+        }
+
+        mod when_interacting_with_search_dropdown {
+            use super::*;
+            use frontend::components::header::dropdown::{SearchItemCard, SearchItemCardProps};
+            use shared::models::ShowSearchResult;
+
+            #[wasm_bindgen_test]
+            async fn test_clicking_search_dropdown_card_in_dom_dispatches_selection_callback() {
+                let container = create_test_container();
+                let selected = RwSignal::new(None::<ShowSearchResult>);
+                let on_select = Callback::new(move |show: ShowSearchResult| {
+                    selected.set(Some(show));
+                });
+
+                let show = ShowSearchResult {
+                    id: "slow-horses".to_string(),
+                    title: "Slow Horses".to_string(),
+                    release_year: Some(2022),
+                    overview: None,
+                    poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
+                    provider_ids: vec![],
+                };
+
+                let handle = leptos::mount::mount_to(container.clone(), {
+                    let show = show.clone();
+                    move || {
+                        view! {
+                            <SearchItemCard
+                                show=show.clone()
+                                on_select=Some(on_select)
+                            />
+                        }
+                    }
+                });
+                leptos::task::tick().await;
+
+                let card = container
+                    .query_selector(".search-result-card")
+                    .unwrap()
+                    .expect("Search result card element must exist in DOM");
+
+                // Dispatch REAL browser DOM click event (RE-81)
+                dispatch_click(&card);
+                leptos::task::tick().await;
+
+                assert_eq!(
+                    selected.get().map(|s| s.id),
+                    Some("slow-horses".to_string()),
+                    "Dispatching DOM click event on .search-result-card must invoke on_select callback"
+                );
+
+                drop(handle);
+            }
+
+            #[wasm_bindgen_test]
+            async fn test_clicking_search_dropdown_card_without_callback_in_dom_updates_url_hash() {
+                let container = create_test_container();
+                let show = ShowSearchResult {
+                    id: "line-of-duty".to_string(),
+                    title: "Line of Duty".to_string(),
+                    release_year: Some(2012),
+                    overview: None,
+                    poster_url: None,
+                    provider_ids: vec![],
+                };
+
+                let handle = leptos::mount::mount_to(container.clone(), {
+                    let show = show.clone();
+                    move || {
+                        view! {
+                            <SearchItemCard
+                                show=show.clone()
+                            />
+                        }
+                    }
+                });
+                leptos::task::tick().await;
+
+                let card = container
+                    .query_selector(".search-result-card")
+                    .unwrap()
+                    .expect("Search result card element must exist in DOM");
+
+                // Dispatch REAL browser DOM click event (RE-81)
+                dispatch_click(&card);
+                leptos::task::tick().await;
+
+                assert_eq!(
+                    frontend::components::router::get_current_url_hash(),
+                    Some("show/line-of-duty".to_string()),
+                    "Dispatching DOM click event on .search-result-card without callback must update URL hash"
                 );
 
                 drop(handle);
