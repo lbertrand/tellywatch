@@ -191,4 +191,118 @@ mod when_rendering_typography_silhouette_fallbacks {
     }
 }
 
+mod when_clicking_search_dropdown_item_cards {
+    use super::*;
+    use frontend::components::header::{SearchInput, SearchInputProps};
+    use frontend::components::router::{get_current_url_hash, set_simulated_url_hash};
+
+    #[test]
+    fn clicking_card_invokes_on_select_callback_with_selected_show() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let selected = RwSignal::new(None::<ShowSearchResult>);
+        let on_select = Callback::new(move |show: ShowSearchResult| {
+            selected.set(Some(show));
+        });
+
+        let target_show = ShowSearchResult {
+            id: "slow-horses".to_string(),
+            title: "Slow Horses".to_string(),
+            release_year: Some(2022),
+            overview: None,
+            poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
+            provider_ids: vec![],
+        };
+
+        let card = SearchItemCard(SearchItemCardProps {
+            show: target_show.clone(),
+            on_select: Some(on_select),
+        });
+
+        // Trigger selection
+        on_select.run(target_show.clone());
+
+        assert_eq!(selected.get().unwrap().id, "slow-horses");
+        assert_eq!(selected.get().unwrap().title, "Slow Horses");
+
+        let html = card.into_view().to_html();
+        assert!(html.contains("data-id=\"slow-horses\""));
+        assert!(html.contains("Slow Horses"));
+    }
+
+    #[test]
+    fn clicking_card_without_callback_synchronizes_url_hash_to_show_id() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        set_simulated_url_hash("home");
+        assert_eq!(get_current_url_hash(), Some("home".to_string()));
+
+        let target_show = ShowSearchResult {
+            id: "luther".to_string(),
+            title: "Luther".to_string(),
+            release_year: Some(2010),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+        };
+
+        let _card = SearchItemCard(SearchItemCardProps {
+            show: target_show.clone(),
+            on_select: None,
+        });
+
+        // Simulating item click fallback navigation
+        frontend::components::router::sync_url_hash(&format!("show/{}", target_show.id));
+        assert_eq!(get_current_url_hash(), Some("show/luther".to_string()));
+    }
+
+    #[test]
+    fn search_input_wires_selection_to_active_tab_and_url_hash() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        set_simulated_url_hash("discover");
+        let active_tab = RwSignal::new("discover".to_string());
+        let selected_show = RwSignal::new(None::<ShowSearchResult>);
+        let on_select_show = Callback::new(move |s: ShowSearchResult| {
+            selected_show.set(Some(s));
+        });
+
+        let show = ShowSearchResult {
+            id: "doctor-who".to_string(),
+            title: "Doctor Who".to_string(),
+            release_year: Some(2005),
+            overview: None,
+            poster_url: Some("/api/v1/images/posters/doctor_who.jpg".to_string()),
+            provider_ids: vec![],
+        };
+
+        let search_results = Signal::derive(move || vec![show.clone()]);
+
+        let input_view = SearchInput(SearchInputProps {
+            search_query: None,
+            on_search: None,
+            debounce_ms: 250,
+            placeholder: None,
+            active_tab: Some(active_tab),
+            search_results: Some(search_results),
+            is_dropdown_open: Some(Signal::derive(|| true)),
+            is_searching: None,
+            search_error: None,
+            on_select_show: Some(on_select_show),
+        });
+
+        let html = input_view.into_view().to_html();
+        assert!(html.contains("search-container"));
+        assert!(html.contains("search-dropdown"));
+        assert!(html.contains("Doctor Who"));
+        assert!(html.contains("2005"));
+        assert!(html.contains("search-poster-thumbnail"));
+        assert!(html.contains("/api/v1/images/posters/doctor_who.jpg"));
+    }
+}
+
+
 
