@@ -46,3 +46,80 @@ mod when_rendering_poster_thumbnails_in_search_dropdown {
         );
     }
 }
+
+mod when_rendering_release_year_badges {
+    use super::*;
+
+    #[test]
+    fn renders_release_year_badge_beneath_title_when_present() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let show = ShowSearchResult {
+            id: "slow-horses".to_string(),
+            title: "Slow Horses".to_string(),
+            release_year: Some(2022),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+        };
+
+        let item_html = SearchItemCard(SearchItemCardProps {
+            show: show.clone(),
+            on_select: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            item_html.contains("Slow Horses"),
+            "Card must render show title"
+        );
+        assert!(
+            item_html.contains("search-result-title"),
+            "Card must render search-result-title class"
+        );
+        assert!(
+            item_html.contains("release-year-badge"),
+            "Card must render release-year-badge class"
+        );
+        assert!(
+            item_html.contains("2022"),
+            "Card must render the release year 2022"
+        );
+
+        let title_pos = item_html.find("search-result-title").unwrap();
+        let badge_pos = item_html.find("release-year-badge").unwrap();
+        assert!(
+            badge_pos > title_pos,
+            "Release year badge must appear beneath title in DOM hierarchy"
+        );
+    }
+
+    #[test]
+    fn renders_cleanly_without_badge_when_release_year_is_none() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let show = ShowSearchResult {
+            id: "mystery-show".to_string(),
+            title: "Mystery Show".to_string(),
+            release_year: None,
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+        };
+
+        let item_html = SearchItemCard(SearchItemCardProps {
+            show,
+            on_select: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(item_html.contains("Mystery Show"));
+        assert!(!item_html.contains("release-year-badge"));
+        assert!(item_html.contains("no-year"));
+    }
+}
+
