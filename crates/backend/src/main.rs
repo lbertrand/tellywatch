@@ -1,7 +1,10 @@
-use backend::{BrowserLauncher, ServerState, SystemBrowserLauncher};
+use backend::{
+    spawn_tmdb_prefetch_worker, spawn_tmdb_seeder_worker, BrowserLauncher, ServerState,
+    SystemBrowserLauncher,
+};
 use engine::{
     FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient, TmdbExportSeeder,
-    TmdbPrefetcher, TmdbScheduleAdapter, TmdbSeeder, TvMazeClient,
+    TmdbPrefetcher, TmdbScheduleAdapter, TvMazeClient,
 };
 use std::sync::Arc;
 use tokio::net::TcpListener;
@@ -69,14 +72,19 @@ where
         tracing::warn!("Initial TVMaze schedule ingestion warning: {error}");
     }
 
-    // Spawn background TMDB cumulative snapshot seeder worker (Event-driven: on app boot):
+    // Spawn background TMDB cumulative snapshot seeder worker followed by prefetcher (Event-driven: on app boot):
     let seeder = Arc::new(TmdbExportSeeder::new());
-    spawn_tmdb_seeder_worker(seeder.clone(), engine.clone());
-
-    // Spawn background TMDB prefetch worker for top popular shows (Event-driven: on app boot):
     let image_store = Arc::new(resolve_image_store());
     let prefetcher = Arc::new(TmdbPrefetcher::new());
-    spawn_tmdb_prefetch_worker(prefetcher.clone(), engine.clone(), image_store.clone());
+
+    let seeder_clone = seeder.clone();
+    let prefetcher_clone = prefetcher.clone();
+    let engine_clone = engine.clone();
+    let image_store_clone = image_store.clone();
+    tokio::spawn(async move {
+        let _ = spawn_tmdb_seeder_worker(seeder_clone, engine_clone.clone()).await;
+        let _ = spawn_tmdb_prefetch_worker(prefetcher_clone, engine_clone, image_store_clone).await;
+    });
 
     let state = ServerState::with_catalog(
         engine.clone(),
@@ -100,51 +108,6 @@ pub async fn run_app_with_launcher<L: BrowserLauncher>(
     launcher: L,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     run_app_with_shutdown(bind_addr, launcher, backend::shutdown_signal()).await
-}
-
-/// Spawns the background TMDB cumulative snapshot seeder worker.
-pub fn spawn_tmdb_seeder_worker<S: TmdbSeeder + 'static, E: engine::CatalogStore + 'static>(
-    seeder: Arc<S>,
-    store: Arc<E>,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        match seeder.sync_catalog(&*store, false).await {
-            Ok(outcome) => {
-                info!("Background TMDB catalog seeder completed with outcome: {outcome:?}");
-            }
-            Err(error) => {
-                tracing::warn!("Background TMDB catalog seeder error: {error}");
-            }
-        }
-    })
-}
-
-/// Spawns the background TMDB prefetch worker for top popular shows and local poster caching.
-pub fn spawn_tmdb_prefetch_worker<
-    P: engine::traits::CatalogEnricher + 'static,
-    E: engine::CatalogStore + 'static,
-    I: engine::traits::ImageCacheStore + 'static,
->(
-    prefetcher: Arc<P>,
-    store: Arc<E>,
-    image_store: Arc<I>,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        match prefetcher
-            .prefetch_top_popular(&*store, &*image_store, 200)
-            .await
-        {
-            Ok(outcome) => {
-                info!(
-                    "Background TMDB prefetch worker completed: enriched={}, skipped={}, throttled={}",
-                    outcome.shows_enriched, outcome.skipped, outcome.is_throttled
-                );
-            }
-            Err(error) => {
-                tracing::warn!("Background TMDB prefetch worker error: {error}");
-            }
-        }
-    })
 }
 
 pub fn init_tracing() {

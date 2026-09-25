@@ -3,6 +3,7 @@ pub mod handlers;
 pub mod launcher;
 pub mod routes;
 pub mod state;
+pub mod worker;
 
 use axum::{routing::get, Router};
 
@@ -16,6 +17,7 @@ pub use routes::{
     ConfigState, ImageState, ScheduleState, SubscriptionState, SyncResponse,
 };
 pub use state::ServerState;
+pub use worker::{spawn_tmdb_prefetch_worker, spawn_tmdb_seeder_worker};
 
 /// Constructs the Axum application router with health endpoint, config endpoints, schedule endpoint, catalog endpoints, image endpoint, and static asset fallback.
 pub fn create_router(state: ServerState) -> Router {
