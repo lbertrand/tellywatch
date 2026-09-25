@@ -327,11 +327,89 @@ mod tests {
         let adult_line = r#"{"adult":true,"id":999,"name":"Adult Content Show","popularity":50.0}"#;
         assert!(DailyExportParser::parse_line(adult_line).is_none());
 
+        let adult_str_line = r#"{"adult":"true","id":1000,"name":"Adult Show Str"}"#;
+        assert!(DailyExportParser::parse_line(adult_str_line).is_none());
+
+        let non_adult_str_line =
+            r#"{"adult":"false","id":1001,"name":"Non Adult Str","popularity":"75.25"}"#;
+        let parsed_str = DailyExportParser::parse_line(non_adult_str_line).expect("Should parse");
+        assert_eq!(parsed_str.id, "1001");
+        assert_eq!(parsed_str.popularity, Some(75.25));
+
+        let invalid_adult_type_line =
+            r#"{"adult":123,"id":1002,"name":"Invalid Adult Type","popularity":"invalid_num"}"#;
+        let parsed_invalid_adult =
+            DailyExportParser::parse_line(invalid_adult_type_line).expect("Should parse");
+        assert_eq!(parsed_invalid_adult.id, "1002");
+        assert_eq!(parsed_invalid_adult.popularity, None);
+
         let non_adult_line =
             r#"{"adult":false,"id":1399,"name":"Game of Thrones","popularity":108.384}"#;
         let parsed = DailyExportParser::parse_line(non_adult_line).expect("Should parse");
         assert_eq!(parsed.id, "1399");
         assert_eq!(parsed.title, "Game of Thrones");
         assert_eq!(parsed.popularity, Some(108.384));
+    }
+
+    #[test]
+    fn test_parse_line_edge_cases_for_100_percent_coverage() {
+        // Invalid IDs
+        assert!(DailyExportParser::parse_line(r#"{"id":[],"name":"Test"}"#).is_none());
+        assert!(DailyExportParser::parse_line(r#"{"id":"   ","name":"Test"}"#).is_none());
+
+        // first_air_date edge cases
+        let short_date = r#"{"id":1,"name":"Short Date","first_air_date":"20"}"#;
+        assert_eq!(
+            DailyExportParser::parse_line(short_date)
+                .unwrap()
+                .release_year,
+            None
+        );
+        let invalid_date = r#"{"id":1,"name":"Bad Date","first_air_date":"abcd-01-01"}"#;
+        assert_eq!(
+            DailyExportParser::parse_line(invalid_date)
+                .unwrap()
+                .release_year,
+            None
+        );
+
+        // poster_path variants: http://, https://, and relative without leading slash
+        let http_poster = r#"{"id":1,"name":"Http","poster_path":"http://img.com/p.jpg"}"#;
+        assert_eq!(
+            DailyExportParser::parse_line(http_poster)
+                .unwrap()
+                .poster_url
+                .as_deref(),
+            Some("http://img.com/p.jpg")
+        );
+        let https_poster = r#"{"id":1,"name":"Https","poster_path":"https://img.com/p.jpg"}"#;
+        assert_eq!(
+            DailyExportParser::parse_line(https_poster)
+                .unwrap()
+                .poster_url
+                .as_deref(),
+            Some("https://img.com/p.jpg")
+        );
+        let unslashed_poster = r#"{"id":1,"name":"NoSlash","poster_path":"poster.jpg"}"#;
+        assert_eq!(
+            DailyExportParser::parse_line(unslashed_poster)
+                .unwrap()
+                .poster_url
+                .as_deref(),
+            Some("https://image.tmdb.org/t/p/w500/poster.jpg")
+        );
+
+        // yesterday_timestamp saturating sub
+        assert_eq!(yesterday_timestamp(50), 0);
+
+        // parse_rfc3339_to_timestamp boundary branches
+        assert!(parse_rfc3339_to_timestamp("2026-00-01T00:00:00Z").is_none());
+        assert!(parse_rfc3339_to_timestamp("2026-13-01T00:00:00Z").is_none());
+        assert!(parse_rfc3339_to_timestamp("2026-01-00T00:00:00Z").is_none());
+        assert!(parse_rfc3339_to_timestamp("2026-01-32T00:00:00Z").is_none());
+        assert!(parse_rfc3339_to_timestamp("2026-01-01T24:00:00Z").is_none());
+        assert!(parse_rfc3339_to_timestamp("2026-01-01T00:60:00Z").is_none());
+        assert!(parse_rfc3339_to_timestamp("2026-01-01T00:00:61Z").is_none());
+        assert!(parse_rfc3339_to_timestamp("2026-XX-01T00:00:00Z").is_none());
     }
 }
