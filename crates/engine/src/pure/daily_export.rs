@@ -46,14 +46,11 @@ impl DailyExportParser {
             .filter(|s| !s.is_empty())?
             .to_string();
 
-        let popularity = obj
-            .get("popularity")
-            .and_then(|v| v.as_f64())
-            .or_else(|| {
-                obj.get("popularity")
-                    .and_then(|v| v.as_str())
-                    .and_then(|s| s.parse::<f64>().ok())
-            });
+        let popularity = obj.get("popularity").and_then(|v| v.as_f64()).or_else(|| {
+            obj.get("popularity")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.parse::<f64>().ok())
+        });
 
         let release_year = obj
             .get("release_year")
@@ -330,7 +327,8 @@ mod tests {
         let adult_line = r#"{"adult":true,"id":999,"name":"Adult Content Show","popularity":50.0}"#;
         assert!(DailyExportParser::parse_line(adult_line).is_none());
 
-        let non_adult_line = r#"{"adult":false,"id":1399,"name":"Game of Thrones","popularity":108.384}"#;
+        let non_adult_line =
+            r#"{"adult":false,"id":1399,"name":"Game of Thrones","popularity":108.384}"#;
         let parsed = DailyExportParser::parse_line(non_adult_line).expect("Should parse");
         assert_eq!(parsed.id, "1399");
         assert_eq!(parsed.title, "Game of Thrones");

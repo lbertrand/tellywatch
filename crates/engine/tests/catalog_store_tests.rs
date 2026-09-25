@@ -355,12 +355,11 @@ async fn test_sqlite_popularity_migration_and_busy_timeout() {
     let pool = engine.pool().await.unwrap();
 
     // Verify popularity column exists on shows
-    let row: (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM pragma_table_info('shows') WHERE name = 'popularity'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let row: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM pragma_table_info('shows') WHERE name = 'popularity'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(row.0, 1, "popularity column should exist on shows table");
 
     // Verify descending index exists on shows
@@ -370,14 +369,20 @@ async fn test_sqlite_popularity_migration_and_busy_timeout() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(index_row.0, 1, "descending index on shows(popularity DESC) should exist");
+    assert_eq!(
+        index_row.0, 1,
+        "descending index on shows(popularity DESC) should exist"
+    );
 
     // Verify busy timeout:
     let busy_timeout_row: (i64,) = sqlx::query_as("PRAGMA busy_timeout")
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(busy_timeout_row.0, 30000, "busy_timeout should be 30000 ms (30s)");
+    assert_eq!(
+        busy_timeout_row.0, 30000,
+        "busy_timeout should be 30000 ms (30s)"
+    );
 }
 
 #[tokio::test]

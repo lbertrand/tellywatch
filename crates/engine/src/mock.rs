@@ -342,7 +342,11 @@ impl crate::traits::CatalogStore for MockCatalogStore {
                 .partial_cmp(&a.popularity.unwrap_or(0.0))
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
-        let ids = unhydrated.into_iter().take(limit).map(|s| s.id.clone()).collect();
+        let ids = unhydrated
+            .into_iter()
+            .take(limit)
+            .map(|s| s.id.clone())
+            .collect();
         Ok(ids)
     }
 
@@ -380,7 +384,10 @@ impl crate::traits::CatalogStore for MockCatalogStore {
         &self,
     ) -> Result<std::collections::HashMap<String, String>, EngineError> {
         let guard = self.shows.read().await;
-        let map = guard.iter().map(|s| (s.id.clone(), s.title.clone())).collect();
+        let map = guard
+            .iter()
+            .map(|s| (s.id.clone(), s.title.clone()))
+            .collect();
         Ok(map)
     }
 }

@@ -526,7 +526,10 @@ mod when_delta_diffing {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(audit_count.0, 0, "Unchanged show must NOT trigger an update!");
+        assert_eq!(
+            audit_count.0, 0,
+            "Unchanged show must NOT trigger an update!"
+        );
 
         // Verify FTS search still finds the show
         let found = engine.search_shows("Thrones").await.unwrap();
