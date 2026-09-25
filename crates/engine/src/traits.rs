@@ -121,6 +121,13 @@ pub trait CatalogStore: Send + Sync {
         &self,
         id: &str,
     ) -> Result<Option<shared::models::ShowSearchResult>, EngineError>;
+
+    /// Returns a mapping of existing show identifiers to titles.
+    async fn get_existing_show_titles(
+        &self,
+    ) -> Result<std::collections::HashMap<String, String>, EngineError> {
+        Ok(std::collections::HashMap::new())
+    }
 }
 
 /// TMDB catalog seeder interface for background synchronization of TMDB cumulative snapshots.

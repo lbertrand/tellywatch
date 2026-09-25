@@ -424,3 +424,41 @@ async fn test_sqlite_busy_timeout_lock_resilience() {
     assert_eq!(show2.unwrap().title, "Lock Show 2");
     assert!(elapsed >= tokio::time::Duration::from_millis(200));
 }
+
+#[tokio::test]
+async fn test_sqlite_catalog_store_get_existing_show_titles() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_get_existing_titles.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    let initial = engine.get_existing_show_titles().await.unwrap();
+    assert!(initial.is_empty());
+
+    let shows = vec![
+        ShowSearchResult {
+            id: "s1".into(),
+            title: "Title One".into(),
+            release_year: Some(2020),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+            popularity: Some(10.0),
+        },
+        ShowSearchResult {
+            id: "s2".into(),
+            title: "Title Two".into(),
+            release_year: Some(2021),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+            popularity: Some(20.0),
+        },
+    ];
+    engine.upsert_shows(&shows).await.unwrap();
+
+    let mapping = engine.get_existing_show_titles().await.unwrap();
+    assert_eq!(mapping.len(), 2);
+    assert_eq!(mapping.get("s1").unwrap(), "Title One");
+    assert_eq!(mapping.get("s2").unwrap(), "Title Two");
+}

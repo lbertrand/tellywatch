@@ -370,6 +370,14 @@ impl crate::traits::CatalogStore for MockCatalogStore {
         let guard = self.shows.read().await;
         Ok(guard.iter().find(|s| s.id == id).cloned())
     }
+
+    async fn get_existing_show_titles(
+        &self,
+    ) -> Result<std::collections::HashMap<String, String>, EngineError> {
+        let guard = self.shows.read().await;
+        let map = guard.iter().map(|s| (s.id.clone(), s.title.clone())).collect();
+        Ok(map)
+    }
 }
 
 #[cfg(test)]

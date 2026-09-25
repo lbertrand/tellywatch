@@ -299,4 +299,15 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             },
         ))
     }
+
+    async fn get_existing_show_titles(
+        &self,
+    ) -> Result<std::collections::HashMap<String, String>, EngineError> {
+        let pool = self.acquire_pool().await?;
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT id, title FROM shows")
+            .fetch_all(&pool)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+        Ok(rows.into_iter().collect())
+    }
 }
