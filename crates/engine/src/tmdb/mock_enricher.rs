@@ -127,6 +127,7 @@ mod tests {
                 overview: None,
                 poster_url: None,
                 provider_ids: vec![],
+                popularity: None,
             }])
             .await
             .unwrap();

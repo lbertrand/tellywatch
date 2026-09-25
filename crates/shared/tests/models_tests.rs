@@ -499,6 +499,7 @@ mod when_testing_catalog_models {
             overview: Some("Time lord travels in TARDIS".into()),
             poster_url: Some("https://example.com/poster.jpg".into()),
             provider_ids: vec!["bbc_iplayer".into()],
+            popularity: Some(85.5),
         };
         let json = serde_json::to_string(&result).expect("Failed to serialize ShowSearchResult");
         let deserialized: ShowSearchResult =

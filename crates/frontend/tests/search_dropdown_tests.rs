@@ -24,6 +24,7 @@ mod when_rendering_search_dropdown_four_state_surface {
                 overview: Some("Slough House espionage drama".to_string()),
                 poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".to_string()),
                 provider_ids: vec!["apple-tv".to_string()],
+                popularity: None,
             },
             ShowSearchResult {
                 id: "luther".to_string(),
@@ -32,6 +33,7 @@ mod when_rendering_search_dropdown_four_state_surface {
                 overview: Some("Crime detective series".to_string()),
                 poster_url: None,
                 provider_ids: vec!["bbc-iplayer".to_string()],
+                popularity: None,
             },
         ];
 
@@ -189,6 +191,7 @@ mod when_rendering_search_dropdown_four_state_surface {
             overview: None,
             poster_url: None,
             provider_ids: vec![],
+            popularity: None,
         }];
 
         let html = SearchDropdown(SearchDropdownProps {
@@ -236,6 +239,7 @@ mod when_selecting_search_results {
             overview: Some("Slough House drama".to_string()),
             poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".to_string()),
             provider_ids: vec!["apple-tv".to_string()],
+            popularity: None,
         };
 
         let show_clone = target_show.clone();
@@ -279,6 +283,7 @@ mod when_selecting_search_results {
             overview: Some("AC-12 anti-corruption unit".to_string()),
             poster_url: None,
             provider_ids: vec!["bbc-iplayer".to_string(), "netflix".to_string()],
+            popularity: None,
         };
 
         on_select.run(show.clone());
@@ -340,6 +345,7 @@ mod when_fetching_search_results {
                 overview: None,
                 poster_url: None,
                 provider_ids: vec![],
+                popularity: None,
             }],
         };
 
@@ -382,6 +388,7 @@ mod when_verifying_end_to_end_search_walkthrough_closed_loop {
                     overview: Some("Slough House espionage drama".to_string()),
                     poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".to_string()),
                     provider_ids: vec!["apple-tv".to_string()],
+                    popularity: None,
                 };
                 driver.dispatch_search_results(vec![show.clone()]);
                 assert!(driver.is_dropdown_visible());

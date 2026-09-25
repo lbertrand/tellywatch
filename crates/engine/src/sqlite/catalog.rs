@@ -32,6 +32,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             Option<String>,
             Option<String>,
             String,
+            Option<f64>,
         )> = sqlx::query_as(
             r#"
             SELECT
@@ -40,7 +41,8 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                 s.release_year,
                 s.overview,
                 s.poster_url,
-                s.provider_ids
+                s.provider_ids,
+                s.popularity
             FROM shows_fts f
             JOIN shows s ON f.id = s.id
             WHERE shows_fts MATCH ?
@@ -56,7 +58,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         let results = rows
             .into_iter()
             .map(
-                |(id, title, release_year, overview, poster_url, provider_ids_json)| {
+                |(id, title, release_year, overview, poster_url, provider_ids_json, popularity)| {
                     let provider_ids: Vec<String> =
                         serde_json::from_str(&provider_ids_json).unwrap_or_default();
                     ShowSearchResult {
@@ -66,6 +68,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                         overview,
                         poster_url,
                         provider_ids,
+                        popularity,
                     }
                 },
             )
@@ -76,44 +79,65 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
 
     async fn upsert_shows(&self, shows: &[ShowSearchResult]) -> Result<(), EngineError> {
         let pool = self.acquire_pool().await?;
-        let mut tx = pool
-            .begin()
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
-
-        for show in shows {
-            let provider_ids_json = serde_json::to_string(&show.provider_ids)
-                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-
-            sqlx::query(
-                r#"
-                INSERT INTO shows (
-                    id, title, release_year, overview, poster_url, provider_ids, updated_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                ON CONFLICT(id) DO UPDATE SET
-                    title = excluded.title,
-                    release_year = excluded.release_year,
-                    overview = excluded.overview,
-                    poster_url = excluded.poster_url,
-                    provider_ids = excluded.provider_ids,
-                    updated_at = CURRENT_TIMESTAMP
-                "#,
-            )
-            .bind(&show.id)
-            .bind(&show.title)
-            .bind(show.release_year.map(|y| y as i64))
-            .bind(&show.overview)
-            .bind(&show.poster_url)
-            .bind(&provider_ids_json)
-            .execute(&mut *tx)
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+        if shows.is_empty() {
+            return Ok(());
         }
-
-        tx.commit()
+        let mut conn = pool
+            .acquire()
             .await
             .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        for chunk in shows.chunks(500) {
+            sqlx::query("BEGIN IMMEDIATE")
+                .execute(&mut *conn)
+                .await
+                .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+            for show in chunk {
+                let provider_ids_json = serde_json::to_string(&show.provider_ids)
+                    .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+                let res = sqlx::query(
+                    r#"
+                    INSERT INTO shows (
+                        id, title, release_year, overview, poster_url, provider_ids, popularity, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(id) DO UPDATE SET
+                        title = excluded.title,
+                        release_year = excluded.release_year,
+                        overview = excluded.overview,
+                        poster_url = excluded.poster_url,
+                        provider_ids = excluded.provider_ids,
+                        popularity = excluded.popularity,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE shows.title != excluded.title
+                       OR shows.release_year IS NOT excluded.release_year
+                    "#,
+                )
+                .bind(&show.id)
+                .bind(&show.title)
+                .bind(show.release_year.map(|y| y as i64))
+                .bind(&show.overview)
+                .bind(&show.poster_url)
+                .bind(&provider_ids_json)
+                .bind(show.popularity)
+                .execute(&mut *conn)
+                .await;
+
+                if let Err(error) = res {
+                    let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+                    return Err(EngineError::DatabaseError(error.to_string()));
+                }
+            }
+
+            sqlx::query("COMMIT")
+                .execute(&mut *conn)
+                .await
+                .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+            tokio::task::yield_now().await;
+        }
 
         Ok(())
     }
@@ -199,7 +223,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             SELECT id
             FROM shows
             WHERE poster_url IS NULL OR (poster_url NOT LIKE '/api/v1/images/posters/%' AND poster_url NOT LIKE '%/posters/%')
-            ORDER BY rowid ASC
+            ORDER BY popularity DESC, rowid ASC
             LIMIT ?
             "#,
         )
@@ -249,9 +273,10 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             Option<String>,
             Option<String>,
             String,
+            Option<f64>,
         )> = sqlx::query_as(
             r#"
-            SELECT id, title, release_year, overview, poster_url, provider_ids
+            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity
             FROM shows
             WHERE id = ?
             "#,
@@ -262,7 +287,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
         Ok(row.map(
-            |(id, title, release_year, overview, poster_url, provider_ids_json)| {
+            |(id, title, release_year, overview, poster_url, provider_ids_json, popularity)| {
                 let provider_ids: Vec<String> =
                     serde_json::from_str(&provider_ids_json).unwrap_or_default();
                 ShowSearchResult {
@@ -272,8 +297,20 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                     overview,
                     poster_url,
                     provider_ids,
+                    popularity,
                 }
             },
         ))
+    }
+
+    async fn get_existing_show_titles(
+        &self,
+    ) -> Result<std::collections::HashMap<String, String>, EngineError> {
+        let pool = self.acquire_pool().await?;
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT id, title FROM shows")
+            .fetch_all(&pool)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+        Ok(rows.into_iter().collect())
     }
 }

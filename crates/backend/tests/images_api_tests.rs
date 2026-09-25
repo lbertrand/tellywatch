@@ -261,6 +261,7 @@ mod when_searching_shows_with_hybrid_enrichment {
                 overview: Some("Time travel adventures".into()),
                 poster_url: None,
                 provider_ids: vec!["bbc_iplayer".into()],
+                popularity: None,
             };
             store.upsert_shows(&[show]).await.unwrap();
 
@@ -314,6 +315,7 @@ mod when_searching_shows_with_hybrid_enrichment {
                 overview: Some("Consulting detective".into()),
                 poster_url: None,
                 provider_ids: vec!["bbc_iplayer".into()],
+                popularity: None,
             };
             store.upsert_shows(&[show]).await.unwrap();
 

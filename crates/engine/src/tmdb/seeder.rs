@@ -274,7 +274,20 @@ impl TmdbSeeder for TmdbExportSeeder {
         }
 
         let total_synced = shows.len() as u64;
-        store.upsert_shows(&shows).await?;
+
+        // Smart delta diffing: compare against existing show titles in SQLite
+        let existing_titles = store.get_existing_show_titles().await?;
+        let shows_to_upsert: Vec<shared::models::ShowSearchResult> = shows
+            .into_iter()
+            .filter(|show| match existing_titles.get(&show.id) {
+                Some(existing_title) => existing_title != &show.title,
+                None => true,
+            })
+            .collect();
+
+        if !shows_to_upsert.is_empty() {
+            store.upsert_shows(&shows_to_upsert).await?;
+        }
 
         let meta = CatalogSyncMetadata {
             last_synced_at: now_rfc3339,

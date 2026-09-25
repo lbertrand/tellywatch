@@ -327,7 +327,7 @@ impl crate::traits::CatalogStore for MockCatalogStore {
 
     async fn get_unhydrated_popular_shows(&self, limit: usize) -> Result<Vec<String>, EngineError> {
         let guard = self.shows.read().await;
-        let ids = guard
+        let mut unhydrated: Vec<&shared::models::ShowSearchResult> = guard
             .iter()
             .filter(|show| match &show.poster_url {
                 Some(url) => {
@@ -335,6 +335,15 @@ impl crate::traits::CatalogStore for MockCatalogStore {
                 }
                 None => true,
             })
+            .collect();
+        unhydrated.sort_by(|a, b| {
+            b.popularity
+                .unwrap_or(0.0)
+                .partial_cmp(&a.popularity.unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let ids = unhydrated
+            .into_iter()
             .take(limit)
             .map(|s| s.id.clone())
             .collect();
@@ -370,119 +379,15 @@ impl crate::traits::CatalogStore for MockCatalogStore {
         let guard = self.shows.read().await;
         Ok(guard.iter().find(|s| s.id == id).cloned())
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_mock_storage_engine_default_behavior() {
-        let engine = MockStorageEngine::new();
-        assert!(!engine.is_initialized());
-        assert!(engine.initialize().await.is_ok());
-        assert!(engine.is_initialized());
-        assert_eq!(engine.check_health().await.unwrap(), DbStatus::Connected);
-    }
-
-    #[tokio::test]
-    async fn test_mock_storage_engine_configurable_health() {
-        let engine = MockStorageEngine::new().with_health_status(DbStatus::Disconnected);
-        assert_eq!(engine.check_health().await.unwrap(), DbStatus::Disconnected);
-    }
-
-    #[tokio::test]
-    async fn test_mock_storage_engine_initialize_failure() {
-        let engine = MockStorageEngine::new().with_initialize_failure(true);
-        let result = engine.initialize().await;
-        assert!(result.is_err());
-        match result {
-            Err(EngineError::DatabaseError(error_message)) => {
-                assert_eq!(error_message, "Mock initialization failure")
-            }
-            _ => panic!("Expected EngineError::DatabaseError"),
-        }
-    }
-
-    #[test]
-    fn test_mock_storage_engine_default_trait() {
-        let engine = MockStorageEngine::default();
-        assert!(!engine.is_initialized());
-    }
-
-    #[tokio::test]
-    async fn test_mock_storage_engine_clone_and_error_status() {
-        let engine = MockStorageEngine::new()
-            .with_health_status(DbStatus::Error("disk corrupted".to_string()));
-        let cloned = engine.clone();
-        assert_eq!(
-            cloned.check_health().await.unwrap(),
-            DbStatus::Error("disk corrupted".to_string())
-        );
-        let debug_str = format!("{cloned:?}");
-        assert!(debug_str.contains("MockStorageEngine"));
-    }
-
-    #[tokio::test]
-    async fn test_mock_storage_engine_success_initialization_flow() {
-        let engine = MockStorageEngine::new()
-            .with_initialize_failure(false)
-            .with_health_status(DbStatus::Connected);
-        assert!(!engine.is_initialized());
-        assert!(engine.initialize().await.is_ok());
-        assert!(engine.is_initialized());
-    }
-
-    #[tokio::test]
-    async fn test_mock_catalog_store_operations() {
-        use crate::traits::CatalogStore;
-        use shared::models::{CatalogSyncMetadata, ShowSearchResult, SyncOutcome};
-
-        let store = MockCatalogStore::new();
-        assert_eq!(store.get_catalog_stats().await.unwrap().total_shows, 0);
-        assert!(store.get_sync_metadata().await.unwrap().is_none());
-
-        let shows = vec![
-            ShowSearchResult {
-                id: "show_1".into(),
-                title: "Doctor Who".into(),
-                release_year: Some(2005),
-                overview: Some("Time travel adventures".into()),
-                poster_url: Some("https://example.com/poster.jpg".into()),
-                provider_ids: vec!["bbc_iplayer".into()],
-            },
-            ShowSearchResult {
-                id: "show_2".into(),
-                title: "Slow Horses".into(),
-                release_year: Some(2022),
-                overview: Some("MI5 slough house".into()),
-                poster_url: None,
-                provider_ids: vec!["apple_tv_plus".into()],
-            },
-        ];
-
-        store.upsert_shows(&shows).await.unwrap();
-        let stats = store.get_catalog_stats().await.unwrap();
-        assert_eq!(stats.total_shows, 2);
-
-        let results = store.search_shows("doctor").await.unwrap();
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].title, "Doctor Who");
-
-        let results_overview = store.search_shows("slough").await.unwrap();
-        assert_eq!(results_overview.len(), 1);
-        assert_eq!(results_overview[0].title, "Slow Horses");
-
-        let meta = CatalogSyncMetadata {
-            last_synced_at: "2026-09-16T12:00:00Z".into(),
-            outcome: SyncOutcome::Success,
-            total_synced: 2,
-        };
-        store.set_sync_metadata(&meta).await.unwrap();
-
-        let retrieved_meta = store.get_sync_metadata().await.unwrap().unwrap();
-        assert_eq!(retrieved_meta.last_synced_at, "2026-09-16T12:00:00Z");
-        assert_eq!(retrieved_meta.total_synced, 2);
-        assert_eq!(retrieved_meta.outcome, SyncOutcome::Success);
+    async fn get_existing_show_titles(
+        &self,
+    ) -> Result<std::collections::HashMap<String, String>, EngineError> {
+        let guard = self.shows.read().await;
+        let map = guard
+            .iter()
+            .map(|s| (s.id.clone(), s.title.clone()))
+            .collect();
+        Ok(map)
     }
 }

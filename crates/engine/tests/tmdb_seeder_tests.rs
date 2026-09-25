@@ -195,6 +195,7 @@ mod when_syncing_catalog {
                 overview: None,
                 poster_url: None,
                 provider_ids: vec![],
+                popularity: None,
             };
             engine.upsert_shows(&[show]).await.unwrap();
 
@@ -247,6 +248,7 @@ mod when_syncing_catalog {
                 overview: None,
                 poster_url: None,
                 provider_ids: vec![],
+                popularity: None,
             };
             engine.upsert_shows(&[show]).await.unwrap();
 
@@ -448,5 +450,181 @@ mod when_configuring_seeder {
             .with_client(client)
             .with_base_url("https://custom.exports.org");
         assert_eq!(seeder.base_url(), "https://custom.exports.org");
+    }
+}
+
+mod when_delta_diffing {
+    use super::*;
+
+    #[tokio::test]
+    async fn unchanged_shows_skip_execution_and_fire_zero_fts5_update_triggers() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_delta_skip.db");
+        let engine = SqliteEngine::new(&db_path);
+        engine.initialize().await.unwrap();
+
+        let pool = engine.pool().await.unwrap();
+
+        // Seed 1 show initially
+        let initial_show = shared::models::ShowSearchResult {
+            id: "100".into(),
+            title: "Game of Thrones".into(),
+            release_year: Some(2011),
+            overview: Some("Westeros noble families".into()),
+            poster_url: None,
+            provider_ids: vec![],
+            popularity: Some(100.0),
+        };
+        engine.upsert_shows(&[initial_show]).await.unwrap();
+
+        // Create a tracking table & trigger on shows AFTER UPDATE to monitor updates
+        sqlx::query("CREATE TABLE trigger_audit (update_count INTEGER DEFAULT 0)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO trigger_audit VALUES (0)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TRIGGER test_audit_shows_au AFTER UPDATE ON shows BEGIN UPDATE trigger_audit SET update_count = update_count + 1; END;")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Run sync_catalog with exact same title: "Game of Thrones"
+        let fixed_ts = 1789560000;
+        let today_date = format_date_tmdb(fixed_ts);
+        let route = format!("/p/exports/tv_series_ids_{today_date}.json.gz");
+        let dump = "{\"id\":100,\"name\":\"Game of Thrones\",\"popularity\":100.0}\n";
+        let compressed = compress_to_gzip(dump);
+
+        let app = Router::new().route(
+            &route,
+            get(move || {
+                let b = compressed.clone();
+                async move {
+                    (
+                        StatusCode::OK,
+                        [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+                        b,
+                    )
+                        .into_response()
+                }
+            }),
+        );
+        let base_url = spawn_test_server(app).await;
+        let seeder = TmdbExportSeeder::new()
+            .with_base_url(base_url)
+            .with_clock(move || fixed_ts);
+
+        // Force sync so cooldown is bypassed
+        let outcome = seeder.sync_catalog(&engine, true).await.unwrap();
+        assert_eq!(outcome, SyncOutcome::Success);
+
+        // Verify update trigger fired ZERO times for the unchanged row!
+        let audit_count: (i64,) = sqlx::query_as("SELECT update_count FROM trigger_audit")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            audit_count.0, 0,
+            "Unchanged show must NOT trigger an update!"
+        );
+
+        // Verify FTS search still finds the show
+        let found = engine.search_shows("Thrones").await.unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "100");
+    }
+
+    #[tokio::test]
+    async fn changed_show_title_is_detected_and_atomically_updates_fts5_index() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_delta_update.db");
+        let engine = SqliteEngine::new(&db_path);
+        engine.initialize().await.unwrap();
+
+        // Seed 1 show initially with old title
+        let initial_show = shared::models::ShowSearchResult {
+            id: "200".into(),
+            title: "Original Title".into(),
+            release_year: Some(2020),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+            popularity: Some(50.0),
+        };
+        engine.upsert_shows(&[initial_show]).await.unwrap();
+
+        // Verify FTS finds "Original"
+        assert_eq!(engine.search_shows("Original").await.unwrap().len(), 1);
+
+        // Run sync_catalog with new title: "Brand New Revamped Title"
+        let fixed_ts = 1789560000;
+        let today_date = format_date_tmdb(fixed_ts);
+        let route = format!("/p/exports/tv_series_ids_{today_date}.json.gz");
+        let dump = "{\"id\":200,\"name\":\"Brand New Revamped Title\",\"popularity\":60.0}\n";
+        let compressed = compress_to_gzip(dump);
+
+        let app = Router::new().route(
+            &route,
+            get(move || {
+                let b = compressed.clone();
+                async move {
+                    (
+                        StatusCode::OK,
+                        [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+                        b,
+                    )
+                        .into_response()
+                }
+            }),
+        );
+        let base_url = spawn_test_server(app).await;
+        let seeder = TmdbExportSeeder::new()
+            .with_base_url(base_url)
+            .with_clock(move || fixed_ts);
+
+        let outcome = seeder.sync_catalog(&engine, true).await.unwrap();
+        assert_eq!(outcome, SyncOutcome::Success);
+
+        // Old title is no longer in FTS
+        assert_eq!(engine.search_shows("Original").await.unwrap().len(), 0);
+
+        // New title is indexed in FTS
+        let found = engine.search_shows("Revamped").await.unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "200");
+        assert_eq!(found[0].title, "Brand New Revamped Title");
+    }
+
+    #[tokio::test]
+    async fn chunked_upsert_handles_large_batches_over_500_records() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_chunked_500.db");
+        let engine = SqliteEngine::new(&db_path);
+        engine.initialize().await.unwrap();
+
+        // Create 1200 shows (> 2 chunks of 500)
+        let shows: Vec<shared::models::ShowSearchResult> = (1..=1200)
+            .map(|i| shared::models::ShowSearchResult {
+                id: format!("bulk_{i}"),
+                title: format!("Bulk Show {i}"),
+                release_year: Some(2025),
+                overview: None,
+                poster_url: None,
+                provider_ids: vec![],
+                popularity: Some(i as f64),
+            })
+            .collect();
+
+        engine.upsert_shows(&shows).await.unwrap();
+
+        let stats = engine.get_catalog_stats().await.unwrap();
+        assert_eq!(stats.total_shows, 1200);
+
+        // Verify top popular unhydrated shows selects bulk_1200 first
+        let unhydrated = engine.get_unhydrated_popular_shows(3).await.unwrap();
+        assert_eq!(unhydrated, vec!["bulk_1200", "bulk_1199", "bulk_1198"]);
     }
 }

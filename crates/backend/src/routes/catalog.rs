@@ -247,6 +247,7 @@ mod tests {
                     overview: Some("Police corruption unit".into()),
                     poster_url: None,
                     provider_ids: vec!["bbc_iplayer".into()],
+                    popularity: None,
                 }];
                 store.upsert_shows(&shows).await.unwrap();
 
@@ -307,6 +308,7 @@ mod tests {
                     overview: None,
                     poster_url: None,
                     provider_ids: vec!["bbc_iplayer".into()],
+                    popularity: None,
                 }];
                 store.upsert_shows(&shows).await.unwrap();
 

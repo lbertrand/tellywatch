@@ -121,6 +121,7 @@ mod when_prefetching_top_popular_shows {
                     overview: None,
                     poster_url: None,
                     provider_ids: vec![],
+                    popularity: None,
                 });
             }
             engine.upsert_shows(&initial_shows).await.unwrap();
@@ -226,6 +227,7 @@ mod when_prefetching_top_popular_shows {
                     overview: None,
                     poster_url: None,
                     provider_ids: vec![],
+                    popularity: None,
                 }])
                 .await
                 .unwrap();
@@ -282,6 +284,7 @@ mod when_prefetching_top_popular_shows {
                     overview: None,
                     poster_url: None,
                     provider_ids: vec![],
+                    popularity: None,
                 })
                 .collect();
             engine.upsert_shows(&shows).await.unwrap();
@@ -368,6 +371,7 @@ mod when_prefetching_top_popular_shows {
                     overview: None,
                     poster_url: None,
                     provider_ids: vec![],
+                    popularity: None,
                 }])
                 .await
                 .unwrap();
@@ -415,6 +419,7 @@ mod when_prefetching_top_popular_shows {
                     overview: None,
                     poster_url: None,
                     provider_ids: vec![],
+                    popularity: None,
                 }])
                 .await
                 .unwrap();
@@ -480,6 +485,7 @@ mod when_prefetching_top_popular_shows {
                     overview: None,
                     poster_url: None,
                     provider_ids: vec![],
+                    popularity: None,
                 },
                 ShowSearchResult {
                     id: "rate_2".into(),
@@ -488,6 +494,7 @@ mod when_prefetching_top_popular_shows {
                     overview: None,
                     poster_url: None,
                     provider_ids: vec![],
+                    popularity: None,
                 },
                 ShowSearchResult {
                     id: "rate_3".into(),
@@ -496,6 +503,7 @@ mod when_prefetching_top_popular_shows {
                     overview: None,
                     poster_url: None,
                     provider_ids: vec![],
+                    popularity: None,
                 },
             ];
             engine.upsert_shows(&shows).await.unwrap();
@@ -604,6 +612,7 @@ mod when_enriching_search_queries {
                     overview: Some("When a young boy vanishes...".into()),
                     poster_url: Some(format!("http://{addr}/posters/st.jpg")),
                     provider_ids: vec!["netflix".into()],
+                    popularity: None,
                 }])
                 .await
                 .unwrap();
