@@ -32,6 +32,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             Option<String>,
             Option<String>,
             String,
+            Option<f64>,
         )> = sqlx::query_as(
             r#"
             SELECT
@@ -40,7 +41,8 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                 s.release_year,
                 s.overview,
                 s.poster_url,
-                s.provider_ids
+                s.provider_ids,
+                s.popularity
             FROM shows_fts f
             JOIN shows s ON f.id = s.id
             WHERE shows_fts MATCH ?
@@ -56,7 +58,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         let results = rows
             .into_iter()
             .map(
-                |(id, title, release_year, overview, poster_url, provider_ids_json)| {
+                |(id, title, release_year, overview, poster_url, provider_ids_json, popularity)| {
                     let provider_ids: Vec<String> =
                         serde_json::from_str(&provider_ids_json).unwrap_or_default();
                     ShowSearchResult {
@@ -66,7 +68,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                         overview,
                         poster_url,
                         provider_ids,
-                        popularity: None,
+                        popularity,
                     }
                 },
             )
@@ -271,9 +273,10 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             Option<String>,
             Option<String>,
             String,
+            Option<f64>,
         )> = sqlx::query_as(
             r#"
-            SELECT id, title, release_year, overview, poster_url, provider_ids
+            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity
             FROM shows
             WHERE id = ?
             "#,
@@ -284,7 +287,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
         Ok(row.map(
-            |(id, title, release_year, overview, poster_url, provider_ids_json)| {
+            |(id, title, release_year, overview, poster_url, provider_ids_json, popularity)| {
                 let provider_ids: Vec<String> =
                     serde_json::from_str(&provider_ids_json).unwrap_or_default();
                 ShowSearchResult {
@@ -294,7 +297,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                     overview,
                     poster_url,
                     provider_ids,
-                    popularity: None,
+                    popularity,
                 }
             },
         ))

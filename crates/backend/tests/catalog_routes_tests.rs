@@ -30,6 +30,7 @@ mod when_searching_shows {
                 overview: Some("The Doctor travels through time and space in the TARDIS.".into()),
                 poster_url: Some("https://example.com/dw.jpg".into()),
                 provider_ids: vec!["bbc_iplayer".into()],
+                popularity: None,
             }];
             sqlite_engine.upsert_shows(&shows).await.unwrap();
 
@@ -149,6 +150,7 @@ mod when_getting_catalog_status {
                 overview: Some("Modern Baker Street detective".into()),
                 poster_url: None,
                 provider_ids: vec!["bbc_iplayer".into()],
+                popularity: None,
             }];
             sqlite_engine.upsert_shows(&shows).await.unwrap();
 

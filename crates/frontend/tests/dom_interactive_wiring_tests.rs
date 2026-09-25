@@ -700,6 +700,7 @@ mod native_interactive_wiring_tests {
                             overview: None,
                             poster_url: None,
                             provider_ids: vec![],
+                            popularity: None,
                         };
 
                         handle_search_item_click(&show, Some(on_select));
@@ -1646,6 +1647,7 @@ mod wasm32_interactive_wiring_tests {
                     overview: None,
                     poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
                     provider_ids: vec![],
+                    popularity: None,
                 };
 
                 let handle = leptos::mount::mount_to(container.clone(), {
@@ -1689,6 +1691,7 @@ mod wasm32_interactive_wiring_tests {
                     overview: None,
                     poster_url: None,
                     provider_ids: vec![],
+                    popularity: None,
                 };
 
                 let handle = leptos::mount::mount_to(container.clone(), {

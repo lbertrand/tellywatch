@@ -25,6 +25,7 @@ mod when_rendering_poster_thumbnails_in_search_dropdown {
             overview: Some("Slough House espionage drama".to_string()),
             poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
             provider_ids: vec!["apple-tv".to_string()],
+            popularity: None,
         };
 
         let results = vec![show];
@@ -68,6 +69,7 @@ mod when_rendering_release_year_badges {
             overview: None,
             poster_url: None,
             provider_ids: vec![],
+            popularity: None,
         };
 
         let item_html = SearchItemCard(SearchItemCardProps {
@@ -114,6 +116,7 @@ mod when_rendering_release_year_badges {
             overview: None,
             poster_url: None,
             provider_ids: vec![],
+            popularity: None,
         };
 
         let item_html = SearchItemCard(SearchItemCardProps {
@@ -329,6 +332,7 @@ mod when_rendering_search_dropdown_four_state_surface {
             overview: None,
             poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
             provider_ids: vec![],
+            popularity: None,
         };
         let show2 = ShowSearchResult {
             id: "luther".to_string(),
@@ -337,6 +341,7 @@ mod when_rendering_search_dropdown_four_state_surface {
             overview: None,
             poster_url: None,
             provider_ids: vec![],
+            popularity: None,
         };
 
         let results = vec![show1, show2];
@@ -409,6 +414,7 @@ mod when_clicking_search_dropdown_item_cards {
             overview: None,
             poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
             provider_ids: vec![],
+            popularity: None,
         };
 
         let card_html = SearchItemCard(SearchItemCardProps {
@@ -446,6 +452,7 @@ mod when_clicking_search_dropdown_item_cards {
             overview: None,
             poster_url: None,
             provider_ids: vec![],
+            popularity: None,
         };
 
         let card_html = SearchItemCard(SearchItemCardProps {
@@ -476,6 +483,7 @@ mod when_clicking_search_dropdown_item_cards {
             overview: None,
             poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
             provider_ids: vec![],
+            popularity: None,
         };
 
         driver.dispatch_search("slow");
@@ -519,6 +527,7 @@ mod when_clicking_search_dropdown_item_cards {
             overview: None,
             poster_url: Some("/api/v1/images/posters/doctor_who.jpg".to_string()),
             provider_ids: vec![],
+            popularity: None,
         };
 
         let search_results = Signal::derive(move || vec![show.clone()]);

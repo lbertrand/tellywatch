@@ -90,6 +90,7 @@ mod when_server_boots_and_seeder_completes {
                 overview: Some("Slough House espionage drama".to_string()),
                 poster_url: None,
                 provider_ids: vec!["apple-tv".to_string()],
+                popularity: None,
             };
             let sherlock = ShowSearchResult {
                 id: "sherlock".to_string(),
@@ -98,6 +99,7 @@ mod when_server_boots_and_seeder_completes {
                 overview: Some("Consulting detective".to_string()),
                 poster_url: None,
                 provider_ids: vec!["bbc-iplayer".to_string()],
+                popularity: None,
             };
 
             store
@@ -175,6 +177,7 @@ mod when_searching_offline_for_slow_horses {
                 overview: Some("Slough House espionage drama".to_string()),
                 poster_url: Some("/api/v1/images/posters/slow-horses.jpg".to_string()),
                 provider_ids: vec!["apple-tv".to_string()],
+                popularity: None,
             }];
 
             // WHEN results populate
@@ -286,6 +289,7 @@ mod when_clicking_result_in_search_dropdown {
                         overview: Some("Slough House espionage drama".to_string()),
                         poster_url: Some("/api/v1/images/posters/slow-horses.jpg".to_string()),
                         provider_ids: vec!["apple-tv".to_string()],
+                        popularity: None,
                     };
 
                     walkthrough.search("Slow Horses");
@@ -355,6 +359,7 @@ mod when_clicking_result_in_search_dropdown {
                 overview: None,
                 poster_url: Some("/api/v1/images/posters/slow-horses.jpg".to_string()),
                 provider_ids: vec![],
+                popularity: None,
             };
 
             let item_html = SearchItemCard(SearchItemCardProps {
