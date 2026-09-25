@@ -114,7 +114,7 @@ pub struct ScheduleItem {
 }
 
 /// Search result for a TV show from the local FTS5 catalog.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct ShowSearchResult {
     pub id: String,
     pub title: String,
@@ -122,6 +122,8 @@ pub struct ShowSearchResult {
     pub overview: Option<String>,
     pub poster_url: Option<String>,
     pub provider_ids: Vec<String>,
+    #[serde(default)]
+    pub popularity: Option<f64>,
 }
 
 /// Statistics about the local show catalog.

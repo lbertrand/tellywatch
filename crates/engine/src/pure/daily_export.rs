@@ -19,6 +19,18 @@ impl DailyExportParser {
         let value: serde_json::Value = serde_json::from_str(trimmed).ok()?;
         let obj = value.as_object()?;
 
+        let is_adult = obj
+            .get("adult")
+            .and_then(|v| match v {
+                serde_json::Value::Bool(b) => Some(*b),
+                serde_json::Value::String(s) => s.parse::<bool>().ok(),
+                _ => None,
+            })
+            .unwrap_or(false);
+        if is_adult {
+            return None;
+        }
+
         let id = match obj.get("id")? {
             serde_json::Value::Number(num) => num.to_string(),
             serde_json::Value::String(s) if !s.trim().is_empty() => s.trim().to_string(),
@@ -33,6 +45,15 @@ impl DailyExportParser {
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())?
             .to_string();
+
+        let popularity = obj
+            .get("popularity")
+            .and_then(|v| v.as_f64())
+            .or_else(|| {
+                obj.get("popularity")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| s.parse::<f64>().ok())
+            });
 
         let release_year = obj
             .get("release_year")
@@ -93,6 +114,7 @@ impl DailyExportParser {
             overview,
             poster_url,
             provider_ids,
+            popularity,
         })
     }
 
@@ -301,5 +323,17 @@ mod tests {
         // Leap day 2024-02-29
         let days_leap = ymd_to_days(2024, 2, 29);
         assert_eq!(days_to_ymd(days_leap), (2024, 2, 29));
+    }
+
+    #[test]
+    fn test_daily_export_parser_filters_adult_and_extracts_popularity() {
+        let adult_line = r#"{"adult":true,"id":999,"name":"Adult Content Show","popularity":50.0}"#;
+        assert!(DailyExportParser::parse_line(adult_line).is_none());
+
+        let non_adult_line = r#"{"adult":false,"id":1399,"name":"Game of Thrones","popularity":108.384}"#;
+        let parsed = DailyExportParser::parse_line(non_adult_line).expect("Should parse");
+        assert_eq!(parsed.id, "1399");
+        assert_eq!(parsed.title, "Game of Thrones");
+        assert_eq!(parsed.popularity, Some(108.384));
     }
 }

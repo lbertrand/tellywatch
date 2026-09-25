@@ -450,6 +450,7 @@ mod tests {
                 overview: Some("Time travel adventures".into()),
                 poster_url: Some("https://example.com/poster.jpg".into()),
                 provider_ids: vec!["bbc_iplayer".into()],
+                popularity: None,
             },
             ShowSearchResult {
                 id: "show_2".into(),
@@ -458,6 +459,7 @@ mod tests {
                 overview: Some("MI5 slough house".into()),
                 poster_url: None,
                 provider_ids: vec!["apple_tv_plus".into()],
+                popularity: None,
             },
         ];
 

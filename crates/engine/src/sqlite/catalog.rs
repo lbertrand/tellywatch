@@ -66,6 +66,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                         overview,
                         poster_url,
                         provider_ids,
+                        popularity: None,
                     }
                 },
             )
@@ -272,6 +273,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                     overview,
                     poster_url,
                     provider_ids,
+                    popularity: None,
                 }
             },
         ))
