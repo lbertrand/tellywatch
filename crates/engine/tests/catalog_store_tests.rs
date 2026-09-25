@@ -462,3 +462,54 @@ async fn test_sqlite_catalog_store_get_existing_show_titles() {
     assert_eq!(mapping.get("s1").unwrap(), "Title One");
     assert_eq!(mapping.get("s2").unwrap(), "Title Two");
 }
+
+#[tokio::test]
+async fn test_sqlite_catalog_store_unhydrated_shows_popularity_descending() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_unhydrated_popularity.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    let shows = vec![
+        ShowSearchResult {
+            id: "low_pop".into(),
+            title: "Low Popularity Show".into(),
+            release_year: Some(2020),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+            popularity: Some(5.2),
+        },
+        ShowSearchResult {
+            id: "high_pop".into(),
+            title: "High Popularity Show".into(),
+            release_year: Some(2021),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+            popularity: Some(99.8),
+        },
+        ShowSearchResult {
+            id: "mid_pop".into(),
+            title: "Mid Popularity Show".into(),
+            release_year: Some(2022),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+            popularity: Some(42.0),
+        },
+        ShowSearchResult {
+            id: "hydrated_pop".into(),
+            title: "Hydrated Show".into(),
+            release_year: Some(2023),
+            overview: None,
+            poster_url: Some("/api/v1/images/posters/hydrated.jpg".into()),
+            provider_ids: vec![],
+            popularity: Some(150.0),
+        },
+    ];
+    engine.upsert_shows(&shows).await.unwrap();
+
+    let unhydrated = engine.get_unhydrated_popular_shows(10).await.unwrap();
+    assert_eq!(unhydrated, vec!["high_pop", "mid_pop", "low_pop"]);
+}

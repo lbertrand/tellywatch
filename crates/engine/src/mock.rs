@@ -327,7 +327,7 @@ impl crate::traits::CatalogStore for MockCatalogStore {
 
     async fn get_unhydrated_popular_shows(&self, limit: usize) -> Result<Vec<String>, EngineError> {
         let guard = self.shows.read().await;
-        let ids = guard
+        let mut unhydrated: Vec<&shared::models::ShowSearchResult> = guard
             .iter()
             .filter(|show| match &show.poster_url {
                 Some(url) => {
@@ -335,9 +335,14 @@ impl crate::traits::CatalogStore for MockCatalogStore {
                 }
                 None => true,
             })
-            .take(limit)
-            .map(|s| s.id.clone())
             .collect();
+        unhydrated.sort_by(|a, b| {
+            b.popularity
+                .unwrap_or(0.0)
+                .partial_cmp(&a.popularity.unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let ids = unhydrated.into_iter().take(limit).map(|s| s.id.clone()).collect();
         Ok(ids)
     }
 

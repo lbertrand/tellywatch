@@ -221,7 +221,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             SELECT id
             FROM shows
             WHERE poster_url IS NULL OR (poster_url NOT LIKE '/api/v1/images/posters/%' AND poster_url NOT LIKE '%/posters/%')
-            ORDER BY rowid ASC
+            ORDER BY popularity DESC, rowid ASC
             LIMIT ?
             "#,
         )
