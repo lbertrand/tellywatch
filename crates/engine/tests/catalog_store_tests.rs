@@ -21,6 +21,7 @@ async fn test_sqlite_catalog_store_search_exact_and_prefix() {
             overview: Some("The Doctor travels through time and space.".into()),
             poster_url: Some("https://example.com/docwho.jpg".into()),
             provider_ids: vec!["bbc_iplayer".into()],
+            popularity: None,
         },
         ShowSearchResult {
             id: "show_2".into(),
@@ -29,6 +30,7 @@ async fn test_sqlite_catalog_store_search_exact_and_prefix() {
             overview: Some("Prequel series tracking House Targaryen.".into()),
             poster_url: Some("https://example.com/hotd.jpg".into()),
             provider_ids: vec!["sky_tv".into(), "now_tv".into()],
+            popularity: None,
         },
         ShowSearchResult {
             id: "show_3".into(),
@@ -37,6 +39,7 @@ async fn test_sqlite_catalog_store_search_exact_and_prefix() {
             overview: Some("Dysfunctional MI5 administrative purgatory Slough House.".into()),
             poster_url: None,
             provider_ids: vec!["apple_tv_plus".into()],
+            popularity: None,
         },
     ];
 
@@ -86,6 +89,7 @@ async fn test_sqlite_catalog_store_search_with_special_characters_and_colons() {
             overview: Some("Captain Pike commands the USS Enterprise.".into()),
             poster_url: None,
             provider_ids: vec!["paramount_plus".into()],
+            popularity: None,
         },
         ShowSearchResult {
             id: "show_line_duty".into(),
@@ -96,6 +100,7 @@ async fn test_sqlite_catalog_store_search_with_special_characters_and_colons() {
             ),
             poster_url: None,
             provider_ids: vec!["bbc_iplayer".into()],
+            popularity: None,
         },
     ];
 
@@ -161,6 +166,7 @@ async fn test_sqlite_catalog_store_stats_and_sync_metadata() {
         overview: Some("Baker Street detective".into()),
         poster_url: None,
         provider_ids: vec!["bbc_iplayer".into()],
+        popularity: None,
     }];
     engine.upsert_shows(&shows).await.expect("Upsert failed");
 
@@ -280,6 +286,7 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
             overview: None,
             poster_url: None,
             provider_ids: vec![],
+            popularity: None,
         },
         ShowSearchResult {
             id: "show_unhydrated_2".into(),
@@ -288,6 +295,7 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
             overview: Some("Some overview".into()),
             poster_url: Some("https://image.tmdb.org/t/p/w500/remote.jpg".into()),
             provider_ids: vec![],
+            popularity: None,
         },
         ShowSearchResult {
             id: "show_hydrated_3".into(),
@@ -296,6 +304,7 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
             overview: Some("Hydrated overview".into()),
             poster_url: Some("/api/v1/images/posters/hydrated.jpg".into()),
             provider_ids: vec![],
+            popularity: None,
         },
     ];
 
@@ -334,4 +343,84 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
     // After hydration, querying unhydrated should only return show 2
     let remaining = engine.get_unhydrated_popular_shows(10).await.unwrap();
     assert_eq!(remaining, vec!["show_unhydrated_2".to_string()]);
+}
+
+#[tokio::test]
+async fn test_sqlite_popularity_migration_and_busy_timeout() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_popularity_busy.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    let pool = engine.pool().await.unwrap();
+
+    // Verify popularity column exists on shows
+    let row: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM pragma_table_info('shows') WHERE name = 'popularity'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(row.0, 1, "popularity column should exist on shows table");
+
+    // Verify descending index exists on shows
+    let index_row: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND tbl_name = 'shows' AND sql LIKE '%popularity DESC%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(index_row.0, 1, "descending index on shows(popularity DESC) should exist");
+
+    // Verify busy timeout:
+    let busy_timeout_row: (i64,) = sqlx::query_as("PRAGMA busy_timeout")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(busy_timeout_row.0, 30000, "busy_timeout should be 30000 ms (30s)");
+}
+
+#[tokio::test]
+async fn test_sqlite_busy_timeout_lock_resilience() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_lock_resilience.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    let pool = engine.pool().await.unwrap();
+
+    // Spawn a task that acquires an exclusive write lock and holds it for 400ms
+    let pool_clone = pool.clone();
+    let lock_task = tokio::spawn(async move {
+        let mut tx = pool_clone.begin().await.unwrap();
+        sqlx::query("INSERT INTO shows (id, title) VALUES ('lock_1', 'Lock Show')")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tokio::time::sleep(tokio::time::Duration::from_millis(400)).await;
+        tx.commit().await.unwrap();
+    });
+
+    // Short sleep so the lock_task starts first
+    tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+
+    // Concurrently attempt to write via engine.upsert_shows; with 30s busy timeout, it waits for the lock and succeeds
+    let start = tokio::time::Instant::now();
+    let shows = vec![ShowSearchResult {
+        id: "lock_2".into(),
+        title: "Lock Show 2".into(),
+        release_year: Some(2026),
+        overview: None,
+        poster_url: None,
+        provider_ids: vec![],
+        popularity: None,
+    }];
+    engine.upsert_shows(&shows).await.unwrap();
+    let elapsed = start.elapsed();
+
+    lock_task.await.unwrap();
+    let show2 = engine.get_show_by_id("lock_2").await.unwrap();
+    assert!(show2.is_some());
+    assert_eq!(show2.unwrap().title, "Lock Show 2");
+    assert!(elapsed >= tokio::time::Duration::from_millis(200));
 }

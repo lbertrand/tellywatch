@@ -62,10 +62,12 @@ impl StorageEngine for SqliteEngine {
         let connect_options = SqliteConnectOptions::new()
             .filename(&self.db_path)
             .create_if_missing(true)
-            .journal_mode(SqliteJournalMode::Wal);
+            .journal_mode(SqliteJournalMode::Wal)
+            .busy_timeout(std::time::Duration::from_secs(30));
 
         let pool = SqlitePoolOptions::new()
             .max_connections(5)
+            .acquire_timeout(std::time::Duration::from_secs(30))
             .connect_with(connect_options)
             .await
             .map_err(|error| {
