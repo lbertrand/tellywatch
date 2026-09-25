@@ -464,7 +464,7 @@
             {
               "id": "T01",
               "title": "SQLite busy_timeout, Popularity Migration & Smart Delta Diffing",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "blocks": [
                 "T04"
               ]
