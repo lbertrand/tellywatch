@@ -448,7 +448,7 @@
             {
               "id": "T04",
               "title": "Prefetch Worker Mounting, Closed-Loop Assembly & Walkthrough Verification (Assembly)",
-              "status": "PROPOSED",
+              "status": "APPROVED",
               "depends_on": [
                 "T01",
                 "T02",
