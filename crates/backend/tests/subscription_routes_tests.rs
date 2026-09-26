@@ -9,7 +9,7 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 #[tokio::test]
-async fn test_get_subscriptions_returns_200_with_9_uk_providers() {
+async fn test_get_subscriptions_returns_200_with_all_uk_providers() {
     let temp_dir = tempfile::tempdir().unwrap();
     let db_path = temp_dir.path().join("test_routes_get.db");
     let sqlite_engine = Arc::new(SqliteEngine::new(&db_path));
@@ -38,7 +38,7 @@ async fn test_get_subscriptions_returns_200_with_9_uk_providers() {
 
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let providers: Vec<ProviderInfo> = serde_json::from_slice(&body).unwrap();
-    assert_eq!(providers.len(), 9);
+    assert_eq!(providers.len(), 10);
 
     // All should be enabled by default
     assert!(providers.iter().all(|p| p.is_enabled));
@@ -146,6 +146,6 @@ async fn test_post_subscriptions_invalid_returns_400_and_preserves_state() {
     let body = get_response.into_body().collect().await.unwrap().to_bytes();
     let providers: Vec<ProviderInfo> = serde_json::from_slice(&body).unwrap();
 
-    assert_eq!(providers.len(), 9);
+    assert_eq!(providers.len(), 10);
     assert!(providers.iter().all(|p| p.is_enabled));
 }

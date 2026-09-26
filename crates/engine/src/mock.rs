@@ -145,6 +145,13 @@ impl MockSubscriptionStore {
                 is_enabled: true,
                 icon_slug: Some("now_tv".into()),
             },
+            ProviderInfo {
+                id: "paramount_plus".into(),
+                name: "Paramount+".into(),
+                provider_type: "subscription".into(),
+                is_enabled: true,
+                icon_slug: Some("paramount_plus".into()),
+            },
         ];
 
         Self {

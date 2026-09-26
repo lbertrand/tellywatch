@@ -32,6 +32,7 @@ fn test_map_provider_to_tmdb_id_mappings() {
     assert_eq!(map_provider_to_tmdb_id("itvx"), Some(41));
     assert_eq!(map_provider_to_tmdb_id("channel4"), Some(103));
     assert_eq!(map_provider_to_tmdb_id("disney_plus_uk"), Some(337));
+    assert_eq!(map_provider_to_tmdb_id("paramount_plus"), Some(531));
     assert_eq!(map_provider_to_tmdb_id("unknown_provider"), None);
 }
 

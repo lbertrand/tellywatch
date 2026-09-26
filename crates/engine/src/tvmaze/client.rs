@@ -127,6 +127,8 @@ pub fn map_network_to_uk_provider(name: &str) -> Option<(&'static str, &'static 
         Some(("prime_video_uk", "Prime Video UK", false))
     } else if lower.contains("now") {
         Some(("now_tv", "NOW", false))
+    } else if lower.contains("paramount") {
+        Some(("paramount_plus", "Paramount+", false))
     } else {
         None
     }

@@ -134,3 +134,16 @@ async fn test_mock_schedule_provider() {
     mock.set_failure(true).await;
     assert!(mock.fetch_uk_schedule().await.is_err());
 }
+
+#[test]
+fn test_map_network_to_uk_provider_paramount_plus() {
+    use engine::tvmaze::client::map_network_to_uk_provider;
+    assert_eq!(
+        map_network_to_uk_provider("Paramount+"),
+        Some(("paramount_plus", "Paramount+", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Paramount Network"),
+        Some(("paramount_plus", "Paramount+", false))
+    );
+}

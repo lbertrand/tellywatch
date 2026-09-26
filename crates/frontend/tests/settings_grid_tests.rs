@@ -10,9 +10,9 @@ mod settings_grid_tests {
     };
 
     #[tokio::test]
-    async fn test_default_uk_providers_contains_9_canonical_providers() {
+    async fn test_default_uk_providers_contains_canonical_providers() {
         let providers = default_uk_providers();
-        assert_eq!(providers.len(), 9);
+        assert_eq!(providers.len(), 10);
 
         let ids: Vec<&str> = providers.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(
@@ -26,7 +26,8 @@ mod settings_grid_tests {
                 "disney_plus_uk",
                 "apple_tv_plus",
                 "prime_video_uk",
-                "now_tv"
+                "now_tv",
+                "paramount_plus"
             ]
         );
 
@@ -39,6 +40,11 @@ mod settings_grid_tests {
         assert_eq!(netflix.name, "Netflix UK");
         assert_eq!(netflix.provider_type, "subscription");
         assert!(netflix.is_enabled);
+
+        let paramount = providers.iter().find(|p| p.id == "paramount_plus").unwrap();
+        assert_eq!(paramount.name, "Paramount+");
+        assert_eq!(paramount.provider_type, "subscription");
+        assert!(paramount.is_enabled);
     }
 
     #[tokio::test]

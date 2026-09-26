@@ -658,6 +658,11 @@ body {
   color: #34d399;
 }
 
+.badge-paramount_plus {
+  border-color: #3b82f6;
+  color: #60a5fa;
+}
+
 .free-to-air-badge {
   font-size: 0.7rem;
   font-weight: 700;

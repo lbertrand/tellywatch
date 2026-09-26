@@ -20,13 +20,13 @@ async fn test_migration_0002_creates_providers_and_subscriptions() {
         .fetch_one(&pool)
         .await
         .expect("Failed to query all_providers count");
-    assert_eq!(count.0, 9);
+    assert_eq!(count.0, 10);
 
     let providers = engine
         .get_all_providers()
         .await
         .expect("Failed to get all providers");
-    assert_eq!(providers.len(), 9);
+    assert_eq!(providers.len(), 10);
 
     let bbc = providers
         .iter()
@@ -43,6 +43,14 @@ async fn test_migration_0002_creates_providers_and_subscriptions() {
     assert_eq!(netflix.name, "Netflix UK");
     assert_eq!(netflix.provider_type, "subscription");
     assert!(netflix.is_enabled);
+
+    let paramount = providers
+        .iter()
+        .find(|p| p.id == "paramount_plus")
+        .expect("Paramount+ missing");
+    assert_eq!(paramount.name, "Paramount+");
+    assert_eq!(paramount.provider_type, "subscription");
+    assert!(paramount.is_enabled);
 }
 
 #[tokio::test]
@@ -104,9 +112,10 @@ async fn test_update_subscriptions_with_invalid_id_fails_and_preserves_state() {
 async fn test_mock_subscription_store() {
     let mock = MockSubscriptionStore::new();
     let providers = mock.get_all_providers().await.unwrap();
-    assert_eq!(providers.len(), 9);
+    assert_eq!(providers.len(), 10);
 
     assert!(mock.is_provider_enabled("bbc_iplayer").await.unwrap());
+    assert!(mock.is_provider_enabled("paramount_plus").await.unwrap());
 
     let updated = vec!["channel4".to_string()];
     mock.update_subscriptions(&updated).await.unwrap();

@@ -74,6 +74,7 @@ pub fn map_provider_to_tmdb_id(provider_id: &str) -> Option<u32> {
         "itvx" => Some(41),
         "channel4" => Some(103),
         "disney_plus_uk" => Some(337),
+        "paramount_plus" => Some(531),
         _ => None,
     }
 }
@@ -91,6 +92,7 @@ pub fn map_tmdb_id_to_provider(tmdb_id: u32) -> Option<(&'static str, &'static s
         41 => Some(("itvx", "ITVX", true)),
         103 => Some(("channel4", "Channel 4", true)),
         337 => Some(("disney_plus_uk", "Disney+ UK", false)),
+        531 => Some(("paramount_plus", "Paramount+", false)),
         _ => None,
     }
 }
