@@ -3,10 +3,12 @@
 use any_spawner::Executor;
 use frontend::components::settings::catalog_status::{
     execute_catalog_sync, format_catalog_count, format_last_synced, format_sync_outcome_badge,
-    handle_sync_click_action, CatalogStatusCard, CatalogStatusCardProps, CatalogSyncResult,
+    handle_sync_click_action, poll_catalog_status_tick, start_catalog_polling,
+    update_catalog_signals_from_status, CatalogStatusCard, CatalogStatusCardProps,
+    CatalogSyncResult,
 };
 use leptos::prelude::*;
-use shared::models::{CatalogStatusResponse, SyncOutcome, SyncResponse};
+use shared::models::{CatalogStatusResponse, CatalogSyncMetadata, SyncOutcome, SyncResponse};
 
 /// Interactive driver simulating user actions and verifying event wiring for CatalogStatusCard.
 pub struct CatalogStatusInteractiveDriver {
@@ -95,6 +97,21 @@ impl CatalogStatusInteractiveDriver {
             self.sync_outcome,
             self.sync_error,
             sync_fn,
+        )
+        .await
+    }
+
+    pub async fn dispatch_poll_tick<F, Fut>(&self, fetch_status: F) -> bool
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<CatalogStatusResponse, String>>,
+    {
+        poll_catalog_status_tick(
+            self.is_syncing,
+            self.total_shows,
+            self.last_synced_at,
+            self.sync_outcome,
+            fetch_status,
         )
         .await
     }
@@ -435,3 +452,489 @@ async fn renders_catalog_status_card_failed_sync_badge_styling() {
         })
         .await;
 }
+
+#[tokio::test]
+async fn test_execute_catalog_sync_conflict_flow_maintains_syncing_state_without_error() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let is_syncing = RwSignal::new(false);
+    let total_shows = RwSignal::new(100);
+    let last_synced_at = RwSignal::new(Some("2026-09-18T10:00:00Z".into()));
+    let sync_outcome = RwSignal::new(Some("success".into()));
+    let sync_error = RwSignal::new(None::<String>);
+
+    // Conflict indicates another background sync is actively running
+    let success = execute_catalog_sync(
+        is_syncing,
+        total_shows,
+        last_synced_at,
+        sync_outcome,
+        sync_error,
+        || async {
+            CatalogSyncResult::Conflict(CatalogStatusResponse {
+                total_shows: 100,
+                last_synced_at: Some("2026-09-18T10:00:00Z".into()),
+                sync_metadata: None,
+                stats: Default::default(),
+                is_syncing: true,
+            })
+        },
+    )
+    .await;
+
+    // Graceful conflict handling: does not error out, sets is_syncing=true, no error alert
+    assert!(success);
+    assert!(
+        is_syncing.get(),
+        "is_syncing must remain true on 409 Conflict"
+    );
+    assert_eq!(
+        sync_error.get(),
+        None,
+        "sync_error must be None on conflict"
+    );
+    assert_eq!(total_shows.get(), 100);
+}
+
+#[tokio::test]
+async fn bdd_active_background_sync_disables_button_with_spinner_and_syncing_label() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            // GIVEN an active background synchronization
+            let driver = CatalogStatusInteractiveDriver::new(
+                1200,
+                Some("2026-09-20T08:00:00Z".into()),
+                Some("success".into()),
+            );
+            driver.is_syncing.set(true);
+
+            // WHEN the user opens the Settings modal (renders CatalogStatusCard)
+            let html = driver.render();
+
+            // THEN the "Sync Now" button SHALL be disabled with a spinner and "Syncing..." label
+            assert!(
+                html.contains("btn-sync-now"),
+                "Card must contain sync button"
+            );
+            assert!(
+                html.contains("disabled"),
+                "Sync Now button must be disabled while is_syncing is true"
+            );
+            assert!(
+                html.contains("sync-loading"),
+                "Sync Now button must render sync-loading container"
+            );
+            assert!(
+                html.contains("spinner"),
+                "Sync Now button must render loading spinner"
+            );
+            assert!(
+                html.contains("Syncing..."),
+                "Sync Now button must display 'Syncing...' label"
+            );
+            assert!(
+                !html.contains("catalog-sync-error"),
+                "No sync error should be displayed during active synchronization"
+            );
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn bdd_active_sync_polling_updates_stats_and_reenables_button_on_completion() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            // GIVEN the Settings modal is open with an active sync
+            let driver = CatalogStatusInteractiveDriver::new(100, None, None);
+            driver.is_syncing.set(true);
+
+            let initial_html = driver.render();
+            assert!(initial_html.contains("100 shows"));
+            assert!(initial_html.contains("Syncing..."));
+            assert!(initial_html.contains("disabled"));
+
+            // WHEN the background sync finishes and polling ticks the status endpoint
+            let finished = driver
+                .dispatch_poll_tick(|| async {
+                    Ok(CatalogStatusResponse {
+                        total_shows: 2450,
+                        last_synced_at: Some("2026-09-20T10:15:00Z".into()),
+                        sync_metadata: Some(CatalogSyncMetadata {
+                            last_synced_at: "2026-09-20T10:15:00Z".into(),
+                            outcome: SyncOutcome::Success,
+                            total_synced: 2450,
+                        }),
+                        stats: Default::default(),
+                        is_syncing: false,
+                    })
+                })
+                .await;
+
+            // THEN the frontend polling SHALL update the total show count, refresh the outcome badge, and re-enable the button
+            assert!(
+                finished,
+                "Polling tick must report completion when is_syncing is false"
+            );
+            assert!(
+                !driver.is_syncing.get(),
+                "is_syncing must transition to false"
+            );
+            assert_eq!(driver.total_shows.get(), 2450);
+            assert_eq!(
+                driver.last_synced_at.get(),
+                Some("2026-09-20T10:15:00Z".to_string())
+            );
+            assert_eq!(driver.sync_outcome.get(), Some("success".to_string()));
+
+            let completed_html = driver.render();
+            assert!(completed_html.contains("2,450 shows"));
+            assert!(completed_html.contains("2026-09-20 10:15:00 UTC"));
+            assert!(completed_html.contains("catalog-sync-badge status-success"));
+            assert!(completed_html.contains("Synced"));
+            assert!(
+                !completed_html.contains("disabled"),
+                "Sync Now button must be re-enabled after sync completion"
+            );
+            assert!(completed_html.contains("Sync Now"));
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn bdd_manual_sync_trigger_conflict_maintains_syncing_and_recovers_via_polling() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            // GIVEN an idle catalog status card
+            let driver = CatalogStatusInteractiveDriver::new(
+                500,
+                Some("2026-09-19T12:00:00Z".into()),
+                Some("success".into()),
+            );
+
+            // WHEN user clicks "Sync Now" but server responds with HTTP 409 Conflict
+            let success = driver
+                .trigger_sync_with(|| async {
+                    CatalogSyncResult::Conflict(CatalogStatusResponse {
+                        total_shows: 500,
+                        last_synced_at: Some("2026-09-19T12:00:00Z".into()),
+                        sync_metadata: None,
+                        stats: Default::default(),
+                        is_syncing: true,
+                    })
+                })
+                .await;
+
+            // THEN conflict is handled gracefully: returns true, keeps is_syncing=true, no error alert
+            assert!(success);
+            assert!(driver.is_syncing.get());
+            assert_eq!(driver.sync_error.get(), None);
+
+            let conflict_html = driver.render();
+            assert!(conflict_html.contains("disabled"));
+            assert!(conflict_html.contains("Syncing..."));
+            assert!(!conflict_html.contains("catalog-sync-error"));
+
+            // AND subsequent polling detects sync completion
+            let finished = driver
+                .dispatch_poll_tick(|| async {
+                    Ok(CatalogStatusResponse {
+                        total_shows: 1800,
+                        last_synced_at: Some("2026-09-20T12:05:00Z".into()),
+                        sync_metadata: Some(CatalogSyncMetadata {
+                            last_synced_at: "2026-09-20T12:05:00Z".into(),
+                            outcome: SyncOutcome::Success,
+                            total_synced: 1800,
+                        }),
+                        stats: Default::default(),
+                        is_syncing: false,
+                    })
+                })
+                .await;
+
+            assert!(finished);
+            assert!(!driver.is_syncing.get());
+            assert_eq!(driver.total_shows.get(), 1800);
+
+            let restored_html = driver.render();
+            assert!(restored_html.contains("1,800 shows"));
+            assert!(!restored_html.contains("disabled"));
+            assert!(restored_html.contains("Sync Now"));
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn bdd_polling_multiple_ticks_until_sync_finishes() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let is_syncing = RwSignal::new(true);
+    let total_shows = RwSignal::new(0);
+    let last_synced_at = RwSignal::new(None::<String>);
+    let sync_outcome = RwSignal::new(None::<String>);
+
+    // Tick 1: Still syncing (50 shows processed)
+    let tick1_done = poll_catalog_status_tick(
+        is_syncing,
+        total_shows,
+        last_synced_at,
+        sync_outcome,
+        || async {
+            Ok(CatalogStatusResponse {
+                total_shows: 50,
+                last_synced_at: None,
+                sync_metadata: None,
+                stats: Default::default(),
+                is_syncing: true,
+            })
+        },
+    )
+    .await;
+    assert!(!tick1_done);
+    assert!(is_syncing.get());
+    assert_eq!(total_shows.get(), 50);
+
+    // Tick 2: Still syncing (150 shows processed)
+    let tick2_done = poll_catalog_status_tick(
+        is_syncing,
+        total_shows,
+        last_synced_at,
+        sync_outcome,
+        || async {
+            Ok(CatalogStatusResponse {
+                total_shows: 150,
+                last_synced_at: None,
+                sync_metadata: None,
+                stats: Default::default(),
+                is_syncing: true,
+            })
+        },
+    )
+    .await;
+    assert!(!tick2_done);
+    assert!(is_syncing.get());
+    assert_eq!(total_shows.get(), 150);
+
+    // Tick 3: Synchronization finished (500 shows total)
+    let tick3_done = poll_catalog_status_tick(
+        is_syncing,
+        total_shows,
+        last_synced_at,
+        sync_outcome,
+        || async {
+            Ok(CatalogStatusResponse {
+                total_shows: 500,
+                last_synced_at: Some("2026-09-20T14:00:00Z".into()),
+                sync_metadata: Some(CatalogSyncMetadata {
+                    last_synced_at: "2026-09-20T14:00:00Z".into(),
+                    outcome: SyncOutcome::Success,
+                    total_synced: 500,
+                }),
+                stats: Default::default(),
+                is_syncing: false,
+            })
+        },
+    )
+    .await;
+    assert!(tick3_done);
+    assert!(!is_syncing.get());
+    assert_eq!(total_shows.get(), 500);
+    assert_eq!(
+        last_synced_at.get(),
+        Some("2026-09-20T14:00:00Z".to_string())
+    );
+    assert_eq!(sync_outcome.get(), Some("success".to_string()));
+}
+
+#[tokio::test]
+async fn bdd_polling_with_failed_outcome_updates_badge_to_failed_and_reenables_button() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let driver = CatalogStatusInteractiveDriver::new(100, None, None);
+            driver.is_syncing.set(true);
+
+            let finished = driver
+                .dispatch_poll_tick(|| async {
+                    Ok(CatalogStatusResponse {
+                        total_shows: 100,
+                        last_synced_at: Some("2026-09-20T15:00:00Z".into()),
+                        sync_metadata: Some(CatalogSyncMetadata {
+                            last_synced_at: "2026-09-20T15:00:00Z".into(),
+                            outcome: SyncOutcome::Failed("TMDB API 500 error".into()),
+                            total_synced: 0,
+                        }),
+                        stats: Default::default(),
+                        is_syncing: false,
+                    })
+                })
+                .await;
+
+            assert!(finished);
+            assert!(!driver.is_syncing.get());
+            assert_eq!(driver.sync_outcome.get(), Some("failed".to_string()));
+
+            let html = driver.render();
+            assert!(html.contains("status-failed"));
+            assert!(html.contains("Failed"));
+            assert!(!html.contains("disabled"));
+            assert!(html.contains("Sync Now"));
+        })
+        .await;
+}
+
+#[test]
+fn test_update_catalog_signals_from_status_all_variants() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let total_shows = RwSignal::new(0);
+    let last_synced_at = RwSignal::new(None::<String>);
+    let sync_outcome = RwSignal::new(None::<String>);
+    let is_syncing = RwSignal::new(false);
+
+    // Variant 1: Success outcome
+    let status_success = CatalogStatusResponse {
+        total_shows: 1200,
+        last_synced_at: Some("2026-09-21T10:00:00Z".into()),
+        sync_metadata: Some(CatalogSyncMetadata {
+            last_synced_at: "2026-09-21T10:00:00Z".into(),
+            outcome: SyncOutcome::Success,
+            total_synced: 1200,
+        }),
+        stats: Default::default(),
+        is_syncing: true,
+    };
+    update_catalog_signals_from_status(
+        &status_success,
+        total_shows,
+        last_synced_at,
+        sync_outcome,
+        is_syncing,
+    );
+    assert_eq!(total_shows.get(), 1200);
+    assert_eq!(
+        last_synced_at.get(),
+        Some("2026-09-21T10:00:00Z".to_string())
+    );
+    assert_eq!(sync_outcome.get(), Some("success".to_string()));
+    assert!(is_syncing.get());
+
+    // Variant 2: PartialFailure outcome
+    let status_partial = CatalogStatusResponse {
+        total_shows: 1100,
+        last_synced_at: Some("2026-09-21T11:00:00Z".into()),
+        sync_metadata: Some(CatalogSyncMetadata {
+            last_synced_at: "2026-09-21T11:00:00Z".into(),
+            outcome: SyncOutcome::PartialFailure("10 shows skipped".into()),
+            total_synced: 1100,
+        }),
+        stats: Default::default(),
+        is_syncing: false,
+    };
+    update_catalog_signals_from_status(
+        &status_partial,
+        total_shows,
+        last_synced_at,
+        sync_outcome,
+        is_syncing,
+    );
+    assert_eq!(total_shows.get(), 1100);
+    assert_eq!(sync_outcome.get(), Some("partial_failure".to_string()));
+    assert!(!is_syncing.get());
+
+    // Variant 3: Failed outcome
+    let status_failed = CatalogStatusResponse {
+        total_shows: 900,
+        last_synced_at: Some("2026-09-21T12:00:00Z".into()),
+        sync_metadata: Some(CatalogSyncMetadata {
+            last_synced_at: "2026-09-21T12:00:00Z".into(),
+            outcome: SyncOutcome::Failed("disk write error".into()),
+            total_synced: 0,
+        }),
+        stats: Default::default(),
+        is_syncing: false,
+    };
+    update_catalog_signals_from_status(
+        &status_failed,
+        total_shows,
+        last_synced_at,
+        sync_outcome,
+        is_syncing,
+    );
+    assert_eq!(total_shows.get(), 900);
+    assert_eq!(sync_outcome.get(), Some("failed".to_string()));
+
+    // Variant 4: None metadata
+    let status_none = CatalogStatusResponse {
+        total_shows: 0,
+        last_synced_at: None,
+        sync_metadata: None,
+        stats: Default::default(),
+        is_syncing: false,
+    };
+    update_catalog_signals_from_status(
+        &status_none,
+        total_shows,
+        last_synced_at,
+        sync_outcome,
+        is_syncing,
+    );
+    assert_eq!(total_shows.get(), 0);
+    assert_eq!(last_synced_at.get(), None);
+}
+
+#[tokio::test]
+async fn test_poll_catalog_status_tick_error_branch() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let is_syncing = RwSignal::new(true);
+    let total_shows = RwSignal::new(50);
+    let last_synced_at = RwSignal::new(None::<String>);
+    let sync_outcome = RwSignal::new(None::<String>);
+    let sync_error = RwSignal::new(None::<String>);
+
+    let finished = poll_catalog_status_tick(
+        is_syncing,
+        total_shows,
+        last_synced_at,
+        sync_outcome,
+        || async { Err("Transient network timeout".to_string()) },
+    )
+    .await;
+
+    assert!(!finished);
+    assert!(is_syncing.get());
+    assert_eq!(total_shows.get(), 50);
+
+    // Call start_catalog_polling stub on non-wasm32
+    start_catalog_polling(
+        is_syncing,
+        total_shows,
+        last_synced_at,
+        sync_outcome,
+        sync_error,
+    );
+}
+

@@ -62,17 +62,21 @@ pub fn SettingsModal(
             {
                 if res.ok() {
                     if let Ok(status) = res.json::<shared::models::CatalogStatusResponse>().await {
-                        total_shows.set(status.total_shows);
-                        last_synced_at.set(status.last_synced_at);
-                        if let Some(meta) = status.sync_metadata {
-                            let outcome_str = match meta.outcome {
-                                shared::models::SyncOutcome::Success => "success".to_string(),
-                                shared::models::SyncOutcome::PartialFailure(_) => {
-                                    "partial_failure".to_string()
-                                }
-                                shared::models::SyncOutcome::Failed(_) => "failed".to_string(),
-                            };
-                            sync_outcome.set(Some(outcome_str));
+                        catalog_status::update_catalog_signals_from_status(
+                            &status,
+                            total_shows,
+                            last_synced_at,
+                            sync_outcome,
+                            is_syncing,
+                        );
+                        if status.is_syncing {
+                            catalog_status::start_catalog_polling(
+                                is_syncing,
+                                total_shows,
+                                last_synced_at,
+                                sync_outcome,
+                                sync_error,
+                            );
                         }
                     }
                 }
@@ -135,7 +139,7 @@ pub fn SettingsModal(
             cb.run(());
         } else {
             leptos::task::spawn_local(async move {
-                catalog_status::execute_catalog_sync(
+                let success = catalog_status::execute_catalog_sync(
                     is_syncing,
                     total_shows,
                     last_synced_at,
@@ -144,6 +148,15 @@ pub fn SettingsModal(
                     catalog_status::send_catalog_sync_request,
                 )
                 .await;
+                if success && is_syncing.get() {
+                    catalog_status::start_catalog_polling(
+                        is_syncing,
+                        total_shows,
+                        last_synced_at,
+                        sync_outcome,
+                        sync_error,
+                    );
+                }
             });
         }
     });
