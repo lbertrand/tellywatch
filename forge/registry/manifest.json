@@ -671,7 +671,44 @@
     {
       "id": "S0008",
       "title": "Project Rebrand to TellyWatch & Visual Asset Integration",
-      "blueprints": []
+      "blueprints": [
+        {
+          "id": "B001",
+          "title": "Project Rebrand to TellyWatch & Visual Asset Integration",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "Backend & Path Resolution Core (Core/Shell)",
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Frontend Encapsulation & Build Orchestration (Build/Config)",
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "UI Branding, Assets, & End-to-End Walkthrough (Closed Loop)",
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Project Documentation Alignment",
+              "depends_on": [
+                "T01",
+                "T02",
+                "T03"
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }
