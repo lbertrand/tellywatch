@@ -37,7 +37,11 @@ pub async fn search_shows_handler(
 
     match state
         .catalog_enricher
-        .enrich_query(search_query, &*state.catalog_store, &*state.image_store)
+        .enrich_query(
+            search_query,
+            state.catalog_store.clone(),
+            state.image_store.clone(),
+        )
         .await
     {
         Ok(results) => Ok(Json(results)),
@@ -81,11 +85,14 @@ pub async fn get_catalog_status_handler(
             )
         })?;
 
+    let is_syncing = state.tmdb_seeder.is_syncing();
+
     Ok(Json(CatalogStatusResponse {
         total_shows: stats.total_shows,
         last_synced_at: stats.last_synced_at.clone(),
         sync_metadata,
         stats,
+        is_syncing,
     }))
 }
 
@@ -101,6 +108,13 @@ pub async fn sync_catalog_handler(
     State(state): State<CatalogState>,
     Query(query): Query<SyncQuery>,
 ) -> Result<Json<SyncResponse>, (StatusCode, String)> {
+    if state.tmdb_seeder.is_syncing() {
+        return Err((
+            StatusCode::CONFLICT,
+            "Catalog synchronization already in progress".to_string(),
+        ));
+    }
+
     match state
         .tmdb_seeder
         .sync_catalog(&*state.catalog_store, query.force)
@@ -110,10 +124,18 @@ pub async fn sync_catalog_handler(
             status: "ok".to_string(),
             outcome,
         })),
-        Err(error) => Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to synchronize catalog: {error}"),
-        )),
+        Err(shared::models::EngineError::Conflict(msg)) => Err((StatusCode::CONFLICT, msg)),
+        Err(error) => {
+            let err_msg = error.to_string();
+            if err_msg.contains("already in progress") {
+                Err((StatusCode::CONFLICT, err_msg))
+            } else {
+                Err((
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Failed to synchronize catalog: {error}"),
+                ))
+            }
+        }
     }
 }
 

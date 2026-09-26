@@ -1,4 +1,5 @@
 use engine::cache::{ImageCacheStore, LocalImageStore};
+use std::sync::Arc;
 use std::time::Instant;
 
 mod when_saving_and_retrieving_poster_images {
@@ -582,11 +583,11 @@ mod when_enriching_search_queries {
         async fn caches_image_locally_and_updates_result_model() {
             let temp_dir = tempfile::tempdir().unwrap();
             let db_path = temp_dir.path().join("enrich_query_test.db");
-            let engine = SqliteEngine::new(&db_path);
+            let engine = Arc::new(SqliteEngine::new(&db_path));
             engine.initialize().await.unwrap();
 
             let cache_dir = temp_dir.path().join("posters");
-            let image_store = LocalImageStore::new(&cache_dir);
+            let image_store = Arc::new(LocalImageStore::new(&cache_dir));
 
             let app = Router::new().route(
                 "/posters/{filename}",
@@ -619,18 +620,115 @@ mod when_enriching_search_queries {
 
             let prefetcher = TmdbPrefetcher::new();
             let results = prefetcher
-                .enrich_query("Stranger", &engine, &image_store)
+                .enrich_query("Stranger", engine.clone(), image_store.clone())
                 .await
                 .unwrap();
 
-            server.abort();
-
             assert_eq!(results.len(), 1);
+            // Returns immediate unblocked match with original remote URL
+            let expected_url = format!("http://{addr}/posters/st.jpg");
             assert_eq!(
                 results[0].poster_url.as_deref(),
+                Some(expected_url.as_str())
+            );
+
+            // Wait for background download task to finish saving poster
+            let mut cached = false;
+            for _ in 0..50 {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                if image_store.has_poster("101.jpg").await.unwrap() {
+                    cached = true;
+                    break;
+                }
+            }
+            assert!(
+                cached,
+                "Artwork should be downloaded asynchronously in background"
+            );
+
+            // Subsequent search should now return the local cached URL
+            let cached_results = prefetcher
+                .enrich_query("Stranger", engine.clone(), image_store.clone())
+                .await
+                .unwrap();
+            assert_eq!(
+                cached_results[0].poster_url.as_deref(),
                 Some("/api/v1/images/posters/101.jpg")
             );
-            assert!(image_store.has_poster("101.jpg").await.unwrap());
+
+            server.abort();
+        }
+
+        #[tokio::test]
+        async fn sub_10ms_search_non_blocking_enrichment() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("sub_10ms_enrich_test.db");
+            let engine = Arc::new(SqliteEngine::new(&db_path));
+            engine.initialize().await.unwrap();
+
+            let cache_dir = temp_dir.path().join("posters_10ms");
+            let image_store = Arc::new(LocalImageStore::new(&cache_dir));
+
+            // Remote server introduces a 500ms delay to prove search does not block
+            let app = Router::new().route(
+                "/slow_posters/{filename}",
+                get(|AxumPath(_filename): AxumPath<String>| async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    (
+                        [(axum::http::header::CONTENT_TYPE, "image/jpeg")],
+                        vec![0xFF, 0xD8, 0xFF, 0xE0],
+                    )
+                        .into_response()
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr: SocketAddr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+
+            engine
+                .upsert_shows(&[ShowSearchResult {
+                    id: "202".into(),
+                    title: "Fast Search Show".into(),
+                    release_year: Some(2024),
+                    overview: Some("Overview".into()),
+                    poster_url: Some(format!("http://{addr}/slow_posters/202.jpg")),
+                    provider_ids: vec![],
+                    popularity: None,
+                }])
+                .await
+                .unwrap();
+
+            let prefetcher = TmdbPrefetcher::new();
+            let start = std::time::Instant::now();
+            let results = prefetcher
+                .enrich_query("Fast", engine.clone(), image_store.clone())
+                .await
+                .unwrap();
+            let elapsed = start.elapsed();
+
+            // Results MUST return immediately in under 50ms (and typically <10ms) despite 500ms remote delay
+            assert!(
+                elapsed < std::time::Duration::from_millis(50),
+                "Search query should return immediately without blocking on remote download, took {:?}",
+                elapsed
+            );
+            assert_eq!(results.len(), 1);
+            assert_eq!(results[0].id, "202");
+
+            // While background tasks download artwork asynchronously
+            let mut cached = false;
+            for _ in 0..60 {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                if image_store.has_poster("202.jpg").await.unwrap() {
+                    cached = true;
+                    break;
+                }
+            }
+            assert!(cached, "Background task must complete download of artwork");
+
+            server.abort();
         }
     }
 }

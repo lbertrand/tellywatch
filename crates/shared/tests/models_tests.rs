@@ -567,6 +567,7 @@ mod when_testing_catalog_models {
                 total_shows: 250,
                 last_synced_at: Some("2026-09-19T20:00:00Z".into()),
             },
+            is_syncing: false,
         };
         let json =
             serde_json::to_string(&status).expect("Failed to serialize CatalogStatusResponse");
@@ -583,5 +584,34 @@ mod when_testing_catalog_models {
         let deserialized_sync: SyncResponse =
             serde_json::from_str(&sync_json).expect("Failed to deserialize SyncResponse");
         assert_eq!(deserialized_sync, sync_resp);
+    }
+
+    #[test]
+    fn catalog_status_response_includes_is_syncing_and_engine_error_conflict() {
+        let status = CatalogStatusResponse {
+            total_shows: 100,
+            last_synced_at: None,
+            sync_metadata: None,
+            stats: CatalogStats::default(),
+            is_syncing: true,
+        };
+        assert!(status.is_syncing);
+
+        let json = serde_json::to_string(&status).expect("Failed to serialize");
+        let deserialized: CatalogStatusResponse =
+            serde_json::from_str(&json).expect("Failed to deserialize");
+        assert!(deserialized.is_syncing);
+
+        // Deserializing older payload without is_syncing defaults to false
+        let legacy_json = r#"{"total_shows":50,"last_synced_at":null,"sync_metadata":null,"stats":{"total_shows":50,"last_synced_at":null}}"#;
+        let legacy_status: CatalogStatusResponse =
+            serde_json::from_str(legacy_json).expect("Failed legacy deserialize");
+        assert!(!legacy_status.is_syncing);
+
+        let conflict = EngineError::Conflict("Catalog synchronization already in progress".into());
+        assert_eq!(
+            format!("{conflict}"),
+            "Conflict: Catalog synchronization already in progress"
+        );
     }
 }

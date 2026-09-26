@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 pub use shared::models::{ConfigError, PrefetchOutcome, SyncOutcome, ValidatorError};
 use shared::models::{DbStatus, EngineError};
+use std::sync::Arc;
 
 /// Core storage engine interface providing database lifecycle and health operations.
 #[async_trait]
@@ -140,6 +141,11 @@ pub trait TmdbSeeder: Send + Sync {
         store: &dyn CatalogStore,
         force: bool,
     ) -> Result<shared::models::SyncOutcome, EngineError>;
+
+    /// Indicates whether a catalog synchronization is actively executing.
+    fn is_syncing(&self) -> bool {
+        false
+    }
 }
 
 /// Interface for persistent local disk image store for show posters.
@@ -170,7 +176,7 @@ pub trait CatalogEnricher: Send + Sync {
     async fn enrich_query(
         &self,
         query: &str,
-        store: &dyn CatalogStore,
-        image_store: &dyn ImageCacheStore,
+        store: Arc<dyn CatalogStore>,
+        image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError>;
 }

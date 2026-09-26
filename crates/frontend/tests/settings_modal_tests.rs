@@ -1292,6 +1292,7 @@ mod when_verifying_unified_settings_hub {
                         last_synced_at: Some("2026-09-19T22:30:00Z".into()),
                         sync_metadata: None,
                         stats: Default::default(),
+                        is_syncing: false,
                     },
                 )
             },
@@ -1352,6 +1353,7 @@ mod when_verifying_unified_settings_hub {
                                 last_synced_at: Some("2026-09-20T10:15:00Z".into()),
                                 sync_metadata: None,
                                 stats: Default::default(),
+                                is_syncing: false,
                             },
                         )
                     })

@@ -87,6 +87,7 @@ pub struct MockTmdbSeeder {
     call_count: Arc<AtomicUsize>,
     last_force: Arc<AtomicBool>,
     fail_with_engine_error: Arc<Mutex<Option<EngineError>>>,
+    is_syncing: Arc<AtomicBool>,
 }
 
 impl MockTmdbSeeder {
@@ -97,6 +98,7 @@ impl MockTmdbSeeder {
             call_count: Arc::new(AtomicUsize::new(0)),
             last_force: Arc::new(AtomicBool::new(false)),
             fail_with_engine_error: Arc::new(Mutex::new(None)),
+            is_syncing: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -104,6 +106,17 @@ impl MockTmdbSeeder {
     pub fn with_outcome(self, outcome: SyncOutcome) -> Self {
         *self.outcome.try_lock().expect("lock error") = outcome;
         self
+    }
+
+    /// Configures the mock to simulate an active synchronization.
+    pub fn with_syncing(self, is_syncing: bool) -> Self {
+        self.is_syncing.store(is_syncing, Ordering::SeqCst);
+        self
+    }
+
+    /// Mutates the active syncing state.
+    pub fn set_syncing(&self, is_syncing: bool) {
+        self.is_syncing.store(is_syncing, Ordering::SeqCst);
     }
 
     /// Configures the mock to fail with an `EngineError`.
@@ -136,6 +149,10 @@ impl Default for MockTmdbSeeder {
 
 #[async_trait]
 impl TmdbSeeder for MockTmdbSeeder {
+    fn is_syncing(&self) -> bool {
+        self.is_syncing.load(Ordering::SeqCst)
+    }
+
     async fn sync_catalog(
         &self,
         _store: &dyn CatalogStore,

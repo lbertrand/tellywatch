@@ -79,8 +79,8 @@ impl CatalogEnricher for MockCatalogEnricher {
     async fn enrich_query(
         &self,
         query: &str,
-        store: &dyn CatalogStore,
-        image_store: &dyn ImageCacheStore,
+        store: Arc<dyn CatalogStore>,
+        image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<ShowSearchResult>, EngineError> {
         let mut results = store.search_shows(query).await?;
         for show in &mut results {
@@ -89,18 +89,25 @@ impl CatalogEnricher for MockCatalogEnricher {
                 show.poster_url = Some(format!("/api/v1/images/posters/{filename}"));
             } else if !self.is_offline.load(Ordering::SeqCst) {
                 let dummy_bytes = vec![0xFF, 0xD8, 0xFF, 0xE0];
-                if let Ok(local_url) = image_store.save_poster_bytes(&filename, &dummy_bytes).await
-                {
-                    let _ = store
-                        .update_show_metadata(
-                            &show.id,
-                            Some(&local_url),
-                            show.release_year,
-                            show.overview.as_deref(),
-                        )
-                        .await;
-                    show.poster_url = Some(local_url);
-                }
+                let store = store.clone();
+                let image_store = image_store.clone();
+                let show_id = show.id.clone();
+                let release_year = show.release_year;
+                let overview = show.overview.clone();
+                tokio::spawn(async move {
+                    if let Ok(local_url) =
+                        image_store.save_poster_bytes(&filename, &dummy_bytes).await
+                    {
+                        let _ = store
+                            .update_show_metadata(
+                                &show_id,
+                                Some(&local_url),
+                                release_year,
+                                overview.as_deref(),
+                            )
+                            .await;
+                    }
+                });
             }
         }
         Ok(results)
@@ -116,8 +123,8 @@ mod tests {
     #[tokio::test]
     async fn test_mock_catalog_enricher_online_and_offline() {
         let enricher = MockCatalogEnricher::new();
-        let store = MockCatalogStore::new();
-        let image_store = MockImageStore::new();
+        let store = Arc::new(MockCatalogStore::new());
+        let image_store = Arc::new(MockImageStore::new());
 
         store
             .upsert_shows(&[ShowSearchResult {
@@ -135,7 +142,7 @@ mod tests {
         assert_eq!(enricher.call_count(), 0);
 
         let outcome = enricher
-            .prefetch_top_popular(&store, &image_store, 10)
+            .prefetch_top_popular(&*store, &*image_store, 10)
             .await
             .unwrap();
         assert_eq!(outcome.shows_enriched, 1);
@@ -144,15 +151,21 @@ mod tests {
         // Offline mode
         let offline_enricher = MockCatalogEnricher::new().with_offline(true);
         let outcome_offline = offline_enricher
-            .prefetch_top_popular(&store, &image_store, 10)
+            .prefetch_top_popular(&*store, &*image_store, 10)
             .await
             .unwrap();
         assert_eq!(outcome_offline.shows_enriched, 0);
         assert_eq!(offline_enricher.call_count(), 1);
 
+        // Pre-cache poster to verify immediate local URL assignment
+        image_store
+            .save_poster_bytes("1.jpg", &[0xFF, 0xD8, 0xFF, 0xE0])
+            .await
+            .unwrap();
+
         // Enrich query
         let enriched_query = enricher
-            .enrich_query("Test", &store, &image_store)
+            .enrich_query("Test", store.clone(), image_store.clone())
             .await
             .unwrap();
         assert_eq!(enriched_query.len(), 1);

@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use flate2::read::GzDecoder;
 use shared::models::{CatalogSyncMetadata, EngineError, SyncOutcome};
 use std::io::{BufRead, BufReader, Cursor};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,12 +16,21 @@ pub const DEFAULT_TMDB_EXPORTS_BASE_URL: &str = "http://files.tmdb.org";
 pub const DEFAULT_TIMEOUT_SECS: u64 = 15;
 pub const COOLDOWN_SECS: u64 = 86_400; // 24 hours
 
+struct SyncGuard(Arc<AtomicBool>);
+
+impl Drop for SyncGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Production TMDB cumulative snapshot seeder worker implementing `TmdbSeeder`.
 #[derive(Clone)]
 pub struct TmdbExportSeeder {
     client: reqwest::Client,
     base_url: String,
     clock: Option<Arc<dyn Fn() -> u64 + Send + Sync>>,
+    is_syncing: Arc<AtomicBool>,
 }
 
 impl Default for TmdbExportSeeder {
@@ -41,6 +51,7 @@ impl TmdbExportSeeder {
             client,
             base_url: DEFAULT_TMDB_EXPORTS_BASE_URL.to_string(),
             clock: None,
+            is_syncing: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -76,6 +87,11 @@ impl TmdbExportSeeder {
         &self.base_url
     }
 
+    /// Returns true if catalog synchronization is actively running.
+    pub fn is_syncing(&self) -> bool {
+        self.is_syncing.load(Ordering::SeqCst)
+    }
+
     fn current_timestamp(&self) -> u64 {
         if let Some(ref clock_fn) = self.clock {
             clock_fn()
@@ -97,11 +113,26 @@ impl TmdbExportSeeder {
 
 #[async_trait]
 impl TmdbSeeder for TmdbExportSeeder {
+    fn is_syncing(&self) -> bool {
+        self.is_syncing.load(Ordering::SeqCst)
+    }
+
     async fn sync_catalog(
         &self,
         store: &dyn CatalogStore,
         force: bool,
     ) -> Result<SyncOutcome, EngineError> {
+        if self
+            .is_syncing
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err(EngineError::Conflict(
+                "Catalog synchronization already in progress".to_string(),
+            ));
+        }
+        let _guard = SyncGuard(self.is_syncing.clone());
+
         let now = self.current_timestamp();
         let now_rfc3339 = format_rfc3339(now);
         let stats = store.get_catalog_stats().await?;
