@@ -5,6 +5,13 @@
   "vision": {
     "status": "APPROVED"
   },
+  "production_schedule": [
+    "S0004",
+    "S0008",
+    "S0005",
+    "S0006",
+    "S0007"
+  ],
   "config": {
     "gates": {
       "coverage": {
