@@ -6,6 +6,7 @@ use shared::models::{CatalogStatusResponse, SyncResponse};
 #[derive(Debug, Clone)]
 pub enum CatalogSyncResult {
     Success(SyncResponse, CatalogStatusResponse),
+    Conflict(CatalogStatusResponse),
     Error(String),
 }
 
@@ -62,34 +63,65 @@ pub fn format_sync_outcome_badge(outcome: Option<&str>) -> (&'static str, String
     }
 }
 
+/// Updates reactive catalog signals from a `CatalogStatusResponse`.
+pub fn update_catalog_signals_from_status(
+    status: &CatalogStatusResponse,
+    total_shows: RwSignal<u64>,
+    last_synced_at: RwSignal<Option<String>>,
+    sync_outcome: RwSignal<Option<String>>,
+    is_syncing: RwSignal<bool>,
+) {
+    total_shows.set(status.total_shows);
+    last_synced_at.set(status.last_synced_at.clone());
+    if let Some(meta) = &status.sync_metadata {
+        let outcome_str = match meta.outcome {
+            shared::models::SyncOutcome::Success => "success".to_string(),
+            shared::models::SyncOutcome::PartialFailure(_) => "partial_failure".to_string(),
+            shared::models::SyncOutcome::Failed(_) => "failed".to_string(),
+        };
+        sync_outcome.set(Some(outcome_str));
+    }
+    is_syncing.set(status.is_syncing);
+}
+
+/// Fetches the latest catalog synchronization status from `/api/v1/catalog/status`.
+pub async fn fetch_catalog_status() -> Result<CatalogStatusResponse, String> {
+    match Request::get("/api/v1/catalog/status").send().await {
+        Ok(res) if res.ok() => match res.json::<CatalogStatusResponse>().await {
+            Ok(data) => Ok(data),
+            Err(e) => Err(format!("JSON decode error: {e}")),
+        },
+        Ok(res) => Err(format!("HTTP error {}", res.status())),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Sends a catalog synchronization request and retrieves updated catalog status.
+/// Gracefully handles HTTP 409 Conflict when another background synchronization is already running.
 pub async fn send_catalog_sync_request() -> CatalogSyncResult {
-    let sync_req = match Request::post("/api/v1/catalog/sync?force=true")
+    let sync_req_res = match Request::post("/api/v1/catalog/sync?force=true")
         .send()
         .await
     {
         Ok(res) if res.ok() => match res.json::<SyncResponse>().await {
-            Ok(data) => data,
+            Ok(data) => Ok(data),
             Err(e) => return CatalogSyncResult::Error(format!("JSON decode error: {e}")),
         },
-        Ok(res) => {
-            return CatalogSyncResult::Error(format!("HTTP error {}", res.status()));
-        }
+        Ok(res) if res.status() == 409 => Err(409),
+        Ok(res) => return CatalogSyncResult::Error(format!("HTTP error {}", res.status())),
         Err(e) => return CatalogSyncResult::Error(e.to_string()),
     };
 
-    let status_req = match Request::get("/api/v1/catalog/status").send().await {
-        Ok(res) if res.ok() => match res.json::<CatalogStatusResponse>().await {
-            Ok(data) => data,
-            Err(e) => return CatalogSyncResult::Error(format!("JSON decode error: {e}")),
-        },
-        Ok(res) => {
-            return CatalogSyncResult::Error(format!("HTTP error {}", res.status()));
-        }
-        Err(e) => return CatalogSyncResult::Error(e.to_string()),
+    let status_req = match fetch_catalog_status().await {
+        Ok(data) => data,
+        Err(e) => return CatalogSyncResult::Error(e),
     };
 
-    CatalogSyncResult::Success(sync_req, status_req)
+    match sync_req_res {
+        Ok(sync_data) => CatalogSyncResult::Success(sync_data, status_req),
+        Err(409) => CatalogSyncResult::Conflict(status_req),
+        Err(_) => unreachable!(),
+    }
 }
 
 /// Core catalog sync executor managing reactive signal transitions.
@@ -109,12 +141,16 @@ where
     sync_error.set(None);
 
     let result = sync_fn().await;
-    is_syncing.set(false);
 
     match result {
         CatalogSyncResult::Success(sync_res, status_res) => {
-            total_shows.set(status_res.total_shows);
-            last_synced_at.set(status_res.last_synced_at);
+            update_catalog_signals_from_status(
+                &status_res,
+                total_shows,
+                last_synced_at,
+                sync_outcome,
+                is_syncing,
+            );
             let outcome_str = match sync_res.outcome {
                 shared::models::SyncOutcome::Success => "success".to_string(),
                 shared::models::SyncOutcome::PartialFailure(_) => "partial_failure".to_string(),
@@ -124,11 +160,124 @@ where
             sync_error.set(None);
             true
         }
+        CatalogSyncResult::Conflict(status_res) => {
+            // A synchronization is already in progress; preserve is_syncing=true without displaying an error alert
+            update_catalog_signals_from_status(
+                &status_res,
+                total_shows,
+                last_synced_at,
+                sync_outcome,
+                is_syncing,
+            );
+            is_syncing.set(true);
+            sync_error.set(None);
+            true
+        }
         CatalogSyncResult::Error(err_msg) => {
+            is_syncing.set(false);
             sync_error.set(Some(format!("Failed to synchronize catalog: {err_msg}")));
             false
         }
     }
+}
+
+/// Executes one polling tick for catalog status, updating signals and returning true if synchronization has completed.
+pub async fn poll_catalog_status_tick<F, Fut>(
+    is_syncing: RwSignal<bool>,
+    total_shows: RwSignal<u64>,
+    last_synced_at: RwSignal<Option<String>>,
+    sync_outcome: RwSignal<Option<String>>,
+    fetch_status: F,
+) -> bool
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<CatalogStatusResponse, String>>,
+{
+    if let Ok(status) = fetch_status().await {
+        update_catalog_signals_from_status(
+            &status,
+            total_shows,
+            last_synced_at,
+            sync_outcome,
+            is_syncing,
+        );
+        !status.is_syncing
+    } else {
+        false
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+/// Spawns background polling interval on wasm32 until catalog synchronization finishes.
+pub fn start_catalog_polling(
+    is_syncing: RwSignal<bool>,
+    total_shows: RwSignal<u64>,
+    last_synced_at: RwSignal<Option<String>>,
+    sync_outcome: RwSignal<Option<String>>,
+    _sync_error: RwSignal<Option<String>>,
+) {
+    use leptos::wasm_bindgen::closure::Closure;
+    use leptos::wasm_bindgen::JsCast;
+
+    if !is_syncing.get_untracked() {
+        return;
+    }
+
+    if let Some(window) = leptos::web_sys::window() {
+        let interval_id = std::rc::Rc::new(std::cell::Cell::new(None::<i32>));
+        let interval_id_clone = interval_id.clone();
+
+        let cb = Closure::wrap(Box::new(move || {
+            let interval_id_for_async = interval_id_clone.clone();
+            leptos::task::spawn_local(async move {
+                if !is_syncing.get_untracked() {
+                    if let Some(id) = interval_id_for_async.get() {
+                        if let Some(w) = leptos::web_sys::window() {
+                            w.clear_interval_with_handle(id);
+                        }
+                    }
+                    return;
+                }
+
+                let completed = poll_catalog_status_tick(
+                    is_syncing,
+                    total_shows,
+                    last_synced_at,
+                    sync_outcome,
+                    fetch_catalog_status,
+                )
+                .await;
+
+                if completed {
+                    is_syncing.set(false);
+                    if let Some(id) = interval_id_for_async.get() {
+                        if let Some(w) = leptos::web_sys::window() {
+                            w.clear_interval_with_handle(id);
+                        }
+                    }
+                }
+            });
+        }) as Box<dyn FnMut()>);
+
+        if let Ok(id) = window.set_interval_with_callback_and_timeout_and_arguments_0(
+            cb.as_ref().unchecked_ref(),
+            2000,
+        ) {
+            interval_id.set(Some(id));
+            cb.forget();
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// Non-wasm32 stub for start_catalog_polling.
+pub fn start_catalog_polling(
+    _is_syncing: RwSignal<bool>,
+    _total_shows: RwSignal<u64>,
+    _last_synced_at: RwSignal<Option<String>>,
+    _sync_outcome: RwSignal<Option<String>>,
+    _sync_error: RwSignal<Option<String>>,
+) {
 }
 
 /// Handles the Sync Now action click event, invoking custom callback if provided or executing catalog sync.
@@ -144,7 +293,7 @@ pub fn handle_sync_click_action(
         cb.run(());
     } else {
         leptos::task::spawn_local(async move {
-            execute_catalog_sync(
+            let success = execute_catalog_sync(
                 is_syncing,
                 total_shows,
                 last_synced_at,
@@ -153,6 +302,15 @@ pub fn handle_sync_click_action(
                 send_catalog_sync_request,
             )
             .await;
+            if success && is_syncing.get() {
+                start_catalog_polling(
+                    is_syncing,
+                    total_shows,
+                    last_synced_at,
+                    sync_outcome,
+                    sync_error,
+                );
+            }
         });
     }
 }
@@ -180,22 +338,22 @@ pub fn CatalogStatusCard(
     #[cfg(target_arch = "wasm32")]
     {
         leptos::task::spawn_local(async move {
-            if let Ok(res) = Request::get("/api/v1/catalog/status").send().await {
-                if res.ok() {
-                    if let Ok(status) = res.json::<CatalogStatusResponse>().await {
-                        total_shows.set(status.total_shows);
-                        last_synced_at.set(status.last_synced_at);
-                        if let Some(meta) = status.sync_metadata {
-                            let outcome_str = match meta.outcome {
-                                shared::models::SyncOutcome::Success => "success".to_string(),
-                                shared::models::SyncOutcome::PartialFailure(_) => {
-                                    "partial_failure".to_string()
-                                }
-                                shared::models::SyncOutcome::Failed(_) => "failed".to_string(),
-                            };
-                            sync_outcome.set(Some(outcome_str));
-                        }
-                    }
+            if let Ok(status) = fetch_catalog_status().await {
+                update_catalog_signals_from_status(
+                    &status,
+                    total_shows,
+                    last_synced_at,
+                    sync_outcome,
+                    is_syncing,
+                );
+                if status.is_syncing {
+                    start_catalog_polling(
+                        is_syncing,
+                        total_shows,
+                        last_synced_at,
+                        sync_outcome,
+                        sync_error,
+                    );
                 }
             }
         });
