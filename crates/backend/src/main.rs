@@ -61,7 +61,10 @@ where
 
     let listener = bind_listener(bind_addr).await?;
     info!("Starting tellywatch single-binary server");
-    info!("tellywatch service operational; storage at {}", db_path.display());
+    info!(
+        "tellywatch service operational; storage at {}",
+        db_path.display()
+    );
     info!("tellywatch: Axum server bound successfully to {bind_addr}");
 
     let config_store = resolve_config_store();
@@ -235,8 +238,14 @@ mod tests {
             assert!(fallback_path.to_string_lossy().contains("tellywatch.toml"));
 
             let store = resolve_config_store();
-            assert!(store.config_path().to_string_lossy().contains(".tellywatch"));
-            assert!(store.config_path().to_string_lossy().contains("tellywatch.toml"));
+            assert!(store
+                .config_path()
+                .to_string_lossy()
+                .contains(".tellywatch"));
+            assert!(store
+                .config_path()
+                .to_string_lossy()
+                .contains("tellywatch.toml"));
         }
     }
 
