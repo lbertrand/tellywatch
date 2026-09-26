@@ -424,7 +424,7 @@ mod when_syncing_catalog {
 
 mod when_concurrency_mounting_and_closed_loop_assembled {
     use super::*;
-    use backend::{spawn_tmdb_seeder_worker, WarpstreamApp};
+    use backend::{spawn_tmdb_seeder_worker, TellywatchApp};
     use engine::{MockTmdbSeeder, TmdbExportSeeder};
 
     mod given_sqlite_engine_under_concurrent_write_lock {
@@ -454,7 +454,7 @@ mod when_concurrency_mounting_and_closed_loop_assembled {
 
             let state = ServerState::with_engine(sqlite_engine.clone())
                 .with_catalog_store(sqlite_engine.clone());
-            let app = WarpstreamApp::new(state);
+            let app = TellywatchApp::new(state);
             let router = app.into_router();
 
             // Hold an exclusive write lock on SQLite for 350ms
@@ -507,7 +507,7 @@ mod when_concurrency_mounting_and_closed_loop_assembled {
             let state = ServerState::with_engine(sqlite_engine.clone())
                 .with_catalog_store(sqlite_engine.clone())
                 .with_tmdb_seeder(mock_seeder.clone());
-            let app = WarpstreamApp::new(state);
+            let app = TellywatchApp::new(state);
             let router = app.into_router();
 
             // WHEN user sends POST /api/v1/catalog/sync while background sync is running
@@ -574,7 +574,7 @@ mod when_concurrency_mounting_and_closed_loop_assembled {
                 .with_catalog_store(sqlite_engine.clone())
                 .with_tmdb_seeder(real_seeder.clone());
 
-            let app = WarpstreamApp::new(state);
+            let app = TellywatchApp::new(state);
 
             // 1. Verify before sync: observable HTTP state reports is_syncing = false
             let router_initial = app.clone().into_router();

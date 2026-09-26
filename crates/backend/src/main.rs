@@ -1,6 +1,6 @@
 use backend::{
     spawn_tmdb_prefetch_worker, spawn_tmdb_seeder_worker, BrowserLauncher, ServerState,
-    SystemBrowserLauncher, WarpstreamApp,
+    SystemBrowserLauncher, TellywatchApp,
 };
 use engine::{
     FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient, TmdbExportSeeder,
@@ -109,7 +109,7 @@ where
     .with_image_store(image_store)
     .with_catalog_enricher(prefetcher);
 
-    let app = WarpstreamApp::new(state);
+    let app = TellywatchApp::new(state);
     info!("TellywatchApp assembled successfully with state and routes");
 
     backend::run_server_with_shutdown(app.state, listener, launcher, signal).await
@@ -346,14 +346,14 @@ mod tests {
         }
     }
 
-    mod when_assembling_warpstream_app {
+    mod when_assembling_tellywatch_app {
         use super::*;
 
         #[test]
         fn app_assembles_router_and_retains_state() {
             let mock_engine = Arc::new(engine::MockStorageEngine::new());
             let state = ServerState::with_engine(mock_engine);
-            let app = WarpstreamApp::new(state.clone());
+            let app = TellywatchApp::new(state.clone());
             assert_eq!(app.state().uptime_seconds(), state.uptime_seconds());
             let _router = app.into_router();
         }
