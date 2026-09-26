@@ -11,7 +11,8 @@
     "S0005",
     "S0006",
     "S0007",
-    "S0009"
+    "S0009",
+    "S0010"
   ],
   "config": {
     "gates": {
@@ -751,6 +752,45 @@
             {
               "id": "T03",
               "title": "Settings Grid Verification & Closed-Loop Assembly",
+              "depends_on": [
+                "T01",
+                "T02"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S0010",
+      "title": "Playwright E2E & Visual Regression Test Suite",
+      "blueprints": [
+        {
+          "id": "B001",
+          "title": "Playwright E2E & Visual Regression Test Suite",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "Playwright Harness Scaffolding & Server Lifecycle",
+              "status": "READY",
+              "blocks": [
+                "T02",
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Visual Regression Baseline Suite",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Interactive User Journey & Closed-Loop Assembly",
               "depends_on": [
                 "T01",
                 "T02"
