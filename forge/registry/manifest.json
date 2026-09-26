@@ -488,6 +488,7 @@
             {
               "id": "T04",
               "title": "Concurrency Mounting, Closed-Loop Assembly & Walkthrough Verification",
+              "status": "READY",
               "depends_on": [
                 "T01",
                 "T02",
