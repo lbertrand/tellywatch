@@ -694,6 +694,7 @@
             {
               "id": "T02",
               "title": "Frontend Encapsulation & Build Orchestration (Build/Config)",
+              "status": "READY",
               "blocks": [
                 "T04"
               ]
