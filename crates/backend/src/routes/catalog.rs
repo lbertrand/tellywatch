@@ -37,7 +37,11 @@ pub async fn search_shows_handler(
 
     match state
         .catalog_enricher
-        .enrich_query(search_query, &*state.catalog_store, &*state.image_store)
+        .enrich_query(
+            search_query,
+            state.catalog_store.clone(),
+            state.image_store.clone(),
+        )
         .await
     {
         Ok(results) => Ok(Json(results)),

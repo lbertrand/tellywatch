@@ -343,11 +343,18 @@ mod when_searching_shows_with_hybrid_enrichment {
             let results: Vec<ShowSearchResult> = serde_json::from_slice(&body).unwrap();
             assert_eq!(results.len(), 1);
             assert_eq!(results[0].title, "Sherlock");
-            assert_eq!(
-                results[0].poster_url.as_deref(),
-                Some("/api/v1/images/posters/2002.jpg")
-            );
-            assert!(image_store.has_poster("2002.jpg").await.unwrap());
+
+            // Wait for background async task to download and cache poster to disk
+            let mut cached = false;
+            for _ in 0..50 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                if image_store.has_poster("2002.jpg").await.unwrap() {
+                    cached = true;
+                    break;
+                }
+            }
+            assert!(cached, "Artwork should be downloaded to disk asynchronously");
         }
+
     }
 }

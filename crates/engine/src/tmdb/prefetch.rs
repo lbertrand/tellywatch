@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use shared::models::{EngineError, PrefetchOutcome, ShowSearchResult};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::traits::{CatalogEnricher, CatalogStore, ImageCacheStore};
@@ -232,8 +233,8 @@ impl CatalogEnricher for TmdbPrefetcher {
     async fn enrich_query(
         &self,
         query: &str,
-        store: &dyn CatalogStore,
-        image_store: &dyn ImageCacheStore,
+        store: Arc<dyn CatalogStore>,
+        image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<ShowSearchResult>, EngineError> {
         let mut results = store.search_shows(query).await?;
         for show in &mut results {
@@ -242,8 +243,27 @@ impl CatalogEnricher for TmdbPrefetcher {
                 let local_url = format!("/api/v1/images/posters/{filename}");
                 show.poster_url = Some(local_url);
             } else if let Some(ref remote_url) = show.poster_url {
-                if remote_url.starts_with("http://") || remote_url.starts_with("https://") {
-                    if let Ok(resp) = self.client.get(remote_url).send().await {
+                let download_url =
+                    if remote_url.starts_with("http://") || remote_url.starts_with("https://") {
+                        remote_url.clone()
+                    } else {
+                        format!(
+                            "{}{}{}",
+                            self.image_base_url.trim_end_matches('/'),
+                            if remote_url.starts_with('/') { "" } else { "/" },
+                            remote_url
+                        )
+                    };
+
+                let client = self.client.clone();
+                let store = store.clone();
+                let image_store = image_store.clone();
+                let show_id = show.id.clone();
+                let release_year = show.release_year;
+                let overview = show.overview.clone();
+
+                tokio::spawn(async move {
+                    if let Ok(resp) = client.get(&download_url).send().await {
                         if resp.status().is_success() {
                             if let Ok(bytes) = resp.bytes().await {
                                 if let Ok(local_url) =
@@ -251,18 +271,17 @@ impl CatalogEnricher for TmdbPrefetcher {
                                 {
                                     let _ = store
                                         .update_show_metadata(
-                                            &show.id,
+                                            &show_id,
                                             Some(&local_url),
-                                            show.release_year,
-                                            show.overview.as_deref(),
+                                            release_year,
+                                            overview.as_deref(),
                                         )
                                         .await;
-                                    show.poster_url = Some(local_url);
                                 }
                             }
                         }
                     }
-                }
+                });
             }
         }
         Ok(results)

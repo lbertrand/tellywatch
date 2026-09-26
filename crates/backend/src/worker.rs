@@ -74,8 +74,8 @@ mod tests {
         async fn enrich_query(
             &self,
             _query: &str,
-            _store: &dyn CatalogStore,
-            _image_store: &dyn ImageCacheStore,
+            _store: std::sync::Arc<dyn CatalogStore>,
+            _image_store: std::sync::Arc<dyn ImageCacheStore>,
         ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
             Ok(Vec::new())
         }

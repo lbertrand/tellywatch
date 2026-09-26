@@ -3,7 +3,7 @@ use axum::http::{Request, StatusCode};
 use backend::create_router;
 use backend::routes::CatalogStatusResponse;
 use backend::state::ServerState;
-use engine::traits::CatalogStore;
+use engine::traits::{CatalogStore, ImageCacheStore};
 use engine::StorageEngine;
 use http_body_util::BodyExt;
 use shared::models::{CatalogSyncMetadata, ShowSearchResult, SyncOutcome};
@@ -77,6 +77,90 @@ mod when_searching_shows {
             let results: Vec<ShowSearchResult> = serde_json::from_slice(&body).unwrap();
             assert!(results.is_empty());
         }
+
+        #[tokio::test]
+        async fn sub_10ms_search_returns_immediately_while_background_task_enriches() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_search_10ms.db");
+            let sqlite_engine = Arc::new(engine::sqlite::SqliteEngine::new(&db_path));
+            sqlite_engine.initialize().await.unwrap();
+
+            let cache_dir = temp_dir.path().join("posters_route");
+            let image_store = Arc::new(engine::cache::LocalImageStore::new(&cache_dir));
+
+            // Set up mock image server with 300ms network delay
+            let app_mock = axum::Router::new().route(
+                "/images/{filename}",
+                axum::routing::get(|| async {
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    (
+                        [(axum::http::header::CONTENT_TYPE, "image/jpeg")],
+                        vec![0xFF, 0xD8, 0xFF, 0xE0],
+                    )
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let mock_server = tokio::spawn(async move {
+                axum::serve(listener, app_mock).await.unwrap();
+            });
+
+            sqlite_engine
+                .upsert_shows(&[ShowSearchResult {
+                    id: "fast_1".into(),
+                    title: "Fast Sherlock".into(),
+                    release_year: Some(2010),
+                    overview: Some("Detective".into()),
+                    poster_url: Some(format!("http://{addr}/images/fast_1.jpg")),
+                    provider_ids: vec!["bbc_iplayer".into()],
+                    popularity: None,
+                }])
+                .await
+                .unwrap();
+
+            let prefetcher = Arc::new(engine::tmdb::prefetch::TmdbPrefetcher::new());
+            let state = ServerState::with_engine(sqlite_engine.clone())
+                .with_catalog_store(sqlite_engine.clone())
+                .with_image_store(image_store.clone())
+                .with_catalog_enricher(prefetcher);
+            let app = create_router(state);
+
+            let request = Request::builder()
+                .uri("/api/v1/shows/search?q=Sherlock")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+
+            let start = std::time::Instant::now();
+            let response = app.oneshot(request).await.unwrap();
+            let elapsed = start.elapsed();
+
+            assert_eq!(response.status(), StatusCode::OK);
+            assert!(
+                elapsed < std::time::Duration::from_millis(50),
+                "Search must return immediately (<50ms, typically <10ms) without waiting for 300ms remote download, took {:?}",
+                elapsed
+            );
+
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            let results: Vec<ShowSearchResult> = serde_json::from_slice(&body).unwrap();
+            assert_eq!(results.len(), 1);
+            assert_eq!(results[0].title, "Fast Sherlock");
+
+            // Wait for background async task to save artwork
+            let mut cached = false;
+            for _ in 0..50 {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                if image_store.has_poster("fast_1.jpg").await.unwrap() {
+                    cached = true;
+                    break;
+                }
+            }
+            assert!(cached, "Poster must be cached asynchronously by background task");
+
+            mock_server.abort();
+        }
+
 
         #[tokio::test]
         async fn returns_empty_array_when_no_query_param() {
