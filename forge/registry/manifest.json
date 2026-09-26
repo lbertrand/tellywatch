@@ -686,7 +686,7 @@
             {
               "id": "T01",
               "title": "Backend & Path Resolution Core (Core/Shell)",
-              "status": "PROPOSED",
+              "status": "APPROVED",
               "blocks": [
                 "T04"
               ]
