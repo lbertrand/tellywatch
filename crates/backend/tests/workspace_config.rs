@@ -36,7 +36,7 @@ mod when_compiling_workspace {
     }
 
     #[test]
-    fn cargo_build_bin_warpstream_produces_binary() {
+    fn cargo_build_bin_tellywatch_produces_binary() {
         let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let workspace_dir = manifest_dir
             .parent()
@@ -47,28 +47,28 @@ mod when_compiling_workspace {
         let output = std::process::Command::new(cargo_bin)
             .arg("build")
             .arg("--bin")
-            .arg("warpstream")
+            .arg("tellywatch")
             .current_dir(workspace_dir)
             .output()
-            .expect("Failed to execute cargo build --bin warpstream");
+            .expect("Failed to execute cargo build --bin tellywatch");
 
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
             output.status.success(),
-            "cargo build --bin warpstream should succeed, stderr: {stderr}"
+            "cargo build --bin tellywatch should succeed, stderr: {stderr}"
         );
         let binary_path = workspace_dir
             .join("target")
             .join("debug")
-            .join("warpstream");
+            .join("tellywatch");
         assert!(
             binary_path.exists(),
-            "target/debug/warpstream binary must exist after building"
+            "target/debug/tellywatch binary must exist after building"
         );
     }
 
     #[test]
-    fn cargo_run_without_package_flags_defaults_to_running_warpstream_binary() {
+    fn cargo_run_without_package_flags_defaults_to_running_tellywatch_binary() {
         use std::io::{BufRead, BufReader};
         use std::process::{Command, Stdio};
         use std::sync::mpsc;
@@ -111,17 +111,24 @@ mod when_compiling_workspace {
 
         let mut captured_output = Vec::new();
         let mut saw_target_binary = false;
+        let mut saw_startup_path_log = false;
         let start = Instant::now();
         let timeout = Duration::from_secs(30);
 
         while start.elapsed() < timeout {
             if let Ok(line) = rx.recv_timeout(Duration::from_millis(100)) {
                 captured_output.push(line.clone());
-                if line.contains("target/debug/warpstream")
-                    || line.contains("Starting WarpStream single-binary server")
-                    || line.contains("warpstream: Axum server bound successfully")
+                if line.contains("target/debug/tellywatch")
+                    || line.contains("Starting tellywatch single-binary server")
                 {
                     saw_target_binary = true;
+                }
+                if line.contains("tellywatch service operational; storage at")
+                    && line.contains(".tellywatch")
+                {
+                    saw_startup_path_log = true;
+                }
+                if saw_target_binary && saw_startup_path_log {
                     break;
                 }
             }
@@ -135,7 +142,11 @@ mod when_compiling_workspace {
         let combined_log = captured_output.join("\n");
         assert!(
             saw_target_binary,
-            "cargo run without flags must default to executing the warpstream binary. Output received:\n{combined_log}"
+            "cargo run without flags must default to executing the tellywatch binary. Output received:\n{combined_log}"
+        );
+        assert!(
+            saw_startup_path_log,
+            "cargo run must log startup status referencing the tellywatch service name and ~/.tellywatch/ path. Output received:\n{combined_log}"
         );
     }
 }

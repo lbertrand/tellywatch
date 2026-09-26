@@ -1,6 +1,6 @@
 use backend::{
     spawn_tmdb_prefetch_worker, spawn_tmdb_seeder_worker, BrowserLauncher, ServerState,
-    SystemBrowserLauncher, WarpstreamApp,
+    SystemBrowserLauncher, TellywatchApp,
 };
 use engine::{
     FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient, TmdbExportSeeder,
@@ -13,8 +13,15 @@ use tracing::{error, info};
 
 pub fn resolve_db_path() -> std::path::PathBuf {
     dirs::home_dir()
-        .map(|home_dir| home_dir.join(".warpstream").join("warpstream.db"))
-        .unwrap_or_else(|| std::path::PathBuf::from("warpstream.db"))
+        .map(|home_dir| home_dir.join(".tellywatch").join("tellywatch.db"))
+        .unwrap_or_else(|| std::path::PathBuf::from("tellywatch.db"))
+}
+
+pub fn format_startup_status(db_path: &std::path::Path) -> String {
+    format!(
+        "tellywatch service operational; storage at {}",
+        db_path.display()
+    )
 }
 
 pub async fn bind_listener(bind_addr: &str) -> Result<TcpListener, String> {
@@ -25,8 +32,8 @@ pub async fn bind_listener(bind_addr: &str) -> Result<TcpListener, String> {
 
 pub fn resolve_fallback_config_path() -> std::path::PathBuf {
     dirs::home_dir()
-        .map(|home_directory| home_directory.join(".warpstream").join("warpstream.toml"))
-        .unwrap_or_else(|| std::path::PathBuf::from("warpstream.toml"))
+        .map(|home_directory| home_directory.join(".tellywatch").join("tellywatch.toml"))
+        .unwrap_or_else(|| std::path::PathBuf::from("tellywatch.toml"))
 }
 
 pub fn resolve_config_store() -> FsConfigStore {
@@ -38,7 +45,7 @@ pub fn resolve_image_store() -> LocalImageStore {
     LocalImageStore::new_default().unwrap_or_else(|_| {
         LocalImageStore::new(
             dirs::home_dir()
-                .map(|home| home.join(".warpstream").join("cache").join("posters"))
+                .map(|home| home.join(".tellywatch").join("cache").join("posters"))
                 .unwrap_or_else(|| std::path::PathBuf::from("posters")),
         )
     })
@@ -53,14 +60,16 @@ where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
     let db_path = resolve_db_path();
-    let engine = Arc::new(SqliteEngine::new(db_path));
+    let engine = Arc::new(SqliteEngine::new(db_path.clone()));
     engine
         .initialize()
         .await
         .map_err(|error| format!("Failed to initialize storage engine: {error}"))?;
 
     let listener = bind_listener(bind_addr).await?;
-    info!("Axum server bound successfully to {bind_addr}");
+    info!("Starting tellywatch single-binary server");
+    info!("{}", format_startup_status(&db_path));
+    info!("tellywatch: Axum server bound successfully to {bind_addr}");
 
     let config_store = resolve_config_store();
     let tmdb_client = TmdbClient::new();
@@ -100,8 +109,8 @@ where
     .with_image_store(image_store)
     .with_catalog_enricher(prefetcher);
 
-    let app = WarpstreamApp::new(state);
-    info!("WarpstreamApp assembled successfully with state and routes");
+    let app = TellywatchApp::new(state);
+    info!("TellywatchApp assembled successfully with state and routes");
 
     backend::run_server_with_shutdown(app.state, listener, launcher, signal).await
 }
@@ -142,9 +151,10 @@ mod tests {
         use super::*;
 
         #[test]
-        fn returns_valid_warpstream_db_path() {
+        fn returns_valid_tellywatch_db_path() {
             let path = resolve_db_path();
-            assert!(path.to_string_lossy().contains("warpstream.db"));
+            assert!(path.to_string_lossy().contains(".tellywatch"));
+            assert!(path.to_string_lossy().contains("tellywatch.db"));
         }
     }
 
@@ -228,9 +238,18 @@ mod tests {
         #[test]
         fn returns_valid_config_store_and_fallback_path() {
             let fallback_path = resolve_fallback_config_path();
-            assert!(fallback_path.to_string_lossy().contains("warpstream.toml"));
+            assert!(fallback_path.to_string_lossy().contains(".tellywatch"));
+            assert!(fallback_path.to_string_lossy().contains("tellywatch.toml"));
 
-            let _store = resolve_config_store();
+            let store = resolve_config_store();
+            assert!(store
+                .config_path()
+                .to_string_lossy()
+                .contains(".tellywatch"));
+            assert!(store
+                .config_path()
+                .to_string_lossy()
+                .contains("tellywatch.toml"));
         }
     }
 
@@ -240,6 +259,7 @@ mod tests {
         #[test]
         fn returns_valid_image_store() {
             let store = resolve_image_store();
+            assert!(store.base_dir().to_string_lossy().contains(".tellywatch"));
             assert!(store.base_dir().to_string_lossy().contains("posters"));
         }
     }
@@ -326,14 +346,14 @@ mod tests {
         }
     }
 
-    mod when_assembling_warpstream_app {
+    mod when_assembling_tellywatch_app {
         use super::*;
 
         #[test]
         fn app_assembles_router_and_retains_state() {
             let mock_engine = Arc::new(engine::MockStorageEngine::new());
             let state = ServerState::with_engine(mock_engine);
-            let app = WarpstreamApp::new(state.clone());
+            let app = TellywatchApp::new(state.clone());
             assert_eq!(app.state().uptime_seconds(), state.uptime_seconds());
             let _router = app.into_router();
         }
@@ -345,6 +365,19 @@ mod tests {
         #[test]
         fn succeeds_without_panicking() {
             init_tracing();
+        }
+    }
+
+    mod when_formatting_operational_startup_status {
+        use super::*;
+
+        #[test]
+        fn references_tellywatch_service_and_data_path() {
+            let db_path = resolve_db_path();
+            let status = format_startup_status(&db_path);
+            assert!(status.contains("tellywatch service operational"));
+            assert!(status.contains(".tellywatch"));
+            assert!(status.contains("tellywatch.db"));
         }
     }
 }

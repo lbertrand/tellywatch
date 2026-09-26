@@ -140,7 +140,7 @@ mod when_rendering_onboarding_modal {
                     "Modal must render Skip for now button"
                 );
                 assert!(
-                    html_step2.contains("~/.warpstream/warpstream.toml"),
+                    html_step2.contains("~/.tellywatch/tellywatch.toml"),
                     "Modal must mention local configuration file path"
                 );
             })

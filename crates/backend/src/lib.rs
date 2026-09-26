@@ -8,7 +8,7 @@ pub mod worker;
 
 use axum::{routing::get, Router};
 
-pub use app::WarpstreamApp;
+pub use app::TellywatchApp;
 pub use assets::{static_asset_handler, EmbeddedAssets};
 pub use launcher::{BrowserLauncher, LauncherError, NoopBrowserLauncher, SystemBrowserLauncher};
 pub use routes::{
@@ -59,7 +59,7 @@ pub fn prepare_server<L: BrowserLauncher>(
     if let Err(error) = launcher.open_url(&url) {
         tracing::warn!("Failed to open system browser: {error}");
     }
-    let app = WarpstreamApp::new(state);
+    let app = TellywatchApp::new(state);
     (url, app.into_router())
 }
 

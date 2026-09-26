@@ -46,8 +46,8 @@ async fn test_sqlite_engine_default_path_resolution() {
     let default_path = SqliteEngine::default_path();
     assert!(default_path.is_ok());
     let path = default_path.unwrap();
-    assert!(path.to_string_lossy().contains(".warpstream"));
-    assert!(path.to_string_lossy().ends_with("warpstream.db"));
+    assert!(path.to_string_lossy().contains(".tellywatch"));
+    assert!(path.to_string_lossy().ends_with("tellywatch.db"));
 
     let engine = SqliteEngine::new_default();
     assert!(engine.is_ok());
