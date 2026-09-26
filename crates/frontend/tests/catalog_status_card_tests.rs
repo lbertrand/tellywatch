@@ -937,4 +937,3 @@ async fn test_poll_catalog_status_tick_error_branch() {
         sync_error,
     );
 }
-
