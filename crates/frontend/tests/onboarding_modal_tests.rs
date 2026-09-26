@@ -847,6 +847,8 @@ mod when_navigating_two_step_onboarding {
                 assert!(html.contains("BBC iPlayer"));
                 assert!(html.contains("ITVX"));
                 assert!(html.contains("Channel 4"));
+                assert!(html.contains("onboarding-providers-list"));
+                assert!(html.contains("provider-toggle-grid"));
                 assert!(html.contains("Continue to TMDB Setup") || html.contains("btn-next-step"));
             })
             .await;

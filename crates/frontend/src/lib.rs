@@ -222,6 +222,44 @@ mod tests {
         }
 
         #[test]
+        fn css_onboarding_modal_expansion_and_responsive_grid_rules() {
+            let css_path = concat!(env!("CARGO_MANIFEST_DIR"), "/style/main.css");
+            let css_content =
+                fs::read_to_string(css_path).expect("Failed to read Midnight theme main.css file");
+
+            let onboarding_card_block = css_content
+                .split(".onboarding-card {")
+                .nth(1)
+                .and_then(|s| s.split('}').next())
+                .expect(".onboarding-card block must exist");
+
+            assert!(
+                onboarding_card_block.contains("max-width: 800px;"),
+                ".onboarding-card must specify max-width: 800px;"
+            );
+            assert!(
+                onboarding_card_block.contains("max-height: 85vh;"),
+                ".onboarding-card must specify max-height: 85vh;"
+            );
+            assert!(
+                onboarding_card_block.contains("overflow-y: auto;"),
+                ".onboarding-card must specify overflow-y: auto;"
+            );
+
+            let onboarding_providers_block = css_content
+                .split(".onboarding-providers-list {")
+                .nth(1)
+                .and_then(|s| s.split('}').next())
+                .expect(".onboarding-providers-list block must exist");
+
+            assert!(
+                onboarding_providers_block
+                    .contains("grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));"),
+                ".onboarding-providers-list must specify grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));"
+            );
+        }
+
+        #[test]
         fn css_contains_catalog_status_card_and_badges_styling_rules() {
             let css_path = concat!(env!("CARGO_MANIFEST_DIR"), "/style/main.css");
             let css_content =

@@ -39,7 +39,7 @@ pub fn OnboardingModalView(
                                         </p>
                                     </div>
 
-                                    <div class="onboarding-providers-list" aria-label="UK Streaming Providers">
+                                    <div class="onboarding-providers-list provider-toggle-grid" aria-label="UK Streaming Providers">
                                         {provider_list.into_iter().map(|provider| {
                                             let id = provider.id.clone();
                                             let name = provider.name.clone();
