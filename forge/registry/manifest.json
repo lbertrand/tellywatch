@@ -702,6 +702,7 @@
             {
               "id": "T03",
               "title": "UI Branding, Assets, & End-to-End Walkthrough (Closed Loop)",
+              "status": "READY",
               "blocks": [
                 "T04"
               ]
