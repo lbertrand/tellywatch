@@ -10,12 +10,10 @@ const CONFIG_DIR_NAME: &str = ".tellywatch";
 const CONFIG_FILE_NAME: &str = "tellywatch.toml";
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
-pub struct WarpstreamConfig {
+pub struct TellywatchConfig {
     #[serde(default)]
     pub tmdb_api_key: Option<String>,
 }
-
-pub type TellywatchConfig = WarpstreamConfig;
 
 #[derive(Debug, Clone)]
 pub struct FsConfigStore {
@@ -61,7 +59,7 @@ impl ConfigStore for FsConfigStore {
                 ))
             })?;
 
-        let config: WarpstreamConfig = toml::from_str(&content).map_err(|error| {
+        let config: TellywatchConfig = toml::from_str(&content).map_err(|error| {
             ConfigError::SerializationError(format!(
                 "Failed to deserialize config file {}: {}",
                 self.config_path.display(),
@@ -98,9 +96,9 @@ impl ConfigStore for FsConfigStore {
                         error
                     ))
                 })?;
-            toml::from_str::<WarpstreamConfig>(&content).unwrap_or_default()
+            toml::from_str::<TellywatchConfig>(&content).unwrap_or_default()
         } else {
-            WarpstreamConfig::default()
+            TellywatchConfig::default()
         };
 
         config.tmdb_api_key = Some(key.to_string());
@@ -133,7 +131,7 @@ mod tests {
 
         #[test]
         fn with_path_sets_custom_config_path() {
-            let custom_path = PathBuf::from("/tmp/test_warpstream/config.toml");
+            let custom_path = PathBuf::from("/tmp/test_tellywatch/config.toml");
             let store = FsConfigStore::with_path(&custom_path);
             assert_eq!(store.config_path(), custom_path.as_path());
         }
@@ -155,7 +153,7 @@ mod tests {
         #[tokio::test]
         async fn returns_ok_none() {
             let temp_dir = TempDir::new().expect("Failed to create temp dir");
-            let config_path = temp_dir.path().join("missing_dir").join("warpstream.toml");
+            let config_path = temp_dir.path().join("missing_dir").join("tellywatch.toml");
             let store = FsConfigStore::with_path(&config_path);
 
             let result = store.get_tmdb_api_key().await;
@@ -174,7 +172,7 @@ mod tests {
                 .path()
                 .join("nested")
                 .join("sub")
-                .join("warpstream.toml");
+                .join("tellywatch.toml");
             let store = FsConfigStore::with_path(&config_path);
 
             assert!(!config_path.exists());
@@ -196,7 +194,7 @@ mod tests {
         #[tokio::test]
         async fn overwrites_existing_key_successfully() {
             let temp_dir = TempDir::new().expect("Failed to create temp dir");
-            let config_path = temp_dir.path().join("warpstream.toml");
+            let config_path = temp_dir.path().join("tellywatch.toml");
             let store = FsConfigStore::with_path(&config_path);
 
             store
@@ -225,7 +223,7 @@ mod tests {
         #[tokio::test]
         async fn returns_none_when_key_is_empty_or_whitespace() {
             let temp_dir = TempDir::new().expect("Failed to create temp dir");
-            let config_path = temp_dir.path().join("warpstream.toml");
+            let config_path = temp_dir.path().join("tellywatch.toml");
             tokio::fs::write(&config_path, "tmdb_api_key = \"   \"\n")
                 .await
                 .expect("Failed to write toml");
@@ -238,7 +236,7 @@ mod tests {
         #[tokio::test]
         async fn returns_serialization_error_on_corrupt_toml() {
             let temp_dir = TempDir::new().expect("Failed to create temp dir");
-            let config_path = temp_dir.path().join("warpstream.toml");
+            let config_path = temp_dir.path().join("tellywatch.toml");
             tokio::fs::write(&config_path, "invalid [ [ toml syntax :::")
                 .await
                 .expect("Failed to write invalid toml");
@@ -286,7 +284,7 @@ mod tests {
         #[tokio::test]
         async fn overwrites_corrupted_existing_file_when_setting_key() {
             let temp_dir = TempDir::new().expect("Failed to create temp dir");
-            let config_path = temp_dir.path().join("warpstream.toml");
+            let config_path = temp_dir.path().join("tellywatch.toml");
             tokio::fs::write(&config_path, "not a valid toml = = =")
                 .await
                 .expect("Failed to write corrupt toml");
@@ -311,7 +309,7 @@ mod tests {
                 .await
                 .expect("Failed to write blocking file");
 
-            let config_path = file_blocking_dir.join("sub").join("warpstream.toml");
+            let config_path = file_blocking_dir.join("sub").join("tellywatch.toml");
             let store = FsConfigStore::with_path(&config_path);
             let result = store.set_tmdb_api_key("some_key").await;
             match result {
@@ -322,11 +320,11 @@ mod tests {
 
         #[test]
         fn tellywatch_config_traits() {
-            let config = WarpstreamConfig::default();
+            let config = TellywatchConfig::default();
             assert_eq!(config.tmdb_api_key, None);
             let cloned = config.clone();
             assert_eq!(config, cloned);
-            assert!(format!("{config:?}").contains("WarpstreamConfig"));
+            assert!(format!("{config:?}").contains("TellywatchConfig"));
 
             let default_store = FsConfigStore::new();
             assert!(default_store.is_ok());
@@ -373,7 +371,7 @@ mod tests {
                 perms.set_mode(0o555);
                 let _ = tokio::fs::set_permissions(&readonly_dir, perms).await;
 
-                let config_path = readonly_dir.join("warpstream.toml");
+                let config_path = readonly_dir.join("tellywatch.toml");
                 let store = FsConfigStore::with_path(&config_path);
                 let result = store.set_tmdb_api_key("some_key").await;
 

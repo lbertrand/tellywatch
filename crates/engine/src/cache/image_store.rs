@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::traits::ImageCacheStore;
 
-/// Persistent local disk image cache store located by default at `~/.warpstream/cache/posters/`.
+/// Persistent local disk image cache store located by default at `~/.tellywatch/cache/posters/`.
 #[derive(Debug, Clone)]
 pub struct LocalImageStore {
     base_dir: PathBuf,
