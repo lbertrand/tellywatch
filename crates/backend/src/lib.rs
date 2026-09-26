@@ -8,7 +8,7 @@ pub mod worker;
 
 use axum::{routing::get, Router};
 
-pub use app::WarpstreamApp;
+pub use app::{TellywatchApp, WarpstreamApp};
 pub use assets::{static_asset_handler, EmbeddedAssets};
 pub use launcher::{BrowserLauncher, LauncherError, NoopBrowserLauncher, SystemBrowserLauncher};
 pub use routes::{

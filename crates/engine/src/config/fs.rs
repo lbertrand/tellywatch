@@ -6,8 +6,8 @@ use tokio::fs;
 
 use crate::traits::ConfigStore;
 
-const CONFIG_DIR_NAME: &str = ".warpstream";
-const CONFIG_FILE_NAME: &str = "warpstream.toml";
+const CONFIG_DIR_NAME: &str = ".tellywatch";
+const CONFIG_FILE_NAME: &str = "tellywatch.toml";
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 pub struct WarpstreamConfig {
@@ -15,13 +15,15 @@ pub struct WarpstreamConfig {
     pub tmdb_api_key: Option<String>,
 }
 
+pub type TellywatchConfig = WarpstreamConfig;
+
 #[derive(Debug, Clone)]
 pub struct FsConfigStore {
     config_path: PathBuf,
 }
 
 impl FsConfigStore {
-    /// Creates a new `FsConfigStore` pointing to default `~/.warpstream/warpstream.toml`.
+    /// Creates a new `FsConfigStore` pointing to default `~/.tellywatch/tellywatch.toml`.
     pub fn new() -> Result<Self, ConfigError> {
         let home_dir = dirs::home_dir()
             .ok_or_else(|| ConfigError::IoError("Unable to resolve home directory".into()))?;
@@ -137,12 +139,12 @@ mod tests {
         }
 
         #[test]
-        fn new_points_to_home_dot_warpstream() {
+        fn new_points_to_home_dot_tellywatch() {
             let store = FsConfigStore::new();
             if dirs::home_dir().is_some() {
                 assert!(store.is_ok());
                 let store = store.unwrap();
-                assert!(store.config_path().ends_with(".warpstream/warpstream.toml"));
+                assert!(store.config_path().ends_with(".tellywatch/tellywatch.toml"));
             }
         }
     }
@@ -319,7 +321,7 @@ mod tests {
         }
 
         #[test]
-        fn warpstream_config_traits() {
+        fn tellywatch_config_traits() {
             let config = WarpstreamConfig::default();
             assert_eq!(config.tmdb_api_key, None);
             let cloned = config.clone();
@@ -332,7 +334,7 @@ mod tests {
             assert!(store
                 .config_path()
                 .to_string_lossy()
-                .contains(".warpstream"));
+                .contains(".tellywatch"));
             let debug_store = format!("{store:?}");
             assert!(debug_store.contains("FsConfigStore"));
         }

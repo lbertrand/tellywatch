@@ -18,12 +18,12 @@ impl LocalImageStore {
         }
     }
 
-    /// Resolves the default persistent poster cache path: `~/.warpstream/cache/posters/`.
+    /// Resolves the default persistent poster cache path: `~/.tellywatch/cache/posters/`.
     pub fn default_path() -> Result<PathBuf, EngineError> {
         let home = dirs::home_dir().ok_or_else(|| {
             EngineError::DatabaseError("Unable to locate user home directory".to_string())
         })?;
-        Ok(home.join(".warpstream").join("cache").join("posters"))
+        Ok(home.join(".tellywatch").join("cache").join("posters"))
     }
 
     /// Creates a new `LocalImageStore` configured with the default cache path.

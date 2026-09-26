@@ -26,12 +26,12 @@ impl SqliteEngine {
         }
     }
 
-    /// Returns the default database path `~/.warpstream/warpstream.db`.
+    /// Returns the default database path `~/.tellywatch/tellywatch.db`.
     pub fn default_path() -> Result<PathBuf, EngineError> {
         let home = dirs::home_dir().ok_or_else(|| {
             EngineError::DatabaseError("Unable to locate user home directory".to_string())
         })?;
-        Ok(home.join(".warpstream").join("warpstream.db"))
+        Ok(home.join(".tellywatch").join("tellywatch.db"))
     }
 
     /// Creates a new `SqliteEngine` using the default database path.

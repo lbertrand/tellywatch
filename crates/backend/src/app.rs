@@ -2,12 +2,14 @@ use crate::create_router;
 use crate::state::ServerState;
 use axum::Router;
 
-/// The assembled Warpstream application containing the application state and router.
+/// The assembled TellyWatch application containing the application state and router.
 #[derive(Clone)]
 pub struct WarpstreamApp {
     pub state: ServerState,
     pub router: Router,
 }
+
+pub type TellywatchApp = WarpstreamApp;
 
 impl WarpstreamApp {
     /// Creates a new `WarpstreamApp` assembling the given server state and Axum router.
