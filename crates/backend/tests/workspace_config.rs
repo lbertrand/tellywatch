@@ -111,6 +111,7 @@ mod when_compiling_workspace {
 
         let mut captured_output = Vec::new();
         let mut saw_target_binary = false;
+        let mut saw_startup_path_log = false;
         let start = Instant::now();
         let timeout = Duration::from_secs(30);
 
@@ -119,9 +120,15 @@ mod when_compiling_workspace {
                 captured_output.push(line.clone());
                 if line.contains("target/debug/tellywatch")
                     || line.contains("Starting tellywatch single-binary server")
-                    || line.contains("tellywatch: Axum server bound successfully")
                 {
                     saw_target_binary = true;
+                }
+                if line.contains("tellywatch service operational; storage at")
+                    && line.contains(".tellywatch")
+                {
+                    saw_startup_path_log = true;
+                }
+                if saw_target_binary && saw_startup_path_log {
                     break;
                 }
             }
@@ -136,6 +143,10 @@ mod when_compiling_workspace {
         assert!(
             saw_target_binary,
             "cargo run without flags must default to executing the tellywatch binary. Output received:\n{combined_log}"
+        );
+        assert!(
+            saw_startup_path_log,
+            "cargo run must log startup status referencing the tellywatch service name and ~/.tellywatch/ path. Output received:\n{combined_log}"
         );
     }
 }

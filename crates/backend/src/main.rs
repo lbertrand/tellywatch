@@ -17,6 +17,13 @@ pub fn resolve_db_path() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("tellywatch.db"))
 }
 
+pub fn format_startup_status(db_path: &std::path::Path) -> String {
+    format!(
+        "tellywatch service operational; storage at {}",
+        db_path.display()
+    )
+}
+
 pub async fn bind_listener(bind_addr: &str) -> Result<TcpListener, String> {
     TcpListener::bind(bind_addr)
         .await
@@ -61,10 +68,7 @@ where
 
     let listener = bind_listener(bind_addr).await?;
     info!("Starting tellywatch single-binary server");
-    info!(
-        "tellywatch service operational; storage at {}",
-        db_path.display()
-    );
+    info!("{}", format_startup_status(&db_path));
     info!("tellywatch: Axum server bound successfully to {bind_addr}");
 
     let config_store = resolve_config_store();
@@ -361,6 +365,19 @@ mod tests {
         #[test]
         fn succeeds_without_panicking() {
             init_tracing();
+        }
+    }
+
+    mod when_formatting_operational_startup_status {
+        use super::*;
+
+        #[test]
+        fn references_tellywatch_service_and_data_path() {
+            let db_path = resolve_db_path();
+            let status = format_startup_status(&db_path);
+            assert!(status.contains("tellywatch service operational"));
+            assert!(status.contains(".tellywatch"));
+            assert!(status.contains("tellywatch.db"));
         }
     }
 }
