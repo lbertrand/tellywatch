@@ -472,7 +472,7 @@
             {
               "id": "T02",
               "title": "Concurrency Lock, 409 Guard & Async Non-Blocking Search Enrichment",
-              "status": "PROPOSED",
+              "status": "APPROVED",
               "blocks": [
                 "T04"
               ]
