@@ -686,6 +686,7 @@
             {
               "id": "T01",
               "title": "Backend & Path Resolution Core (Core/Shell)",
+              "status": "READY",
               "blocks": [
                 "T04"
               ]
