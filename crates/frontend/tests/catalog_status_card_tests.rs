@@ -314,6 +314,7 @@ async fn test_execute_catalog_sync_success_flow() {
                     last_synced_at: Some("2026-09-19T22:00:00Z".into()),
                     sync_metadata: None,
                     stats: Default::default(),
+                    is_syncing: false,
                 },
             )
         },
@@ -398,6 +399,7 @@ async fn renders_catalog_status_card_failed_sync_badge_styling() {
                             last_synced_at: Some("2026-09-18T14:30:00Z".into()),
                             sync_metadata: None,
                             stats: Default::default(),
+                            is_syncing: false,
                         },
                     )
                 })

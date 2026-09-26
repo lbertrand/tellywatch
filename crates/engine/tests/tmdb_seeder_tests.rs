@@ -7,7 +7,7 @@ use engine::sqlite::SqliteEngine;
 use engine::tmdb::seeder::TmdbExportSeeder;
 use engine::traits::{CatalogStore, StorageEngine, TmdbSeeder};
 use engine::MockTmdbSeeder;
-use shared::models::{CatalogSyncMetadata, SyncOutcome};
+use shared::models::{CatalogSyncMetadata, EngineError, SyncOutcome};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -627,4 +627,74 @@ mod when_delta_diffing {
         let unhydrated = engine.get_unhydrated_popular_shows(3).await.unwrap();
         assert_eq!(unhydrated, vec!["bulk_1200", "bulk_1199", "bulk_1198"]);
     }
+
+    #[tokio::test]
+    async fn rejects_concurrent_sync_with_conflict_error_and_resets_flag() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_concurrent_seeder.db");
+        let engine = Arc::new(SqliteEngine::new(&db_path));
+        engine.initialize().await.unwrap();
+
+        let fixed_ts = 1789560000;
+        let today_date = format_date_tmdb(fixed_ts);
+        let route = format!("/p/exports/tv_series_ids_{today_date}.json.gz");
+        let dump = "{\"id\":10,\"name\":\"Slow Show\",\"popularity\":10.0}\n";
+        let compressed = compress_to_gzip(dump);
+
+        let (entered_tx, mut entered_rx) = tokio::sync::mpsc::channel::<()>(1);
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+        let release_rx = Arc::new(tokio::sync::Mutex::new(Some(release_rx)));
+
+        let app = Router::new().route(
+            &route,
+            get(move || {
+                let b = compressed.clone();
+                let entered_tx = entered_tx.clone();
+                let release_rx = release_rx.clone();
+                async move {
+                    let _ = entered_tx.send(()).await;
+                    if let Some(rx) = release_rx.lock().await.take() {
+                        let _ = rx.await;
+                    }
+                    (
+                        StatusCode::OK,
+                        [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+                        b,
+                    )
+                        .into_response()
+                }
+            }),
+        );
+        let base_url = spawn_test_server(app).await;
+        let seeder = Arc::new(
+            TmdbExportSeeder::new()
+                .with_base_url(base_url)
+                .with_clock(move || fixed_ts),
+        );
+
+        assert!(!seeder.is_syncing());
+
+        let seeder_clone = seeder.clone();
+        let engine_clone = engine.clone();
+        let handle = tokio::spawn(async move {
+            seeder_clone.sync_catalog(&*engine_clone, true).await
+        });
+
+        // Wait until seeder enters the request handler
+        entered_rx.recv().await.unwrap();
+        assert!(seeder.is_syncing());
+
+        // Concurrent sync call must return Conflict
+        let conflict_res = seeder.sync_catalog(&*engine, true).await;
+        assert!(matches!(conflict_res, Err(EngineError::Conflict(_))));
+
+        // Release the first sync
+        let _ = release_tx.send(());
+        let first_res = handle.await.unwrap();
+        assert_eq!(first_res.unwrap(), SyncOutcome::Success);
+
+        // After completion, is_syncing must be false
+        assert!(!seeder.is_syncing());
+    }
 }
+

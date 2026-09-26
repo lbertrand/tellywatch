@@ -38,6 +38,8 @@ pub enum EngineError {
     ConnectionFailed(String),
     #[error("Entity not found: {0}")]
     NotFound(String),
+    #[error("Conflict: {0}")]
+    Conflict(String),
 }
 
 /// Configuration status API response payload.
@@ -157,6 +159,8 @@ pub struct CatalogStatusResponse {
     pub last_synced_at: Option<String>,
     pub sync_metadata: Option<CatalogSyncMetadata>,
     pub stats: CatalogStats,
+    #[serde(default)]
+    pub is_syncing: bool,
 }
 
 /// Response payload for catalog sync request.

@@ -277,5 +277,62 @@ mod when_syncing_catalog {
             assert_eq!(response.status(), StatusCode::OK);
             assert_eq!(mock_seeder.call_count(), 1);
         }
+
+        #[tokio::test]
+        async fn returns_409_conflict_when_sync_already_in_progress() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_catalog_sync_conflict.db");
+            let sqlite_engine = Arc::new(engine::sqlite::SqliteEngine::new(&db_path));
+            sqlite_engine.initialize().await.unwrap();
+
+            let mock_seeder = Arc::new(MockTmdbSeeder::new().with_syncing(true));
+
+            let state = ServerState::with_engine(sqlite_engine.clone())
+                .with_catalog_store(sqlite_engine)
+                .with_tmdb_seeder(mock_seeder.clone());
+            let app = create_router(state);
+
+            let request = Request::builder()
+                .uri("/api/v1/catalog/sync")
+                .method("POST")
+                .body(Body::empty())
+                .unwrap();
+
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::CONFLICT);
+
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            let err_msg = String::from_utf8_lossy(&body);
+            assert!(err_msg.contains("already in progress"));
+        }
+
+        #[tokio::test]
+        async fn get_catalog_status_reflects_active_is_syncing_state() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_catalog_status_syncing.db");
+            let sqlite_engine = Arc::new(engine::sqlite::SqliteEngine::new(&db_path));
+            sqlite_engine.initialize().await.unwrap();
+
+            let mock_seeder = Arc::new(MockTmdbSeeder::new().with_syncing(true));
+
+            let state = ServerState::with_engine(sqlite_engine.clone())
+                .with_catalog_store(sqlite_engine)
+                .with_tmdb_seeder(mock_seeder);
+            let app = create_router(state);
+
+            let request = Request::builder()
+                .uri("/api/v1/catalog/status")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            let status: CatalogStatusResponse = serde_json::from_slice(&body).unwrap();
+            assert!(status.is_syncing);
+        }
     }
 }
+

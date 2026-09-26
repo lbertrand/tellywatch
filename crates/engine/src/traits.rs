@@ -140,6 +140,11 @@ pub trait TmdbSeeder: Send + Sync {
         store: &dyn CatalogStore,
         force: bool,
     ) -> Result<shared::models::SyncOutcome, EngineError>;
+
+    /// Indicates whether a catalog synchronization is actively executing.
+    fn is_syncing(&self) -> bool {
+        false
+    }
 }
 
 /// Interface for persistent local disk image store for show posters.
