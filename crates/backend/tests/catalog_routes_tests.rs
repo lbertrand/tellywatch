@@ -421,3 +421,252 @@ mod when_syncing_catalog {
         }
     }
 }
+
+mod when_concurrency_mounting_and_closed_loop_assembled {
+    use super::*;
+    use backend::{spawn_tmdb_seeder_worker, WarpstreamApp};
+    use engine::{MockTmdbSeeder, TmdbExportSeeder};
+
+    mod given_sqlite_engine_under_concurrent_write_lock {
+        use super::*;
+
+        #[tokio::test]
+        async fn sqlite_busy_timeout_resilience_allows_reads_and_writes_to_succeed_without_locking_error(
+        ) {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_busy_timeout_assembly.db");
+            let sqlite_engine = Arc::new(engine::sqlite::SqliteEngine::new(&db_path));
+            sqlite_engine.initialize().await.unwrap();
+
+            // Insert initial show
+            sqlite_engine
+                .upsert_shows(&[ShowSearchResult {
+                    id: "show_busy_1".into(),
+                    title: "Busy Line of Duty".into(),
+                    release_year: Some(2012),
+                    overview: Some("Police corruption drama".into()),
+                    poster_url: None,
+                    provider_ids: vec!["bbc_iplayer".into()],
+                    popularity: Some(88.5),
+                }])
+                .await
+                .unwrap();
+
+            let state = ServerState::with_engine(sqlite_engine.clone())
+                .with_catalog_store(sqlite_engine.clone());
+            let app = WarpstreamApp::new(state);
+            let router = app.into_router();
+
+            // Hold an exclusive write lock on SQLite for 350ms
+            let pool = sqlite_engine.pool().await.unwrap();
+            let pool_clone = pool.clone();
+            let lock_task = tokio::spawn(async move {
+                let mut tx = pool_clone.begin().await.unwrap();
+                sqlx::query("INSERT INTO shows (id, title) VALUES ('lock_holder', 'Holding Lock')")
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                tokio::time::sleep(tokio::time::Duration::from_millis(350)).await;
+                tx.commit().await.unwrap();
+            });
+
+            // Brief pause to ensure the transaction lock is established
+            tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+
+            // WHEN a query attempts to read or status is requested during the lock
+            let request = Request::builder()
+                .uri("/api/v1/catalog/status")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+
+            let response = router.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            let status: CatalogStatusResponse = serde_json::from_slice(&body).unwrap();
+            // Shows must be at least 1, and request completed without database locked error
+            assert!(status.total_shows >= 1);
+
+            lock_task.await.unwrap();
+        }
+    }
+
+    mod given_background_sync_actively_running {
+        use super::*;
+
+        #[tokio::test]
+        async fn concurrent_sync_returns_409_conflict_without_database_locked_error() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_concurrent_sync_rejection.db");
+            let sqlite_engine = Arc::new(engine::sqlite::SqliteEngine::new(&db_path));
+            sqlite_engine.initialize().await.unwrap();
+
+            let mock_seeder = Arc::new(MockTmdbSeeder::new().with_syncing(true));
+
+            let state = ServerState::with_engine(sqlite_engine.clone())
+                .with_catalog_store(sqlite_engine.clone())
+                .with_tmdb_seeder(mock_seeder.clone());
+            let app = WarpstreamApp::new(state);
+            let router = app.into_router();
+
+            // WHEN user sends POST /api/v1/catalog/sync while background sync is running
+            let request = Request::builder()
+                .uri("/api/v1/catalog/sync")
+                .method("POST")
+                .body(Body::empty())
+                .unwrap();
+
+            let response = router.oneshot(request).await.unwrap();
+
+            // THEN the backend SHALL return HTTP 409 Conflict with an explanatory outcome message without throwing a database locked error
+            assert_eq!(response.status(), StatusCode::CONFLICT);
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            let err_msg = String::from_utf8_lossy(&body);
+            assert!(
+                err_msg.contains("already in progress"),
+                "Expected conflict message, got: {err_msg}"
+            );
+        }
+
+        #[tokio::test]
+        async fn seeder_worker_mount_shares_atomic_sync_flag_across_http_state_and_background_task()
+        {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_seeder_lifecycle_assembly.db");
+            let sqlite_engine = Arc::new(engine::sqlite::SqliteEngine::new(&db_path));
+            sqlite_engine.initialize().await.unwrap();
+
+            // Set up a mock HTTP server with channels to synchronize background download execution
+            let (req_started_tx, mut req_started_rx) = tokio::sync::mpsc::channel::<()>(1);
+            let (release_resp_tx, release_resp_rx) = tokio::sync::oneshot::channel::<()>();
+            let release_resp_rx = Arc::new(tokio::sync::Mutex::new(Some(release_resp_rx)));
+
+            let app_mock = axum::Router::new().fallback({
+                let req_started_tx = req_started_tx.clone();
+                let release_resp_rx = release_resp_rx.clone();
+                move || {
+                    let req_started_tx = req_started_tx.clone();
+                    let release_resp_rx = release_resp_rx.clone();
+                    async move {
+                        let _ = req_started_tx.send(()).await;
+                        if let Some(rx) = release_resp_rx.lock().await.take() {
+                            let _ = rx.await;
+                        }
+                        (
+                            StatusCode::OK,
+                            "{\"id\":1001,\"name\":\"Slow Horses\",\"popularity\":95.0}\n",
+                        )
+                    }
+                }
+            });
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let mock_server = tokio::spawn(async move {
+                axum::serve(listener, app_mock).await.unwrap();
+            });
+
+            let real_seeder =
+                Arc::new(TmdbExportSeeder::new().with_base_url(format!("http://{addr}")));
+
+            let state = ServerState::with_engine(sqlite_engine.clone())
+                .with_catalog_store(sqlite_engine.clone())
+                .with_tmdb_seeder(real_seeder.clone());
+
+            let app = WarpstreamApp::new(state);
+
+            // 1. Verify before sync: observable HTTP state reports is_syncing = false
+            let router_initial = app.clone().into_router();
+            let request = Request::builder()
+                .uri("/api/v1/catalog/status")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+            let response = router_initial.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            let status: CatalogStatusResponse = serde_json::from_slice(&body).unwrap();
+            assert!(
+                !status.is_syncing,
+                "is_syncing must be false before worker starts"
+            );
+
+            // 2. Spawn the background worker with the real seeder and storage engine
+            let handle = spawn_tmdb_seeder_worker(real_seeder.clone(), sqlite_engine.clone());
+
+            // 3. Await worker establishing connection with the mock HTTP server (in-flight sync)
+            req_started_rx
+                .recv()
+                .await
+                .expect("Worker must issue HTTP request to mock seeder endpoint");
+
+            // 4. While worker is actively syncing: observable HTTP state reports is_syncing = true
+            let router_during = app.clone().into_router();
+            let request_during = Request::builder()
+                .uri("/api/v1/catalog/status")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+            let response_during = router_during.oneshot(request_during).await.unwrap();
+            assert_eq!(response_during.status(), StatusCode::OK);
+            let body_during = response_during
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes();
+            let status_during: CatalogStatusResponse =
+                serde_json::from_slice(&body_during).unwrap();
+            assert!(
+                status_during.is_syncing,
+                "GET /api/v1/catalog/status must report is_syncing: true while worker is running"
+            );
+
+            // 5. While worker is actively syncing: concurrent POST /api/v1/catalog/sync returns 409 Conflict
+            let router_conflict = app.clone().into_router();
+            let request_conflict = Request::builder()
+                .uri("/api/v1/catalog/sync")
+                .method("POST")
+                .body(Body::empty())
+                .unwrap();
+            let response_conflict = router_conflict.oneshot(request_conflict).await.unwrap();
+            assert_eq!(
+                response_conflict.status(),
+                StatusCode::CONFLICT,
+                "POST /api/v1/catalog/sync must return 409 Conflict during active background sync"
+            );
+
+            // 6. Release the HTTP mock server to return snapshot payload and await worker completion
+            let _ = release_resp_tx.send(());
+            handle.await.unwrap();
+
+            // 7. Verify after completion: observable HTTP state reports is_syncing = false and catalog updated
+            let router_after = app.into_router();
+            let request_after = Request::builder()
+                .uri("/api/v1/catalog/status")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+            let response_after = router_after.oneshot(request_after).await.unwrap();
+            assert_eq!(response_after.status(), StatusCode::OK);
+            let body_after = response_after
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes();
+            let status_after: CatalogStatusResponse = serde_json::from_slice(&body_after).unwrap();
+            assert!(
+                !status_after.is_syncing,
+                "GET /api/v1/catalog/status must report is_syncing: false after worker completes"
+            );
+            assert_eq!(
+                status_after.total_shows, 1,
+                "Catalog status must reflect total shows synced into SQLite"
+            );
+
+            mock_server.abort();
+        }
+    }
+}

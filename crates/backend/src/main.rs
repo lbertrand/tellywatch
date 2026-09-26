@@ -1,6 +1,6 @@
 use backend::{
     spawn_tmdb_prefetch_worker, spawn_tmdb_seeder_worker, BrowserLauncher, ServerState,
-    SystemBrowserLauncher,
+    SystemBrowserLauncher, WarpstreamApp,
 };
 use engine::{
     FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient, TmdbExportSeeder,
@@ -100,7 +100,10 @@ where
     .with_image_store(image_store)
     .with_catalog_enricher(prefetcher);
 
-    backend::run_server_with_shutdown(state, listener, launcher, signal).await
+    let app = WarpstreamApp::new(state);
+    info!("WarpstreamApp assembled successfully with state and routes");
+
+    backend::run_server_with_shutdown(app.state, listener, launcher, signal).await
 }
 
 pub async fn run_app_with_launcher<L: BrowserLauncher>(
@@ -320,6 +323,19 @@ mod tests {
             let res = handle.await;
             assert!(res.is_ok());
             assert_eq!(mock_enricher.call_count(), 1);
+        }
+    }
+
+    mod when_assembling_warpstream_app {
+        use super::*;
+
+        #[test]
+        fn app_assembles_router_and_retains_state() {
+            let mock_engine = Arc::new(engine::MockStorageEngine::new());
+            let state = ServerState::with_engine(mock_engine);
+            let app = WarpstreamApp::new(state.clone());
+            assert_eq!(app.state().uptime_seconds(), state.uptime_seconds());
+            let _router = app.into_router();
         }
     }
 
