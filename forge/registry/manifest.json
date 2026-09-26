@@ -10,7 +10,8 @@
     "S0008",
     "S0005",
     "S0006",
-    "S0007"
+    "S0007",
+    "S0009"
   ],
   "config": {
     "gates": {
@@ -714,6 +715,45 @@
                 "T01",
                 "T02",
                 "T03"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S0009",
+      "title": "Dynamic TMDB Provider Ingestion & Schedule Discovery",
+      "blueprints": [
+        {
+          "id": "B001",
+          "title": "Dynamic TMDB Provider Ingestion & Schedule Discovery",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "SQLite Schema Migration & Dynamic Provider Sync Engine",
+              "status": "READY",
+              "blocks": [
+                "T02",
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Dynamic Discovery & Lifecycle Sync Mounting",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Settings Grid Verification & Closed-Loop Assembly",
+              "depends_on": [
+                "T01",
+                "T02"
               ]
             }
           ]
