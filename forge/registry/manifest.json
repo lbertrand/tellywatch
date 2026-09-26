@@ -480,7 +480,7 @@
             {
               "id": "T03",
               "title": "Reactive Polling, Disabled Button State & Conflict Handling",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "blocks": [
                 "T04"
               ]
