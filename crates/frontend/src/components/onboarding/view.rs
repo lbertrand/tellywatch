@@ -140,7 +140,7 @@ pub fn OnboardingModalView(
                                                 >
                                                     "Get a free TMDB API key"
                                                 </a>
-                                                " (stored locally in ~/.warpstream/warpstream.toml)."
+                                                " (stored locally in ~/.tellywatch/tellywatch.toml)."
                                             </span>
                                         </div>
 

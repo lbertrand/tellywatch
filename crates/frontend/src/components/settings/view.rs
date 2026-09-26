@@ -116,7 +116,7 @@ pub fn SettingsModalView(
                             >
                                 "TMDB API Settings"
                             </a>
-                            " (persisted to ~/.warpstream/warpstream.toml)."
+                            " (persisted to ~/.tellywatch/tellywatch.toml)."
                         </span>
                     </div>
 
