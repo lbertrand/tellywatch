@@ -1,3 +1,4 @@
+pub mod app;
 pub mod assets;
 pub mod handlers;
 pub mod launcher;
@@ -7,6 +8,7 @@ pub mod worker;
 
 use axum::{routing::get, Router};
 
+pub use app::WarpstreamApp;
 pub use assets::{static_asset_handler, EmbeddedAssets};
 pub use launcher::{BrowserLauncher, LauncherError, NoopBrowserLauncher, SystemBrowserLauncher};
 pub use routes::{
@@ -57,8 +59,8 @@ pub fn prepare_server<L: BrowserLauncher>(
     if let Err(error) = launcher.open_url(&url) {
         tracing::warn!("Failed to open system browser: {error}");
     }
-    let app = create_router(state);
-    (url, app)
+    let app = WarpstreamApp::new(state);
+    (url, app.into_router())
 }
 
 /// Listens for termination signals (Ctrl+C / SIGINT, and SIGTERM on Unix).

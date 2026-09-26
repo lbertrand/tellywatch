@@ -30,3 +30,4 @@ dirs = "7.0"
 [dev-dependencies]
 tempfile = "3.10"
 http-body-util = "0.1"
+sqlx = { version = "0.9", features = ["sqlite", "runtime-tokio"] }
