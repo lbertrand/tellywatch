@@ -615,4 +615,3 @@ mod when_testing_catalog_models {
         );
     }
 }
-

@@ -353,8 +353,10 @@ mod when_searching_shows_with_hybrid_enrichment {
                     break;
                 }
             }
-            assert!(cached, "Artwork should be downloaded to disk asynchronously");
+            assert!(
+                cached,
+                "Artwork should be downloaded to disk asynchronously"
+            );
         }
-
     }
 }

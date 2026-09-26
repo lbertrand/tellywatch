@@ -641,7 +641,10 @@ mod when_enriching_search_queries {
                     break;
                 }
             }
-            assert!(cached, "Artwork should be downloaded asynchronously in background");
+            assert!(
+                cached,
+                "Artwork should be downloaded asynchronously in background"
+            );
 
             // Subsequent search should now return the local cached URL
             let cached_results = prefetcher
@@ -729,4 +732,3 @@ mod when_enriching_search_queries {
         }
     }
 }
-

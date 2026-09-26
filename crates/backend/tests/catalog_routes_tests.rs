@@ -156,11 +156,13 @@ mod when_searching_shows {
                     break;
                 }
             }
-            assert!(cached, "Poster must be cached asynchronously by background task");
+            assert!(
+                cached,
+                "Poster must be cached asynchronously by background task"
+            );
 
             mock_server.abort();
         }
-
 
         #[tokio::test]
         async fn returns_empty_array_when_no_query_param() {
@@ -419,4 +421,3 @@ mod when_syncing_catalog {
         }
     }
 }
-

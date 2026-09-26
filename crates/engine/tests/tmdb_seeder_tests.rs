@@ -676,9 +676,8 @@ mod when_delta_diffing {
 
         let seeder_clone = seeder.clone();
         let engine_clone = engine.clone();
-        let handle = tokio::spawn(async move {
-            seeder_clone.sync_catalog(&*engine_clone, true).await
-        });
+        let handle =
+            tokio::spawn(async move { seeder_clone.sync_catalog(&*engine_clone, true).await });
 
         // Wait until seeder enters the request handler
         entered_rx.recv().await.unwrap();
@@ -697,4 +696,3 @@ mod when_delta_diffing {
         assert!(!seeder.is_syncing());
     }
 }
-

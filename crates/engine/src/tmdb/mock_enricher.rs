@@ -95,7 +95,8 @@ impl CatalogEnricher for MockCatalogEnricher {
                 let release_year = show.release_year;
                 let overview = show.overview.clone();
                 tokio::spawn(async move {
-                    if let Ok(local_url) = image_store.save_poster_bytes(&filename, &dummy_bytes).await
+                    if let Ok(local_url) =
+                        image_store.save_poster_bytes(&filename, &dummy_bytes).await
                     {
                         let _ = store
                             .update_show_metadata(
