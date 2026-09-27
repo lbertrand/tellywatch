@@ -8,12 +8,12 @@ use rust_embed::RustEmbed;
 /// Embeds the compiled Trunk WASM frontend distribution directory.
 ///
 /// The `dist/` directory is produced by `trunk build` during the backend's
-/// Cargo build script (`build.rs`). The `WARPSTREAM_DIST_DIR` environment
+/// Cargo build script (`build.rs`). The `TELLYWATCH_DIST_DIR` environment
 /// variable is set by the build script to the absolute path of that directory,
 /// ensuring rust-embed picks up the real Trunk output rather than any
 /// placeholder.
 #[derive(RustEmbed)]
-#[folder = "$WARPSTREAM_DIST_DIR"]
+#[folder = "$TELLYWATCH_DIST_DIR"]
 pub struct EmbeddedAssets;
 
 /// Axum handler for serving embedded static assets with SPA fallback to `index.html`.
