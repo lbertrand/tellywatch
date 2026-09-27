@@ -1,4 +1,4 @@
-//! Views and page-level routes for the WarpStream frontend application.
+//! Views and page-level routes for the TellyWatch frontend application.
 
 pub mod schedule;
 

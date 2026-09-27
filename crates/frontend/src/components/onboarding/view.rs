@@ -33,7 +33,7 @@ pub fn OnboardingModalView(
                                 <div class="onboarding-step-providers">
                                     <div class="onboarding-header">
                                         <div class="onboarding-badge">"FIRST-RUN SETUP (STEP 1 OF 2)"</div>
-                                        <h2 id="onboarding-title" class="onboarding-title">"Welcome to WarpStream"</h2>
+                                        <h2 id="onboarding-title" class="onboarding-title">"Welcome to TellyWatch"</h2>
                                         <p class="onboarding-subtitle">
                                             "Select your active UK streaming and broadcast services to tailor your schedule."
                                         </p>
@@ -102,9 +102,9 @@ pub fn OnboardingModalView(
                                 <div class="onboarding-step-tmdb">
                                     <div class="onboarding-header">
                                         <div class="onboarding-badge">"FIRST-RUN SETUP (STEP 2 OF 2)"</div>
-                                        <h2 id="onboarding-title" class="onboarding-title">"Welcome to WarpStream"</h2>
+                                        <h2 id="onboarding-title" class="onboarding-title">"Welcome to TellyWatch"</h2>
                                         <p class="onboarding-subtitle">
-                                            "WarpStream requires a free TMDB API key to search UK programmes, fetch cast details, and track broadcast schedules with rich metadata."
+                                            "TellyWatch requires a free TMDB API key to search UK programmes, fetch cast details, and track broadcast schedules with rich metadata."
                                         </p>
                                     </div>
 

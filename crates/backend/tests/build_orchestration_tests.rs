@@ -64,11 +64,16 @@ async fn backend_server_serves_embedded_assets_from_frontend_dist() {
         .into_response();
     assert_eq!(response.status(), StatusCode::OK);
 
-    // Check that static asset handler serves brand logo
-    let response_logo = static_asset_handler(Uri::from_static("/warpstream-logo.png"))
+    // Check that static asset handler serves brand logo and icon
+    let response_logo = static_asset_handler(Uri::from_static("/tellywatch-logo.png"))
         .await
         .into_response();
     assert_eq!(response_logo.status(), StatusCode::OK);
+
+    let response_icon = static_asset_handler(Uri::from_static("/tellywatch-icon.svg"))
+        .await
+        .into_response();
+    assert_eq!(response_icon.status(), StatusCode::OK);
 
     // Check that at least one wasm file was produced and embedded
     let wasm_files: Vec<_> = EmbeddedAssets::iter()

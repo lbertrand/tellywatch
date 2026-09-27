@@ -4,6 +4,7 @@ use shared::models::ShowSearchResult;
 #[cfg(not(target_arch = "wasm32"))]
 std::thread_local! {
     static SIMULATED_URL_HASH: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    static SIMULATED_DOCUMENT_TITLE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
 /// Normalizes and parses a tab name or route identifier from a URL hash string.
@@ -41,6 +42,41 @@ pub fn sync_url_hash(tab_name: &str) {
 
     #[cfg(not(target_arch = "wasm32"))]
     SIMULATED_URL_HASH.with(|cell| *cell.borrow_mut() = new_hash);
+}
+
+/// Synchronizes the browser document title (or simulated state).
+pub fn sync_document_title(title: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = leptos::web_sys::window() {
+        if let Some(document) = window.document() {
+            document.set_title(title);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    SIMULATED_DOCUMENT_TITLE.with(|cell| *cell.borrow_mut() = title.to_string());
+}
+
+/// Retrieves the current document title (or simulated state).
+pub fn get_document_title() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        leptos::web_sys::window()
+            .and_then(|w| w.document())
+            .map(|d| d.title())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        SIMULATED_DOCUMENT_TITLE.with(|cell| {
+            let val = cell.borrow().clone();
+            if val.is_empty() {
+                None
+            } else {
+                Some(val)
+            }
+        })
+    }
 }
 
 /// Retrieves the current URL hash from the browser window (or simulated state).
