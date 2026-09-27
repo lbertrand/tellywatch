@@ -16,6 +16,7 @@ pub fn mount_app() {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
+    use leptos::prelude::*;
     use std::fs;
 
     mod when_verifying_frontend_assets {
@@ -352,13 +353,45 @@ mod tests {
             );
         }
 
-        #[test]
-        fn app_mount_sets_tellywatch_document_title() {
-            crate::components::sync_document_title("TellyWatch - Local-First TV Series Tracker");
-            assert_eq!(
-                crate::components::get_document_title(),
-                Some("TellyWatch - Local-First TV Series Tracker".to_string())
-            );
+        #[tokio::test]
+        async fn app_mount_sets_tellywatch_document_title() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
+
+                    crate::components::sync_document_title("");
+                    assert_eq!(
+                        crate::components::get_document_title(),
+                        None,
+                        "Precondition: document title must be empty before App mount"
+                    );
+
+                    let html = crate::components::App(crate::components::AppProps {
+                        initial_configured: None,
+                        initial_show_settings: None,
+                        initial_active_tab: None,
+                        active_tab: None,
+                        show_settings: None,
+                        is_configured: None,
+                        search_query: None,
+                        on_search: None,
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(
+                        !html.is_empty(),
+                        "App component rendering must produce HTML markup"
+                    );
+                    assert_eq!(
+                        crate::components::get_document_title(),
+                        Some("TellyWatch - Local-First TV Series Tracker".to_string())
+                    );
+                })
+                .await;
         }
 
         #[test]
