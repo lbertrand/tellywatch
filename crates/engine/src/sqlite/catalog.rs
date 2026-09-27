@@ -156,10 +156,17 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
     async fn get_catalog_stats(&self) -> Result<CatalogStats, EngineError> {
         let pool = self.acquire_pool().await?;
 
-        let count_row: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM shows")
-            .fetch_one(&pool)
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+        let count_row: (i64, i64) = sqlx::query_as(
+            r#"
+            SELECT
+                COUNT(*),
+                COUNT(CASE WHEN overview IS NOT NULL OR (poster_url IS NOT NULL AND poster_url != '') THEN 1 END)
+            FROM shows
+            "#,
+        )
+        .fetch_one(&pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
         let meta_row: Option<(String,)> =
             sqlx::query_as("SELECT last_synced_at FROM catalog_sync_metadata WHERE id = 1")
@@ -169,6 +176,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
 
         Ok(CatalogStats {
             total_shows: count_row.0 as u64,
+            detailed_shows: count_row.1 as u64,
             last_synced_at: meta_row.map(|(ts,)| ts),
         })
     }

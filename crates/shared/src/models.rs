@@ -132,6 +132,8 @@ pub struct ShowSearchResult {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CatalogStats {
     pub total_shows: u64,
+    #[serde(default)]
+    pub detailed_shows: u64,
     pub last_synced_at: Option<String>,
 }
 

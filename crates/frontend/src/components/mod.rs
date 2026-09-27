@@ -19,7 +19,6 @@ use main_container::MainContainer;
 use onboarding::OnboardingModal;
 use settings::SettingsModal;
 use shared::models::ConfigResponse;
-use sync_footer::SyncFooter;
 
 /// Renders the active tab's view container with default actions.
 pub fn render_app_tab_content(tab: &str) -> impl IntoView {
@@ -230,7 +229,6 @@ pub fn App(
                     Some(callbacks.on_open_settings),
                 )
             }}
-            <SyncFooter />
             {move || {
                 render_app_modal(
                     is_configured.get(),

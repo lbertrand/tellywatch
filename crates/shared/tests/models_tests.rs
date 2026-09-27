@@ -516,6 +516,7 @@ mod when_testing_catalog_models {
     fn serializes_and_deserializes_catalog_stats() {
         let stats = CatalogStats {
             total_shows: 100,
+            detailed_shows: 45,
             last_synced_at: Some("2026-09-16T12:00:00Z".into()),
         };
         let json = serde_json::to_string(&stats).expect("Failed to serialize CatalogStats");
@@ -565,6 +566,7 @@ mod when_testing_catalog_models {
             }),
             stats: CatalogStats {
                 total_shows: 250,
+                detailed_shows: 180,
                 last_synced_at: Some("2026-09-19T20:00:00Z".into()),
             },
             is_syncing: false,

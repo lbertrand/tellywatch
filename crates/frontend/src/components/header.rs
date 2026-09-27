@@ -2,11 +2,13 @@ pub mod brand;
 pub mod dropdown;
 pub mod nav;
 pub mod search;
+pub mod status;
 
 pub use brand::*;
 pub use dropdown::*;
 pub use nav::*;
 pub use search::*;
+pub use status::*;
 
 use leptos::prelude::*;
 
@@ -47,6 +49,7 @@ pub fn Header(
                     search_error: None,
                     on_select_show: None,
                 })}
+                <HeaderStatusIndicator />
                 <button
                     type="button"
                     class="settings-gear-btn"

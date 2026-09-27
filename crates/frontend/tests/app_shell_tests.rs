@@ -155,8 +155,8 @@ mod when_rendering_component_views {
                     "App view must render MainContainer component"
                 );
                 assert!(
-                    html.contains("midnight-footer"),
-                    "App view must render SyncFooter component"
+                    html.contains("header-status-pill"),
+                    "App view must render HeaderStatusIndicator pill component"
                 );
                 assert!(
                     html.contains("onboarding-overlay"),
