@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/warpstream-logo.png" alt="WarpStream Logo" width="550" />
+  <img src="docs/assets/tellywatch-logo.png" alt="TellyWatch Logo" width="550" />
 </p>
 
 <p align="center">
@@ -18,18 +18,18 @@
 
 ## Vision
 
-**WarpStream** is a local-first, privacy-focused TV series tracker and discovery engine designed for media enthusiasts who want complete ownership over their viewing history, sub-millisecond local performance, full offline usability, and accurate UK broadcast & streaming release schedules.
+**TellyWatch** is a local-first, privacy-focused TV series tracker and discovery engine designed for media enthusiasts who want complete ownership over their viewing history, sub-millisecond local performance, full offline usability, and accurate UK broadcast & streaming release schedules.
 
-Combining the visual polish of modern streaming platforms with a high-performance **100% Rust** stack, running `warpstream` launches a lightweight local backend and automatically opens a cinematic, responsive **Leptos WebAssembly (WASM)** Web UI in your browser.
+Combining the visual polish of modern streaming platforms with a high-performance **100% Rust** stack, running `tellywatch` launches a lightweight local backend and automatically opens a cinematic, responsive **Leptos WebAssembly (WASM)** Web UI in your browser.
 
 ---
 
 ## Key Features
 
-* **Local-First & Privacy Focused:** All viewing history, watchlist items, and search indices remain strictly local on your machine (`~/.warpstream/warpstream.db`). No cloud tracking, telemetry, or user profiling.
-* **Single-Binary Executable:** Embedded Leptos WASM Web UI and SQLite database engine bundled inside a single standalone executable file (`warpstream`).
+* **Local-First & Privacy Focused:** All viewing history, watchlist items, and search indices remain strictly local on your machine (`~/.tellywatch/tellywatch.db`). No cloud tracking, telemetry, or user profiling.
+* **Single-Binary Executable:** Embedded Leptos WASM Web UI and SQLite database engine bundled inside a single standalone executable file (`tellywatch`).
 * **UK Streaming & Broadcast Localization:** Native availability badges and filter controls tailored specifically to the UK market (Sky TV, BBC iPlayer, ITVX, Channel 4, Netflix UK, Disney+ UK, Apple TV+, Prime Video UK, and NOW).
-* **Custom Subscriptions Filter:** Configure the services you subscribe to in `/settings` so WarpStream only recommends content available on channels you actually have access to.
+* **Custom Subscriptions Filter:** Configure the services you subscribe to in `/settings` so TellyWatch only recommends content available on channels you actually have access to.
 * **Sub-Millisecond Offline Search:** SQLite FTS5 full-text search index allows sub-10ms title queries without requiring an active internet connection.
 * **Expanded "Bobble" Hover Cards:** Interactive 2:3 poster cards with smooth hover scale-up, backdrop preview, maturity rating, and smart viewport edge collision detection.
 * **14-Day UK Release Calendar & Up Next Queue:** Automatically calculates the next unwatched episode for active series and displays upcoming UK episode drops.
@@ -41,7 +41,7 @@ Combining the visual polish of modern streaming platforms with a high-performanc
 
 ```
  ┌─────────────────────────────────────────────────────────────┐
- │                    WarpStream Executable                    │
+ │                    TellyWatch Executable                    │
  │                                                             │
  │   ┌───────────────────────────┐                             │
  │   │  Leptos Web UI (WASM)     │ (100% Shared Rust DTOs)     │
@@ -54,7 +54,7 @@ Combining the visual polish of modern streaming platforms with a high-performanc
  │                 │ Direct Query (< 10ms)                     │
  │                 ▼                                           │
  │   ┌───────────────────────────┐                             │
- │   │  SQLite + FTS5 Database   │ (~/.warpstream/warpstream.db)│
+ │   │  SQLite + FTS5 Database   │ (~/.tellywatch/tellywatch.db)│
  │   └───────────────────────────┘                             │
  └─────────────────────────────────────────────────────────────┘
 ```
@@ -79,7 +79,7 @@ Detailed documentation is available in the [`docs/`](docs/) directory:
 
 ## UK Provider Localization
 
-WarpStream is built from the ground up for UK viewers. You can select your active subscriptions in the Settings page:
+TellyWatch is built from the ground up for UK viewers. You can select your active subscriptions in the Settings page:
 
 | Provider | Type | Direct Links / Search Fallbacks |
 | :--- | :--- | :--- |
@@ -105,14 +105,14 @@ WarpStream is built from the ground up for UK viewers. You can select your activ
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-username/warpstream.git
-cd warpstream
+git clone https://github.com/your-username/tellywatch.git
+cd tellywatch
 
 # Run in development mode (launches local server & opens browser)
-cargo run
+cargo run --bin tellywatch
 ```
 
-On first launch, if no TMDB API key is configured in `~/.warpstream/warpstream.toml`, WarpStream will display a quick onboarding modal in the Web UI to enter your free key.
+On first launch, if no TMDB API key is configured in `~/.tellywatch/tellywatch.toml`, TellyWatch will display a quick onboarding modal in the Web UI to enter your free key.
 
 ---
 
