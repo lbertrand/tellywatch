@@ -1,17 +1,17 @@
 # Architecture Reference Document (ARD)
-# Project: WarpStream
+# Project: TellyWatch
 
 ---
 
 ## 1. Executive Summary & Architecture Goals
 
-**WarpStream** is a local-first, privacy-focused TV series tracking application. The architecture is engineered around a **100% Rust single-binary model** structured as a modular Cargo Workspace (`engine`, `backend`, `frontend`, `shared`), combining an Axum HTTP backend, an embedded SQLite database engine with FTS5 full-text search, and an embedded WebAssembly (WASM) Web UI built with **Leptos**.
+**TellyWatch** is a local-first, privacy-focused TV series tracking application. The architecture is engineered around a **100% Rust single-binary model** structured as a modular Cargo Workspace (`engine`, `backend`, `frontend`, `shared`), combining an Axum HTTP backend, an embedded SQLite database engine with FTS5 full-text search, and an embedded WebAssembly (WASM) Web UI built with **Leptos**.
 
 ### Key Architectural Drivers & Modern Rust Standards
 1. **Latest Rust Ecosystem & Edition 2024:** Leveraging modern Rust Edition 2024 idioms, strict Clippy lints (`unsafe_code = "forbid"`), and current asynchronous runtime standards (`tokio` 1.40+).
 2. **Modern Web & API Frameworks:** `axum` 0.8+ for type-safe REST API routing and `leptos` 0.7+/0.8+ for fine-grained WASM reactive signals and component rendering.
 3. **Async SQLite Engine (`sqlx` 0.8+):** Async connection pooling, compile-time verified queries, automatic migrations, and SQLite FTS5 full-text search.
-4. **Local-First & Offline Resilience:** All user data, watchlist items, and search indices reside in `~/.warpstream/warpstream.db`.
+4. **Local-First & Offline Resilience:** All user data, watchlist items, and search indices reside in `~/.tellywatch/tellywatch.db`.
 5. **Sub-Millisecond Query Performance:** SQLite queries and local full-text searches execute in < 10ms.
 6. **Single-Binary Portability:** Compiling static WebAssembly assets (`.wasm`) and CSS directly into the Rust executable via `rust-embed` eliminates runtime Node.js or web hosting dependencies.
 7. **Type-Safe API & Frontend:** Shared Rust data transfer objects (DTOs) in the `shared` crate across backend API handlers and Leptos UI components guarantee zero schema drift.
@@ -24,7 +24,7 @@
 ### 2.1. Cargo Workspace Layout
 
 ```
-warpstream/
+tellywatch/
 ├── Cargo.toml               # Workspace manifest
 ├── engine/                  # Core DB models, SQLite migrations, TMDB/TVMaze logic
 ├── backend/                 # Axum REST server, background sync, embedded asset serving
@@ -40,13 +40,13 @@ graph TD
         UI["Leptos WASM Web UI (`frontend`)"]
     end
 
-    subgraph Executable ["WarpStream Standalone Executable"]
+    subgraph Executable ["TellyWatch Standalone Executable"]
         Axum["Axum HTTP Server & REST API (`backend`)"]
         Embed["Embedded Static Assets (WASM + CSS)"]
         Engine["Core Tracking Engine (`engine`)"]
         Sync["Background Sync Engine"]
-        DB[("SQLite Database + FTS5 (`~/.warpstream/warpstream.db`)")]
-        Assets["Local Asset Cache (`~/.warpstream/assets/`)"]
+        DB[("SQLite Database + FTS5 (`~/.tellywatch/tellywatch.db`)")]
+        Assets["Local Asset Cache (`~/.tellywatch/assets/`)"]
     end
 
     subgraph External ["External Data Providers (HTTPS)"]
@@ -67,7 +67,7 @@ graph TD
 
 ## 3. Storage Layer & Database Schema
 
-The database uses SQLite with WAL (Write-Ahead Logging) mode and FTS5 full-text search index, stored at `~/.warpstream/warpstream.db`.
+The database uses SQLite with WAL (Write-Ahead Logging) mode and FTS5 full-text search index, stored at `~/.tellywatch/tellywatch.db`.
 
 ```sql
 -- Shows Table (Unified Content Store)
@@ -328,7 +328,7 @@ tempfile = "3.12"
 ### Phase 1: Cargo Workspace & Database Engine (`engine`)
 - Initializing Cargo workspace (`engine`, `backend`, `frontend`, `shared`).
 - SQLite migrations (`sqlx`/`rusqlite`), connection pool, and FTS5 search table.
-- Configuration reader/writer for `~/.warpstream/warpstream.toml`.
+- Configuration reader/writer for `~/.tellywatch/tellywatch.toml`.
 
 ### Phase 2: Axum Backend & Provider Adapters (`backend`)
 - Local Axum HTTP server on `127.0.0.1:9090`.

@@ -5,7 +5,7 @@
 Media enthusiasts in the United Kingdom face fragmented, high-latency, and privacy-invasive tracking across multiple TV streaming services. Existing trackers rely on remote cloud databases that suffer from network loading spinners, invade privacy through telemetry, and prioritize US release dates. Furthermore, traditional broadcast guides (EPGs) flood users with daytime reruns, syndication repeats, and linear air times that are irrelevant in a modern on-demand streaming landscape (BBC iPlayer, ITVX, Channel 4, Netflix UK, Disney+ UK, Apple TV+, Prime Video UK, and NOW).
 
 ### 1.2 The Solution
-WarpStream is a lean, local-first personal TV series tracker and discovery engine engineered as a 100% Rust standalone application. Executing `warpstream` launches an Axum backend embedding SQLite + FTS5 at `~/.warpstream/warpstream.db` and opens a cinematic, calm Leptos WebAssembly UI. WarpStream eliminates the visual noise of traditional linear TV guides, offering a unified home dashboard centered on what matters: your "Up Next" queue, deduplicated upcoming UK streaming and broadcast drops, pure visual poster cards, instant sub-10ms search, and a rich show detail hub.
+TellyWatch is a lean, local-first personal TV series tracker and discovery engine engineered as a 100% Rust standalone application. Executing `tellywatch` launches an Axum backend embedding SQLite + FTS5 at `~/.tellywatch/tellywatch.db` and opens a cinematic, calm Leptos WebAssembly UI. TellyWatch eliminates the visual noise of traditional linear TV guides, offering a unified home dashboard centered on what matters: your "Up Next" queue, deduplicated upcoming UK streaming and broadcast drops, pure visual poster cards, instant sub-10ms search, and a rich show detail hub.
 
 ## 2. TARGET AUDIENCE
 * UK Streaming & TV Viewers: Enthusiasts seeking accurate UK drop dates across their active subscriptions without cloud profiling or linear rerun clutter.
@@ -15,7 +15,7 @@ WarpStream is a lean, local-first personal TV series tracker and discovery engin
 ## 3. CORE VALUES & FEATURES
 
 ### 3.1 Local-First Architecture & Data Sovereignty
-* Ubiquitous: The system SHALL store all user tracking state, viewing history, watchlist items, and subscription preferences strictly in a local SQLite database (`~/.warpstream/warpstream.db`) without remote telemetry or cloud profiling.
+* Ubiquitous: The system SHALL store all user tracking state, viewing history, watchlist items, and subscription preferences strictly in a local SQLite database (`~/.tellywatch/tellywatch.db`) without remote telemetry or cloud profiling.
 * P-1 (Data Sovereignty): All user data and watchlist progress MUST remain exclusively on the local device.
 * P-2 (Local Performance Bounds): All catalog searches and watch state queries MUST complete in under 10 milliseconds.
 

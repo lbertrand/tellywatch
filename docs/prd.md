@@ -1,13 +1,13 @@
 # Product Requirements Document (PRD)
-# Project: WarpStream
+# Project: TellyWatch
 
 ---
 
 ## 1. Vision & Executive Summary
 
-**WarpStream** is a local-first, privacy-focused personal TV series tracker and discovery engine. It is designed for media enthusiasts who want complete ownership over their viewing history, instant desktop-grade performance, full offline usability, and accurate UK broadcast & streaming release schedules.
+**TellyWatch** is a local-first, privacy-focused personal TV series tracker and discovery engine. It is designed for media enthusiasts who want complete ownership over their viewing history, instant desktop-grade performance, full offline usability, and accurate UK broadcast & streaming release schedules.
 
-WarpStream combines the visual polish of modern streaming services with the efficiency of a single-binary local application powered by **Rust**, **WebAssembly (Leptos)**, and **SQLite**. Simply running `warpstream` launches a lightweight local backend server and automatically opens a cinematic, responsive Leptos Web UI in the browser.
+TellyWatch combines the visual polish of modern streaming services with the efficiency of a single-binary local application powered by **Rust**, **WebAssembly (Leptos)**, and **SQLite**. Simply running `tellywatch` launches a lightweight local backend server and automatically opens a cinematic, responsive Leptos Web UI in the browser.
 
 ---
 
@@ -28,8 +28,8 @@ Current media tracking solutions rely heavily on cloud services, resulting in:
 
 ## 3. Core Product Principles
 
-1. **Local-First Architecture:** All user data, watchlist items, and viewing history remain strictly local on the user's device (`~/.warpstream/warpstream.db`).
-2. **Single Binary Executable:** A single Rust binary (`warpstream`) bundles the local HTTP server (Axum), SQLite database engine, and compiled Leptos WebAssembly (WASM) UI.
+1. **Local-First Architecture:** All user data, watchlist items, and viewing history remain strictly local on the user's device (`~/.tellywatch/tellywatch.db`).
+2. **Single Binary Executable:** A single Rust binary (`tellywatch`) bundles the local HTTP server (Axum), SQLite database engine, and compiled Leptos WebAssembly (WASM) UI.
 3. **Offline Usability:** Search, discovery of cached media, and viewing progress management are fully functional without an internet connection.
 4. **Smart Non-Blocking Sync:** Background updates for media data and daily search index seeding run seamlessly without freezing the interface, featuring discrete UI progress indicators and toast completion alerts.
 5. **Optimistic UI:** User interactions (marking episodes watched, toggling watchlist) update the UI immediately before background persistence completes.
@@ -75,7 +75,7 @@ Current media tracking solutions rely heavily on cloud services, resulting in:
 * **FR-4.4 Live Search Mode Toggle:** Header toggle switch to query live external provider APIs for real-time discovery of unindexed shows.
 
 ### 4.5. User Configuration & First-Run Onboarding
-* **FR-5.1 Configuration File:** Support user configuration file (`~/.warpstream/warpstream.toml`) and environment variables (`WARPSTREAM_API_KEY`, `WARPSTREAM_DB_PATH`, `WARPSTREAM_PORT`).
+* **FR-5.1 Configuration File:** Support user configuration file (`~/.tellywatch/tellywatch.toml`) and environment variables (`TELLYWATCH_API_KEY`, `TELLYWATCH_DB_PATH`, `TELLYWATCH_PORT`).
 * **FR-5.2 First-Run Onboarding Modal:** If no TMDB API Key is configured, display an onboarding modal on first launch explaining how to enter/save a free TMDB key.
 
 ---
@@ -88,7 +88,7 @@ Current media tracking solutions rely heavily on cloud services, resulting in:
   * `backend`: Axum HTTP REST server, background sync tasks, and embedded asset serving (`rust-embed`).
   * `frontend`: Leptos WebAssembly (WASM) SPA UI.
   * `shared`: Shared domain models, DTOs, and serialization types.
-* **Single Binary Distribution:** Rust bundles `backend`, `engine`, `frontend` WASM, and static CSS assets into a single executable (`warpstream`).
+* **Single Binary Distribution:** Rust bundles `backend`, `engine`, `frontend` WASM, and static CSS assets into a single executable (`tellywatch`).
 
 ---
 
@@ -132,6 +132,6 @@ Current media tracking solutions rely heavily on cloud services, resulting in:
 
 ## 8. Future Considerations (V2 Scope)
 
-* Dedicated Command Line Interface (CLI) subcommands (`warpstream watch`, `warpstream dashboard` TUI).
+* Dedicated Command Line Interface (CLI) subcommands (`tellywatch watch`, `tellywatch dashboard` TUI).
 * Trakt / CSV viewing history import/export.
 * Local peer-to-peer sync between personal devices.
