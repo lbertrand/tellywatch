@@ -711,7 +711,7 @@
             {
               "id": "T04",
               "title": "Project Documentation Alignment",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "depends_on": [
                 "T01",
                 "T02",
