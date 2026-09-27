@@ -32,18 +32,29 @@ pub fn spawn_tmdb_prefetch_worker<
     image_store: Arc<I>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        match prefetcher
-            .prefetch_top_popular(&*store, &*image_store, 200)
-            .await
-        {
-            Ok(outcome) => {
-                info!(
-                    "Background TMDB prefetch worker completed: enriched={}, skipped={}, throttled={}",
-                    outcome.shows_enriched, outcome.skipped, outcome.is_throttled
-                );
-            }
-            Err(error) => {
-                tracing::warn!("Background TMDB prefetch worker error: {error}");
+        loop {
+            match prefetcher
+                .prefetch_top_popular(&*store, &*image_store, 200)
+                .await
+            {
+                Ok(outcome) => {
+                    info!(
+                        "Background TMDB prefetch worker completed batch: enriched={}, skipped={}, throttled={}",
+                        outcome.shows_enriched, outcome.skipped, outcome.is_throttled
+                    );
+                    if outcome.is_throttled {
+                        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                    } else if outcome.shows_enriched == 0 && outcome.skipped == 0 {
+                        info!("Background TMDB prefetch worker: all catalog shows enriched (0 unhydrated shows remain). Worker idling.");
+                        break;
+                    } else {
+                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!("Background TMDB prefetch worker error: {error}");
+                    break;
+                }
             }
         }
     })

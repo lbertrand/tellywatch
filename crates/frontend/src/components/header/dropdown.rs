@@ -44,7 +44,7 @@ pub fn percent_encode(input: &str) -> String {
 /// Fetches show search results from `/api/v1/shows/search?q={query}`.
 pub async fn fetch_search_shows(query: &str) -> Result<Vec<ShowSearchResult>, String> {
     let trimmed = query.trim();
-    if trimmed.is_empty() {
+    if trimmed.len() < 2 {
         return Ok(Vec::new());
     }
     let encoded = percent_encode(trimmed);
@@ -70,7 +70,7 @@ pub async fn fetch_search_shows(query: &str) -> Result<Vec<ShowSearchResult>, St
 /// Resolves a poster URL or filename into a fully-qualified local or remote endpoint path.
 pub fn resolve_poster_url(url: &str) -> String {
     let trimmed = url.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || trimmed == "none" {
         String::new()
     } else if trimmed.starts_with('/')
         || trimmed.starts_with("http://")
@@ -82,15 +82,16 @@ pub fn resolve_poster_url(url: &str) -> String {
     }
 }
 
-/// Poster thumbnail component rendering a 2:3 high-res local image or an SVG typographic silhouette fallback.
+/// Poster thumbnail component rendering a 2:3 high-res local image or an SVG silhouette fallback.
 #[component]
 pub fn PosterThumbnail(
     #[prop(optional)] poster_url: Option<String>,
     #[prop(into)] title: String,
 ) -> impl IntoView {
     let resolved = poster_url
-        .filter(|u| !u.trim().is_empty())
-        .map(|u| resolve_poster_url(&u));
+        .filter(|u| !u.trim().is_empty() && u.trim() != "none")
+        .map(|u| resolve_poster_url(&u))
+        .filter(|u| !u.is_empty());
 
     view! {
         {if let Some(src) = resolved {
@@ -105,17 +106,16 @@ pub fn PosterThumbnail(
                 />
             }.into_any()
         } else {
-            let silhouette_title = title.clone();
             view! {
                 <div
-                    class="poster-thumbnail-fallback typography-silhouette"
+                    class="poster-thumbnail-fallback default-poster-silhouette"
                     data-aspect-ratio="2:3"
                     aria-hidden="true"
                 >
                     <svg
                         class="fallback-silhouette"
-                        width="18"
-                        height="18"
+                        width="20"
+                        height="20"
                         viewBox="0 0 24 24"
                         fill="none"
                         xmlns="http://www.w3.org/2000/svg"
@@ -125,7 +125,6 @@ pub fn PosterThumbnail(
                         <path d="M8 21h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
                         <path d="M12 18v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
                     </svg>
-                    <span class="silhouette-title-text">{silhouette_title}</span>
                 </div>
             }.into_any()
         }}

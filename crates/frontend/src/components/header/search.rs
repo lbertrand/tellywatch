@@ -99,7 +99,7 @@ pub fn SearchInput(
         let q = debounced_query.get();
         async move {
             let trimmed = q.trim();
-            if trimmed.is_empty() {
+            if trimmed.len() < 2 {
                 Vec::new()
             } else {
                 super::dropdown::fetch_search_shows(trimmed)
@@ -176,7 +176,7 @@ pub fn SearchInput(
                     .into_any()
                 } else {
                     let q = debounced_query.get();
-                    if q.trim().is_empty() {
+                    if q.trim().len() < 2 {
                         view! { <span class="search-dropdown-hidden" /> }.into_any()
                     } else {
                         let open_sig = is_dropdown_open.unwrap_or_else(|| Signal::derive(|| true));

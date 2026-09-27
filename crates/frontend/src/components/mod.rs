@@ -37,14 +37,8 @@ pub fn render_app_tab_content_with_actions(
             .trim_start_matches("shows/")
             .trim_start_matches("show/")
             .to_string();
-        let show_id_badge = show_id.clone();
         return view! {
-            <main class="midnight-main show-detail-container" data-show-id=show_id>
-                <section class="show-hero">
-                    <h1 class="show-title">"Show Details"</h1>
-                    <span class="show-id-badge">{show_id_badge}</span>
-                </section>
-            </main>
+            <crate::views::ShowDetailView show_id=show_id />
         }
         .into_any();
     }

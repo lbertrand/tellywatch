@@ -28,7 +28,7 @@ mod when_rendering_component_views {
             "Header must render midnight-header class"
         );
         assert!(
-            html.contains("tellywatch-logo.png"),
+            html.contains("tellywatch-logo.svg"),
             "Header must render brand logo image"
         );
         assert!(
@@ -614,7 +614,7 @@ mod when_rendering_component_views {
 
         let brand_html = render_header_brand_section().into_view().to_html();
         assert!(brand_html.contains("brand-container"));
-        assert!(brand_html.contains("tellywatch-logo.png"));
+        assert!(brand_html.contains("tellywatch-logo.svg"));
         assert!(brand_html.contains("Local-First TV Series Tracker"));
 
         let search_html = render_header_search_section().into_view().to_html();
@@ -1019,7 +1019,7 @@ mod when_rendering_component_views {
 
         let brand_html = render_header_brand_section().into_view().to_html();
         assert!(brand_html.contains("brand-container"));
-        assert!(brand_html.contains("tellywatch-logo.png"));
+        assert!(brand_html.contains("tellywatch-logo.svg"));
         assert!(brand_html.contains("Local-First TV Series Tracker"));
 
         let search_html = render_header_search_section().into_view().to_html();
@@ -1164,7 +1164,7 @@ mod when_rendering_component_views {
 
         let brand_html = render_header_brand_section().into_view().to_html();
         assert!(brand_html.contains("brand-container"));
-        assert!(brand_html.contains("tellywatch-logo.png"));
+        assert!(brand_html.contains("tellywatch-logo.svg"));
         assert!(brand_html.contains("Local-First TV Series Tracker"));
 
         let search_html = render_header_search_section().into_view().to_html();

@@ -53,7 +53,7 @@ pub fn IconMark(
 pub fn render_header_brand_section() -> impl IntoView {
     view! {
         <div class="brand-container">
-            <img src="/tellywatch-logo.png" alt="TellyWatch - Local-First TV Series Tracker" class="brand-logo" />
+            <img src="/tellywatch-logo.svg" alt="TellyWatch - Local-First TV Series Tracker" class="brand-logo" />
         </div>
     }
 }
@@ -124,7 +124,7 @@ mod tests {
     fn test_render_header_brand_and_search_sections() {
         let html_brand = render_header_brand_section().into_view().to_html();
         assert!(html_brand.contains("brand-container"));
-        assert!(html_brand.contains("tellywatch-logo.png"));
+        assert!(html_brand.contains("tellywatch-logo.svg"));
         assert!(html_brand.contains("Local-First TV Series Tracker"));
 
         let html_search = render_header_search_section().into_view().to_html();

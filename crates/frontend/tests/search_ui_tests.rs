@@ -132,11 +132,11 @@ mod when_rendering_release_year_badges {
     }
 }
 
-mod when_rendering_typography_silhouette_fallbacks {
+mod when_rendering_default_poster_fallbacks {
     use super::*;
 
     #[test]
-    fn renders_clean_svg_typography_silhouette_when_poster_url_is_none() {
+    fn renders_clean_svg_default_poster_silhouette_when_poster_url_is_none() {
         let _owner = leptos::reactive::owner::Owner::new();
         _owner.set();
 
@@ -152,20 +152,16 @@ mod when_rendering_typography_silhouette_fallbacks {
             "Must have poster-thumbnail-fallback class"
         );
         assert!(
-            html.contains("typography-silhouette"),
-            "Must have typography-silhouette class"
+            html.contains("default-poster-silhouette"),
+            "Must have default-poster-silhouette class"
         );
         assert!(
             html.contains("<svg") && html.contains("fallback-silhouette"),
             "Must render fallback SVG silhouette icon"
         );
         assert!(
-            html.contains("Peaky Blinders"),
-            "Must render title text in typography silhouette"
-        );
-        assert!(
-            html.contains("silhouette-title-text"),
-            "Must render silhouette-title-text container"
+            !html.contains("silhouette-title-text"),
+            "Must not render cramped text in the thumbnail fallback"
         );
         assert!(
             html.contains("data-aspect-ratio=\"2:3\""),
@@ -186,16 +182,12 @@ mod when_rendering_typography_silhouette_fallbacks {
         .to_html();
 
         assert!(
-            html.contains("typography-silhouette"),
-            "Whitespace-only poster_url must fallback to typography silhouette"
+            html.contains("default-poster-silhouette"),
+            "Whitespace-only poster_url must fallback to default poster silhouette"
         );
         assert!(
             !html.contains("<img"),
             "Must not render img tag for empty poster_url"
-        );
-        assert!(
-            html.contains("Line of Duty"),
-            "Must render title in silhouette fallback"
         );
     }
 }

@@ -670,3 +670,78 @@ mod when_concurrency_mounting_and_closed_loop_assembled {
         }
     }
 }
+
+mod when_getting_show_by_id {
+    use super::*;
+
+    #[tokio::test]
+    async fn returns_200_ok_with_complete_show_metadata() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_get_show.db");
+        let sqlite_engine = Arc::new(engine::sqlite::SqliteEngine::new(&db_path));
+        sqlite_engine.initialize().await.unwrap();
+
+        let show = ShowSearchResult {
+            id: "slow-horses".into(),
+            title: "Slow Horses".into(),
+            release_year: Some(2022),
+            overview: Some(
+                "Slough House is a dumping ground for British intelligence misfits.".into(),
+            ),
+            poster_url: Some("/api/v1/images/posters/slow_horses.jpg".into()),
+            provider_ids: vec!["apple_tv_plus".into()],
+            popularity: Some(125.4),
+        };
+        sqlite_engine.upsert_shows(&[show]).await.unwrap();
+
+        let state =
+            ServerState::with_engine(sqlite_engine.clone()).with_catalog_store(sqlite_engine);
+        let app = create_router(state);
+
+        let request = Request::builder()
+            .uri("/api/v1/shows/slow-horses")
+            .method("GET")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let retrieved: ShowSearchResult = serde_json::from_slice(&body).unwrap();
+        assert_eq!(retrieved.id, "slow-horses");
+        assert_eq!(retrieved.title, "Slow Horses");
+        assert_eq!(retrieved.release_year, Some(2022));
+        assert_eq!(
+            retrieved.overview.as_deref(),
+            Some("Slough House is a dumping ground for British intelligence misfits.")
+        );
+        assert_eq!(
+            retrieved.poster_url.as_deref(),
+            Some("/api/v1/images/posters/slow_horses.jpg")
+        );
+        assert_eq!(retrieved.provider_ids, vec!["apple_tv_plus"]);
+        assert_eq!(retrieved.popularity, Some(125.4));
+    }
+
+    #[tokio::test]
+    async fn returns_404_not_found_for_missing_show() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_get_missing_show.db");
+        let sqlite_engine = Arc::new(engine::sqlite::SqliteEngine::new(&db_path));
+        sqlite_engine.initialize().await.unwrap();
+
+        let state =
+            ServerState::with_engine(sqlite_engine.clone()).with_catalog_store(sqlite_engine);
+        let app = create_router(state);
+
+        let request = Request::builder()
+            .uri("/api/v1/shows/nonexistent-show-id")
+            .method("GET")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+}

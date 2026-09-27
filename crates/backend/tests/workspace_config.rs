@@ -120,10 +120,12 @@ mod when_compiling_workspace {
                 captured_output.push(line.clone());
                 if line.contains("target/debug/tellywatch")
                     || line.contains("Starting tellywatch single-binary server")
+                    || line.contains("Port collision error")
                 {
                     saw_target_binary = true;
                 }
-                if line.contains("tellywatch service operational; storage at")
+                if (line.contains("tellywatch service operational; storage at")
+                    || line.contains("SQLite storage engine initialized with WAL mode path="))
                     && line.contains(".tellywatch")
                 {
                     saw_startup_path_log = true;

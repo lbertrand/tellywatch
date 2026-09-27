@@ -117,6 +117,23 @@ pub trait CatalogStore: Send + Sync {
         overview: Option<&str>,
     ) -> Result<(), EngineError>;
 
+    /// Updates show metadata in batches. Defaults to updating each item sequentially.
+    async fn update_shows_metadata_batch(
+        &self,
+        updates: &[ShowMetadataUpdate],
+    ) -> Result<(), EngineError> {
+        for update in updates {
+            self.update_show_metadata(
+                &update.id,
+                update.poster_url.as_deref(),
+                update.release_year,
+                update.overview.as_deref(),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
     /// Retrieves a single show by its unique identifier, if present.
     async fn get_show_by_id(
         &self,
@@ -129,6 +146,15 @@ pub trait CatalogStore: Send + Sync {
     ) -> Result<std::collections::HashMap<String, String>, EngineError> {
         Ok(std::collections::HashMap::new())
     }
+}
+
+/// Metadata update payload for a single show.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ShowMetadataUpdate {
+    pub id: String,
+    pub poster_url: Option<String>,
+    pub release_year: Option<u32>,
+    pub overview: Option<String>,
 }
 
 /// TMDB catalog seeder interface for background synchronization of TMDB cumulative snapshots.

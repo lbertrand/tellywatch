@@ -3,7 +3,9 @@ use shared::models::{EngineError, PrefetchOutcome, ShowSearchResult};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::traits::{CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore};
+use crate::traits::{
+    CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore, ShowMetadataUpdate,
+};
 
 pub const DEFAULT_TMDB_API_BASE_URL: &str = "https://api.themoviedb.org/3";
 pub const DEFAULT_TMDB_IMAGE_BASE_URL: &str = "https://image.tmdb.org/t/p/w500";
@@ -18,6 +20,7 @@ pub struct TmdbPrefetcher {
     api_key: Option<String>,
     config_store: Option<Arc<dyn ConfigStore>>,
     rate_limit_delay: Duration,
+    in_flight: Arc<tokio::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
 impl Default for TmdbPrefetcher {
@@ -41,6 +44,7 @@ impl TmdbPrefetcher {
             api_key: None,
             config_store: None,
             rate_limit_delay: Duration::from_millis(DEFAULT_RATE_LIMIT_DELAY_MS),
+            in_flight: Arc::new(tokio::sync::Mutex::new(std::collections::HashSet::new())),
         }
     }
 
@@ -76,18 +80,14 @@ impl TmdbPrefetcher {
 
     /// Resolves the TMDB API key from direct configuration or the backing config store.
     pub async fn resolve_api_key(&self) -> Option<String> {
-        if let Some(ref key) = self.api_key {
+        if let Some(key) = self.api_key.as_deref().filter(|k| !k.trim().is_empty()) {
+            return Some(key.trim().to_string());
+        }
+        if let Some(ref store) = self.config_store {
+            let key = store.get_tmdb_api_key().await.ok().flatten()?;
             let trimmed = key.trim();
             if !trimmed.is_empty() {
                 return Some(trimmed.to_string());
-            }
-        }
-        if let Some(ref store) = self.config_store {
-            if let Ok(Some(key)) = store.get_tmdb_api_key().await {
-                let trimmed = key.trim();
-                if !trimmed.is_empty() {
-                    return Some(trimmed.to_string());
-                }
             }
         }
         None
@@ -118,6 +118,7 @@ impl CatalogEnricher for TmdbPrefetcher {
         let mut shows_enriched = 0;
         let mut skipped = 0;
         let mut is_throttled = false;
+        let mut pending_batch = Vec::new();
 
         for id in unhydrated_ids {
             let poster_filename = format!("{id}.jpg");
@@ -129,9 +130,15 @@ impl CatalogEnricher for TmdbPrefetcher {
                 .unwrap_or(false)
             {
                 let local_url = format!("/api/v1/images/posters/{poster_filename}");
-                let _ = store
-                    .update_show_metadata(&id, Some(&local_url), None, None)
-                    .await;
+                pending_batch.push(ShowMetadataUpdate {
+                    id,
+                    poster_url: Some(local_url),
+                    ..Default::default()
+                });
+                if pending_batch.len() >= 10 {
+                    store.update_shows_metadata_batch(&pending_batch).await?;
+                    pending_batch.clear();
+                }
                 skipped += 1;
                 continue;
             }
@@ -193,62 +200,68 @@ impl CatalogEnricher for TmdbPrefetcher {
                 }
             }
 
-            let Some(poster_ref) = poster_path_or_url else {
-                skipped += 1;
-                continue;
-            };
-
-            let download_url =
-                if poster_ref.starts_with("http://") || poster_ref.starts_with("https://") {
-                    poster_ref
-                } else {
-                    format!(
-                        "{}{}{}",
-                        self.image_base_url.trim_end_matches('/'),
-                        if poster_ref.starts_with('/') { "" } else { "/" },
+            let poster_to_save = if let Some(poster_ref) = poster_path_or_url {
+                let download_url =
+                    if poster_ref.starts_with("http://") || poster_ref.starts_with("https://") {
                         poster_ref
-                    )
-                };
+                    } else {
+                        format!(
+                            "{}/{}",
+                            self.image_base_url.trim_end_matches('/'),
+                            poster_ref.trim_start_matches('/')
+                        )
+                    };
 
-            match self.client.get(&download_url).send().await {
-                Ok(resp) => {
-                    let status = resp.status();
-                    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-                        tracing::warn!("TMDB image CDN rate limit (429) hit");
-                        is_throttled = true;
-                        break;
-                    }
-                    if !status.is_success() {
-                        skipped += 1;
-                        continue;
-                    }
-
-                    match resp.bytes().await {
-                        Ok(bytes) => {
-                            let local_url = image_store
-                                .save_poster_bytes(&poster_filename, &bytes)
-                                .await?;
-                            store
-                                .update_show_metadata(
-                                    &id,
-                                    Some(&local_url),
-                                    release_year,
-                                    overview.as_deref(),
-                                )
-                                .await?;
-                            shows_enriched += 1;
-                        }
-                        Err(error) => {
-                            tracing::info!("Failed reading poster image bytes: {error}");
+                match self.client.get(&download_url).send().await {
+                    Ok(resp) => {
+                        let status = resp.status();
+                        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                            tracing::warn!("TMDB image CDN rate limit (429) hit");
+                            is_throttled = true;
                             break;
                         }
+                        if status.is_success() {
+                            match resp.bytes().await {
+                                Ok(bytes) => match image_store
+                                    .save_poster_bytes(&poster_filename, &bytes)
+                                    .await
+                                {
+                                    Ok(local_url) => {
+                                        shows_enriched += 1;
+                                        Some(local_url)
+                                    }
+                                    Err(_) => None,
+                                },
+                                Err(_) => break,
+                            }
+                        } else {
+                            skipped += 1;
+                            Some("none".to_string())
+                        }
                     }
+                    Err(_) => break,
                 }
-                Err(error) => {
-                    tracing::info!("Network disconnected during poster image download: {error}");
-                    break;
+            } else {
+                skipped += 1;
+                Some("none".to_string())
+            };
+
+            if let Some(p_url) = poster_to_save {
+                pending_batch.push(ShowMetadataUpdate {
+                    id,
+                    poster_url: Some(p_url),
+                    release_year,
+                    overview,
+                });
+                if pending_batch.len() >= 10 {
+                    store.update_shows_metadata_batch(&pending_batch).await?;
+                    pending_batch.clear();
                 }
             }
+        }
+
+        if !pending_batch.is_empty() {
+            store.update_shows_metadata_batch(&pending_batch).await?;
         }
 
         Ok(PrefetchOutcome {
@@ -264,145 +277,197 @@ impl CatalogEnricher for TmdbPrefetcher {
         store: Arc<dyn CatalogStore>,
         image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<ShowSearchResult>, EngineError> {
-        let mut results = store.search_shows(query).await?;
+        let trimmed = query.trim();
+        if trimmed.len() < 2 {
+            return Ok(Vec::new());
+        }
+        let mut results = store.search_shows(trimmed).await?;
         let api_key_opt = self.resolve_api_key().await;
 
-        for show in &mut results {
-            let filename = format!("{}.jpg", show.id);
-            let has_local_poster = matches!(image_store.has_poster(&filename).await, Ok(true));
-            if has_local_poster {
-                let local_url = format!("/api/v1/images/posters/{filename}");
-                show.poster_url = Some(local_url);
+        let mut shows_needing_enrichment = Vec::new();
+        {
+            let mut in_flight_guard = self.in_flight.lock().await;
+            for show in &mut results {
+                let filename = format!("{}.jpg", show.id);
+                let has_local_poster = matches!(image_store.has_poster(&filename).await, Ok(true));
+                if has_local_poster {
+                    let local_url = format!("/api/v1/images/posters/{filename}");
+                    show.poster_url = Some(local_url);
+                }
+
+                let needs_metadata = show.release_year.is_none() || show.overview.is_none();
+                if (!has_local_poster || needs_metadata) && !in_flight_guard.contains(&show.id) {
+                    in_flight_guard.insert(show.id.clone());
+                    shows_needing_enrichment.push((show.clone(), has_local_poster));
+                }
             }
+        }
 
-            if !has_local_poster || show.release_year.is_none() || show.overview.is_none() {
-                if let Some(ref remote_url) = show
-                    .poster_url
-                    .clone()
-                    .filter(|u| !u.starts_with("/api/v1/images/posters/"))
-                {
-                    let download_url = if remote_url.starts_with("http://")
-                        || remote_url.starts_with("https://")
-                    {
-                        remote_url.clone()
-                    } else {
-                        format!(
-                            "{}{}{}",
-                            self.image_base_url.trim_end_matches('/'),
-                            if remote_url.starts_with('/') { "" } else { "/" },
-                            remote_url
-                        )
-                    };
+        if !shows_needing_enrichment.is_empty() {
+            let client = self.client.clone();
+            let store = store.clone();
+            let image_store = image_store.clone();
+            let base_url = self.base_url.clone();
+            let image_base_url = self.image_base_url.clone();
+            let in_flight = self.in_flight.clone();
 
-                    let client = self.client.clone();
-                    let store = store.clone();
+            tokio::spawn(async move {
+                let semaphore = Arc::new(tokio::sync::Semaphore::new(3));
+                let mut join_set = tokio::task::JoinSet::new();
+
+                for (show_ref, has_local_poster_ref) in &shows_needing_enrichment {
+                    let sem = semaphore.clone();
+                    let client = client.clone();
                     let image_store = image_store.clone();
-                    let show_id = show.id.clone();
-                    let release_year = show.release_year;
-                    let overview = show.overview.clone();
+                    let base_url = base_url.clone();
+                    let image_base_url = image_base_url.clone();
+                    let api_key_opt = api_key_opt.clone();
+                    let show = show_ref.clone();
+                    let has_local_poster = *has_local_poster_ref;
 
-                    tokio::spawn(async move {
-                        if let Ok(resp) = client.get(&download_url).send().await {
-                            if resp.status().is_success() {
-                                if let Ok(bytes) = resp.bytes().await {
-                                    if let Ok(local_url) =
-                                        image_store.save_poster_bytes(&filename, &bytes).await
-                                    {
-                                        let _ = store
-                                            .update_show_metadata(
-                                                &show_id,
-                                                Some(&local_url),
-                                                release_year,
-                                                overview.as_deref(),
-                                            )
-                                            .await;
+                    join_set.spawn(async move {
+                        let _permit = sem.acquire().await.ok()?;
+                        let filename = format!("{}.jpg", show.id);
+
+                        if let Some(ref remote_url) = show
+                            .poster_url
+                            .as_deref()
+                            .filter(|u| !u.starts_with("/api/v1/images/posters/"))
+                        {
+                            let download_url = if remote_url.starts_with("http://")
+                                || remote_url.starts_with("https://")
+                            {
+                                remote_url.to_string()
+                            } else {
+                                format!(
+                                    "{}/{}",
+                                    image_base_url.trim_end_matches('/'),
+                                    remote_url.trim_start_matches('/')
+                                )
+                            };
+
+                            let mut saved_poster_url = None;
+                            if let Ok(resp) = client.get(&download_url).send().await {
+                                if resp.status().is_success() {
+                                    if let Ok(bytes) = resp.bytes().await {
+                                        if let Ok(local_url) =
+                                            image_store.save_poster_bytes(&filename, &bytes).await
+                                        {
+                                            saved_poster_url = Some(local_url);
+                                        }
                                     }
                                 }
                             }
-                        }
-                    });
-                } else if let Some(ref api_key) = api_key_opt {
-                    let client = self.client.clone();
-                    let store = store.clone();
-                    let image_store = image_store.clone();
-                    let show_id = show.id.clone();
-                    let base_url = self.base_url.clone();
-                    let image_base_url = self.image_base_url.clone();
-                    let api_key = api_key.clone();
-                    let existing_year = show.release_year;
-                    let existing_overview = show.overview.clone();
 
-                    tokio::spawn(async move {
-                        let tv_url = format!(
-                            "{}/tv/{show_id}?api_key={api_key}",
-                            base_url.trim_end_matches('/')
-                        );
-                        if let Ok(resp) = client.get(&tv_url).send().await {
-                            if resp.status().is_success() {
-                                if let Ok(json) = resp.json::<serde_json::Value>().await {
-                                    let fetched_poster = json
-                                        .get("poster_path")
-                                        .and_then(|v| v.as_str())
-                                        .map(|p| p.to_string());
-                                    let fetched_year = json
-                                        .get("first_air_date")
-                                        .and_then(|v| v.as_str())
-                                        .and_then(|d| {
-                                            let s = d.trim();
-                                            if s.len() >= 4 {
-                                                s[..4].parse::<u32>().ok()
-                                            } else {
-                                                None
-                                            }
-                                        })
-                                        .or(existing_year);
-                                    let fetched_overview = json
-                                        .get("overview")
-                                        .and_then(|v| v.as_str())
-                                        .map(|o| o.to_string())
-                                        .or(existing_overview);
+                            if saved_poster_url.is_some()
+                                || show.release_year.is_some()
+                                || show.overview.is_some()
+                            {
+                                return Some(ShowMetadataUpdate {
+                                    id: show.id,
+                                    poster_url: saved_poster_url,
+                                    release_year: show.release_year,
+                                    overview: show.overview,
+                                });
+                            }
+                        } else if let Some(ref api_key) = api_key_opt {
+                            let tv_url = format!(
+                                "{}/tv/{}?api_key={api_key}",
+                                base_url.trim_end_matches('/'),
+                                show.id
+                            );
 
-                                    let mut local_poster_url = None;
-                                    if !has_local_poster {
-                                        if let Some(ref path) = fetched_poster {
-                                            let download_url = format!(
-                                                "{}{}{}",
-                                                image_base_url.trim_end_matches('/'),
-                                                if path.starts_with('/') { "" } else { "/" },
-                                                path
-                                            );
-                                            if let Ok(img_resp) =
-                                                client.get(&download_url).send().await
-                                            {
-                                                if img_resp.status().is_success() {
-                                                    if let Ok(bytes) = img_resp.bytes().await {
-                                                        if let Ok(saved_url) = image_store
-                                                            .save_poster_bytes(&filename, &bytes)
-                                                            .await
-                                                        {
-                                                            local_poster_url = Some(saved_url);
+                            if let Ok(resp) = client.get(&tv_url).send().await {
+                                if resp.status().is_success() {
+                                    if let Ok(json) = resp.json::<serde_json::Value>().await {
+                                        let fetched_poster = json
+                                            .get("poster_path")
+                                            .and_then(|v| v.as_str())
+                                            .map(|p| p.to_string());
+                                        let fetched_year = json
+                                            .get("first_air_date")
+                                            .and_then(|v| v.as_str())
+                                            .and_then(|d| {
+                                                let s = d.trim();
+                                                if s.len() >= 4 {
+                                                    s[..4].parse::<u32>().ok()
+                                                } else {
+                                                    None
+                                                }
+                                            })
+                                            .or(show.release_year);
+                                        let fetched_overview = json
+                                            .get("overview")
+                                            .and_then(|v| v.as_str())
+                                            .map(|o| o.to_string())
+                                            .or(show.overview);
+
+                                        let mut local_poster_url = if has_local_poster {
+                                            Some(format!("/api/v1/images/posters/{filename}"))
+                                        } else {
+                                            None
+                                        };
+
+                                        if !has_local_poster {
+                                            if let Some(ref path) = fetched_poster {
+                                                let download_url = format!(
+                                                    "{}{}{}",
+                                                    image_base_url.trim_end_matches('/'),
+                                                    if path.starts_with('/') { "" } else { "/" },
+                                                    path
+                                                );
+                                                if let Ok(img_resp) =
+                                                    client.get(&download_url).send().await
+                                                {
+                                                    if img_resp.status().is_success() {
+                                                        if let Ok(bytes) = img_resp.bytes().await {
+                                                            if let Ok(saved_url) = image_store
+                                                                .save_poster_bytes(
+                                                                    &filename, &bytes,
+                                                                )
+                                                                .await
+                                                            {
+                                                                local_poster_url = Some(saved_url);
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
                                         }
-                                    }
 
-                                    let _ = store
-                                        .update_show_metadata(
-                                            &show_id,
-                                            local_poster_url.as_deref(),
-                                            fetched_year,
-                                            fetched_overview.as_deref(),
-                                        )
-                                        .await;
+                                        return Some(ShowMetadataUpdate {
+                                            id: show.id,
+                                            poster_url: local_poster_url,
+                                            release_year: fetched_year,
+                                            overview: fetched_overview,
+                                        });
+                                    }
                                 }
                             }
                         }
+
+                        None
                     });
                 }
-            }
+
+                let mut updates = Vec::new();
+                while let Some(res) = join_set.join_next().await {
+                    if let Ok(Some(update)) = res {
+                        updates.push(update);
+                    }
+                }
+
+                if !updates.is_empty() {
+                    let _ = store.update_shows_metadata_batch(&updates).await;
+                }
+
+                let mut in_flight_guard = in_flight.lock().await;
+                for (show, _) in &shows_needing_enrichment {
+                    in_flight_guard.remove(&show.id);
+                }
+            });
         }
+
         Ok(results)
     }
 }
@@ -413,15 +478,12 @@ mod tests {
 
     #[test]
     fn test_tmdb_prefetcher_builder_and_defaults() {
-        let default_prefetcher = TmdbPrefetcher::default();
         assert_eq!(
-            default_prefetcher.rate_limit_delay(),
+            TmdbPrefetcher::default().rate_limit_delay(),
             Duration::from_millis(250)
         );
-
-        let custom_client = reqwest::Client::new();
         let custom = TmdbPrefetcher::new()
-            .with_client(custom_client)
+            .with_client(reqwest::Client::new())
             .with_base_url("https://custom.tmdb.org/3")
             .with_image_base_url("https://custom.tmdb.org/img")
             .with_api_key("secret-key")

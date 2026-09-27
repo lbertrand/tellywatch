@@ -276,8 +276,11 @@ impl crate::traits::CatalogStore for MockCatalogStore {
         query: &str,
     ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
         let guard = self.shows.read().await;
-        let query_lower = query.to_lowercase();
-        let results = guard
+        let query_lower = query.trim().to_lowercase();
+        if query_lower.len() < 2 {
+            return Ok(Vec::new());
+        }
+        let mut results: Vec<shared::models::ShowSearchResult> = guard
             .iter()
             .filter(|show| {
                 show.title.to_lowercase().contains(&query_lower)
@@ -289,6 +292,13 @@ impl crate::traits::CatalogStore for MockCatalogStore {
             })
             .cloned()
             .collect();
+        results.sort_by(|a, b| {
+            b.popularity
+                .unwrap_or(0.0)
+                .partial_cmp(&a.popularity.unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        results.truncate(20);
         Ok(results)
     }
 
@@ -338,7 +348,9 @@ impl crate::traits::CatalogStore for MockCatalogStore {
             .iter()
             .filter(|show| match &show.poster_url {
                 Some(url) => {
-                    !url.starts_with("/api/v1/images/posters/") && !url.contains("/posters/")
+                    url != "none"
+                        && !url.starts_with("/api/v1/images/posters/")
+                        && !url.contains("/posters/")
                 }
                 None => true,
             })

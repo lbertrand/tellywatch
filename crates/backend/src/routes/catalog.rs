@@ -1,4 +1,4 @@
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
@@ -31,7 +31,7 @@ pub async fn search_shows_handler(
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Vec<ShowSearchResult>>, (StatusCode, String)> {
     let search_query = query.q.as_deref().unwrap_or("").trim();
-    if search_query.is_empty() {
+    if search_query.len() < 2 {
         return Ok(Json(Vec::new()));
     }
 
@@ -54,6 +54,26 @@ pub async fn search_shows_handler(
 
 /// Alias for `search_shows_handler`.
 pub use search_shows_handler as search_handler;
+
+/// Retrieves a single show by its unique identifier.
+///
+/// WHEN GET `/api/v1/shows/{id}` is requested:
+/// - Queries `CatalogStore::get_show_by_id`.
+/// - Returns 200 OK with `ShowSearchResult` if found.
+/// - Returns 404 NOT FOUND if show is not present.
+pub async fn get_show_handler(
+    State(state): State<CatalogState>,
+    Path(id): Path<String>,
+) -> Result<Json<ShowSearchResult>, (StatusCode, String)> {
+    match state.catalog_store.get_show_by_id(&id).await {
+        Ok(Some(show)) => Ok(Json(show)),
+        Ok(None) => Err((StatusCode::NOT_FOUND, format!("Show not found: {id}"))),
+        Err(error) => Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to retrieve show: {error}"),
+        )),
+    }
+}
 
 /// Retrieves the current catalog statistics and synchronization metadata.
 ///
@@ -410,6 +430,61 @@ mod tests {
                 assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
                 assert!(msg.contains("upstream seeder error"));
             }
+        }
+    }
+
+    mod when_getting_show_by_id {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_ok_when_show_exists() {
+            let store = Arc::new(MockCatalogStore::new());
+            store
+                .upsert_shows(&[ShowSearchResult {
+                    id: "slow-horses".into(),
+                    title: "Slow Horses".into(),
+                    release_year: Some(2022),
+                    overview: Some("British espionage drama".into()),
+                    poster_url: Some("/poster.jpg".into()),
+                    provider_ids: vec!["apple_tv_plus".into()],
+                    popularity: Some(99.0),
+                }])
+                .await
+                .unwrap();
+            let state = test_catalog_state(store, Arc::new(MockTmdbSeeder::new()));
+
+            let res = get_show_handler(State(state), Path("slow-horses".into())).await;
+            assert!(res.is_ok());
+            let show = res.unwrap().0;
+            assert_eq!(show.id, "slow-horses");
+            assert_eq!(show.title, "Slow Horses");
+            assert_eq!(show.release_year, Some(2022));
+        }
+
+        #[tokio::test]
+        async fn returns_404_when_show_missing() {
+            let state = test_catalog_state(
+                Arc::new(MockCatalogStore::new()),
+                Arc::new(MockTmdbSeeder::new()),
+            );
+            let res = get_show_handler(State(state), Path("unknown-id".into())).await;
+            assert!(res.is_err());
+            let (status, msg) = res.unwrap_err();
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert!(msg.contains("Show not found"));
+        }
+
+        #[tokio::test]
+        async fn returns_500_on_store_failure() {
+            let state = test_catalog_state(
+                Arc::new(FailingCatalogStore),
+                Arc::new(MockTmdbSeeder::new()),
+            );
+            let res = get_show_handler(State(state), Path("any-id".into())).await;
+            assert!(res.is_err());
+            let (status, msg) = res.unwrap_err();
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+            assert!(msg.contains("get_show disk failure"));
         }
     }
 }

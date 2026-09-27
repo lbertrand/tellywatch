@@ -158,6 +158,13 @@ mod tests {
                 "EmbeddedAssets must contain tellywatch-icon.svg. Files found: {:?}",
                 EmbeddedAssets::iter().collect::<Vec<_>>()
             );
+
+            let logo_svg = EmbeddedAssets::get("tellywatch-logo.svg");
+            assert!(
+                logo_svg.is_some(),
+                "EmbeddedAssets must contain tellywatch-logo.svg. Files found: {:?}",
+                EmbeddedAssets::iter().collect::<Vec<_>>()
+            );
         }
 
         /// Verifies that the brand logo can be served with image/png MIME type.

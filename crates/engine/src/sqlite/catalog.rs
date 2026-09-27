@@ -5,7 +5,7 @@ use shared::models::{
 use sqlx::{Pool, Sqlite};
 
 use crate::pure::fts_query::FtsQuerySanitizer;
-use crate::traits::CatalogStore;
+use crate::traits::{CatalogStore, ShowMetadataUpdate};
 
 impl crate::sqlite::SqliteEngine {
     async fn acquire_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
@@ -21,10 +21,11 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         let pool = self.acquire_pool().await?;
         let sanitized = FtsQuerySanitizer::sanitize(query);
 
-        if sanitized.trim().is_empty() {
+        if sanitized.trim().len() < 2 {
             return Ok(Vec::new());
         }
 
+        let raw_query = query.trim().to_lowercase();
         let rows: Vec<(
             String,
             String,
@@ -46,11 +47,21 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             FROM shows_fts f
             JOIN shows s ON f.id = s.id
             WHERE shows_fts MATCH ?
-            ORDER BY rank
-            LIMIT 50
+            ORDER BY
+                CASE
+                    WHEN LOWER(s.title) = ? THEN 1
+                    WHEN LOWER(s.title) LIKE ? || '%' THEN 2
+                    WHEN LOWER(s.title) LIKE '%' || ? || '%' THEN 3
+                    ELSE 4
+                END,
+                COALESCE(s.popularity, 0.0) DESC
+            LIMIT 20
             "#,
         )
         .bind(&sanitized)
+        .bind(&raw_query)
+        .bind(&raw_query)
+        .bind(&raw_query)
         .fetch_all(&pool)
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
@@ -222,7 +233,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             r#"
             SELECT id
             FROM shows
-            WHERE poster_url IS NULL OR (poster_url NOT LIKE '/api/v1/images/posters/%' AND poster_url NOT LIKE '%/posters/%')
+            WHERE poster_url IS NULL OR (poster_url != 'none' AND poster_url NOT LIKE '/api/v1/images/posters/%' AND poster_url NOT LIKE '%/posters/%')
             ORDER BY popularity DESC, rowid ASC
             LIMIT ?
             "#,
@@ -260,6 +271,56 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         .execute(&pool)
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(())
+    }
+
+    async fn update_shows_metadata_batch(
+        &self,
+        updates: &[ShowMetadataUpdate],
+    ) -> Result<(), EngineError> {
+        if updates.is_empty() {
+            return Ok(());
+        }
+        let pool = self.acquire_pool().await?;
+        let mut conn = pool
+            .acquire()
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        sqlx::query("BEGIN IMMEDIATE")
+            .execute(&mut *conn)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        for update in updates {
+            let res = sqlx::query(
+                r#"
+                UPDATE shows SET
+                    poster_url = COALESCE(?, poster_url),
+                    release_year = COALESCE(?, release_year),
+                    overview = COALESCE(?, overview),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                "#,
+            )
+            .bind(update.poster_url.as_deref())
+            .bind(update.release_year.map(|y| y as i64))
+            .bind(update.overview.as_deref())
+            .bind(&update.id)
+            .execute(&mut *conn)
+            .await;
+
+            if let Err(error) = res {
+                let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+                return Err(EngineError::DatabaseError(error.to_string()));
+            }
+        }
+
+        sqlx::query("COMMIT")
+            .execute(&mut *conn)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
         Ok(())
     }
