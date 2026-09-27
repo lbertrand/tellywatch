@@ -730,5 +730,99 @@ mod when_enriching_search_queries {
 
             server.abort();
         }
+
+        #[tokio::test]
+        async fn enrich_query_fetches_missing_poster_and_release_year_from_tmdb_api() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("enrich_missing_poster_test.db");
+            let engine = Arc::new(SqliteEngine::new(&db_path));
+            engine.initialize().await.unwrap();
+
+            let cache_dir = temp_dir.path().join("posters_missing");
+            let image_store = Arc::new(LocalImageStore::new(&cache_dir));
+
+            // Mock TMDB API serving /tv/3956 and image CDN /w500/wdytya.jpg
+            let app = Router::new()
+                .route(
+                    "/tv/3956",
+                    get(|| async {
+                        (
+                            [(axum::http::header::CONTENT_TYPE, "application/json")],
+                            r#"{"id":3956,"poster_path":"/wdytya.jpg","first_air_date":"2004-10-12","overview":"BBC ancestry series"}"#,
+                        )
+                    }),
+                )
+                .route(
+                    "/w500/wdytya.jpg",
+                    get(|| async {
+                        (
+                            [(axum::http::header::CONTENT_TYPE, "image/jpeg")],
+                            vec![0xFF, 0xD8, 0xFF, 0xE0],
+                        )
+                    }),
+                );
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr: SocketAddr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+
+            // Insert show with NO poster, release year, or overview (as seeded from daily exports)
+            engine
+                .upsert_shows(&[ShowSearchResult {
+                    id: "3956".into(),
+                    title: "Who Do You Think You Are?".into(),
+                    release_year: None,
+                    overview: None,
+                    poster_url: None,
+                    provider_ids: vec!["bbc_iplayer".into()],
+                    popularity: Some(25.0),
+                }])
+                .await
+                .unwrap();
+
+            let prefetcher = TmdbPrefetcher::new()
+                .with_base_url(format!("http://{addr}"))
+                .with_image_base_url(format!("http://{addr}/w500"))
+                .with_api_key("test_key");
+
+            let initial_results = prefetcher
+                .enrich_query("Who Do You", engine.clone(), image_store.clone())
+                .await
+                .unwrap();
+            assert_eq!(initial_results.len(), 1);
+            assert_eq!(initial_results[0].id, "3956");
+
+            // Wait for background enrichment to download poster and hydrate metadata
+            let mut hydrated = false;
+            for _ in 0..50 {
+                tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+                if image_store.has_poster("3956.jpg").await.unwrap() {
+                    let show = engine.get_show_by_id("3956").await.unwrap().unwrap();
+                    if show.release_year == Some(2004) && show.overview.is_some() {
+                        hydrated = true;
+                        break;
+                    }
+                }
+            }
+            assert!(
+                hydrated,
+                "Background task must fetch poster and update release year in SQLite"
+            );
+
+            // Subsequent search now serves local poster and hydrated release year immediately
+            let cached_results = prefetcher
+                .enrich_query("Who Do You", engine.clone(), image_store.clone())
+                .await
+                .unwrap();
+            assert_eq!(cached_results[0].release_year, Some(2004));
+            assert_eq!(
+                cached_results[0].poster_url.as_deref(),
+                Some("/api/v1/images/posters/3956.jpg")
+            );
+
+            server.abort();
+        }
     }
 }

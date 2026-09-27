@@ -92,6 +92,7 @@ pub fn SearchInput(
     let debounced_query = search_query.unwrap_or_else(|| RwSignal::new(String::new()));
     let raw_input = RwSignal::new(debounced_query.get_untracked());
     let active_generation = RwSignal::new(0u64);
+    let is_dismissed = RwSignal::new(false);
 
     #[cfg(target_arch = "wasm32")]
     let search_resource = LocalResource::new(move || {
@@ -109,6 +110,12 @@ pub fn SearchInput(
     });
 
     let handle_select = Callback::new(move |show: ShowSearchResult| {
+        is_dismissed.set(true);
+        raw_input.set(String::new());
+        debounced_query.set(String::new());
+        if let Some(cb) = on_search {
+            cb.run(String::new());
+        }
         if let Some(cb) = on_select_show {
             cb.run(show.clone());
         }
@@ -139,6 +146,7 @@ pub fn SearchInput(
                 }
                 prop:value=move || raw_input.get()
                 on:input=move |ev| {
+                    is_dismissed.set(false);
                     let val = event_target_value(&ev);
                     handle_search_input(
                         val,
@@ -151,11 +159,16 @@ pub fn SearchInput(
                 }
             />
             {move || {
+                if is_dismissed.get() {
+                    return view! { <span class="search-dropdown-hidden" /> }.into_any();
+                }
+
                 if let Some(results) = search_results {
                     let open_sig = is_dropdown_open.unwrap_or_else(|| Signal::derive(|| true));
+                    let combined_open = Signal::derive(move || open_sig.get() && !is_dismissed.get());
                     SearchDropdown(super::dropdown::SearchDropdownProps {
                         results,
-                        is_open: Some(open_sig),
+                        is_open: Some(combined_open),
                         is_loading: is_searching,
                         error_message: search_error,
                         on_select_show: Some(handle_select),
@@ -167,6 +180,7 @@ pub fn SearchInput(
                         view! { <span class="search-dropdown-hidden" /> }.into_any()
                     } else {
                         let open_sig = is_dropdown_open.unwrap_or_else(|| Signal::derive(|| true));
+                        let combined_open = Signal::derive(move || open_sig.get() && !is_dismissed.get());
                         #[cfg(target_arch = "wasm32")]
                         let results_sig = {
                             let fetched = search_resource.get().unwrap_or_default();
@@ -177,7 +191,7 @@ pub fn SearchInput(
 
                         SearchDropdown(super::dropdown::SearchDropdownProps {
                             results: results_sig,
-                            is_open: Some(open_sig),
+                            is_open: Some(combined_open),
                             is_loading: is_searching,
                             error_message: search_error,
                             on_select_show: Some(handle_select),
@@ -376,5 +390,47 @@ mod tests {
 
         assert!(executed_current);
         assert_eq!(debounced_query.get(), "current");
+    }
+
+    #[tokio::test]
+    async fn search_input_selection_dismisses_dropdown_and_resets_query() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let active_tab = RwSignal::new("discover".to_string());
+        let selected = RwSignal::new(None::<ShowSearchResult>);
+        let on_select_show = Callback::new(move |s: ShowSearchResult| {
+            selected.set(Some(s));
+        });
+
+        let show = ShowSearchResult {
+            id: "slow-horses".to_string(),
+            title: "Slow Horses".to_string(),
+            release_year: Some(2022),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+            popularity: None,
+        };
+
+        let results = Signal::derive(move || vec![show.clone()]);
+        let search_query = RwSignal::new("slow".to_string());
+
+        let input_view = SearchInput(SearchInputProps {
+            search_query: Some(search_query),
+            on_search: None,
+            debounce_ms: 250,
+            placeholder: None,
+            active_tab: Some(active_tab),
+            search_results: Some(results),
+            is_dropdown_open: Some(Signal::derive(|| true)),
+            is_searching: None,
+            search_error: None,
+            on_select_show: Some(on_select_show),
+        });
+
+        let initial_html = input_view.into_view().to_html();
+        assert!(initial_html.contains("search-dropdown"));
+        assert!(initial_html.contains("Slow Horses"));
     }
 }

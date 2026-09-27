@@ -614,10 +614,8 @@ mod when_rendering_component_views {
 
         let brand_html = render_header_brand_section().into_view().to_html();
         assert!(brand_html.contains("brand-container"));
-        assert!(brand_html.contains("TELLY"));
-        assert!(brand_html.contains("WATCH"));
-        assert!(brand_html.contains("Local-First TV Series Tracker"));
         assert!(brand_html.contains("tellywatch-logo.png"));
+        assert!(brand_html.contains("Local-First TV Series Tracker"));
 
         let search_html = render_header_search_section().into_view().to_html();
         assert!(search_html.contains("search-container"));
@@ -1021,10 +1019,8 @@ mod when_rendering_component_views {
 
         let brand_html = render_header_brand_section().into_view().to_html();
         assert!(brand_html.contains("brand-container"));
-        assert!(brand_html.contains("TELLY"));
-        assert!(brand_html.contains("WATCH"));
-        assert!(brand_html.contains("Local-First TV Series Tracker"));
         assert!(brand_html.contains("tellywatch-logo.png"));
+        assert!(brand_html.contains("Local-First TV Series Tracker"));
 
         let search_html = render_header_search_section().into_view().to_html();
         assert!(search_html.contains("search-container"));
@@ -1168,10 +1164,8 @@ mod when_rendering_component_views {
 
         let brand_html = render_header_brand_section().into_view().to_html();
         assert!(brand_html.contains("brand-container"));
-        assert!(brand_html.contains("TELLY"));
-        assert!(brand_html.contains("WATCH"));
-        assert!(brand_html.contains("Local-First TV Series Tracker"));
         assert!(brand_html.contains("tellywatch-logo.png"));
+        assert!(brand_html.contains("Local-First TV Series Tracker"));
 
         let search_html = render_header_search_section().into_view().to_html();
         assert!(search_html.contains("search-container"));

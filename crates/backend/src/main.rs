@@ -3,8 +3,8 @@ use backend::{
     SystemBrowserLauncher, TellywatchApp,
 };
 use engine::{
-    FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient, TmdbExportSeeder,
-    TmdbPrefetcher, TmdbScheduleAdapter, TvMazeClient,
+    ConfigStore, FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient,
+    TmdbExportSeeder, TmdbPrefetcher, TmdbScheduleAdapter, TvMazeClient,
 };
 use std::sync::Arc;
 use tokio::net::TcpListener;
@@ -71,7 +71,8 @@ where
     info!("{}", format_startup_status(&db_path));
     info!("tellywatch: Axum server bound successfully to {bind_addr}");
 
-    let config_store = resolve_config_store();
+    let config_store = Arc::new(resolve_config_store());
+    let tmdb_api_key = config_store.get_tmdb_api_key().await.ok().flatten();
     let tmdb_client = TmdbClient::new();
     let tvmaze_client = Arc::new(TvMazeClient::new());
     let tmdb_adapter = Arc::new(TmdbScheduleAdapter::new());
@@ -84,7 +85,11 @@ where
     // Spawn background TMDB cumulative snapshot seeder worker followed by prefetcher (Event-driven: on app boot):
     let seeder = Arc::new(TmdbExportSeeder::new());
     let image_store = Arc::new(resolve_image_store());
-    let prefetcher = Arc::new(TmdbPrefetcher::new());
+    let mut prefetcher = TmdbPrefetcher::new().with_config_store(config_store.clone());
+    if let Some(ref key) = tmdb_api_key {
+        prefetcher = prefetcher.with_api_key(key);
+    }
+    let prefetcher = Arc::new(prefetcher);
 
     let seeder_clone = seeder.clone();
     let prefetcher_clone = prefetcher.clone();
@@ -100,7 +105,7 @@ where
         engine.clone(),
         engine.clone(),
         engine.clone(),
-        Arc::new(config_store),
+        config_store,
         Arc::new(tmdb_client),
         tvmaze_client,
         tmdb_adapter,

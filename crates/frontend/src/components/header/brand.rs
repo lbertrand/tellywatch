@@ -49,19 +49,11 @@ pub fn IconMark(
     }
 }
 
-/// Renders the brand logo, icon, and title section of the Header.
+/// Renders the brand logo section of the Header.
 pub fn render_header_brand_section() -> impl IntoView {
     view! {
         <div class="brand-container">
-            <IconMark size=32 class="brand-icon".to_string() />
-            <img src="/tellywatch-logo.png" alt="TellyWatch Logo" class="brand-logo" />
-            <div class="brand-text">
-                <div class="brand-title-wrap">
-                    <span class="brand-accent">"TELLY"</span>
-                    <span class="brand-title">"WATCH"</span>
-                </div>
-                <span class="brand-tagline">"Local-First TV Series Tracker"</span>
-            </div>
+            <img src="/tellywatch-logo.png" alt="TellyWatch - Local-First TV Series Tracker" class="brand-logo" />
         </div>
     }
 }
@@ -132,10 +124,8 @@ mod tests {
     fn test_render_header_brand_and_search_sections() {
         let html_brand = render_header_brand_section().into_view().to_html();
         assert!(html_brand.contains("brand-container"));
-        assert!(html_brand.contains("TELLY"));
-        assert!(html_brand.contains("WATCH"));
-        assert!(html_brand.contains("Local-First TV Series Tracker"));
         assert!(html_brand.contains("tellywatch-logo.png"));
+        assert!(html_brand.contains("Local-First TV Series Tracker"));
 
         let html_search = render_header_search_section().into_view().to_html();
         assert!(html_search.contains("search-container"));
