@@ -329,7 +329,7 @@ mod tests {
 
         #[test]
         fn index_html_structure_is_valid() {
-            let html_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../index.html");
+            let html_path = concat!(env!("CARGO_MANIFEST_DIR"), "/index.html");
             let html_content =
                 fs::read_to_string(html_path).expect("Failed to read index.html file");
 
@@ -338,8 +338,8 @@ mod tests {
                 "index.html title must contain WarpStream"
             );
             assert!(
-                html_content.contains("crates/frontend/style/main.css"),
-                "index.html must link to crates/frontend/style/main.css"
+                html_content.contains("style/main.css"),
+                "index.html must link to style/main.css"
             );
             assert!(
                 html_content.contains("docs/assets/warpstream-icon.png"),
@@ -411,7 +411,7 @@ mod tests {
 
         #[test]
         fn index_html_contains_required_viewport_and_meta_tags() {
-            let html_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../index.html");
+            let html_path = concat!(env!("CARGO_MANIFEST_DIR"), "/index.html");
             let html_content =
                 fs::read_to_string(html_path).expect("Failed to read index.html file");
 

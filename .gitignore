@@ -1,6 +1,7 @@
 # Rust build artifacts
 /target/
 /dist/
+crates/frontend/dist/
 **/*.rs.bk
 
 # Cargo / Rust local files

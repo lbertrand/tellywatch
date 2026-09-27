@@ -35,17 +35,46 @@ impl TellywatchApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::{Request, StatusCode};
     use engine::MockStorageEngine;
     use std::sync::Arc;
+    use tower::ServiceExt;
 
-    #[tokio::test]
-    async fn tellywatch_app_assembles_state_and_router() {
-        let mock_engine = Arc::new(MockStorageEngine::new());
-        let state = ServerState::with_engine(mock_engine);
-        let app = TellywatchApp::new(state.clone());
+    mod when_assembling_application {
+        use super::*;
 
-        assert_eq!(app.state().uptime_seconds(), state.uptime_seconds());
-        let _ = app.router();
-        let _router = app.into_router();
+        mod given_server_state {
+            use super::*;
+
+            #[tokio::test]
+            async fn then_state_is_retained_and_router_handles_routes() {
+                let mock_engine = Arc::new(MockStorageEngine::new());
+                let state = ServerState::with_engine(mock_engine);
+                let app = TellywatchApp::new(state.clone());
+
+                assert_eq!(app.state().uptime_seconds(), state.uptime_seconds());
+
+                let request = Request::builder()
+                    .uri("/api/v1/health")
+                    .body(axum::body::Body::empty())
+                    .unwrap();
+                let response = app.router().clone().oneshot(request).await.unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+            }
+
+            #[tokio::test]
+            async fn then_into_router_consumes_app_and_handles_routes() {
+                let mock_engine = Arc::new(MockStorageEngine::new());
+                let state = ServerState::with_engine(mock_engine);
+                let app = TellywatchApp::new(state.clone());
+
+                let request = Request::builder()
+                    .uri("/api/v1/health")
+                    .body(axum::body::Body::empty())
+                    .unwrap();
+                let response = app.into_router().oneshot(request).await.unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+            }
+        }
     }
 }
