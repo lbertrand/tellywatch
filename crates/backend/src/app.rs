@@ -35,8 +35,10 @@ impl TellywatchApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::{Request, StatusCode};
     use engine::MockStorageEngine;
     use std::sync::Arc;
+    use tower::ServiceExt;
 
     #[tokio::test]
     async fn tellywatch_app_assembles_state_and_router() {
@@ -45,7 +47,19 @@ mod tests {
         let app = TellywatchApp::new(state.clone());
 
         assert_eq!(app.state().uptime_seconds(), state.uptime_seconds());
-        let _ = app.router();
-        let _router = app.into_router();
+
+        let request = Request::builder()
+            .uri("/api/v1/health")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = app.router().clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let request = Request::builder()
+            .uri("/api/v1/health")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = app.into_router().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
     }
 }
