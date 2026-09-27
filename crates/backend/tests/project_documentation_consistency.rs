@@ -54,6 +54,14 @@ fn project_documentation_consistency() {
         readme.contains("~/.tellywatch/tellywatch.db"),
         "README.md must reference ~/.tellywatch/tellywatch.db"
     );
+    assert!(
+        readme.contains("~/.tellywatch/tellywatch.toml"),
+        "README.md must reference ~/.tellywatch/tellywatch.toml"
+    );
+    assert!(
+        readme.contains("cargo run --bin tellywatch"),
+        "README.md must contain explicit CLI invocation example 'cargo run --bin tellywatch'"
+    );
 
     // Specific path checks for docs/prd.md
     let prd = std::fs::read_to_string(workspace_dir.join("docs").join("prd.md")).unwrap();
@@ -61,12 +69,20 @@ fn project_documentation_consistency() {
         prd.contains("~/.tellywatch/tellywatch.db"),
         "docs/prd.md must reference ~/.tellywatch/tellywatch.db"
     );
+    assert!(
+        prd.contains("~/.tellywatch/tellywatch.toml"),
+        "docs/prd.md must reference ~/.tellywatch/tellywatch.toml"
+    );
 
     // Specific path checks for docs/ard.md
     let ard = std::fs::read_to_string(workspace_dir.join("docs").join("ard.md")).unwrap();
     assert!(
         ard.contains("~/.tellywatch/tellywatch.db"),
         "docs/ard.md must reference ~/.tellywatch/tellywatch.db"
+    );
+    assert!(
+        ard.contains("~/.tellywatch/tellywatch.toml"),
+        "docs/ard.md must reference ~/.tellywatch/tellywatch.toml"
     );
 
     // Specific path checks for vision.md
