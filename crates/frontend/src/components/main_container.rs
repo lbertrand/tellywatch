@@ -8,7 +8,7 @@ pub fn MainContainer() -> impl IntoView {
                 <div class="welcome-hero-content">
                     <h1 class="hero-title">"Track UK TV Without Compromise"</h1>
                     <p class="hero-subtitle">
-                        "WarpStream is a high-performance, local-first UK TV tracker. Discover live TV guides, build your personalized watchlists, and manage broadcast schedules across UK channels with private, on-device SQLite storage."
+                        "TellyWatch is a high-performance, local-first UK TV tracker. Discover live TV guides, build your personalized watchlists, and manage broadcast schedules across UK channels with private, on-device SQLite storage."
                     </p>
                     <div class="hero-actions">
                         <a href="#discover" class="hero-btn hero-btn-primary">"Discover Shows"</a>

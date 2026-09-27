@@ -106,7 +106,7 @@ mod when_rendering_onboarding_modal {
                     "Modal must render FIRST-RUN SETUP badge"
                 );
                 assert!(
-                    html_step1.contains("Welcome to WarpStream"),
+                    html_step1.contains("Welcome to TellyWatch"),
                     "Modal must render welcome heading"
                 );
                 assert!(

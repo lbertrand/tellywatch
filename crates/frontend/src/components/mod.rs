@@ -176,6 +176,8 @@ pub fn App(
         show_settings.unwrap_or_else(|| RwSignal::new(initial_show_settings.unwrap_or(false)));
     let search_query = search_query.unwrap_or_else(|| RwSignal::new(String::new()));
 
+    sync_document_title("TellyWatch - Local-First TV Series Tracker");
+
     #[cfg(target_arch = "wasm32")]
     {
         let handle = window_event_listener(

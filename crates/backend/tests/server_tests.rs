@@ -172,6 +172,29 @@ mod when_requesting_static_assets {
         let content_type = response.headers().get("content-type").unwrap();
         assert!(content_type.to_str().unwrap().contains("text/html"));
     }
+
+    #[tokio::test]
+    async fn serves_tellywatch_brand_logo_and_icon_endpoints() {
+        let (app, _) = setup_test_app_with_status(DbStatus::Connected);
+
+        let req_logo = Request::builder()
+            .uri("/tellywatch-logo.png")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let res_logo = app.clone().oneshot(req_logo).await.unwrap();
+        assert_eq!(res_logo.status(), StatusCode::OK);
+        let ct_logo = res_logo.headers().get("content-type").unwrap();
+        assert!(ct_logo.to_str().unwrap().contains("image/png"));
+
+        let req_icon = Request::builder()
+            .uri("/tellywatch-icon.svg")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let res_icon = app.oneshot(req_icon).await.unwrap();
+        assert_eq!(res_icon.status(), StatusCode::OK);
+        let ct_icon = res_icon.headers().get("content-type").unwrap();
+        assert!(ct_icon.to_str().unwrap().contains("image/svg+xml"));
+    }
 }
 
 mod when_testing_server_lifecycle {
