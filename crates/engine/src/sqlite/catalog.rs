@@ -112,7 +112,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                 s.popularity,
                 s.poster_cached
             FROM shows_fts f
-            JOIN shows s ON f.id = s.id
+            JOIN shows s ON f.rowid = s.rowid
             WHERE shows_fts MATCH ?
             ORDER BY
                 CASE
@@ -384,39 +384,32 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             return Ok(());
         }
         let pool = self.acquire_pool().await?;
-        let mut conn = pool
-            .acquire()
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
-
-        sqlx::query("BEGIN IMMEDIATE")
-            .execute(&mut *conn)
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
-
-        for update in updates {
-            let cached_val = update.poster_cached.map(|b| if b { 1i64 } else { 0i64 });
-            let res = sqlx::query(
-                "UPDATE shows SET poster_url = COALESCE(?, poster_url), release_year = COALESCE(?, release_year), overview = COALESCE(?, overview), poster_cached = COALESCE(?, poster_cached), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            )
-            .bind(update.poster_url.as_deref())
-            .bind(update.release_year.map(|y| y as i64))
-            .bind(update.overview.as_deref())
-            .bind(cached_val)
-            .bind(&update.id)
-            .execute(&mut *conn)
-            .await;
-
-            if let Err(error) = res {
-                let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
-                return Err(EngineError::DatabaseError(error.to_string()));
-            }
+        for chunk in updates.chunks(100) {
+            let mut qb = sqlx::QueryBuilder::new(
+                "WITH batch(id, poster_url, release_year, overview, poster_cached) AS (",
+            );
+            qb.push_values(chunk, |mut b, u| {
+                let cached_val = u.poster_cached.map(|b| if b { 1i64 } else { 0i64 });
+                b.push_bind(&u.id)
+                    .push_bind(u.poster_url.as_deref())
+                    .push_bind(u.release_year.map(|y| y as i64))
+                    .push_bind(u.overview.as_deref())
+                    .push_bind(cached_val);
+            });
+            qb.push(
+                ") UPDATE shows SET \
+                 poster_url = COALESCE(batch.poster_url, shows.poster_url), \
+                 release_year = COALESCE(batch.release_year, shows.release_year), \
+                 overview = COALESCE(batch.overview, shows.overview), \
+                 poster_cached = COALESCE(batch.poster_cached, shows.poster_cached), \
+                 updated_at = CURRENT_TIMESTAMP \
+                 FROM batch WHERE shows.id = batch.id",
+            );
+            qb.build()
+                .execute(&pool)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
         }
-
-        sqlx::query("COMMIT")
-            .execute(&mut *conn)
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
         Ok(())
     }

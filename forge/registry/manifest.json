@@ -561,6 +561,17 @@
               "status": "COMPLETED",
               "depends_on": [
                 "T04"
+              ],
+              "blocks": [
+                "T06"
+              ]
+            },
+            {
+              "id": "T06",
+              "title": "FTS5 Rowid Alignment & Bulk CTE Metadata Updates for Zero-Contention SQLite Ingestion",
+              "status": "COMPLETED",
+              "depends_on": [
+                "T05"
               ]
             }
           ],

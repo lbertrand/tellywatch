@@ -605,3 +605,127 @@ async fn test_sqlite_fts_trigger_only_fires_on_title_or_overview_change() {
     let results_old = engine.search_shows("surgically").await.unwrap();
     assert_eq!(results_old.len(), 0);
 }
+
+#[tokio::test]
+async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_fts_rowid.db");
+    let engine = SqliteEngine::new(&db_path);
+
+    engine
+        .initialize()
+        .await
+        .expect("Failed to initialize engine");
+    let pool = engine.pool().await.expect("Pool must be available");
+
+    // 1. Verify triggers use rowid
+    let (trigger_au,): (String,) = sqlx::query_as(
+        "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'shows_au'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        trigger_au.contains("WHERE rowid = old.rowid"),
+        "shows_au must use O(1) rowid lookup"
+    );
+
+    let (trigger_ai,): (String,) = sqlx::query_as(
+        "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'shows_ai'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        trigger_ai.contains("new.rowid"),
+        "shows_ai must insert matching new.rowid"
+    );
+
+    // 2. Insert test shows
+    let shows = vec![
+        ShowSearchResult {
+            id: "show_r1".into(),
+            title: "Andor".into(),
+            release_year: Some(2022),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec!["disney_plus".into()],
+            popularity: Some(99.0),
+        },
+        ShowSearchResult {
+            id: "show_r2".into(),
+            title: "The Bear".into(),
+            release_year: Some(2022),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec!["disney_plus".into(), "hulu".into()],
+            popularity: Some(95.0),
+        },
+    ];
+    engine.upsert_shows(&shows).await.unwrap();
+
+    // Verify rowid alignment between shows and shows_fts
+    let (aligned_count,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM shows s JOIN shows_fts f ON s.rowid = f.rowid WHERE s.id = f.id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        aligned_count, 2,
+        "Every show must align rowid with shows_fts"
+    );
+
+    // 3. Perform bulk CTE update
+    let updates = vec![
+        engine::traits::ShowMetadataUpdate {
+            id: "show_r1".into(),
+            poster_url: Some("https://image.tmdb.org/t/p/w500/andor.jpg".into()),
+            release_year: Some(2022),
+            overview: Some(
+                "Cassian Andor embarks on a path destined to discover rebellion.".into(),
+            ),
+            poster_cached: Some(false),
+        },
+        engine::traits::ShowMetadataUpdate {
+            id: "show_r2".into(),
+            poster_url: Some("https://image.tmdb.org/t/p/w500/thebear.jpg".into()),
+            release_year: Some(2022),
+            overview: Some(
+                "A young chef from the fine dining world returns home to Chicago.".into(),
+            ),
+            poster_cached: Some(true),
+        },
+    ];
+    engine.update_shows_metadata_batch(&updates).await.unwrap();
+
+    // 4. Verify fields updated correctly
+    let r1 = engine.get_show_by_id("show_r1").await.unwrap().unwrap();
+    assert_eq!(
+        r1.poster_url,
+        Some("https://image.tmdb.org/t/p/w500/andor.jpg".into())
+    );
+    assert_eq!(
+        r1.overview,
+        Some("Cassian Andor embarks on a path destined to discover rebellion.".into())
+    );
+
+    let r2 = engine.get_show_by_id("show_r2").await.unwrap().unwrap();
+    assert_eq!(
+        r2.poster_url,
+        Some("/api/v1/images/posters/show_r2.jpg".into())
+    );
+    assert_eq!(
+        r2.overview,
+        Some("A young chef from the fine dining world returns home to Chicago.".into())
+    );
+
+    // 5. Verify search via FTS matches on updated overview
+    let search_rebel = engine.search_shows("rebellion").await.unwrap();
+    assert_eq!(search_rebel.len(), 1);
+    assert_eq!(search_rebel[0].id, "show_r1");
+
+    let search_chef = engine.search_shows("chef").await.unwrap();
+    assert_eq!(search_chef.len(), 1);
+    assert_eq!(search_chef[0].id, "show_r2");
+}
