@@ -81,7 +81,10 @@ mod when_serving_cached_poster_images {
                 .await
                 .unwrap();
 
-            let state = backend::routes::ImageState { image_store };
+            let state = backend::routes::ImageState {
+                image_store,
+                catalog_store: None,
+            };
             let response = get_poster_handler(
                 axum::extract::State(state),
                 axum::extract::Path("direct.jpg".to_string()),
@@ -94,6 +97,7 @@ mod when_serving_cached_poster_images {
 
     mod given_network_disconnected {
         use super::*;
+        use engine::traits::StorageEngine;
 
         #[tokio::test]
         async fn serves_successfully_from_local_disk_without_network_requests() {
@@ -152,6 +156,62 @@ mod when_serving_cached_poster_images {
             let body_bytes = response.into_body().collect().await.unwrap().to_bytes();
             let body_text = String::from_utf8_lossy(&body_bytes);
             assert!(body_text.contains("not found"));
+        }
+
+        #[tokio::test]
+        async fn missing_cached_poster_redirects_307_and_resets_cached_flag() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_images.db");
+            let sqlite = Arc::new(engine::sqlite::SqliteEngine::new(&db_path));
+            sqlite.initialize().await.unwrap();
+
+            let show = ShowSearchResult {
+                id: "slow-horses".into(),
+                title: "Slow Horses".into(),
+                release_year: Some(2022),
+                overview: Some("Espionage drama".into()),
+                poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".into()),
+                provider_ids: vec!["apple_tv_plus".into()],
+                popularity: Some(99.0),
+            };
+            sqlite.upsert_shows(&[show]).await.unwrap();
+            sqlite
+                .mark_posters_cached(&["slow-horses".into()])
+                .await
+                .unwrap();
+
+            let temp_dir = tempfile::tempdir().unwrap();
+            let empty_image_store = Arc::new(LocalImageStore::new(temp_dir.path()));
+
+            let state = ServerState::with_engine(sqlite.clone())
+                .with_catalog_store(sqlite.clone())
+                .with_image_store(empty_image_store);
+            let app = create_router(state);
+
+            let request = Request::builder()
+                .uri("/api/v1/images/posters/slow-horses.jpg")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap();
+
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
+            assert_eq!(
+                response
+                    .headers()
+                    .get(header::LOCATION)
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
+                "https://image.tmdb.org/t/p/w500/slow_horses.jpg"
+            );
+
+            // Verify poster_cached was reset to 0 in database!
+            let show_after = sqlite.get_show_by_id("slow-horses").await.unwrap().unwrap();
+            assert_eq!(
+                show_after.poster_url.as_deref(),
+                Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg")
+            );
         }
     }
 

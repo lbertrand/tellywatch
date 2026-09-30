@@ -1,42 +1,61 @@
 use axum::extract::{Path, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Redirect, Response};
 
 pub use crate::state::ImageState;
 
-/// Serves cached poster images from local disk.
+/// Serves cached poster images from local disk, or redirects to remote TMDB if not yet cached.
 ///
 /// WHEN GET `/api/v1/images/posters/{filename}` is requested:
-/// - Fetches image bytes from `ImageCacheStore::get_poster_bytes`.
-/// - If found, returns 200 OK with `image/jpeg` (or guessed mime type) and Cache-Control header.
-/// - If not found, returns 404 NOT_FOUND.
-/// - If error, returns 500 INTERNAL_SERVER_ERROR.
+/// - If found locally on disk, returns 200 OK with cached image bytes.
+/// - If missing locally, checks `catalog_store` for a known remote URL:
+///   - If known, redirects with 307 Temporary Redirect to the remote TMDB image URL.
+/// - If missing and no remote URL exists, returns 404 NOT_FOUND.
+/// - If internal storage error, returns 500 INTERNAL_SERVER_ERROR.
 pub async fn get_poster_handler(
     State(state): State<ImageState>,
     Path(filename): Path<String>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, String)> {
     match state.image_store.get_poster_bytes(&filename).await {
-        Ok(Some(bytes)) => {
-            let mime = mime_guess::from_path(&filename)
-                .first_raw()
-                .unwrap_or("image/jpeg");
+        Ok(Some(bytes)) => Ok(serve_image_bytes(&filename, bytes)),
+        Ok(None) => {
+            if let Some(ref catalog_store) = state.catalog_store {
+                let id = filename
+                    .trim_end_matches(".jpg")
+                    .trim_end_matches(".jpeg")
+                    .trim_end_matches(".png")
+                    .trim_end_matches(".webp");
 
-            let mut headers = HeaderMap::new();
-            if let Ok(content_type) = HeaderValue::from_str(mime) {
-                headers.insert(CONTENT_TYPE, content_type);
+                if let Ok(Some(remote_url)) = catalog_store.get_raw_poster_url(id).await {
+                    if remote_url.starts_with("http://") || remote_url.starts_with("https://") {
+                        let _ = catalog_store.mark_posters_uncached(&[id.to_string()]).await;
+                        return Ok(Redirect::temporary(&remote_url).into_response());
+                    }
+                }
             }
-            headers.insert(
-                CACHE_CONTROL,
-                HeaderValue::from_static("public, max-age=86400"),
-            );
-
-            Ok((StatusCode::OK, headers, bytes))
+            Err((StatusCode::NOT_FOUND, "Poster image not found".to_string()))
         }
-        Ok(None) => Err((StatusCode::NOT_FOUND, "Poster image not found".to_string())),
         Err(error) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to retrieve poster image: {error}"),
         )),
     }
+}
+
+fn serve_image_bytes(filename: &str, bytes: Vec<u8>) -> Response {
+    let mime = mime_guess::from_path(filename)
+        .first_raw()
+        .unwrap_or("image/jpeg");
+
+    let mut headers = HeaderMap::new();
+    if let Ok(content_type) = HeaderValue::from_str(mime) {
+        headers.insert(CONTENT_TYPE, content_type);
+    }
+    headers.insert(
+        CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=86400"),
+    );
+
+    (StatusCode::OK, headers, bytes).into_response()
 }
