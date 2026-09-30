@@ -503,9 +503,60 @@
                 "T03"
               ]
             }
-          ]
+          ],
+          "effective_status": "VERIFIED"
+        },
+        {
+          "id": "B004",
+          "title": "Decoupled Catalog Metadata & Image Ingestion with Remote Fallback and Self-Healing Cache",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "SQLite Schema Migrations & Storage Engine Invariants",
+              "status": "COMPLETED",
+              "blocks": [
+                "T02",
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Decoupled Metadata & Image Prefetch Engines",
+              "status": "COMPLETED",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Concurrent Background Workers Orchestration & Direct CDN Streaming",
+              "status": "COMPLETED",
+              "depends_on": [
+                "T01",
+                "T02"
+              ],
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Self-Healing Image Route Fallback & Closed-Loop Verification",
+              "status": "COMPLETED",
+              "depends_on": [
+                "T01",
+                "T02",
+                "T03"
+              ]
+            }
+          ],
+          "effective_status": "VERIFIED"
         }
-      ]
+      ],
+      "effective_status": "VERIFIED"
     },
     {
       "id": "S0005",

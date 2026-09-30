@@ -17,6 +17,10 @@
 - Ubiquitous: The top navigation header SHALL display exclusively `[Home]`, `[Watchlist]`, an integrated search input, and a `[⚙️]` settings button—strictly omitting standalone schedule and settings tabs.
 - Event-driven: WHEN the application launches unconfigured, the system SHALL present a 2-step onboarding flow: Step 1 (Select active UK streaming services) and Step 2 (Configure TMDB API key or optionally skip for now).
 - Ubiquitous: The system SHALL unify UK provider management, TMDB key settings, catalog sync status presentation, and a manual "Sync Now" trigger into a single cohesive Settings hub opened via the gear icon.
+- Event-driven: WHEN TMDB metadata is prefetched, the system SHALL decouple fast metadata ingestion (overview, release year, remote poster URL) from image binary downloads, persisting canonical remote URLs and `poster_cached = 0` in SQLite.
+- Event-driven: WHEN an image is cached on disk, the system SHALL mark `poster_cached = 1` in SQLite and serve subsequent queries via `/api/v1/images/posters/{id}.jpg`.
+- State-driven: WHILE an image is not locally cached, the system SHALL return the canonical remote TMDB URL to the frontend for direct CDN streaming.
+- Event-driven: WHEN a requested local image file is missing from disk, the image endpoint SHALL issue an HTTP 307 Temporary Redirect to the remote TMDB URL and atomically reset `poster_cached = 0` in SQLite to schedule background re-download.
 
 ### 2.2 Operational Lifecycle (RE-80)
 - Event-driven: WHEN first launching, the system SHALL initialize `shows`, `shows_fts`, and `catalog_sync_metadata` schemas and prompt the 2-step onboarding setup.
@@ -96,4 +100,6 @@
 - First-run onboarding allows optional TMDB key configuration.
 - Settings modal displays sync status and provides manual "Sync Now" trigger.
 - FTS5 title search responds in < 10ms with accurate matches including release year.
+- Metadata prefetch runs decoupled from image downloads with 500ms pacing and remote URL CDN streaming.
+- Missing local poster files automatically 307-redirect to TMDB and reset `poster_cached` to 0.
 - All quality gates pass cleanly.
