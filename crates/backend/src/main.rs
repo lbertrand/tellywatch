@@ -59,6 +59,7 @@ pub async fn run_app_with_shutdown<L: BrowserLauncher, F>(
 where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
+    let listener = bind_listener(bind_addr).await?;
     let db_path = resolve_db_path();
     let engine = Arc::new(SqliteEngine::new(db_path.clone()));
     engine
@@ -66,7 +67,6 @@ where
         .await
         .map_err(|error| format!("Failed to initialize storage engine: {error}"))?;
 
-    let listener = bind_listener(bind_addr).await?;
     info!("Starting tellywatch single-binary server");
     info!("{}", format_startup_status(&db_path));
     info!("tellywatch: Axum server bound successfully to {bind_addr}");
@@ -99,6 +99,7 @@ where
     if let Some(ref key) = tmdb_api_key {
         prefetcher = prefetcher.with_api_key(key);
     }
+    tracing::info!("TMDB prefetcher configured: concurrency={prefetch_concurrency}");
     let prefetcher = Arc::new(prefetcher);
 
     let seeder_clone = seeder.clone();

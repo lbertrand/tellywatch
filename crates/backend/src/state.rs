@@ -215,12 +215,14 @@ impl axum::extract::FromRef<ServerState> for CatalogState {
 #[derive(Clone)]
 pub struct ImageState {
     pub image_store: Arc<dyn ImageCacheStore>,
+    pub catalog_store: Option<Arc<dyn CatalogStore>>,
 }
 
 impl axum::extract::FromRef<ServerState> for ImageState {
     fn from_ref(state: &ServerState) -> Self {
         Self {
             image_store: state.image_store.clone(),
+            catalog_store: Some(state.catalog_store.clone()),
         }
     }
 }

@@ -21,7 +21,7 @@ pub fn spawn_tmdb_seeder_worker<
     })
 }
 
-/// Spawns the background TMDB prefetch worker for top popular shows and local poster caching.
+/// Spawns the background TMDB workers: fast metadata ingestion + background poster caching.
 pub fn spawn_tmdb_prefetch_worker<
     P: engine::traits::CatalogEnricher + 'static,
     E: engine::traits::CatalogStore + 'static,
@@ -32,31 +32,86 @@ pub fn spawn_tmdb_prefetch_worker<
     image_store: Arc<I>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        loop {
-            match prefetcher
-                .prefetch_top_popular(&*store, &*image_store, 200)
-                .await
-            {
-                Ok(outcome) => {
-                    info!(
-                        "Background TMDB prefetch worker completed batch: enriched={}, skipped={}, throttled={}",
-                        outcome.shows_enriched, outcome.skipped, outcome.is_throttled
-                    );
-                    if outcome.is_throttled {
-                        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
-                    } else if outcome.shows_enriched == 0 && outcome.skipped == 0 {
-                        info!("Background TMDB prefetch worker: all catalog shows enriched (0 unhydrated shows remain). Worker idling.");
+        let meta_prefetcher = prefetcher.clone();
+        let meta_store = store.clone();
+        let is_metadata_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let meta_done_clone = is_metadata_done.clone();
+        let metadata_task = tokio::spawn(async move {
+            loop {
+                let batch_start = tokio::time::Instant::now();
+                match meta_prefetcher.prefetch_metadata(&*meta_store, 200).await {
+                    Ok(outcome) => {
+                        let elapsed = batch_start.elapsed();
+                        if outcome.shows_enriched > 0 || outcome.skipped > 0 {
+                            info!(
+                                "Background TMDB metadata worker completed batch in {:.1}s: enriched={}, skipped={}, throttled={}",
+                                elapsed.as_secs_f32(),
+                                outcome.shows_enriched,
+                                outcome.skipped,
+                                outcome.is_throttled
+                            );
+                        }
+                        if outcome.is_throttled {
+                            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                        } else if outcome.shows_enriched == 0 && outcome.skipped == 0 {
+                            info!("Background TMDB metadata worker: all catalog shows enriched with metadata. Worker idling.");
+                            meta_done_clone.store(true, std::sync::atomic::Ordering::SeqCst);
+                            break;
+                        } else {
+                            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!("Background TMDB metadata worker error: {error}");
+                        meta_done_clone.store(true, std::sync::atomic::Ordering::SeqCst);
                         break;
-                    } else {
-                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                     }
                 }
-                Err(error) => {
-                    tracing::warn!("Background TMDB prefetch worker error: {error}");
-                    break;
+            }
+        });
+
+        let img_prefetcher = prefetcher.clone();
+        let img_store = store.clone();
+        let img_cache = image_store.clone();
+        let image_task = tokio::spawn(async move {
+            loop {
+                let batch_start = tokio::time::Instant::now();
+                match img_prefetcher
+                    .cache_remote_images(&*img_store, &*img_cache, 100)
+                    .await
+                {
+                    Ok(outcome) => {
+                        let elapsed = batch_start.elapsed();
+                        if outcome.shows_enriched > 0 {
+                            info!(
+                                "Background TMDB image cache worker completed batch in {:.1}s: cached={}, skipped={}, throttled={}",
+                                elapsed.as_secs_f32(),
+                                outcome.shows_enriched,
+                                outcome.skipped,
+                                outcome.is_throttled
+                            );
+                        }
+                        if outcome.is_throttled {
+                            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                        } else if outcome.shows_enriched == 0 && outcome.skipped == 0 {
+                            if is_metadata_done.load(std::sync::atomic::Ordering::SeqCst) {
+                                info!("Background TMDB image cache worker: all catalog show images cached. Worker idling.");
+                                break;
+                            }
+                            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                        } else {
+                            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!("Background TMDB image cache worker error: {error}");
+                        break;
+                    }
                 }
             }
-        }
+        });
+
+        let _ = tokio::join!(metadata_task, image_task);
     })
 }
 
@@ -74,6 +129,23 @@ mod tests {
     #[async_trait]
     impl CatalogEnricher for FailingEnricher {
         async fn prefetch_top_popular(
+            &self,
+            _store: &dyn CatalogStore,
+            _image_store: &dyn ImageCacheStore,
+            _limit: usize,
+        ) -> Result<PrefetchOutcome, EngineError> {
+            Err(EngineError::DatabaseError("prefetch failure".to_string()))
+        }
+
+        async fn prefetch_metadata(
+            &self,
+            _store: &dyn CatalogStore,
+            _limit: usize,
+        ) -> Result<PrefetchOutcome, EngineError> {
+            Err(EngineError::DatabaseError("prefetch failure".to_string()))
+        }
+
+        async fn cache_remote_images(
             &self,
             _store: &dyn CatalogStore,
             _image_store: &dyn ImageCacheStore,
