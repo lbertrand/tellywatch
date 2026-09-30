@@ -572,6 +572,17 @@
               "status": "COMPLETED",
               "depends_on": [
                 "T05"
+              ],
+              "blocks": [
+                "T07"
+              ]
+            },
+            {
+              "id": "T07",
+              "title": "Independent HTTP Client Pools & Asymmetric Concurrency Pacing for Decoupled Ingestion",
+              "status": "COMPLETED",
+              "depends_on": [
+                "T06"
               ]
             }
           ],

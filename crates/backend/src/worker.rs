@@ -21,18 +21,19 @@ pub fn spawn_tmdb_seeder_worker<
     })
 }
 
-/// Spawns the background TMDB workers: fast metadata ingestion + background poster caching.
-pub fn spawn_tmdb_prefetch_worker<
+/// Spawns decoupled background TMDB workers with independent enrichers for metadata and image caching.
+pub fn spawn_decoupled_prefetch_workers<
+    M: engine::traits::CatalogEnricher + 'static,
     P: engine::traits::CatalogEnricher + 'static,
     E: engine::traits::CatalogStore + 'static,
     I: engine::traits::ImageCacheStore + 'static,
 >(
-    prefetcher: Arc<P>,
+    meta_prefetcher: Arc<M>,
+    img_prefetcher: Arc<P>,
     store: Arc<E>,
     image_store: Arc<I>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let meta_prefetcher = prefetcher.clone();
         let meta_store = store.clone();
         let is_metadata_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let meta_done_clone = is_metadata_done.clone();
@@ -70,7 +71,6 @@ pub fn spawn_tmdb_prefetch_worker<
             }
         });
 
-        let img_prefetcher = prefetcher.clone();
         let img_store = store.clone();
         let img_cache = image_store.clone();
         let image_task = tokio::spawn(async move {
@@ -82,7 +82,7 @@ pub fn spawn_tmdb_prefetch_worker<
                 {
                     Ok(outcome) => {
                         let elapsed = batch_start.elapsed();
-                        if outcome.shows_enriched > 0 {
+                        if outcome.shows_enriched > 0 || outcome.skipped > 0 {
                             info!(
                                 "Background TMDB image cache worker completed batch in {:.1}s: cached={}, skipped={}, throttled={}",
                                 elapsed.as_secs_f32(),
@@ -113,6 +113,19 @@ pub fn spawn_tmdb_prefetch_worker<
 
         let _ = tokio::join!(metadata_task, image_task);
     })
+}
+
+/// Spawns background TMDB workers sharing a single enricher (backward-compatible delegate).
+pub fn spawn_tmdb_prefetch_worker<
+    P: engine::traits::CatalogEnricher + 'static,
+    E: engine::traits::CatalogStore + 'static,
+    I: engine::traits::ImageCacheStore + 'static,
+>(
+    prefetcher: Arc<P>,
+    store: Arc<E>,
+    image_store: Arc<I>,
+) -> tokio::task::JoinHandle<()> {
+    spawn_decoupled_prefetch_workers(prefetcher.clone(), prefetcher, store, image_store)
 }
 
 #[cfg(test)]
@@ -181,6 +194,17 @@ mod tests {
         let store = Arc::new(MockCatalogStore::new());
         let image_store = Arc::new(MockImageStore::new());
         let handle = spawn_tmdb_prefetch_worker(enricher, store, image_store);
+        assert!(handle.await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn decoupled_prefetch_workers_execute_with_independent_enrichers() {
+        let meta_enricher = Arc::new(FailingEnricher);
+        let img_enricher = Arc::new(FailingEnricher);
+        let store = Arc::new(MockCatalogStore::new());
+        let image_store = Arc::new(MockImageStore::new());
+        let handle =
+            spawn_decoupled_prefetch_workers(meta_enricher, img_enricher, store, image_store);
         assert!(handle.await.is_ok());
     }
 }
