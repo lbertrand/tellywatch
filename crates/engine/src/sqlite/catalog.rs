@@ -254,6 +254,53 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 
+    async fn get_unhydrated_shows_metadata(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<ShowSearchResult>, EngineError> {
+        let pool = self.acquire_pool().await?;
+        let rows: Vec<(
+            String,
+            String,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+            String,
+            Option<f64>,
+        )> = sqlx::query_as(
+            r#"
+            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity
+            FROM shows
+            WHERE poster_url IS NULL OR (poster_url != 'none' AND poster_url NOT LIKE '/api/v1/images/posters/%' AND poster_url NOT LIKE '%/posters/%')
+            ORDER BY popularity DESC, rowid ASC
+            LIMIT ?
+            "#,
+        )
+        .bind(limit as i64)
+        .fetch_all(&pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(rows
+            .into_iter()
+            .map(
+                |(id, title, release_year, overview, poster_url, provider_ids_json, popularity)| {
+                    let provider_ids: Vec<String> =
+                        serde_json::from_str(&provider_ids_json).unwrap_or_default();
+                    ShowSearchResult {
+                        id,
+                        title,
+                        release_year: release_year.map(|y| y as u32),
+                        overview,
+                        poster_url,
+                        provider_ids,
+                        popularity,
+                    }
+                },
+            )
+            .collect())
+    }
+
     async fn update_show_metadata(
         &self,
         id: &str,

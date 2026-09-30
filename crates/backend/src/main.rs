@@ -85,7 +85,17 @@ where
     // Spawn background TMDB cumulative snapshot seeder worker followed by prefetcher (Event-driven: on app boot):
     let seeder = Arc::new(TmdbExportSeeder::new());
     let image_store = Arc::new(resolve_image_store());
-    let mut prefetcher = TmdbPrefetcher::new().with_config_store(config_store.clone());
+    let prefetch_concurrency = config_store
+        .get_prefetch_concurrency()
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(8);
+
+    let mut prefetcher = TmdbPrefetcher::new()
+        .with_config_store(config_store.clone())
+        .with_concurrency(prefetch_concurrency)
+        .with_rate_limit_delay(std::time::Duration::from_millis(0));
     if let Some(ref key) = tmdb_api_key {
         prefetcher = prefetcher.with_api_key(key);
     }

@@ -21,6 +21,16 @@ pub trait ConfigStore: Send + Sync {
 
     /// Persists the TMDB API key, creating required directories and file if needed.
     async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError>;
+
+    /// Retrieves the configured prefetch concurrency level from configuration, if set.
+    async fn get_prefetch_concurrency(&self) -> Result<Option<usize>, ConfigError> {
+        Ok(None)
+    }
+
+    /// Sets the prefetch concurrency level in the configuration store.
+    async fn set_prefetch_concurrency(&self, _concurrency: usize) -> Result<(), ConfigError> {
+        Ok(())
+    }
 }
 
 /// TMDB API key validation interface.
@@ -107,6 +117,21 @@ pub trait CatalogStore: Send + Sync {
 
     /// Returns unhydrated popular show IDs up to the specified limit.
     async fn get_unhydrated_popular_shows(&self, limit: usize) -> Result<Vec<String>, EngineError>;
+
+    /// Returns unhydrated popular shows with their existing metadata up to the specified limit.
+    async fn get_unhydrated_shows_metadata(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
+        let ids = self.get_unhydrated_popular_shows(limit).await?;
+        let mut shows = Vec::with_capacity(ids.len());
+        for id in &ids {
+            if let Some(show) = self.get_show_by_id(id).await? {
+                shows.push(show);
+            }
+        }
+        Ok(shows)
+    }
 
     /// Updates show metadata (poster_url, release_year, overview) in the catalog store.
     async fn update_show_metadata(

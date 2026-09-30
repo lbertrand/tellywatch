@@ -10,6 +10,7 @@ use crate::traits::ConfigStore;
 #[derive(Debug, Clone, Default)]
 pub struct MockConfigStore {
     key: Arc<RwLock<Option<String>>>,
+    concurrency: Arc<RwLock<Option<usize>>>,
     fail_get: Arc<AtomicBool>,
     fail_set: Arc<AtomicBool>,
 }
@@ -24,6 +25,7 @@ impl MockConfigStore {
     pub fn with_key<S: Into<String>>(key: S) -> Self {
         Self {
             key: Arc::new(RwLock::new(Some(key.into()))),
+            concurrency: Arc::new(RwLock::new(None)),
             fail_get: Arc::new(AtomicBool::new(false)),
             fail_set: Arc::new(AtomicBool::new(false)),
         }
@@ -38,6 +40,15 @@ impl MockConfigStore {
     /// Configures whether `set_tmdb_api_key()` should return an error.
     pub fn with_set_failure(self, fail: bool) -> Self {
         self.fail_set.store(fail, Ordering::SeqCst);
+        self
+    }
+
+    /// Pre-configures a concurrency level.
+    pub fn with_concurrency(self, concurrency: usize) -> Self {
+        let concurrency_arc = self.concurrency.clone();
+        tokio::spawn(async move {
+            *concurrency_arc.write().await = Some(concurrency);
+        });
         self
     }
 }
@@ -58,6 +69,23 @@ impl ConfigStore for MockConfigStore {
         }
         let mut guard = self.key.write().await;
         *guard = Some(key.to_string());
+        Ok(())
+    }
+
+    async fn get_prefetch_concurrency(&self) -> Result<Option<usize>, ConfigError> {
+        if self.fail_get.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock get failure".to_string()));
+        }
+        let guard = self.concurrency.read().await;
+        Ok(*guard)
+    }
+
+    async fn set_prefetch_concurrency(&self, concurrency: usize) -> Result<(), ConfigError> {
+        if self.fail_set.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock set failure".to_string()));
+        }
+        let mut guard = self.concurrency.write().await;
+        *guard = Some(concurrency);
         Ok(())
     }
 }

@@ -13,6 +13,8 @@ const CONFIG_FILE_NAME: &str = "tellywatch.toml";
 pub struct TellywatchConfig {
     #[serde(default)]
     pub tmdb_api_key: Option<String>,
+    #[serde(default)]
+    pub prefetch_concurrency: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -40,13 +42,10 @@ impl FsConfigStore {
     pub fn config_path(&self) -> &Path {
         &self.config_path
     }
-}
 
-#[async_trait]
-impl ConfigStore for FsConfigStore {
-    async fn get_tmdb_api_key(&self) -> Result<Option<String>, ConfigError> {
+    async fn read_config(&self) -> Result<TellywatchConfig, ConfigError> {
         if !self.config_path.exists() {
-            return Ok(None);
+            return Ok(TellywatchConfig::default());
         }
 
         let content = fs::read_to_string(&self.config_path)
@@ -59,23 +58,16 @@ impl ConfigStore for FsConfigStore {
                 ))
             })?;
 
-        let config: TellywatchConfig = toml::from_str(&content).map_err(|error| {
+        toml::from_str(&content).map_err(|error| {
             ConfigError::SerializationError(format!(
                 "Failed to deserialize config file {}: {}",
                 self.config_path.display(),
                 error
             ))
-        })?;
-
-        let key = config
-            .tmdb_api_key
-            .map(|k| k.trim().to_string())
-            .filter(|k| !k.is_empty());
-
-        Ok(key)
+        })
     }
 
-    async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError> {
+    async fn write_config(&self, config: &TellywatchConfig) -> Result<(), ConfigError> {
         if let Some(parent) = self.config_path.parent() {
             fs::create_dir_all(parent).await.map_err(|error| {
                 ConfigError::IoError(format!(
@@ -86,24 +78,7 @@ impl ConfigStore for FsConfigStore {
             })?;
         }
 
-        let mut config = if self.config_path.exists() {
-            let content = fs::read_to_string(&self.config_path)
-                .await
-                .map_err(|error| {
-                    ConfigError::IoError(format!(
-                        "Failed to read config file {}: {}",
-                        self.config_path.display(),
-                        error
-                    ))
-                })?;
-            toml::from_str::<TellywatchConfig>(&content).unwrap_or_default()
-        } else {
-            TellywatchConfig::default()
-        };
-
-        config.tmdb_api_key = Some(key.to_string());
-
-        let serialized = toml::to_string_pretty(&config).map_err(|error| {
+        let serialized = toml::to_string_pretty(config).map_err(|error| {
             ConfigError::SerializationError(format!("Failed to serialize config: {}", error))
         })?;
 
@@ -118,6 +93,35 @@ impl ConfigStore for FsConfigStore {
             })?;
 
         Ok(())
+    }
+}
+
+#[async_trait]
+impl ConfigStore for FsConfigStore {
+    async fn get_tmdb_api_key(&self) -> Result<Option<String>, ConfigError> {
+        let config = self.read_config().await?;
+        let key = config
+            .tmdb_api_key
+            .map(|k| k.trim().to_string())
+            .filter(|k| !k.is_empty());
+        Ok(key)
+    }
+
+    async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError> {
+        let mut config = self.read_config().await.unwrap_or_default();
+        config.tmdb_api_key = Some(key.to_string());
+        self.write_config(&config).await
+    }
+
+    async fn get_prefetch_concurrency(&self) -> Result<Option<usize>, ConfigError> {
+        let config = self.read_config().await?;
+        Ok(config.prefetch_concurrency)
+    }
+
+    async fn set_prefetch_concurrency(&self, concurrency: usize) -> Result<(), ConfigError> {
+        let mut config = self.read_config().await.unwrap_or_default();
+        config.prefetch_concurrency = Some(concurrency);
+        self.write_config(&config).await
     }
 }
 
@@ -354,6 +358,21 @@ mod tests {
 
             let content = tokio::fs::read_to_string(&config_path).await.unwrap();
             assert!(content.contains("custom_key_123"));
+        }
+
+        #[tokio::test]
+        async fn persists_and_retrieves_prefetch_concurrency() {
+            let temp_dir = TempDir::new().expect("Failed to create temp dir");
+            let config_path = temp_dir.path().join("tellywatch.toml");
+            let store = FsConfigStore::with_path(&config_path);
+
+            assert_eq!(store.get_prefetch_concurrency().await.unwrap(), None);
+
+            store.set_prefetch_concurrency(16).await.unwrap();
+            assert_eq!(store.get_prefetch_concurrency().await.unwrap(), Some(16));
+
+            let content = tokio::fs::read_to_string(&config_path).await.unwrap();
+            assert!(content.contains("prefetch_concurrency = 16"));
         }
 
         #[tokio::test]
