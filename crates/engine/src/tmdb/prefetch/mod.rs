@@ -1,13 +1,11 @@
 use async_trait::async_trait;
-use futures::StreamExt;
 use shared::models::{EngineError, PrefetchOutcome, ShowSearchResult};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::traits::{
-    CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore, ShowMetadataUpdate,
-};
+use crate::traits::{CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore};
 
+pub mod batch;
 pub mod query;
 
 pub const DEFAULT_TMDB_API_BASE_URL: &str = "https://api.themoviedb.org/3";
@@ -18,14 +16,15 @@ pub const DEFAULT_PREFETCH_CONCURRENCY: usize = 1;
 /// TMDB prefetch worker downloading metadata and poster images for unhydrated shows.
 #[derive(Clone)]
 pub struct TmdbPrefetcher {
-    client: reqwest::Client,
-    base_url: String,
-    image_base_url: String,
-    api_key: Option<String>,
-    config_store: Option<Arc<dyn ConfigStore>>,
-    rate_limit_delay: Duration,
-    concurrency: usize,
-    in_flight: Arc<tokio::sync::Mutex<std::collections::HashSet<String>>>,
+    pub(crate) client: reqwest::Client,
+    pub(crate) base_url: String,
+    pub(crate) image_base_url: String,
+    pub(crate) api_key: Option<String>,
+    pub(crate) config_store: Option<Arc<dyn ConfigStore>>,
+    pub(crate) rate_limit_delay: Duration,
+    pub(crate) concurrency: usize,
+    pub(crate) download_images: bool,
+    pub(crate) in_flight: Arc<tokio::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
 impl Default for TmdbPrefetcher {
@@ -50,6 +49,7 @@ impl TmdbPrefetcher {
             config_store: None,
             rate_limit_delay: Duration::from_millis(DEFAULT_RATE_LIMIT_DELAY_MS),
             concurrency: DEFAULT_PREFETCH_CONCURRENCY,
+            download_images: true,
             in_flight: Arc::new(tokio::sync::Mutex::new(std::collections::HashSet::new())),
         }
     }
@@ -106,6 +106,17 @@ impl TmdbPrefetcher {
         self.concurrency
     }
 
+    /// Controls whether `prefetch_top_popular` downloads poster images immediately.
+    pub fn with_download_images(mut self, download: bool) -> Self {
+        self.download_images = download;
+        self
+    }
+
+    /// Returns whether image downloading is enabled in the combined prefetcher.
+    pub fn download_images(&self) -> bool {
+        self.download_images
+    }
+
     /// Resolves the TMDB API key from direct configuration or the backing config store.
     pub async fn resolve_api_key(&self) -> Option<String> {
         if let Some(key) = self.api_key.as_deref().filter(|k| !k.trim().is_empty()) {
@@ -122,145 +133,6 @@ impl TmdbPrefetcher {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum ShowOutcome {
-    Enriched,
-    Skipped,
-    Throttled,
-    Failed,
-}
-
-async fn process_show(
-    client: &reqwest::Client,
-    base_url: &str,
-    image_base_url: &str,
-    api_key_opt: Option<&str>,
-    image_store: &dyn ImageCacheStore,
-    show: ShowSearchResult,
-) -> (Option<ShowMetadataUpdate>, ShowOutcome) {
-    let poster_filename = format!("{}.jpg", show.id);
-
-    // Check if poster is already cached on local disk
-    if image_store
-        .has_poster(&poster_filename)
-        .await
-        .unwrap_or(false)
-    {
-        let local_url = format!("/api/v1/images/posters/{poster_filename}");
-        let update = ShowMetadataUpdate {
-            id: show.id,
-            poster_url: Some(local_url),
-            ..Default::default()
-        };
-        return (Some(update), ShowOutcome::Skipped);
-    }
-
-    let mut poster_path_or_url = show.poster_url;
-    let mut release_year = show.release_year;
-    let mut overview = show.overview;
-
-    // If metadata or poster path is missing, fetch from TMDB API
-    if poster_path_or_url.is_none() || overview.is_none() || release_year.is_none() {
-        let mut api_url = format!("{}/tv/{}", base_url.trim_end_matches('/'), show.id);
-        if let Some(key) = api_key_opt {
-            api_url.push_str(&format!("?api_key={key}"));
-        }
-
-        match client.get(&api_url).send().await {
-            Ok(resp) => {
-                let status = resp.status();
-                if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-                    tracing::warn!("TMDB API rate limit (429) hit during prefetch");
-                    return (None, ShowOutcome::Throttled);
-                }
-                if status.is_success() {
-                    if let Ok(json) = resp.json::<serde_json::Value>().await {
-                        if let Some(p) = json.get("poster_path").and_then(|v| v.as_str()) {
-                            poster_path_or_url = Some(p.to_string());
-                        }
-                        if overview.is_none() {
-                            if let Some(ov) = json.get("overview").and_then(|v| v.as_str()) {
-                                overview = Some(ov.to_string());
-                            }
-                        }
-                        if release_year.is_none() {
-                            if let Some(first_air) =
-                                json.get("first_air_date").and_then(|v| v.as_str())
-                            {
-                                if first_air.len() >= 4 {
-                                    release_year = first_air[..4].parse::<u32>().ok();
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Err(error) => {
-                tracing::info!(
-                    "Network disconnected during TMDB API show details request: {error}"
-                );
-                return (None, ShowOutcome::Failed);
-            }
-        }
-    }
-
-    let (poster_to_save, outcome) = if let Some(ref poster_ref) = poster_path_or_url {
-        let download_url =
-            if poster_ref.starts_with("http://") || poster_ref.starts_with("https://") {
-                poster_ref.to_string()
-            } else {
-                format!(
-                    "{}/{}",
-                    image_base_url.trim_end_matches('/'),
-                    poster_ref.trim_start_matches('/')
-                )
-            };
-
-        match client.get(&download_url).send().await {
-            Ok(resp) => {
-                let status = resp.status();
-                if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-                    tracing::warn!("TMDB image CDN rate limit (429) hit");
-                    return (None, ShowOutcome::Throttled);
-                }
-                if status.is_success() {
-                    match resp.bytes().await {
-                        Ok(bytes) => {
-                            match image_store
-                                .save_poster_bytes(&poster_filename, &bytes)
-                                .await
-                            {
-                                Ok(local_url) => (Some(local_url), ShowOutcome::Enriched),
-                                Err(_) => (None, ShowOutcome::Failed),
-                            }
-                        }
-                        Err(_) => (None, ShowOutcome::Failed),
-                    }
-                } else {
-                    (Some("none".to_string()), ShowOutcome::Skipped)
-                }
-            }
-            Err(_) => (None, ShowOutcome::Failed),
-        }
-    } else {
-        (Some("none".to_string()), ShowOutcome::Skipped)
-    };
-
-    if let Some(p_url) = poster_to_save {
-        (
-            Some(ShowMetadataUpdate {
-                id: show.id,
-                poster_url: Some(p_url),
-                release_year,
-                overview,
-            }),
-            outcome,
-        )
-    } else {
-        (None, outcome)
-    }
-}
-
 #[async_trait]
 impl CatalogEnricher for TmdbPrefetcher {
     async fn prefetch_top_popular(
@@ -269,69 +141,24 @@ impl CatalogEnricher for TmdbPrefetcher {
         image_store: &dyn ImageCacheStore,
         limit: usize,
     ) -> Result<PrefetchOutcome, EngineError> {
-        let api_key_opt = self.resolve_api_key().await;
-        let unhydrated_shows = store.get_unhydrated_shows_metadata(limit).await?;
-        if unhydrated_shows.is_empty() {
-            return Ok(PrefetchOutcome {
-                shows_enriched: 0,
-                skipped: 0,
-                is_throttled: false,
-            });
-        }
+        batch::prefetch_top_popular(self, store, image_store, limit).await
+    }
 
-        let mut shows_enriched = 0;
-        let mut skipped = 0;
-        let mut is_throttled = false;
-        let mut pending_batch = Vec::new();
+    async fn prefetch_metadata(
+        &self,
+        store: &dyn CatalogStore,
+        limit: usize,
+    ) -> Result<PrefetchOutcome, EngineError> {
+        batch::prefetch_metadata(self, store, limit).await
+    }
 
-        let mut stream = futures::stream::iter(unhydrated_shows)
-            .map(|show| {
-                let client = &self.client;
-                let base_url = &self.base_url;
-                let image_base_url = &self.image_base_url;
-                let api_key = api_key_opt.as_deref();
-                let rate_limit_delay = self.rate_limit_delay;
-                async move {
-                    if !rate_limit_delay.is_zero() {
-                        tokio::time::sleep(rate_limit_delay).await;
-                    }
-                    process_show(client, base_url, image_base_url, api_key, image_store, show).await
-                }
-            })
-            .buffer_unordered(self.concurrency);
-
-        while let Some((update_opt, outcome)) = stream.next().await {
-            match outcome {
-                ShowOutcome::Enriched => shows_enriched += 1,
-                ShowOutcome::Skipped => skipped += 1,
-                ShowOutcome::Throttled => {
-                    is_throttled = true;
-                    if let Some(update) = update_opt {
-                        pending_batch.push(update);
-                    }
-                    break;
-                }
-                ShowOutcome::Failed => {}
-            }
-
-            if let Some(update) = update_opt {
-                pending_batch.push(update);
-                if pending_batch.len() >= 50 {
-                    store.update_shows_metadata_batch(&pending_batch).await?;
-                    pending_batch.clear();
-                }
-            }
-        }
-
-        if !pending_batch.is_empty() {
-            store.update_shows_metadata_batch(&pending_batch).await?;
-        }
-
-        Ok(PrefetchOutcome {
-            shows_enriched,
-            skipped,
-            is_throttled,
-        })
+    async fn cache_remote_images(
+        &self,
+        store: &dyn CatalogStore,
+        image_store: &dyn ImageCacheStore,
+        limit: usize,
+    ) -> Result<PrefetchOutcome, EngineError> {
+        batch::cache_remote_images(self, store, image_store, limit).await
     }
 
     async fn enrich_query(
@@ -363,18 +190,21 @@ mod tests {
             Duration::from_millis(250)
         );
         assert_eq!(TmdbPrefetcher::default().concurrency(), 1);
+        assert!(TmdbPrefetcher::default().download_images());
         let custom = TmdbPrefetcher::new()
             .with_client(reqwest::Client::new())
             .with_base_url("https://custom.tmdb.org/3")
             .with_image_base_url("https://custom.tmdb.org/img")
             .with_api_key("secret-key")
             .with_rate_limit_delay(Duration::from_millis(100))
-            .with_concurrency(4);
+            .with_concurrency(4)
+            .with_download_images(false);
 
         assert_eq!(custom.base_url, "https://custom.tmdb.org/3");
         assert_eq!(custom.image_base_url, "https://custom.tmdb.org/img");
         assert_eq!(custom.api_key.as_deref(), Some("secret-key"));
         assert_eq!(custom.rate_limit_delay(), Duration::from_millis(100));
         assert_eq!(custom.concurrency(), 4);
+        assert!(!custom.download_images());
     }
 }

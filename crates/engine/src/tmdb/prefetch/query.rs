@@ -76,7 +76,7 @@ pub async fn enrich_query_shows(
                     if let Some(ref remote_url) = show
                         .poster_url
                         .as_deref()
-                        .filter(|u| !u.starts_with("/api/v1/images/posters/"))
+                        .filter(|u| !u.starts_with('/') && *u != "none")
                     {
                         let download_url = if remote_url.starts_with("http://")
                             || remote_url.starts_with("https://")
@@ -109,9 +109,10 @@ pub async fn enrich_query_shows(
                         {
                             return Some(ShowMetadataUpdate {
                                 id: show.id,
-                                poster_url: saved_poster_url,
+                                poster_url: None,
                                 release_year: show.release_year,
                                 overview: show.overview,
+                                poster_cached: Some(saved_poster_url.is_some()),
                             });
                         }
                     } else if let Some(ref api_key) = api_key_opt {
@@ -177,11 +178,20 @@ pub async fn enrich_query_shows(
                                         }
                                     }
 
+                                    let is_cached = local_poster_url.is_some();
+                                    let remote_url_to_save = fetched_poster.map(|p| {
+                                        format!(
+                                            "{}/{}",
+                                            image_base_url.trim_end_matches('/'),
+                                            p.trim_start_matches('/')
+                                        )
+                                    });
                                     return Some(ShowMetadataUpdate {
                                         id: show.id,
-                                        poster_url: local_poster_url,
+                                        poster_url: remote_url_to_save,
                                         release_year: fetched_year,
                                         overview: fetched_overview,
+                                        poster_cached: Some(is_cached),
                                     });
                                 }
                             }

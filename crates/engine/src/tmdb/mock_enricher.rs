@@ -76,6 +76,32 @@ impl CatalogEnricher for MockCatalogEnricher {
         })
     }
 
+    async fn prefetch_metadata(
+        &self,
+        _store: &dyn CatalogStore,
+        _limit: usize,
+    ) -> Result<PrefetchOutcome, EngineError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(PrefetchOutcome {
+            shows_enriched: 0,
+            skipped: 0,
+            is_throttled: false,
+        })
+    }
+
+    async fn cache_remote_images(
+        &self,
+        _store: &dyn CatalogStore,
+        _image_store: &dyn ImageCacheStore,
+        _limit: usize,
+    ) -> Result<PrefetchOutcome, EngineError> {
+        Ok(PrefetchOutcome {
+            shows_enriched: 0,
+            skipped: 0,
+            is_throttled: false,
+        })
+    }
+
     async fn enrich_query(
         &self,
         query: &str,
