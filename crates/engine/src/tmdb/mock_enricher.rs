@@ -78,12 +78,33 @@ impl CatalogEnricher for MockCatalogEnricher {
 
     async fn prefetch_metadata(
         &self,
-        _store: &dyn CatalogStore,
-        _limit: usize,
+        store: &dyn CatalogStore,
+        limit: usize,
     ) -> Result<PrefetchOutcome, EngineError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        if self.is_offline.load(Ordering::SeqCst) {
+            return Ok(PrefetchOutcome::default());
+        }
+
+        let shows = store.get_shows_needing_metadata(limit).await?;
+        let mut shows_enriched = 0;
+        let mut updates = Vec::new();
+        for show in shows {
+            updates.push(crate::traits::ShowMetadataUpdate {
+                id: show.id.clone(),
+                poster_url: Some(format!("https://image.tmdb.org/t/p/w500/{}.jpg", show.id)),
+                release_year: Some(2023),
+                overview: Some("Mock overview".to_string()),
+                poster_cached: Some(false),
+            });
+            shows_enriched += 1;
+        }
+        if !updates.is_empty() {
+            store.update_shows_metadata_batch(&updates).await?;
+        }
+
         Ok(PrefetchOutcome {
-            shows_enriched: 0,
+            shows_enriched,
             skipped: 0,
             is_throttled: false,
         })
@@ -91,12 +112,30 @@ impl CatalogEnricher for MockCatalogEnricher {
 
     async fn cache_remote_images(
         &self,
-        _store: &dyn CatalogStore,
-        _image_store: &dyn ImageCacheStore,
-        _limit: usize,
+        store: &dyn CatalogStore,
+        image_store: &dyn ImageCacheStore,
+        limit: usize,
     ) -> Result<PrefetchOutcome, EngineError> {
+        if self.is_offline.load(Ordering::SeqCst) {
+            return Ok(PrefetchOutcome::default());
+        }
+
+        let shows = store.get_shows_needing_image_cache(limit).await?;
+        let mut shows_enriched = 0;
+        let mut cached_ids = Vec::new();
+        for show in shows {
+            let filename = format!("{}.jpg", show.id);
+            let dummy_bytes = vec![0xFF, 0xD8, 0xFF, 0xE0];
+            let _ = image_store.save_poster_bytes(&filename, &dummy_bytes).await;
+            cached_ids.push(show.id);
+            shows_enriched += 1;
+        }
+        if !cached_ids.is_empty() {
+            store.mark_posters_cached(&cached_ids).await?;
+        }
+
         Ok(PrefetchOutcome {
-            shows_enriched: 0,
+            shows_enriched,
             skipped: 0,
             is_throttled: false,
         })

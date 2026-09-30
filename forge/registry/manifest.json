@@ -550,6 +550,17 @@
                 "T01",
                 "T02",
                 "T03"
+              ],
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T05",
+              "title": "Optimize FTS5 Triggers & Eliminate Database Write Contention",
+              "status": "COMPLETED",
+              "depends_on": [
+                "T04"
               ]
             }
           ],

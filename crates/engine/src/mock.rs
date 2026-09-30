@@ -81,78 +81,27 @@ impl MockSubscriptionStore {
     /// Creates a new `MockSubscriptionStore` pre-seeded with the 9 canonical UK providers enabled.
     pub fn new() -> Self {
         use shared::models::ProviderInfo;
-        let default_providers = vec![
-            ProviderInfo {
-                id: "bbc_iplayer".into(),
-                name: "BBC iPlayer".into(),
-                provider_type: "free_to_air".into(),
-                is_enabled: true,
-                icon_slug: Some("bbc_iplayer".into()),
-            },
-            ProviderInfo {
-                id: "itvx".into(),
-                name: "ITVX".into(),
-                provider_type: "free_to_air".into(),
-                is_enabled: true,
-                icon_slug: Some("itvx".into()),
-            },
-            ProviderInfo {
-                id: "channel4".into(),
-                name: "Channel 4".into(),
-                provider_type: "free_to_air".into(),
-                is_enabled: true,
-                icon_slug: Some("channel4".into()),
-            },
-            ProviderInfo {
-                id: "sky_tv".into(),
-                name: "Sky TV".into(),
-                provider_type: "subscription".into(),
-                is_enabled: true,
-                icon_slug: Some("sky_tv".into()),
-            },
-            ProviderInfo {
-                id: "netflix_uk".into(),
-                name: "Netflix UK".into(),
-                provider_type: "subscription".into(),
-                is_enabled: true,
-                icon_slug: Some("netflix_uk".into()),
-            },
-            ProviderInfo {
-                id: "disney_plus_uk".into(),
-                name: "Disney+ UK".into(),
-                provider_type: "subscription".into(),
-                is_enabled: true,
-                icon_slug: Some("disney_plus_uk".into()),
-            },
-            ProviderInfo {
-                id: "apple_tv_plus".into(),
-                name: "Apple TV+".into(),
-                provider_type: "subscription".into(),
-                is_enabled: true,
-                icon_slug: Some("apple_tv_plus".into()),
-            },
-            ProviderInfo {
-                id: "prime_video_uk".into(),
-                name: "Prime Video UK".into(),
-                provider_type: "subscription".into(),
-                is_enabled: true,
-                icon_slug: Some("prime_video_uk".into()),
-            },
-            ProviderInfo {
-                id: "now_tv".into(),
-                name: "NOW".into(),
-                provider_type: "subscription".into(),
-                is_enabled: true,
-                icon_slug: Some("now_tv".into()),
-            },
-            ProviderInfo {
-                id: "paramount_plus".into(),
-                name: "Paramount+".into(),
-                provider_type: "subscription".into(),
-                is_enabled: true,
-                icon_slug: Some("paramount_plus".into()),
-            },
-        ];
+        let default_providers = [
+            ("bbc_iplayer", "BBC iPlayer", "free_to_air"),
+            ("itvx", "ITVX", "free_to_air"),
+            ("channel4", "Channel 4", "free_to_air"),
+            ("sky_tv", "Sky TV", "subscription"),
+            ("netflix_uk", "Netflix UK", "subscription"),
+            ("disney_plus_uk", "Disney+ UK", "subscription"),
+            ("apple_tv_plus", "Apple TV+", "subscription"),
+            ("prime_video_uk", "Prime Video UK", "subscription"),
+            ("now_tv", "NOW", "subscription"),
+            ("paramount_plus", "Paramount+", "subscription"),
+        ]
+        .into_iter()
+        .map(|(id, name, ptype)| ProviderInfo {
+            id: id.into(),
+            name: name.into(),
+            provider_type: ptype.into(),
+            is_enabled: true,
+            icon_slug: Some(id.into()),
+        })
+        .collect();
 
         Self {
             providers: Arc::new(tokio::sync::RwLock::new(default_providers)),
@@ -260,6 +209,7 @@ impl crate::traits::ScheduleStore for MockScheduleStore {
 pub struct MockCatalogStore {
     shows: Arc<tokio::sync::RwLock<Vec<shared::models::ShowSearchResult>>>,
     metadata: Arc<tokio::sync::RwLock<Option<shared::models::CatalogSyncMetadata>>>,
+    cached_posters: Arc<tokio::sync::RwLock<std::collections::HashSet<String>>>,
 }
 
 impl MockCatalogStore {
@@ -403,7 +353,96 @@ impl crate::traits::CatalogStore for MockCatalogStore {
         id: &str,
     ) -> Result<Option<shared::models::ShowSearchResult>, EngineError> {
         let guard = self.shows.read().await;
-        Ok(guard.iter().find(|s| s.id == id).cloned())
+        let cached = self.cached_posters.read().await;
+        Ok(guard.iter().find(|s| s.id == id).map(|s| {
+            let mut res = s.clone();
+            if cached.contains(&s.id) {
+                res.poster_url = Some(format!("/api/v1/images/posters/{id}.jpg"));
+            }
+            res
+        }))
+    }
+
+    async fn get_shows_needing_metadata(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
+        let guard = self.shows.read().await;
+        Ok(guard
+            .iter()
+            .filter(|s| s.overview.is_none() || s.poster_url.is_none())
+            .take(limit)
+            .cloned()
+            .collect())
+    }
+
+    async fn get_shows_needing_image_cache(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
+        let shows = self.shows.read().await;
+        let cached = self.cached_posters.read().await;
+        Ok(shows
+            .iter()
+            .filter(|s| {
+                !cached.contains(&s.id)
+                    && s.poster_url
+                        .as_deref()
+                        .map(|u| u.starts_with("http"))
+                        .unwrap_or(false)
+            })
+            .take(limit)
+            .cloned()
+            .collect())
+    }
+
+    async fn mark_posters_cached(&self, ids: &[String]) -> Result<(), EngineError> {
+        let mut cached = self.cached_posters.write().await;
+        cached.extend(ids.iter().cloned());
+        Ok(())
+    }
+
+    async fn mark_posters_uncached(&self, ids: &[String]) -> Result<(), EngineError> {
+        let mut cached = self.cached_posters.write().await;
+        for id in ids {
+            cached.remove(id);
+        }
+        Ok(())
+    }
+
+    async fn update_shows_metadata_batch(
+        &self,
+        updates: &[crate::traits::ShowMetadataUpdate],
+    ) -> Result<(), EngineError> {
+        let mut guard = self.shows.write().await;
+        let mut cached = self.cached_posters.write().await;
+        for u in updates {
+            if let Some(show) = guard.iter_mut().find(|s| s.id == u.id) {
+                if let Some(ref p) = u.poster_url {
+                    show.poster_url = Some(p.clone());
+                }
+                if let Some(y) = u.release_year {
+                    show.release_year = Some(y);
+                }
+                if let Some(ref o) = u.overview {
+                    show.overview = Some(o.clone());
+                }
+                if let Some(true) = u.poster_cached {
+                    cached.insert(u.id.clone());
+                } else if let Some(false) = u.poster_cached {
+                    cached.remove(&u.id);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn get_raw_poster_url(&self, id: &str) -> Result<Option<String>, EngineError> {
+        let guard = self.shows.read().await;
+        Ok(guard
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| s.poster_url.clone()))
     }
 
     async fn get_existing_show_titles(

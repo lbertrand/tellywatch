@@ -302,13 +302,17 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
             title: "Hydrated Show 3".into(),
             release_year: Some(2021),
             overview: Some("Hydrated overview".into()),
-            poster_url: Some("/api/v1/images/posters/hydrated.jpg".into()),
+            poster_url: Some("https://image.tmdb.org/t/p/w500/hydrated.jpg".into()),
             provider_ids: vec![],
             popularity: None,
         },
     ];
 
     engine.upsert_shows(&shows).await.unwrap();
+    engine
+        .mark_posters_cached(&["show_hydrated_3".to_string()])
+        .await
+        .unwrap();
 
     // Query unhydrated shows: show 1 and show 2 should be returned, show 3 already has local poster
     let unhydrated = engine.get_unhydrated_popular_shows(10).await.unwrap();
@@ -317,14 +321,18 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
     assert!(unhydrated.contains(&"show_unhydrated_2".to_string()));
     assert!(!unhydrated.contains(&"show_hydrated_3".to_string()));
 
-    // Now update show 1 metadata
+    // Now update show 1 metadata and mark as cached
     engine
         .update_show_metadata(
             "show_unhydrated_1",
-            Some("/api/v1/images/posters/show_1.jpg"),
+            Some("https://image.tmdb.org/t/p/w500/show_1.jpg"),
             Some(2023),
             Some("New enriched overview"),
         )
+        .await
+        .unwrap();
+    engine
+        .mark_posters_cached(&["show_unhydrated_1".to_string()])
         .await
         .unwrap();
 
@@ -337,7 +345,7 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
     assert_eq!(updated.overview.as_deref(), Some("New enriched overview"));
     assert_eq!(
         updated.poster_url.as_deref(),
-        Some("/api/v1/images/posters/show_1.jpg")
+        Some("/api/v1/images/posters/show_unhydrated_1.jpg")
     );
 
     // After hydration, querying unhydrated should only return show 2
@@ -364,7 +372,7 @@ async fn test_sqlite_popularity_migration_and_busy_timeout() {
 
     // Verify descending index exists on shows
     let index_row: (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND tbl_name = 'shows' AND sql LIKE '%popularity DESC%'",
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND tbl_name = 'shows' AND name = 'idx_shows_popularity_desc'",
     )
     .fetch_one(&pool)
     .await
@@ -507,14 +515,93 @@ async fn test_sqlite_catalog_store_unhydrated_shows_popularity_descending() {
             id: "hydrated_pop".into(),
             title: "Hydrated Show".into(),
             release_year: Some(2023),
-            overview: None,
-            poster_url: Some("/api/v1/images/posters/hydrated.jpg".into()),
+            overview: Some("Hydrated overview".into()),
+            poster_url: Some("https://image.tmdb.org/t/p/w500/hydrated.jpg".into()),
             provider_ids: vec![],
             popularity: Some(150.0),
         },
     ];
     engine.upsert_shows(&shows).await.unwrap();
+    engine
+        .mark_posters_cached(&["hydrated_pop".to_string()])
+        .await
+        .unwrap();
 
     let unhydrated = engine.get_unhydrated_popular_shows(10).await.unwrap();
     assert_eq!(unhydrated, vec!["high_pop", "mid_pop", "low_pop"]);
+}
+
+#[tokio::test]
+async fn test_sqlite_fts_trigger_only_fires_on_title_or_overview_change() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_fts_trigger.db");
+    let engine = SqliteEngine::new(&db_path);
+
+    engine
+        .initialize()
+        .await
+        .expect("Failed to initialize engine");
+    let pool = engine.pool().await.expect("Pool must be available");
+
+    // 1. Verify trigger definition strictly specifies OF title, overview
+    let (trigger_sql,): (String,) = sqlx::query_as(
+        "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'shows_au'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        trigger_sql.contains("AFTER UPDATE OF title, overview ON shows"),
+        "shows_au trigger must only target title and overview updates"
+    );
+
+    let shows = vec![ShowSearchResult {
+        id: "show_trigger".into(),
+        title: "Severance".into(),
+        release_year: Some(2022),
+        overview: Some(
+            "Mark leads a team of office workers whose memories have been surgically divided."
+                .into(),
+        ),
+        poster_url: Some("https://image.tmdb.org/t/p/w500/severance.jpg".into()),
+        provider_ids: vec!["apple_tv_plus".into()],
+        popularity: Some(85.0),
+    }];
+    engine.upsert_shows(&shows).await.unwrap();
+
+    // Verify initial search works
+    let results = engine.search_shows("surgically").await.unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].id, "show_trigger");
+
+    // Update ONLY poster_cached via mark_posters_cached
+    engine
+        .mark_posters_cached(&["show_trigger".to_string()])
+        .await
+        .unwrap();
+
+    // Show must still be searchable by original overview
+    let results_after_cache = engine.search_shows("surgically").await.unwrap();
+    assert_eq!(results_after_cache.len(), 1);
+    assert_eq!(results_after_cache[0].id, "show_trigger");
+
+    // Now update overview via update_shows_metadata_batch
+    engine
+        .update_shows_metadata_batch(&[engine::traits::ShowMetadataUpdate {
+            id: "show_trigger".into(),
+            poster_url: None,
+            release_year: None,
+            overview: Some("A mysterious macrodata refinement procedure.".into()),
+            poster_cached: None,
+        }])
+        .await
+        .unwrap();
+
+    // Verify search with new term works and old term no longer matches
+    let results_new = engine.search_shows("macrodata").await.unwrap();
+    assert_eq!(results_new.len(), 1);
+    assert_eq!(results_new[0].id, "show_trigger");
+
+    let results_old = engine.search_shows("surgically").await.unwrap();
+    assert_eq!(results_old.len(), 0);
 }

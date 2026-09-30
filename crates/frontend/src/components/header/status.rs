@@ -1,5 +1,6 @@
 //! Live health and catalog enrichment status indicator pill rendered in the application header row.
 
+#[cfg(target_arch = "wasm32")]
 use gloo_net::http::Request;
 use leptos::prelude::*;
 use shared::models::{CatalogStatusResponse, DbStatus, HealthResponse, HealthStatus};
@@ -10,7 +11,7 @@ pub fn format_number(n: u64) -> String {
     let mut result = String::new();
     let len = s.len();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (len - i) % 3 == 0 {
+        if i > 0 && (len - i).is_multiple_of(3) {
             result.push(',');
         }
         result.push(c);
@@ -224,8 +225,10 @@ mod tests {
             "dot-connected"
         );
 
-        let mut syncing_cat = CatalogStatusResponse::default();
-        syncing_cat.is_syncing = true;
+        let syncing_cat = CatalogStatusResponse {
+            is_syncing: true,
+            ..Default::default()
+        };
         assert_eq!(
             compute_status_dot_class(Some(&healthy), Some(&syncing_cat), false),
             "dot-syncing"

@@ -105,12 +105,14 @@ async fn given_batch_metadata_updates_when_executed_then_persists_in_sqlite() {
             poster_url: Some("/api/v1/images/posters/show_a.jpg".into()),
             release_year: Some(2021),
             overview: Some("Overview Alpha".into()),
+            poster_cached: None,
         },
         ShowMetadataUpdate {
             id: "show_b".into(),
             poster_url: Some("/api/v1/images/posters/show_b.jpg".into()),
             release_year: Some(2022),
             overview: Some("Overview Beta".into()),
+            poster_cached: None,
         },
     ];
 

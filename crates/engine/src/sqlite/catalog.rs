@@ -351,32 +351,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
-        Ok(rows
-            .into_iter()
-            .map(
-                |(
-                    id,
-                    title,
-                    release_year,
-                    overview,
-                    poster_url,
-                    provider_ids_json,
-                    popularity,
-                    _,
-                )| {
-                    let provider_ids = serde_json::from_str(&provider_ids_json).unwrap_or_default();
-                    ShowSearchResult {
-                        id,
-                        title,
-                        release_year: release_year.map(|y| y as u32),
-                        overview,
-                        poster_url,
-                        provider_ids,
-                        popularity,
-                    }
-                },
-            )
-            .collect())
+        Ok(rows.into_iter().map(map_show_tuple).collect())
     }
 
     async fn update_show_metadata(
