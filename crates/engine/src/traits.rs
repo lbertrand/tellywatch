@@ -133,6 +133,22 @@ pub trait CatalogStore: Send + Sync {
         Ok(shows)
     }
 
+    /// Returns shows needing metadata enrichment (where overview is null) up to the limit.
+    async fn get_shows_needing_metadata(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
+        self.get_unhydrated_shows_metadata(limit).await
+    }
+
+    /// Returns shows with remote poster URLs needing local caching up to the limit.
+    async fn get_shows_needing_image_cache(
+        &self,
+        _limit: usize,
+    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
+        Ok(Vec::new())
+    }
+
     /// Updates show metadata (poster_url, release_year, overview) in the catalog store.
     async fn update_show_metadata(
         &self,
@@ -165,11 +181,27 @@ pub trait CatalogStore: Send + Sync {
         id: &str,
     ) -> Result<Option<shared::models::ShowSearchResult>, EngineError>;
 
+    /// Returns the raw remote poster URL for a show if known.
+    async fn get_raw_poster_url(&self, id: &str) -> Result<Option<String>, EngineError> {
+        let show = self.get_show_by_id(id).await?;
+        Ok(show.and_then(|s| s.poster_url))
+    }
+
     /// Returns a mapping of existing show identifiers to titles.
     async fn get_existing_show_titles(
         &self,
     ) -> Result<std::collections::HashMap<String, String>, EngineError> {
         Ok(std::collections::HashMap::new())
+    }
+
+    /// Marks the specified show identifiers as having their posters locally cached.
+    async fn mark_posters_cached(&self, _ids: &[String]) -> Result<(), EngineError> {
+        Ok(())
+    }
+
+    /// Marks the specified show identifiers as needing their posters locally cached (poster_cached = 0).
+    async fn mark_posters_uncached(&self, _ids: &[String]) -> Result<(), EngineError> {
+        Ok(())
     }
 }
 
@@ -180,6 +212,7 @@ pub struct ShowMetadataUpdate {
     pub poster_url: Option<String>,
     pub release_year: Option<u32>,
     pub overview: Option<String>,
+    pub poster_cached: Option<bool>,
 }
 
 /// TMDB catalog seeder interface for background synchronization of TMDB cumulative snapshots.
@@ -222,6 +255,25 @@ pub trait CatalogEnricher: Send + Sync {
         image_store: &dyn ImageCacheStore,
         limit: usize,
     ) -> Result<shared::models::PrefetchOutcome, EngineError>;
+
+    /// Prefetches metadata only (overview, release year, poster URL) without downloading image bytes.
+    async fn prefetch_metadata(
+        &self,
+        _store: &dyn CatalogStore,
+        _limit: usize,
+    ) -> Result<shared::models::PrefetchOutcome, EngineError> {
+        Ok(shared::models::PrefetchOutcome::default())
+    }
+
+    /// Caches remote poster images to local disk for shows that have remote poster URLs.
+    async fn cache_remote_images(
+        &self,
+        _store: &dyn CatalogStore,
+        _image_store: &dyn ImageCacheStore,
+        _limit: usize,
+    ) -> Result<shared::models::PrefetchOutcome, EngineError> {
+        Ok(shared::models::PrefetchOutcome::default())
+    }
 
     /// Enriches search query results with artwork from remote CDN/API if unhydrated.
     async fn enrich_query(

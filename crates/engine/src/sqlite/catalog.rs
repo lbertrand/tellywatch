@@ -7,11 +7,85 @@ use sqlx::{Pool, Sqlite};
 use crate::pure::fts_query::FtsQuerySanitizer;
 use crate::traits::{CatalogStore, ShowMetadataUpdate};
 
+type ShowRowTuple = (
+    String,
+    String,
+    Option<i64>,
+    Option<String>,
+    Option<String>,
+    String,
+    Option<f64>,
+    Option<i64>,
+);
+
+fn map_show_tuple(row: ShowRowTuple) -> ShowSearchResult {
+    let (
+        id,
+        title,
+        release_year,
+        overview,
+        poster_url,
+        provider_ids_json,
+        popularity,
+        poster_cached,
+    ) = row;
+    let provider_ids: Vec<String> = serde_json::from_str(&provider_ids_json).unwrap_or_default();
+    let resolved_poster = if let Some(ref url) = poster_url {
+        let trimmed = url.trim();
+        if trimmed.is_empty() || trimmed == "none" {
+            None
+        } else if trimmed.starts_with('/') {
+            Some(trimmed.to_string())
+        } else if poster_cached.unwrap_or(0) == 1 {
+            Some(format!("/api/v1/images/posters/{id}.jpg"))
+        } else {
+            Some(trimmed.to_string())
+        }
+    } else if poster_cached.unwrap_or(0) == 1 {
+        Some(format!("/api/v1/images/posters/{id}.jpg"))
+    } else {
+        None
+    };
+
+    ShowSearchResult {
+        id,
+        title,
+        release_year: release_year.map(|y| y as u32),
+        overview,
+        poster_url: resolved_poster,
+        provider_ids,
+        popularity,
+    }
+}
+
 impl crate::sqlite::SqliteEngine {
     async fn acquire_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
         self.pool().await.ok_or_else(|| {
             EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
         })
+    }
+
+    async fn set_posters_cached(&self, ids: &[String], cached: bool) -> Result<(), EngineError> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let pool = self.acquire_pool().await?;
+        let cached_val = if cached { 1 } else { 0 };
+        for chunk in ids.chunks(100) {
+            let mut qb = sqlx::QueryBuilder::new(format!(
+                "UPDATE shows SET poster_cached = {cached_val}, updated_at = CURRENT_TIMESTAMP WHERE id IN ("
+            ));
+            let mut sep = qb.separated(", ");
+            for id in chunk {
+                sep.push_bind(id);
+            }
+            sep.push_unseparated(")");
+            qb.build()
+                .execute(&pool)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        }
+        Ok(())
     }
 }
 
@@ -26,15 +100,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         }
 
         let raw_query = query.trim().to_lowercase();
-        let rows: Vec<(
-            String,
-            String,
-            Option<i64>,
-            Option<String>,
-            Option<String>,
-            String,
-            Option<f64>,
-        )> = sqlx::query_as(
+        let rows: Vec<ShowRowTuple> = sqlx::query_as(
             r#"
             SELECT
                 s.id,
@@ -43,7 +109,8 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                 s.overview,
                 s.poster_url,
                 s.provider_ids,
-                s.popularity
+                s.popularity,
+                s.poster_cached
             FROM shows_fts f
             JOIN shows s ON f.id = s.id
             WHERE shows_fts MATCH ?
@@ -66,26 +133,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
-        let results = rows
-            .into_iter()
-            .map(
-                |(id, title, release_year, overview, poster_url, provider_ids_json, popularity)| {
-                    let provider_ids: Vec<String> =
-                        serde_json::from_str(&provider_ids_json).unwrap_or_default();
-                    ShowSearchResult {
-                        id,
-                        title,
-                        release_year: release_year.map(|y| y as u32),
-                        overview,
-                        poster_url,
-                        provider_ids,
-                        popularity,
-                    }
-                },
-            )
-            .collect();
-
-        Ok(results)
+        Ok(rows.into_iter().map(map_show_tuple).collect())
     }
 
     async fn upsert_shows(&self, shows: &[ShowSearchResult]) -> Result<(), EngineError> {
@@ -236,12 +284,20 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
     }
 
     async fn get_unhydrated_popular_shows(&self, limit: usize) -> Result<Vec<String>, EngineError> {
+        let shows = self.get_unhydrated_shows_metadata(limit).await?;
+        Ok(shows.into_iter().map(|s| s.id).collect())
+    }
+
+    async fn get_unhydrated_shows_metadata(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<ShowSearchResult>, EngineError> {
         let pool = self.acquire_pool().await?;
-        let rows: Vec<(String,)> = sqlx::query_as(
+        let rows: Vec<ShowRowTuple> = sqlx::query_as(
             r#"
-            SELECT id
+            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_cached
             FROM shows
-            WHERE poster_url IS NULL OR (poster_url != 'none' AND poster_url NOT LIKE '/api/v1/images/posters/%' AND poster_url NOT LIKE '%/posters/%')
+            WHERE (poster_cached = 0 AND (poster_url IS NULL OR poster_url != 'none')) OR overview IS NULL
             ORDER BY popularity DESC, rowid ASC
             LIMIT ?
             "#,
@@ -251,27 +307,41 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
-        Ok(rows.into_iter().map(|(id,)| id).collect())
+        Ok(rows.into_iter().map(map_show_tuple).collect())
     }
 
-    async fn get_unhydrated_shows_metadata(
+    async fn get_shows_needing_metadata(
         &self,
         limit: usize,
     ) -> Result<Vec<ShowSearchResult>, EngineError> {
         let pool = self.acquire_pool().await?;
-        let rows: Vec<(
-            String,
-            String,
-            Option<i64>,
-            Option<String>,
-            Option<String>,
-            String,
-            Option<f64>,
-        )> = sqlx::query_as(
+        let rows: Vec<ShowRowTuple> = sqlx::query_as(
             r#"
-            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity
+            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_cached
             FROM shows
-            WHERE poster_url IS NULL OR (poster_url != 'none' AND poster_url NOT LIKE '/api/v1/images/posters/%' AND poster_url NOT LIKE '%/posters/%')
+            WHERE overview IS NULL
+            ORDER BY popularity DESC, rowid ASC
+            LIMIT ?
+            "#,
+        )
+        .bind(limit as i64)
+        .fetch_all(&pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(rows.into_iter().map(map_show_tuple).collect())
+    }
+
+    async fn get_shows_needing_image_cache(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<ShowSearchResult>, EngineError> {
+        let pool = self.acquire_pool().await?;
+        let rows: Vec<ShowRowTuple> = sqlx::query_as(
+            r#"
+            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_cached
+            FROM shows
+            WHERE poster_cached = 0 AND (poster_url LIKE 'https://%' OR poster_url LIKE 'http://%')
             ORDER BY popularity DESC, rowid ASC
             LIMIT ?
             "#,
@@ -284,9 +354,17 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         Ok(rows
             .into_iter()
             .map(
-                |(id, title, release_year, overview, poster_url, provider_ids_json, popularity)| {
-                    let provider_ids: Vec<String> =
-                        serde_json::from_str(&provider_ids_json).unwrap_or_default();
+                |(
+                    id,
+                    title,
+                    release_year,
+                    overview,
+                    poster_url,
+                    provider_ids_json,
+                    popularity,
+                    _,
+                )| {
+                    let provider_ids = serde_json::from_str(&provider_ids_json).unwrap_or_default();
                     ShowSearchResult {
                         id,
                         title,
@@ -310,14 +388,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
     ) -> Result<(), EngineError> {
         let pool = self.acquire_pool().await?;
         sqlx::query(
-            r#"
-            UPDATE shows SET
-                poster_url = COALESCE(?, poster_url),
-                release_year = COALESCE(?, release_year),
-                overview = COALESCE(?, overview),
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-            "#,
+            "UPDATE shows SET poster_url = COALESCE(?, poster_url), release_year = COALESCE(?, release_year), overview = COALESCE(?, overview), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
         )
         .bind(poster_url)
         .bind(release_year.map(|y| y as i64))
@@ -349,19 +420,14 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
         for update in updates {
+            let cached_val = update.poster_cached.map(|b| if b { 1i64 } else { 0i64 });
             let res = sqlx::query(
-                r#"
-                UPDATE shows SET
-                    poster_url = COALESCE(?, poster_url),
-                    release_year = COALESCE(?, release_year),
-                    overview = COALESCE(?, overview),
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-                "#,
+                "UPDATE shows SET poster_url = COALESCE(?, poster_url), release_year = COALESCE(?, release_year), overview = COALESCE(?, overview), poster_cached = COALESCE(?, poster_cached), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
             )
             .bind(update.poster_url.as_deref())
             .bind(update.release_year.map(|y| y as i64))
             .bind(update.overview.as_deref())
+            .bind(cached_val)
             .bind(&update.id)
             .execute(&mut *conn)
             .await;
@@ -380,43 +446,38 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         Ok(())
     }
 
+    async fn mark_posters_cached(&self, ids: &[String]) -> Result<(), EngineError> {
+        self.set_posters_cached(ids, true).await
+    }
+
+    async fn mark_posters_uncached(&self, ids: &[String]) -> Result<(), EngineError> {
+        self.set_posters_cached(ids, false).await
+    }
+
     async fn get_show_by_id(&self, id: &str) -> Result<Option<ShowSearchResult>, EngineError> {
         let pool = self.acquire_pool().await?;
-        let row: Option<(
-            String,
-            String,
-            Option<i64>,
-            Option<String>,
-            Option<String>,
-            String,
-            Option<f64>,
-        )> = sqlx::query_as(
-            r#"
-            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity
-            FROM shows
-            WHERE id = ?
-            "#,
+        let row: Option<ShowRowTuple> = sqlx::query_as(
+            "SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_cached FROM shows WHERE id = ?",
         )
         .bind(id)
         .fetch_optional(&pool)
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
-        Ok(row.map(
-            |(id, title, release_year, overview, poster_url, provider_ids_json, popularity)| {
-                let provider_ids: Vec<String> =
-                    serde_json::from_str(&provider_ids_json).unwrap_or_default();
-                ShowSearchResult {
-                    id,
-                    title,
-                    release_year: release_year.map(|y| y as u32),
-                    overview,
-                    poster_url,
-                    provider_ids,
-                    popularity,
-                }
-            },
-        ))
+        Ok(row.map(map_show_tuple))
+    }
+
+    async fn get_raw_poster_url(&self, id: &str) -> Result<Option<String>, EngineError> {
+        let pool = self.acquire_pool().await?;
+        let row: Option<(Option<String>,)> =
+            sqlx::query_as("SELECT poster_url FROM shows WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&pool)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        Ok(row
+            .and_then(|(u,)| u)
+            .filter(|u| !u.trim().is_empty() && u.trim() != "none"))
     }
 
     async fn get_existing_show_titles(

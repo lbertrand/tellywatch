@@ -358,11 +358,7 @@ impl crate::traits::CatalogStore for MockCatalogStore {
         let mut unhydrated: Vec<&shared::models::ShowSearchResult> = guard
             .iter()
             .filter(|show| match &show.poster_url {
-                Some(url) => {
-                    url != "none"
-                        && !url.starts_with("/api/v1/images/posters/")
-                        && !url.contains("/posters/")
-                }
+                Some(url) => url != "none" && !url.starts_with('/'),
                 None => true,
             })
             .collect();
