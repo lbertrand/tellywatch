@@ -594,6 +594,17 @@
               "status": "COMPLETED",
               "depends_on": [
                 "T07"
+              ],
+              "blocks": [
+                "T09"
+              ]
+            },
+            {
+              "id": "T09",
+              "title": "Metadata Progress in Settings UI, Header Multi-Metric Display, and Catalog-Aligned Image Target",
+              "status": "COMPLETED",
+              "depends_on": [
+                "T08"
               ]
             }
           ],

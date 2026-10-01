@@ -288,15 +288,7 @@ impl crate::traits::CatalogStore for MockCatalogStore {
                     .unwrap_or(false)
             })
             .count() as u64;
-        let total_images = guard
-            .iter()
-            .filter(|s| {
-                s.poster_url
-                    .as_deref()
-                    .map(|u| !u.is_empty() && u != "none")
-                    .unwrap_or(false)
-            })
-            .count() as u64;
+        let total_images = guard.len() as u64;
         let meta_guard = self.metadata.read().await;
         Ok(shared::models::CatalogStats {
             total_shows: guard.len() as u64,

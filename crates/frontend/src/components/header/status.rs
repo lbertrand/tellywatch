@@ -19,6 +19,23 @@ pub fn format_number(n: u64) -> String {
     result
 }
 
+/// Formats an integer into a compact representation with decimal precision (e.g. 12.8k, 232k).
+pub fn compact_number(n: u64) -> String {
+    if n >= 100_000 {
+        format!("{}k", n / 1000)
+    } else if n >= 1000 {
+        let thousands = n / 1000;
+        let hundreds = (n % 1000) / 100;
+        if hundreds > 0 {
+            format!("{thousands}.{hundreds}k")
+        } else {
+            format!("{thousands}k")
+        }
+    } else {
+        n.to_string()
+    }
+}
+
 /// Formats the detailed / total shows ratio into a compact header string.
 pub fn format_catalog_ratio(detailed: u64, total: u64) -> String {
     if total == 0 {
@@ -30,6 +47,17 @@ pub fn format_catalog_ratio(detailed: u64, total: u64) -> String {
     } else {
         format!("{detailed_fmt} / {}", format_number(total))
     }
+}
+
+/// Formats metadata, images, and total catalog shows into a compact multi-metric header string.
+pub fn format_header_status(detailed: u64, cached_images: u64, total: u64) -> String {
+    if total == 0 {
+        return "0 shows".to_string();
+    }
+    let total_fmt = compact_number(total);
+    let meta_fmt = compact_number(detailed);
+    let img_fmt = compact_number(cached_images);
+    format!("{meta_fmt} meta • {img_fmt} img / {total_fmt}")
 }
 
 /// Computes the dot status class ('dot-connected', 'dot-syncing', 'dot-degraded', 'dot-error', 'dot-loading').
@@ -68,7 +96,13 @@ pub fn HeaderStatusIndicator(
 
     let initial_ratio = initial_catalog
         .as_ref()
-        .map(|c| format_catalog_ratio(c.stats.detailed_shows, c.stats.total_shows))
+        .map(|c| {
+            format_header_status(
+                c.stats.detailed_shows,
+                c.stats.cached_images,
+                c.stats.total_shows,
+            )
+        })
         .unwrap_or_else(|| {
             if initial_health.is_some() {
                 "Ready".to_string()
@@ -81,17 +115,25 @@ pub fn HeaderStatusIndicator(
         .as_ref()
         .map(|c| {
             let detailed = c.stats.detailed_shows;
+            let images = c.stats.cached_images;
             let total = c.stats.total_shows;
-            let pct = if total > 0 {
+            let meta_pct = if total > 0 {
                 (detailed as f64 / total as f64) * 100.0
             } else {
                 0.0
             };
+            let img_pct = if total > 0 {
+                (images as f64 / total as f64) * 100.0
+            } else {
+                0.0
+            };
             format!(
-                "{} shows with full details of {} indexed ({:.1}%) • SQLite WAL Connected",
+                "{} metadata ({:.1}%) • {} images cached ({:.1}%) of {} indexed • SQLite WAL Connected",
                 format_number(detailed),
+                meta_pct,
+                format_number(images),
+                img_pct,
                 format_number(total),
-                pct
             )
         })
         .unwrap_or_else(|| "Connecting to local engine...".to_string());
@@ -119,11 +161,12 @@ pub fn HeaderStatusIndicator(
 
                 if let Some(c) = catalog.as_ref() {
                     let detailed = c.stats.detailed_shows;
+                    let images = c.stats.cached_images;
                     let total = c.stats.total_shows;
                     let is_syncing = c.is_syncing;
 
                     let new_ratio = if total > 0 {
-                        format_catalog_ratio(detailed, total)
+                        format_header_status(detailed, images, total)
                     } else if health.is_some() {
                         "Ready".to_string()
                     } else {
@@ -131,8 +174,13 @@ pub fn HeaderStatusIndicator(
                     };
                     ratio_text.set(new_ratio);
 
-                    let pct = if total > 0 {
+                    let meta_pct = if total > 0 {
                         (detailed as f64 / total as f64) * 100.0
+                    } else {
+                        0.0
+                    };
+                    let img_pct = if total > 0 {
+                        (images as f64 / total as f64) * 100.0
                     } else {
                         0.0
                     };
@@ -144,10 +192,12 @@ pub fn HeaderStatusIndicator(
                     };
 
                     let tooltip = format!(
-                        "{} shows with full details of {} indexed ({:.1}%){sync_label} • SQLite WAL Connected",
+                        "{} metadata ({:.1}%) • {} images cached ({:.1}%) of {} indexed{sync_label} • SQLite WAL Connected",
                         format_number(detailed),
+                        meta_pct,
+                        format_number(images),
+                        img_pct,
                         format_number(total),
-                        pct
                     );
                     tooltip_text.set(tooltip);
                 } else if health.is_some() {
@@ -236,12 +286,36 @@ mod tests {
     }
 
     #[test]
+    fn test_compact_number() {
+        assert_eq!(compact_number(0), "0");
+        assert_eq!(compact_number(500), "500");
+        assert_eq!(compact_number(1000), "1k");
+        assert_eq!(compact_number(1886), "1.8k");
+        assert_eq!(compact_number(12800), "12.8k");
+        assert_eq!(compact_number(232755), "232k");
+    }
+
+    #[test]
+    fn test_format_header_status() {
+        assert_eq!(format_header_status(0, 0, 0), "0 shows");
+        assert_eq!(
+            format_header_status(12800, 12700, 232755),
+            "12.8k meta • 12.7k img / 232k"
+        );
+        assert_eq!(
+            format_header_status(4011, 1886, 232524),
+            "4k meta • 1.8k img / 232k"
+        );
+    }
+
+    #[test]
     fn header_status_indicator_renders_synchronously_with_initial_data() {
         let _owner = leptos::reactive::owner::Owner::new();
         _owner.set();
 
         let mut catalog = CatalogStatusResponse::default();
         catalog.stats.detailed_shows = 4011;
+        catalog.stats.cached_images = 1886;
         catalog.stats.total_shows = 232524;
 
         let healthy = HealthResponse {
@@ -260,6 +334,9 @@ mod tests {
 
         assert!(html.contains("header-status-pill"));
         assert!(html.contains("dot-connected"));
-        assert!(html.contains("4,011 / 232k"));
+        assert!(html.contains("4k meta • 1.8k img / 232k"));
+        assert!(
+            html.contains("4,011 metadata (1.7%) • 1,886 images cached (0.8%) of 232,524 indexed")
+        );
     }
 }

@@ -87,24 +87,36 @@ pub fn update_catalog_signals_from_status(
     is_syncing.set(status.is_syncing);
 }
 
-/// Formats the cached images count and total available into ratio and percentage.
-pub fn format_images_cached(cached: u64, total: u64) -> String {
+/// Formats a progress count against a total with formatted numbers and percentage.
+pub fn format_progress_ratio(current: u64, total: u64, suffix: &str) -> String {
     if total == 0 {
-        if cached == 0 {
-            "0 cached".to_string()
+        if current == 0 {
+            format!("0 {suffix}")
         } else {
-            format!("{} cached", format_num(cached))
+            format!("{} {suffix}", format_num(current))
         }
     } else {
-        let pct = ((cached as f64 / total as f64) * 100.0).round() as u64;
-        format!("{} / {} ({}%)", format_num(cached), format_num(total), pct)
+        let pct = ((current as f64 / total as f64) * 100.0).round() as u64;
+        format!("{} / {} ({}%)", format_num(current), format_num(total), pct)
     }
 }
 
-/// Updates reactive catalog signals including image cache counters from a `CatalogStatusResponse`.
+/// Formats the cached images count and total available into ratio and percentage.
+pub fn format_images_cached(cached: u64, total: u64) -> String {
+    format_progress_ratio(cached, total, "cached")
+}
+
+/// Formats the detailed shows metadata count and total available into ratio and percentage.
+pub fn format_metadata_progress(detailed: u64, total: u64) -> String {
+    format_progress_ratio(detailed, total, "enriched")
+}
+
+/// Updates reactive catalog signals including metadata and image cache counters from a `CatalogStatusResponse`.
+#[allow(clippy::too_many_arguments)]
 pub fn update_catalog_signals_full(
     status: &CatalogStatusResponse,
     total_shows: RwSignal<u64>,
+    detailed_shows: RwSignal<u64>,
     last_synced_at: RwSignal<Option<String>>,
     sync_outcome: RwSignal<Option<String>>,
     is_syncing: RwSignal<bool>,
@@ -118,6 +130,7 @@ pub fn update_catalog_signals_full(
         sync_outcome,
         is_syncing,
     );
+    detailed_shows.set(status.stats.detailed_shows);
     cached_images.set(status.stats.cached_images);
     total_images.set(status.stats.total_images);
 }
@@ -254,31 +267,16 @@ pub fn start_catalog_polling(
     sync_outcome: RwSignal<Option<String>>,
     _sync_error: RwSignal<Option<String>>,
 ) {
-    use leptos::wasm_bindgen::closure::Closure;
-    use leptos::wasm_bindgen::JsCast;
-
     if !is_syncing.get_untracked() {
         return;
     }
-
-    if let Some(window) = leptos::web_sys::window() {
-        let interval_id = std::rc::Rc::new(std::cell::Cell::new(None::<i32>));
-        let interval_id_clone = interval_id.clone();
-
-        let cb = Closure::wrap(Box::new(move || {
-            let interval_id_for_async = interval_id_clone.clone();
+    let _ = leptos::prelude::set_interval_with_handle(
+        move || {
             leptos::task::spawn_local(async move {
-                let stop = |id_cell: &std::rc::Rc<std::cell::Cell<Option<i32>>>| {
-                    if let (Some(id), Some(w)) = (id_cell.get(), leptos::web_sys::window()) {
-                        w.clear_interval_with_handle(id);
-                    }
-                };
                 if !is_syncing.get_untracked() {
-                    stop(&interval_id_for_async);
                     return;
                 }
-
-                let completed = poll_catalog_status_tick(
+                let done = poll_catalog_status_tick(
                     is_syncing,
                     total_shows,
                     last_synced_at,
@@ -286,22 +284,13 @@ pub fn start_catalog_polling(
                     fetch_catalog_status,
                 )
                 .await;
-
-                if completed {
+                if done {
                     is_syncing.set(false);
-                    stop(&interval_id_for_async);
                 }
             });
-        }) as Box<dyn FnMut()>);
-
-        if let Ok(id) = window.set_interval_with_callback_and_timeout_and_arguments_0(
-            cb.as_ref().unchecked_ref(),
-            2000,
-        ) {
-            interval_id.set(Some(id));
-            cb.forget();
-        }
-    }
+        },
+        std::time::Duration::from_millis(2000),
+    );
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -354,12 +343,14 @@ pub fn handle_sync_click_action(
 #[component]
 pub fn CatalogStatusCard(
     #[prop(optional)] initial_total_shows: Option<u64>,
+    #[prop(optional)] initial_detailed_shows: Option<u64>,
     #[prop(optional)] initial_last_synced_at: Option<String>,
     #[prop(optional)] initial_outcome: Option<String>,
     #[prop(optional)] initial_cached_images: Option<u64>,
     #[prop(optional)] initial_total_images: Option<u64>,
     #[prop(optional)] is_syncing: Option<RwSignal<bool>>,
     #[prop(optional)] total_shows: Option<RwSignal<u64>>,
+    #[prop(optional)] detailed_shows: Option<RwSignal<u64>>,
     #[prop(optional)] last_synced_at: Option<RwSignal<Option<String>>>,
     #[prop(optional)] sync_outcome: Option<RwSignal<Option<String>>>,
     #[prop(optional)] sync_error: Option<RwSignal<Option<String>>>,
@@ -370,6 +361,8 @@ pub fn CatalogStatusCard(
     let is_syncing = is_syncing.unwrap_or_else(|| RwSignal::new(false));
     let total_shows =
         total_shows.unwrap_or_else(|| RwSignal::new(initial_total_shows.unwrap_or(0)));
+    let detailed_shows =
+        detailed_shows.unwrap_or_else(|| RwSignal::new(initial_detailed_shows.unwrap_or(0)));
     let last_synced_at = last_synced_at.unwrap_or_else(|| RwSignal::new(initial_last_synced_at));
     let sync_outcome = sync_outcome.unwrap_or_else(|| RwSignal::new(initial_outcome));
     let sync_error = sync_error.unwrap_or_else(|| RwSignal::new(None::<String>));
@@ -380,26 +373,30 @@ pub fn CatalogStatusCard(
 
     #[cfg(target_arch = "wasm32")]
     {
-        leptos::task::spawn_local(async move {
-            if let Ok(status) = fetch_catalog_status().await {
-                update_catalog_signals_full(
-                    &status,
-                    total_shows,
-                    last_synced_at,
-                    sync_outcome,
-                    is_syncing,
-                    cached_images,
-                    total_images,
-                );
-                if status.is_syncing {
-                    start_catalog_polling(
-                        is_syncing,
+        let fetch_fn = move || {
+            leptos::task::spawn_local(async move {
+                if let Ok(status) = fetch_catalog_status().await {
+                    update_catalog_signals_full(
+                        &status,
                         total_shows,
+                        detailed_shows,
                         last_synced_at,
                         sync_outcome,
-                        sync_error,
+                        is_syncing,
+                        cached_images,
+                        total_images,
                     );
                 }
+            });
+        };
+        fetch_fn();
+        let handle = leptos::prelude::set_interval_with_handle(
+            move || fetch_fn(),
+            std::time::Duration::from_millis(2500),
+        );
+        on_cleanup(move || {
+            if let Ok(h) = handle {
+                h.clear();
             }
         });
     }
@@ -447,6 +444,12 @@ pub fn CatalogStatusCard(
                     <span class="stat-label">"Indexed Shows"</span>
                     <span class="stat-value catalog-stat-count">
                         {move || format_catalog_count(total_shows.get())}
+                    </span>
+                </div>
+                <div class="catalog-stat-item">
+                    <span class="stat-label">"Metadata Enriched"</span>
+                    <span class="stat-value catalog-stat-metadata">
+                        {move || format_metadata_progress(detailed_shows.get(), total_shows.get())}
                     </span>
                 </div>
                 <div class="catalog-stat-item">

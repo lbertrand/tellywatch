@@ -73,12 +73,14 @@ pub fn SettingsModalView(
 
                 {super::catalog_status::CatalogStatusCard(super::catalog_status::CatalogStatusCardProps {
                     initial_total_shows: None,
+                    initial_detailed_shows: None,
                     initial_last_synced_at: None,
                     initial_outcome: None,
                     initial_cached_images: None,
                     initial_total_images: None,
                     is_syncing: Some(is_syncing_signal),
                     total_shows: Some(total_shows),
+                    detailed_shows: None,
                     last_synced_at: Some(last_synced_at),
                     sync_outcome: Some(sync_outcome),
                     sync_error: Some(sync_error),
