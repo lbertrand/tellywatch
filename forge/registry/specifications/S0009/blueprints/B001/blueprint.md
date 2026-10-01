@@ -15,13 +15,14 @@ The system introduces an extensible multi-source provider identity architecture 
   - Executes `DELETE FROM all_providers WHERE provider_type = 'subscription';` to purge legacy subscriptions. 
   - Executes `UPDATE all_providers SET provider_type = 'seeded' WHERE provider_type = 'free_to_air';` to transition to provenance semantics.
   - Inserts `('bbc_iplayer', 'GB')`, `('itvx', 'GB')`, `('channel4', 'GB')` into `provider_regions` to restrict seeds to the UK.
+  - Inserts `('bbc_iplayer', 'tmdb', '38')`, `('itvx', 'tmdb', '41')`, `('channel4', 'tmdb', '103')` into `provider_external_ids` to map the seeds and prevent deduplication collisions.
 - `crates/engine/src/traits.rs` & `crates/engine/src/sqlite/mod.rs`: 
   - `SubscriptionStore`: Adds `upsert_provider_with_external_id` and updates `get_all_providers(region: &str)` to `JOIN provider_regions` to filter by active region.
   - `ConfigStore`: Adds `get_region` (default `"GB"`) and `set_region`.
   - `ScheduleProvider`: Renames `fetch_uk_schedule` to `fetch_schedule(region)`.
 - `crates/engine/src/shell/tmdb_adapter.rs`: Introduces `fetch_available_providers` method targeting `/3/watch/providers/tv` with a dynamic `watch_region` parameter. 
 - `crates/engine/src/tvmaze/client.rs`: Refactors the TVMaze client to dynamically inject the region (country code).
-- `crates/backend/src/routes/config.rs`: Injects synchronous provider synchronization using the stored region when a valid TMDB API key is saved. Exposes the `region` in the `GET /api/v1/config` payload.
+- `crates/backend/src/routes/config.rs`: Injects synchronous provider synchronization using the stored region when a valid TMDB API key is saved.
 - `crates/backend/src/main.rs`: Mounts an asynchronous non-blocking provider refresh worker (`spawn_provider_sync_worker`) during server bootstrap.
 - `crates/frontend/src/components/settings/grid.rs`: Renders a read-only "Region: [region]" badge in the TMDB Integration header to surface the active region.
 
@@ -78,7 +79,8 @@ The system introduces an extensible multi-source provider identity architecture 
   - Call-Chain Trace: `get_schedule_handler -> ConfigStore::get_region -> TvMazeClient::fetch_schedule(region)`
 
 ### 2.5 Hyrum's Law Awareness & Design Decisions
-- **Region Parameterization & Localization:** By decoupling providers from regions using `provider_regions`, global providers (e.g. Netflix) can be linked to multiple regions, while local broadcasters (BBC) remain restricted to `"GB"`. When the region changes, the UI automatically filters out providers not operating in that locale.
+- **Provider ID Generation:** By decoupling providers from regions using `provider_regions`, global providers (e.g. Netflix) can be linked to multiple regions, while local broadcasters (BBC) remain restricted to `"GB"`. When the region changes, the UI automatically filters out providers not operating in that locale.
+- **Deduplication Pre-seeding:** The seeded providers (BBC, ITV, C4) are explicitly pre-mapped in `provider_external_ids` during migration. This guarantees that when the dynamic sync fetches TMDB IDs 38, 41, and 103, it successfully matches them against the existing seeds instead of creating duplicates (e.g., `tmdb_38`).
 - **Provider Classification Fallback (Provenance):** The explicitly seeded SQLite providers (BBC, ITV, C4) are transitioned to `provider_type = "seeded"` and remain `is_enabled = 1`. All newly dynamically ingested providers default to `provider_type = "dynamic"` (and thus `is_enabled = 0`).
 
 ### 2.6 External Dependencies (RE-35)
@@ -89,12 +91,14 @@ The system introduces an extensible multi-source provider identity architecture 
 ### 3.1 Edge Case Catalog
 - Cross-Regional Display Leakage: GIVEN the user's active region is "US" WHEN `get_all_providers` is called THEN BBC iPlayer is omitted from the grid because it lacks a "US" record in `provider_regions`.
 - Dynamic Provenance Default: GIVEN a newly discovered provider from TMDB WHEN upserted into `user_subscriptions` THEN `provider_type` is `dynamic` and `is_enabled` defaults to 0.
+- Duplicate Provider Upsert: GIVEN the TMDB API returns provider 38 (BBC iPlayer) WHEN synced THEN the engine updates the existing `bbc_iplayer` row because it is pre-mapped in `provider_external_ids`, rather than creating a duplicate `tmdb_38`.
 
 ### 3.2 Provable Properties (Invariants)
 - P-1 (Regional Association Invariant): `get_all_providers` MUST strictly `JOIN provider_regions` and filter by the active region; it SHALL NOT return global providers unchecked.
 - P-2 (Seeded Baseline Invariant): Seeded providers (BBC, ITV, C4) MUST be explicitly linked to the `"GB"` region in `provider_regions` during migration.
+- P-3 (Pre-Mapped Deduplication Invariant): Seeded providers MUST be inserted into `provider_external_ids` during migration to prevent the dynamic engine from creating shadow duplicates.
 
 ## 4. SUCCESS CRITERIA
-- Database migration compiles and runs cleanly, generating `provider_regions` and linking the seeds.
+- Database migration compiles and runs cleanly, generating `provider_regions` and `provider_external_ids`, linking the seeds.
 - `map_provider_to_tmdb_id` function is removed.
 - TMDB Sync requests use the region resolved from `ConfigStore`.
