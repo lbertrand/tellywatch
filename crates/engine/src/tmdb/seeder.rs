@@ -44,6 +44,7 @@ impl TmdbExportSeeder {
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
+            .user_agent("tellywatch/0.1.0")
             .build()
             .unwrap_or_default();
 
@@ -71,6 +72,7 @@ impl TmdbExportSeeder {
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.client = reqwest::Client::builder()
             .timeout(timeout)
+            .user_agent("tellywatch/0.1.0")
             .build()
             .unwrap_or_default();
         self
@@ -159,13 +161,17 @@ impl TmdbSeeder for TmdbExportSeeder {
         let today_url = self.format_export_url(&today_date);
         let yesterday_url = self.format_export_url(&yesterday_date);
 
-        // Smart date fallback: try today's snapshot, fallback to yesterday on 404
+        // Smart date fallback: try today's snapshot, fallback to yesterday on 404 or 403 (S3 AccessDenied for ungenerated objects)
         let today_result = self.client.get(&today_url).send().await;
 
         let (response, used_fallback) = match today_result {
-            Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => {
+            Ok(resp)
+                if resp.status() == reqwest::StatusCode::NOT_FOUND
+                    || resp.status() == reqwest::StatusCode::FORBIDDEN =>
+            {
                 tracing::info!(
-                    "Today's snapshot returned 404 ({today_url}); falling back to yesterday's snapshot ({yesterday_url})"
+                    "Today's snapshot returned {} ({today_url}); falling back to yesterday's snapshot ({yesterday_url})",
+                    resp.status()
                 );
                 match self.client.get(&yesterday_url).send().await {
                     Ok(yesterday_resp) => (yesterday_resp, true),
@@ -201,8 +207,11 @@ impl TmdbSeeder for TmdbExportSeeder {
 
         let status = response.status();
         if !status.is_success() {
-            let err_msg = if used_fallback && status == reqwest::StatusCode::NOT_FOUND {
-                "Snapshot not found: both today and yesterday returned 404".to_string()
+            let err_msg = if used_fallback
+                && (status == reqwest::StatusCode::NOT_FOUND
+                    || status == reqwest::StatusCode::FORBIDDEN)
+            {
+                "Snapshot not found: both today and yesterday returned 404/403".to_string()
             } else {
                 format!("HTTP error {status} fetching snapshot")
             };

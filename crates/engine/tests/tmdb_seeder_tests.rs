@@ -173,6 +173,62 @@ mod when_syncing_catalog {
             assert_eq!(meta.outcome, SyncOutcome::Success);
             assert_eq!(meta.total_synced, 1);
         }
+
+        #[tokio::test]
+        async fn falls_back_to_yesterday_when_today_returns_403_forbidden() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_seeder_fallback_403.db");
+            let engine = SqliteEngine::new(&db_path);
+            engine.initialize().await.unwrap();
+
+            let fixed_ts = 1789560000; // 2026-09-16 12:00:00 UTC
+            let today_date = format_date_tmdb(fixed_ts);
+            let yesterday_date = format_date_tmdb(fixed_ts - 86400);
+
+            let today_route = format!("/p/exports/tv_series_ids_{today_date}.json.gz");
+            let yesterday_route = format!("/p/exports/tv_series_ids_{yesterday_date}.json.gz");
+
+            let sample_dump = "{\"id\":3001,\"name\":\"Severance\",\"release_year\":2022,\"overview\":\"Lumon mysteries\"}\n";
+            let compressed_dump = compress_to_gzip(sample_dump);
+
+            let app = Router::new()
+                .route(
+                    &today_route,
+                    get(|| async { (StatusCode::FORBIDDEN, "AccessDenied").into_response() }),
+                )
+                .route(
+                    &yesterday_route,
+                    get({
+                        let body = compressed_dump.clone();
+                        move || {
+                            let b = body.clone();
+                            async move {
+                                (
+                                    StatusCode::OK,
+                                    [(
+                                        axum::http::header::CONTENT_TYPE,
+                                        "application/octet-stream",
+                                    )],
+                                    b,
+                                )
+                                    .into_response()
+                            }
+                        }
+                    }),
+                );
+
+            let base_url = spawn_test_server(app).await;
+            let seeder = TmdbExportSeeder::new()
+                .with_base_url(base_url)
+                .with_clock(move || fixed_ts);
+
+            let outcome = seeder.sync_catalog(&engine, false).await.unwrap();
+            assert_eq!(outcome, SyncOutcome::Success);
+
+            let shows = engine.search_shows("Severance").await.unwrap();
+            assert_eq!(shows.len(), 1);
+            assert_eq!(shows[0].title, "Severance");
+        }
     }
 
     mod given_cooldown_period {
