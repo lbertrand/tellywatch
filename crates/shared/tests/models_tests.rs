@@ -518,6 +518,8 @@ mod when_testing_catalog_models {
             total_shows: 100,
             detailed_shows: 45,
             last_synced_at: Some("2026-09-16T12:00:00Z".into()),
+            cached_images: 40,
+            total_images: 45,
         };
         let json = serde_json::to_string(&stats).expect("Failed to serialize CatalogStats");
         let deserialized: CatalogStats =
@@ -568,6 +570,8 @@ mod when_testing_catalog_models {
                 total_shows: 250,
                 detailed_shows: 180,
                 last_synced_at: Some("2026-09-19T20:00:00Z".into()),
+                cached_images: 120,
+                total_images: 180,
             },
             is_syncing: false,
         };

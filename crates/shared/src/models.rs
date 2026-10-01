@@ -135,6 +135,10 @@ pub struct CatalogStats {
     #[serde(default)]
     pub detailed_shows: u64,
     pub last_synced_at: Option<String>,
+    #[serde(default)]
+    pub cached_images: u64,
+    #[serde(default)]
+    pub total_images: u64,
 }
 
 /// Outcome of a catalog synchronization run.

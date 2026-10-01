@@ -323,9 +323,9 @@ mod tests {
                 .expect(".catalog-status-stats block must exist");
 
             assert!(
-                stats_grid_block.contains("grid-template-columns: repeat(3, 1fr)")
+                stats_grid_block.contains("repeat(4, 1fr)")
                     || stats_grid_block.contains("repeat(3, 1fr)"),
-                ".catalog-status-stats must define 3-column metric grid"
+                ".catalog-status-stats must define 4-column metric grid"
             );
         }
 

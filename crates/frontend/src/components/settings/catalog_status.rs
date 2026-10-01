@@ -10,23 +10,28 @@ pub enum CatalogSyncResult {
     Error(String),
 }
 
+fn format_num(n: u64) -> String {
+    let s = n.to_string();
+    if s.len() <= 3 {
+        return s;
+    }
+    let mut result = String::new();
+    let len = s.len();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (len - i).is_multiple_of(3) {
+            result.push(',');
+        }
+        result.push(c);
+    }
+    result
+}
+
 /// Formats a total show count with proper pluralization and thousands separators.
 pub fn format_catalog_count(count: u64) -> String {
     if count == 1 {
         "1 show".to_string()
-    } else if count < 1000 {
-        format!("{count} shows")
     } else {
-        let s = count.to_string();
-        let mut result = String::new();
-        let len = s.len();
-        for (i, c) in s.chars().enumerate() {
-            if i > 0 && (len - i).is_multiple_of(3) {
-                result.push(',');
-            }
-            result.push(c);
-        }
-        format!("{result} shows")
+        format!("{} shows", format_num(count))
     }
 }
 
@@ -36,13 +41,11 @@ pub fn format_last_synced(timestamp: Option<&str>) -> String {
         Some(ts) if !ts.trim().is_empty() => {
             let s = ts.trim();
             if let Some((date, time_part)) = s.split_once('T') {
-                let (time_str, tz_label) = if let Some(stripped) = time_part.strip_suffix('Z') {
-                    (stripped, " UTC")
-                } else if let Some(stripped) = time_part.strip_suffix("+00:00") {
-                    (stripped, " UTC")
-                } else {
-                    (time_part, "")
-                };
+                let (time_str, tz_label) = time_part
+                    .strip_suffix('Z')
+                    .or_else(|| time_part.strip_suffix("+00:00"))
+                    .map(|st| (st, " UTC"))
+                    .unwrap_or((time_part, ""));
                 let clean_time = time_str.split('.').next().unwrap_or(time_str);
                 format!("{date} {clean_time}{tz_label}")
             } else {
@@ -56,9 +59,9 @@ pub fn format_last_synced(timestamp: Option<&str>) -> String {
 /// Formats the catalog synchronization outcome into a CSS class and label string.
 pub fn format_sync_outcome_badge(outcome: Option<&str>) -> (&'static str, String) {
     match outcome.map(|s| s.to_lowercase()).as_deref() {
-        Some("success") | Some("synced") | Some("ok") => ("status-success", "Synced".to_string()),
-        Some("partial_failure") | Some("partial") => ("status-partial", "Partial".to_string()),
-        Some("failed") | Some("failure") | Some("error") => ("status-failed", "Failed".to_string()),
+        Some("success" | "synced" | "ok") => ("status-success", "Synced".to_string()),
+        Some("partial_failure" | "partial") => ("status-partial", "Partial".to_string()),
+        Some("failed" | "failure" | "error") => ("status-failed", "Failed".to_string()),
         _ => ("status-idle", "Idle".to_string()),
     }
 }
@@ -82,6 +85,41 @@ pub fn update_catalog_signals_from_status(
         sync_outcome.set(Some(outcome_str));
     }
     is_syncing.set(status.is_syncing);
+}
+
+/// Formats the cached images count and total available into ratio and percentage.
+pub fn format_images_cached(cached: u64, total: u64) -> String {
+    if total == 0 {
+        if cached == 0 {
+            "0 cached".to_string()
+        } else {
+            format!("{} cached", format_num(cached))
+        }
+    } else {
+        let pct = ((cached as f64 / total as f64) * 100.0).round() as u64;
+        format!("{} / {} ({}%)", format_num(cached), format_num(total), pct)
+    }
+}
+
+/// Updates reactive catalog signals including image cache counters from a `CatalogStatusResponse`.
+pub fn update_catalog_signals_full(
+    status: &CatalogStatusResponse,
+    total_shows: RwSignal<u64>,
+    last_synced_at: RwSignal<Option<String>>,
+    sync_outcome: RwSignal<Option<String>>,
+    is_syncing: RwSignal<bool>,
+    cached_images: RwSignal<u64>,
+    total_images: RwSignal<u64>,
+) {
+    update_catalog_signals_from_status(
+        status,
+        total_shows,
+        last_synced_at,
+        sync_outcome,
+        is_syncing,
+    );
+    cached_images.set(status.stats.cached_images);
+    total_images.set(status.stats.total_images);
 }
 
 /// Fetches the latest catalog synchronization status from `/api/v1/catalog/status`.
@@ -230,12 +268,13 @@ pub fn start_catalog_polling(
         let cb = Closure::wrap(Box::new(move || {
             let interval_id_for_async = interval_id_clone.clone();
             leptos::task::spawn_local(async move {
-                if !is_syncing.get_untracked() {
-                    if let Some(id) = interval_id_for_async.get() {
-                        if let Some(w) = leptos::web_sys::window() {
-                            w.clear_interval_with_handle(id);
-                        }
+                let stop = |id_cell: &std::rc::Rc<std::cell::Cell<Option<i32>>>| {
+                    if let (Some(id), Some(w)) = (id_cell.get(), leptos::web_sys::window()) {
+                        w.clear_interval_with_handle(id);
                     }
+                };
+                if !is_syncing.get_untracked() {
+                    stop(&interval_id_for_async);
                     return;
                 }
 
@@ -250,11 +289,7 @@ pub fn start_catalog_polling(
 
                 if completed {
                     is_syncing.set(false);
-                    if let Some(id) = interval_id_for_async.get() {
-                        if let Some(w) = leptos::web_sys::window() {
-                            w.clear_interval_with_handle(id);
-                        }
-                    }
+                    stop(&interval_id_for_async);
                 }
             });
         }) as Box<dyn FnMut()>);
@@ -293,7 +328,7 @@ pub fn handle_sync_click_action(
         cb.run(());
     } else {
         leptos::task::spawn_local(async move {
-            let success = execute_catalog_sync(
+            let ok = execute_catalog_sync(
                 is_syncing,
                 total_shows,
                 last_synced_at,
@@ -302,7 +337,7 @@ pub fn handle_sync_click_action(
                 send_catalog_sync_request,
             )
             .await;
-            if success && is_syncing.get() {
+            if ok && is_syncing.get() {
                 start_catalog_polling(
                     is_syncing,
                     total_shows,
@@ -321,11 +356,15 @@ pub fn CatalogStatusCard(
     #[prop(optional)] initial_total_shows: Option<u64>,
     #[prop(optional)] initial_last_synced_at: Option<String>,
     #[prop(optional)] initial_outcome: Option<String>,
+    #[prop(optional)] initial_cached_images: Option<u64>,
+    #[prop(optional)] initial_total_images: Option<u64>,
     #[prop(optional)] is_syncing: Option<RwSignal<bool>>,
     #[prop(optional)] total_shows: Option<RwSignal<u64>>,
     #[prop(optional)] last_synced_at: Option<RwSignal<Option<String>>>,
     #[prop(optional)] sync_outcome: Option<RwSignal<Option<String>>>,
     #[prop(optional)] sync_error: Option<RwSignal<Option<String>>>,
+    #[prop(optional)] cached_images: Option<RwSignal<u64>>,
+    #[prop(optional)] total_images: Option<RwSignal<u64>>,
     #[prop(optional)] on_sync_now: Option<Callback<()>>,
 ) -> impl IntoView {
     let is_syncing = is_syncing.unwrap_or_else(|| RwSignal::new(false));
@@ -334,17 +373,23 @@ pub fn CatalogStatusCard(
     let last_synced_at = last_synced_at.unwrap_or_else(|| RwSignal::new(initial_last_synced_at));
     let sync_outcome = sync_outcome.unwrap_or_else(|| RwSignal::new(initial_outcome));
     let sync_error = sync_error.unwrap_or_else(|| RwSignal::new(None::<String>));
+    let cached_images =
+        cached_images.unwrap_or_else(|| RwSignal::new(initial_cached_images.unwrap_or(0)));
+    let total_images =
+        total_images.unwrap_or_else(|| RwSignal::new(initial_total_images.unwrap_or(0)));
 
     #[cfg(target_arch = "wasm32")]
     {
         leptos::task::spawn_local(async move {
             if let Ok(status) = fetch_catalog_status().await {
-                update_catalog_signals_from_status(
+                update_catalog_signals_full(
                     &status,
                     total_shows,
                     last_synced_at,
                     sync_outcome,
                     is_syncing,
+                    cached_images,
+                    total_images,
                 );
                 if status.is_syncing {
                     start_catalog_polling(
@@ -388,16 +433,9 @@ pub fn CatalogStatusCard(
                     >
                         {move || {
                             if is_syncing.get() {
-                                view! {
-                                    <span class="sync-loading">
-                                        <span class="spinner" />
-                                        "Syncing..."
-                                    </span>
-                                }.into_any()
+                                view! { <span class="sync-loading"><span class="spinner" />"Syncing..."</span> }.into_any()
                             } else {
-                                view! {
-                                    <span class="sync-idle">"Sync Now"</span>
-                                }.into_any()
+                                view! { <span class="sync-idle">"Sync Now"</span> }.into_any()
                             }
                         }}
                     </button>
@@ -412,6 +450,12 @@ pub fn CatalogStatusCard(
                     </span>
                 </div>
                 <div class="catalog-stat-item">
+                    <span class="stat-label">"Images Cached"</span>
+                    <span class="stat-value catalog-stat-cached-images">
+                        {move || format_images_cached(cached_images.get(), total_images.get())}
+                    </span>
+                </div>
+                <div class="catalog-stat-item">
                     <span class="stat-label">"Last Synced"</span>
                     <span class="stat-value catalog-stat-last-synced">
                         {move || format_last_synced(last_synced_at.get().as_deref())}
@@ -422,11 +466,7 @@ pub fn CatalogStatusCard(
                     <span class="stat-value">
                         {move || {
                             let (badge_cls, label) = format_sync_outcome_badge(sync_outcome.get().as_deref());
-                            view! {
-                                <span class=format!("catalog-sync-badge {badge_cls}")>
-                                    {label}
-                                </span>
-                            }
+                            view! { <span class=format!("catalog-sync-badge {badge_cls}")>{label}</span> }
                         }}
                     </span>
                 </div>

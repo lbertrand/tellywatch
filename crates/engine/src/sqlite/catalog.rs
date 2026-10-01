@@ -204,11 +204,13 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
     async fn get_catalog_stats(&self) -> Result<CatalogStats, EngineError> {
         let pool = self.acquire_pool().await?;
 
-        let count_row: (i64, i64) = sqlx::query_as(
+        let count_row: (i64, i64, i64, i64) = sqlx::query_as(
             r#"
             SELECT
                 COUNT(*),
-                COUNT(CASE WHEN overview IS NOT NULL OR (poster_url IS NOT NULL AND poster_url != '') THEN 1 END)
+                COUNT(CASE WHEN overview IS NOT NULL OR (poster_url IS NOT NULL AND poster_url != '') THEN 1 END),
+                COUNT(CASE WHEN poster_cached = 1 THEN 1 END),
+                COUNT(CASE WHEN poster_url IS NOT NULL AND poster_url != '' AND poster_url != 'none' THEN 1 END)
             FROM shows
             "#,
         )
@@ -226,6 +228,8 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             total_shows: count_row.0 as u64,
             detailed_shows: count_row.1 as u64,
             last_synced_at: meta_row.map(|(ts,)| ts),
+            cached_images: count_row.2 as u64,
+            total_images: count_row.3 as u64,
         })
     }
 

@@ -75,11 +75,15 @@ pub fn SettingsModalView(
                     initial_total_shows: None,
                     initial_last_synced_at: None,
                     initial_outcome: None,
+                    initial_cached_images: None,
+                    initial_total_images: None,
                     is_syncing: Some(is_syncing_signal),
                     total_shows: Some(total_shows),
                     last_synced_at: Some(last_synced_at),
                     sync_outcome: Some(sync_outcome),
                     sync_error: Some(sync_error),
+                    cached_images: None,
+                    total_images: None,
                     on_sync_now,
                 })}
 

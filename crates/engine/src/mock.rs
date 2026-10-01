@@ -279,11 +279,31 @@ impl crate::traits::CatalogStore for MockCatalogStore {
                         .unwrap_or(false)
             })
             .count() as u64;
+        let cached_count = guard
+            .iter()
+            .filter(|s| {
+                s.poster_url
+                    .as_deref()
+                    .map(|u| u.starts_with("/api/v1/images/posters/"))
+                    .unwrap_or(false)
+            })
+            .count() as u64;
+        let total_images = guard
+            .iter()
+            .filter(|s| {
+                s.poster_url
+                    .as_deref()
+                    .map(|u| !u.is_empty() && u != "none")
+                    .unwrap_or(false)
+            })
+            .count() as u64;
         let meta_guard = self.metadata.read().await;
         Ok(shared::models::CatalogStats {
             total_shows: guard.len() as u64,
             detailed_shows: detailed_count,
             last_synced_at: meta_guard.as_ref().map(|m| m.last_synced_at.clone()),
+            cached_images: cached_count,
+            total_images,
         })
     }
 

@@ -2,10 +2,10 @@
 
 use any_spawner::Executor;
 use frontend::components::settings::catalog_status::{
-    execute_catalog_sync, format_catalog_count, format_last_synced, format_sync_outcome_badge,
-    handle_sync_click_action, poll_catalog_status_tick, start_catalog_polling,
-    update_catalog_signals_from_status, CatalogStatusCard, CatalogStatusCardProps,
-    CatalogSyncResult,
+    execute_catalog_sync, format_catalog_count, format_images_cached, format_last_synced,
+    format_sync_outcome_badge, handle_sync_click_action, poll_catalog_status_tick,
+    start_catalog_polling, update_catalog_signals_from_status, update_catalog_signals_full,
+    CatalogStatusCard, CatalogStatusCardProps, CatalogSyncResult,
 };
 use leptos::prelude::*;
 use shared::models::{CatalogStatusResponse, CatalogSyncMetadata, SyncOutcome, SyncResponse};
@@ -17,6 +17,8 @@ pub struct CatalogStatusInteractiveDriver {
     pub sync_outcome: RwSignal<Option<String>>,
     pub is_syncing: RwSignal<bool>,
     pub sync_error: RwSignal<Option<String>>,
+    pub cached_images: RwSignal<u64>,
+    pub total_images: RwSignal<u64>,
     pub sync_click_count: RwSignal<usize>,
     pub on_sync_now: Callback<()>,
 }
@@ -38,6 +40,8 @@ impl CatalogStatusInteractiveDriver {
         let sync_outcome = RwSignal::new(initial_outcome);
         let is_syncing = RwSignal::new(false);
         let sync_error = RwSignal::new(None::<String>);
+        let cached_images = RwSignal::new(0);
+        let total_images = RwSignal::new(0);
         let sync_click_count = RwSignal::new(0);
         let on_sync_now = Callback::new(move |()| {
             sync_click_count.update(|c| *c += 1);
@@ -49,6 +53,8 @@ impl CatalogStatusInteractiveDriver {
             sync_outcome,
             is_syncing,
             sync_error,
+            cached_images,
+            total_images,
             sync_click_count,
             on_sync_now,
         }
@@ -59,11 +65,15 @@ impl CatalogStatusInteractiveDriver {
             initial_total_shows: None,
             initial_last_synced_at: None,
             initial_outcome: None,
+            initial_cached_images: None,
+            initial_total_images: None,
             is_syncing: Some(self.is_syncing),
             total_shows: Some(self.total_shows),
             last_synced_at: Some(self.last_synced_at),
             sync_outcome: Some(self.sync_outcome),
             sync_error: Some(self.sync_error),
+            cached_images: Some(self.cached_images),
+            total_images: Some(self.total_images),
             on_sync_now: Some(self.on_sync_now),
         })
         .into_view()
@@ -184,11 +194,15 @@ async fn renders_catalog_status_card_with_defaults() {
                 initial_total_shows: None,
                 initial_last_synced_at: None,
                 initial_outcome: None,
+                initial_cached_images: None,
+                initial_total_images: None,
                 is_syncing: None,
                 total_shows: None,
                 last_synced_at: None,
                 sync_outcome: None,
                 sync_error: None,
+                cached_images: None,
+                total_images: None,
                 on_sync_now: None,
             })
             .into_view()
@@ -197,6 +211,8 @@ async fn renders_catalog_status_card_with_defaults() {
             assert!(html.contains("catalog-status-card"));
             assert!(html.contains("Catalog Status"));
             assert!(html.contains("0 shows"));
+            assert!(html.contains("Images Cached"));
+            assert!(html.contains("0 cached"));
             assert!(html.contains("Never synced"));
             assert!(html.contains("Sync Now"));
             assert!(html.contains("btn-sync-now"));
@@ -218,22 +234,30 @@ async fn renders_catalog_status_card_with_populated_signals() {
             let sync_outcome = RwSignal::new(Some("success".to_string()));
             let is_syncing = RwSignal::new(false);
             let sync_error = RwSignal::new(None::<String>);
+            let cached_images = RwSignal::new(1886);
+            let total_images = RwSignal::new(3964);
 
             let html = CatalogStatusCard(CatalogStatusCardProps {
                 initial_total_shows: Some(1250),
                 initial_last_synced_at: Some("2026-09-19T20:00:00Z".to_string()),
                 initial_outcome: Some("success".to_string()),
+                initial_cached_images: Some(1886),
+                initial_total_images: Some(3964),
                 is_syncing: Some(is_syncing),
                 total_shows: Some(total_shows),
                 last_synced_at: Some(last_synced_at),
                 sync_outcome: Some(sync_outcome),
                 sync_error: Some(sync_error),
+                cached_images: Some(cached_images),
+                total_images: Some(total_images),
                 on_sync_now: None,
             })
             .into_view()
             .to_html();
 
             assert!(html.contains("1,250 shows"));
+            assert!(html.contains("Images Cached"));
+            assert!(html.contains("1,886 / 3,964 (48%)"));
             assert!(html.contains("2026-09-19 20:00:00 UTC"));
             assert!(html.contains("status-success"));
             assert!(html.contains("Synced"));
@@ -256,11 +280,15 @@ async fn renders_catalog_status_card_syncing_state() {
                 initial_total_shows: None,
                 initial_last_synced_at: None,
                 initial_outcome: None,
+                initial_cached_images: None,
+                initial_total_images: None,
                 is_syncing: Some(is_syncing),
                 total_shows: None,
                 last_synced_at: None,
                 sync_outcome: None,
                 sync_error: None,
+                cached_images: None,
+                total_images: None,
                 on_sync_now: None,
             })
             .into_view()
@@ -287,11 +315,15 @@ async fn renders_catalog_status_card_error_state() {
                 initial_total_shows: None,
                 initial_last_synced_at: None,
                 initial_outcome: None,
+                initial_cached_images: None,
+                initial_total_images: None,
                 is_syncing: None,
                 total_shows: None,
                 last_synced_at: None,
                 sync_outcome: None,
                 sync_error: Some(sync_error),
+                cached_images: None,
+                total_images: None,
                 on_sync_now: None,
             })
             .into_view()
@@ -936,4 +968,68 @@ async fn test_poll_catalog_status_tick_error_branch() {
         sync_outcome,
         sync_error,
     );
+}
+
+#[test]
+fn test_format_images_cached() {
+    assert_eq!(format_images_cached(0, 0), "0 cached");
+    assert_eq!(format_images_cached(15, 0), "15 cached");
+    assert_eq!(format_images_cached(1250, 0), "1,250 cached");
+    assert_eq!(format_images_cached(1886, 3964), "1,886 / 3,964 (48%)");
+    assert_eq!(format_images_cached(500, 1000), "500 / 1,000 (50%)");
+    assert_eq!(
+        format_images_cached(1000000, 2000000),
+        "1,000,000 / 2,000,000 (50%)"
+    );
+}
+
+#[test]
+fn test_update_catalog_signals_full() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let total_shows = RwSignal::new(0);
+    let last_synced_at = RwSignal::new(None::<String>);
+    let sync_outcome = RwSignal::new(None::<String>);
+    let is_syncing = RwSignal::new(false);
+    let cached_images = RwSignal::new(0);
+    let total_images = RwSignal::new(0);
+
+    let status = CatalogStatusResponse {
+        total_shows: 232755,
+        last_synced_at: Some("2026-09-30T20:00:00Z".to_string()),
+        sync_metadata: Some(CatalogSyncMetadata {
+            outcome: SyncOutcome::Success,
+            last_synced_at: "2026-09-30T20:00:00Z".to_string(),
+            total_synced: 42,
+        }),
+        stats: shared::models::CatalogStats {
+            total_shows: 232755,
+            detailed_shows: 232755,
+            last_synced_at: Some("2026-09-30T20:00:00Z".to_string()),
+            cached_images: 1886,
+            total_images: 3964,
+        },
+        is_syncing: true,
+    };
+
+    update_catalog_signals_full(
+        &status,
+        total_shows,
+        last_synced_at,
+        sync_outcome,
+        is_syncing,
+        cached_images,
+        total_images,
+    );
+
+    assert_eq!(total_shows.get(), 232755);
+    assert_eq!(
+        last_synced_at.get().as_deref(),
+        Some("2026-09-30T20:00:00Z")
+    );
+    assert_eq!(sync_outcome.get().as_deref(), Some("success"));
+    assert!(is_syncing.get());
+    assert_eq!(cached_images.get(), 1886);
+    assert_eq!(total_images.get(), 3964);
 }
