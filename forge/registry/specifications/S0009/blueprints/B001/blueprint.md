@@ -1,30 +1,58 @@
 # B001: Dynamic TMDB Provider Ingestion & Schedule Discovery
 
 ## 1. OBJECTIVE
-- INTENT: Satisfies Specification S0009 by eliminating static provider ID translation and persisting dynamic watch provider mappings in a typed SQLite association table.
-- GOAL: Achieve a Hybrid dynamic discovery architecture. Core offline-capable providers remain explicitly seeded, while all other providers are dynamically fetched and synchronized from TMDB. The domain model shifts provider categorization from inaccurate monetization types to provenance (`seeded` vs `dynamic`), and standardizes a dynamic region parameter across both TMDB and TVMaze to unblock future localization.
+- INTENT: Satisfies Specification S0009 by eliminating static provider ID translation and persisting dynamic watch provider mappings.
+- GOAL: Achieve a Hybrid dynamic discovery architecture. Core offline-capable providers remain explicitly seeded, while all other providers are dynamically fetched from TMDB. The architecture introduces full regional localization via a `provider_regions` junction table, ensuring providers (both seeded and dynamic) only appear in the UI for their valid operating regions.
 
 ## 2. TECHNICAL DESIGN (RE-28, RE-29)
 
 ### 2.1 Architecture Overview
-The system introduces an extensible multi-source provider identity architecture and standardizes region parameterization:
+The system introduces an extensible multi-source provider identity architecture and cross-regional localization:
 - `crates/shared/src/models.rs`: Defines the `ExternalProviderSource` enum (`Tmdb`, `TvMaze`), provider payload structures (`ProviderInfo`), and updates Config response models to include `region`.
-- `crates/engine/migrations/NNNN_dynamic_providers.sql` (Next available sequence): Creates `provider_external_ids` table with a CHECK constraint on `source`. Executes `DELETE FROM all_providers WHERE provider_type = 'subscription';` to purge legacy subscriptions. Executes `UPDATE all_providers SET provider_type = 'seeded' WHERE provider_type = 'free_to_air';` to align existing seeds with the new provenance semantics.
-- `crates/engine/src/traits.rs` & `crates/engine/src/sqlite/mod.rs`: Extends `SubscriptionStore` with `upsert_provider_with_external_id` and `get_external_ids_for_enabled_subscriptions`. Adds `get_region` and `set_region` to `ConfigStore` (defaulting to `"GB"`). Renames `fetch_uk_schedule` to `fetch_schedule(region)` in `ScheduleProvider`.
-- `crates/engine/src/shell/tmdb_adapter.rs`: Introduces `fetch_available_providers` method targeting `/3/watch/providers/tv` with a dynamic `watch_region` parameter. Refactors `fetch_streaming_schedule` to consume resolved external IDs and dynamic regions.
-- `crates/engine/src/tvmaze/client.rs`: Refactors the TVMaze client to dynamically inject the region (country code) instead of hardcoding `country=GB`.
+- `crates/engine/migrations/NNNN_dynamic_providers.sql` (Next available sequence): 
+  - Creates `provider_external_ids` table.
+  - Creates `provider_regions (provider_id, region)` junction table.
+  - Executes `DELETE FROM all_providers WHERE provider_type = 'subscription';` to purge legacy subscriptions. 
+  - Executes `UPDATE all_providers SET provider_type = 'seeded' WHERE provider_type = 'free_to_air';` to transition to provenance semantics.
+  - Inserts `('bbc_iplayer', 'GB')`, `('itvx', 'GB')`, `('channel4', 'GB')` into `provider_regions` to restrict seeds to the UK.
+- `crates/engine/src/traits.rs` & `crates/engine/src/sqlite/mod.rs`: 
+  - `SubscriptionStore`: Adds `upsert_provider_with_external_id` and updates `get_all_providers(region: &str)` to `JOIN provider_regions` to filter by active region.
+  - `ConfigStore`: Adds `get_region` (default `"GB"`) and `set_region`.
+  - `ScheduleProvider`: Renames `fetch_uk_schedule` to `fetch_schedule(region)`.
+- `crates/engine/src/shell/tmdb_adapter.rs`: Introduces `fetch_available_providers` method targeting `/3/watch/providers/tv` with a dynamic `watch_region` parameter. 
+- `crates/engine/src/tvmaze/client.rs`: Refactors the TVMaze client to dynamically inject the region (country code).
 - `crates/backend/src/routes/config.rs`: Injects synchronous provider synchronization using the stored region when a valid TMDB API key is saved. Exposes the `region` in the `GET /api/v1/config` payload.
 - `crates/backend/src/main.rs`: Mounts an asynchronous non-blocking provider refresh worker (`spawn_provider_sync_worker`) during server bootstrap.
-- `crates/frontend/src/components/settings/grid.rs`: Renders a read-only "Region: [region]" badge in the TMDB Integration header to surface the active region to the user.
+- `crates/frontend/src/components/settings/grid.rs`: Renders a read-only "Region: [region]" badge in the TMDB Integration header to surface the active region.
 
 ### 2.2 Interface Contracts (RE-29)
 - `ConfigStore` additions:
   ```rust
   #[async_trait]
   pub trait ConfigStore: Send + Sync {
-      // existing methods...
       async fn get_region(&self) -> Result<String, ConfigError>;
       async fn set_region(&self, region: &str) -> Result<(), ConfigError>;
+  }
+  ```
+- `SubscriptionStore` additions:
+  ```rust
+  #[async_trait]
+  pub trait SubscriptionStore: Send + Sync {
+      // Updated to filter by region via provider_regions table
+      async fn get_all_providers(&self, region: &str) -> Result<Vec<shared::models::ProviderInfo>, EngineError>;
+
+      async fn upsert_provider_with_external_id(
+          &self,
+          provider: &shared::models::ProviderInfo,
+          source: ExternalProviderSource,
+          external_id: &str,
+          region: &str,
+      ) -> Result<(), EngineError>;
+
+      async fn get_external_ids_for_enabled_subscriptions(
+          &self,
+          source: ExternalProviderSource,
+      ) -> Result<Vec<String>, EngineError>;
   }
   ```
 - `ScheduleProvider` Refactor:
@@ -36,7 +64,7 @@ The system introduces an extensible multi-source provider identity architecture 
   ```
 
 ### 2.3 I/O Boundary & Trait Abstractions (RE-28, RE-26)
-- TMDB Watch Providers API: Trait: `MetadataProvider` / `TmdbScheduleAdapter`
+- TMDB API: Trait: `MetadataProvider` / `TmdbScheduleAdapter`
 - TVMaze API: Trait: `ScheduleProvider` / `TvMazeClient`
 - SQLite Provider Store: Trait: `SubscriptionStore`
 - Config Store: Trait: `ConfigStore`
@@ -44,13 +72,14 @@ The system introduces an extensible multi-source provider identity architecture 
 ### 2.4 Integration, Mounting & Routing Architecture (RE-81, RE-82, RE-83, RE-84)
 - **Settings Region Display (UI Component):**
   - Parent Mount File: `crates/frontend/src/components/settings/grid.rs`
-  - Event: Frontend reads `GET /api/v1/config` and surfaces the `region` as a read-only badge (e.g., `Region: GB`) next to the Connection Status badge.
+  - Event: Frontend reads `GET /api/v1/config` and surfaces the `region` as a read-only badge.
 - **TVMaze Schedule Discovery Integration:**
   - Parent Mount File: `crates/backend/src/routes/schedule.rs`
   - Call-Chain Trace: `get_schedule_handler -> ConfigStore::get_region -> TvMazeClient::fetch_schedule(region)`
 
 ### 2.5 Hyrum's Law Awareness & Design Decisions
-- **Region Parameterization (Cross-API):** By explicitly extracting `region` from `ConfigStore` and passing it to *both* TMDB and TVMaze rather than hardcoding `"GB"`, the entire backend architecture is immediately ready for internationalization.
+- **Region Parameterization & Localization:** By decoupling providers from regions using `provider_regions`, global providers (e.g. Netflix) can be linked to multiple regions, while local broadcasters (BBC) remain restricted to `"GB"`. When the region changes, the UI automatically filters out providers not operating in that locale.
+- **Provider Classification Fallback (Provenance):** The explicitly seeded SQLite providers (BBC, ITV, C4) are transitioned to `provider_type = "seeded"` and remain `is_enabled = 1`. All newly dynamically ingested providers default to `provider_type = "dynamic"` (and thus `is_enabled = 0`).
 
 ### 2.6 External Dependencies (RE-35)
 - Standard existing workspace crates only.
@@ -58,12 +87,14 @@ The system introduces an extensible multi-source provider identity architecture 
 ## 3. BDD SCENARIOS (RE-20)
 
 ### 3.1 Edge Case Catalog
-- UI Region Badge Display: GIVEN the frontend fetches `/api/v1/config` WHEN the user views the TMDB Integration section THEN a "Region: GB" badge is rendered alongside the connection status.
-- Cross-API Region Fallback: GIVEN no region is explicitly set in ConfigStore WHEN syncing providers or fetching broadcast schedules THEN the system defaults to "GB" for both TMDB `watch_region` and TVMaze `country`.
+- Cross-Regional Display Leakage: GIVEN the user's active region is "US" WHEN `get_all_providers` is called THEN BBC iPlayer is omitted from the grid because it lacks a "US" record in `provider_regions`.
+- Dynamic Provenance Default: GIVEN a newly discovered provider from TMDB WHEN upserted into `user_subscriptions` THEN `provider_type` is `dynamic` and `is_enabled` defaults to 0.
 
 ### 3.2 Provable Properties (Invariants)
-- P-1 (Cross-API Region Injection Invariant): The TMDB sync engine and TVMaze client MUST dynamically read the target region from `ConfigStore` and SHALL NOT hardcode "GB" internally.
+- P-1 (Regional Association Invariant): `get_all_providers` MUST strictly `JOIN provider_regions` and filter by the active region; it SHALL NOT return global providers unchecked.
+- P-2 (Seeded Baseline Invariant): Seeded providers (BBC, ITV, C4) MUST be explicitly linked to the `"GB"` region in `provider_regions` during migration.
 
 ## 4. SUCCESS CRITERIA
-- TVMaze client correctly consumes dynamic region parameter.
-- `GET /api/v1/config` payload exposes the region, and the UI displays it.
+- Database migration compiles and runs cleanly, generating `provider_regions` and linking the seeds.
+- `map_provider_to_tmdb_id` function is removed.
+- TMDB Sync requests use the region resolved from `ConfigStore`.
