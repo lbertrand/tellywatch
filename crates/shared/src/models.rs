@@ -119,7 +119,6 @@ impl std::str::FromStr for ExternalProviderSource {
 
 /// Provider subscription information for UK TV networks and streaming services.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-
 pub struct ProviderInfo {
     pub id: String,
     pub name: String,

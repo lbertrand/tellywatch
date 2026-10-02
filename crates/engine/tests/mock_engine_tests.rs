@@ -1,5 +1,6 @@
 use engine::mock::{MockCatalogStore, MockStorageEngine};
-use engine::traits::{CatalogStore, StorageEngine};
+use engine::traits::{CatalogStore, ConfigStore, StorageEngine};
+use engine::MockConfigStore;
 use shared::models::{CatalogSyncMetadata, DbStatus, ShowSearchResult, SyncOutcome};
 use shared::EngineError;
 
@@ -110,4 +111,24 @@ async fn test_mock_catalog_store_operations() {
     assert_eq!(retrieved_meta.last_synced_at, "2026-09-16T12:00:00Z");
     assert_eq!(retrieved_meta.total_synced, 2);
     assert_eq!(retrieved_meta.outcome, SyncOutcome::Success);
+}
+
+#[tokio::test]
+async fn test_mock_config_store_operations() {
+    let store = MockConfigStore::new();
+    assert_eq!(store.get_region().await.unwrap(), "GB");
+    store.set_region("US").await.unwrap();
+    assert_eq!(store.get_region().await.unwrap(), "US");
+
+    assert_eq!(store.get_prefetch_concurrency().await.unwrap(), None);
+    store.set_prefetch_concurrency(8).await.unwrap();
+    assert_eq!(store.get_prefetch_concurrency().await.unwrap(), Some(8));
+
+    let failing_get = MockConfigStore::new().with_get_failure(true);
+    assert!(failing_get.get_prefetch_concurrency().await.is_err());
+    assert!(failing_get.get_region().await.is_err());
+
+    let failing_set = MockConfigStore::new().with_set_failure(true);
+    assert!(failing_set.set_prefetch_concurrency(4).await.is_err());
+    assert!(failing_set.set_region("FR").await.is_err());
 }

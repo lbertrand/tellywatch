@@ -21,7 +21,7 @@ pub struct TmdbWatchProvider {
 
 #[derive(Debug, Deserialize)]
 struct TmdbWatchProvidersResponse {
-    pub results: Vec<TmdbWatchProvider>,
+    results: Vec<TmdbWatchProvider>,
 }
 
 /// Production TMDB schedule adapter implementing `MetadataProvider`.

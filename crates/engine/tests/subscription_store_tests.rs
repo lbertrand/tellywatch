@@ -1,7 +1,8 @@
 use engine::sqlite::SqliteEngine;
-use engine::traits::SubscriptionStore;
-use engine::MockSubscriptionStore;
+use engine::traits::{ScheduleStore, SubscriptionStore};
 use engine::StorageEngine;
+use engine::{MockScheduleStore, MockSubscriptionStore};
+use shared::models::EngineError;
 
 #[tokio::test]
 async fn test_migration_0002_creates_providers_and_subscriptions() {
@@ -349,4 +350,203 @@ async fn test_migration_0010_dynamic_providers_and_seeded_mappings() {
     .expect("Failed to query c4 tvmaze IDs");
     let c4_ids: Vec<String> = tvmaze_c4.into_iter().map(|(id,)| id).collect();
     assert_eq!(c4_ids, vec!["41", "45", "46", "52"]);
+}
+
+#[tokio::test]
+async fn test_uninitialized_sqlite_engine_subscription_methods_return_connection_failed() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("uninit.db");
+    let engine = SqliteEngine::new(&db_path);
+
+    // Call all methods without initialize()
+    match engine.get_all_providers("GB").await {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+
+    match engine.update_subscriptions(&["bbc_iplayer".into()]).await {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+
+    match engine.is_provider_enabled("bbc_iplayer").await {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+
+    match engine
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "100",
+            "Test",
+            None,
+            "GB",
+        )
+        .await
+    {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+
+    match engine
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::Tmdb, "100")
+        .await
+    {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+
+    match engine.cache_tvmaze_mapping("bbc_iplayer", "123").await {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+
+    match engine.get_filtered_schedule().await {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+}
+
+#[tokio::test]
+async fn test_is_provider_enabled_missing_returns_not_found() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("not_found.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    let res = engine.is_provider_enabled("unknown_provider").await;
+    match res {
+        Err(EngineError::NotFound(msg)) => {
+            assert!(msg.contains("unknown_provider"));
+        }
+        other => panic!("Expected NotFound, got {:?}", other),
+    }
+}
+
+#[tokio::test]
+async fn test_upsert_provider_existing_icon_slug_coalescing() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("icon_coalesce.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    // 1. Update existing provider (bbc_iplayer) with None icon_slug -> retains existing icon_slug
+    let updated = engine
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "38",
+            "BBC iPlayer Plus",
+            None,
+            "GB",
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.name, "BBC iPlayer Plus");
+    assert_eq!(updated.icon_slug, Some("bbc_iplayer".to_string()));
+
+    // 2. Update existing provider with new icon_slug -> overrides
+    let updated2 = engine
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "38",
+            "BBC iPlayer Max",
+            Some("bbc_max"),
+            "GB",
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated2.name, "BBC iPlayer Max");
+    assert_eq!(updated2.icon_slug, Some("bbc_max".to_string()));
+}
+
+#[tokio::test]
+async fn test_mock_subscription_and_schedule_store_full_coverage() {
+    let mock = MockSubscriptionStore::default();
+
+    // is_provider_enabled for existing and missing
+    assert!(mock.is_provider_enabled("bbc_iplayer").await.unwrap());
+    assert!(mock.is_provider_enabled("nonexistent").await.is_err());
+
+    // find_provider_by_external_id for missing
+    let missing = mock
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::Tmdb, "99999")
+        .await
+        .unwrap();
+    assert_eq!(missing, None);
+
+    // cache_tvmaze_mapping
+    mock.cache_tvmaze_mapping("itvx", "5555").await.unwrap();
+    let found = mock
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::TvMaze, "5555")
+        .await
+        .unwrap();
+    assert_eq!(found, Some("itvx".to_string()));
+
+    // upsert new dynamic provider
+    let dyn_p = mock
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "777",
+            "Dynamic Channel",
+            Some("dyn_slug"),
+            "GB",
+        )
+        .await
+        .unwrap();
+    assert_eq!(dyn_p.name, "Dynamic Channel");
+
+    // upsert existing dynamic provider to trigger line 208-219 in mock/mod.rs
+    let dyn_updated = mock
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "777",
+            "Dynamic Channel Renamed",
+            Some("dyn_slug_2"),
+            "GB",
+        )
+        .await
+        .unwrap();
+    assert_eq!(dyn_updated.name, "Dynamic Channel Renamed");
+    assert_eq!(dyn_updated.icon_slug, Some("dyn_slug_2".to_string()));
+
+    // MockScheduleStore with_items and default
+    let default_store = MockScheduleStore::default();
+    assert!(default_store
+        .get_filtered_schedule()
+        .await
+        .unwrap()
+        .is_empty());
+
+    let item = shared::models::ScheduleItem {
+        id: "item1".to_string(),
+        show_title: "Test".to_string(),
+        episode_title: "Ep 1".to_string(),
+        season_number: 1,
+        episode_number: 1,
+        air_date: "2026-10-02".to_string(),
+        air_time: "20:00".to_string(),
+        provider_id: "bbc_iplayer".to_string(),
+        provider_name: "BBC iPlayer".to_string(),
+        is_free_to_air: true,
+        poster_url: None,
+        deep_link: None,
+        description: None,
+    };
+    let with_items_store = MockScheduleStore::with_items(vec![item]);
+    let items = with_items_store.get_filtered_schedule().await.unwrap();
+    assert_eq!(items.len(), 1);
 }

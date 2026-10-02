@@ -280,3 +280,104 @@ async fn test_fetch_watch_providers_unauthorized_and_rate_limited() {
         .to_string()
         .contains("empty or missing"));
 }
+
+#[tokio::test]
+async fn test_fetch_watch_providers_bearer_token_and_error_paths() {
+    let app = Router::new()
+        .route(
+            "/bearer/3/watch/providers/tv",
+            get(|headers: axum::http::HeaderMap| async move {
+                let auth = headers
+                    .get("authorization")
+                    .and_then(|h| h.to_str().ok())
+                    .unwrap_or_default();
+                assert!(auth.starts_with("Bearer eyJ"));
+                let body = r#"{"results": []}"#;
+                (StatusCode::OK, [("content-type", "application/json")], body).into_response()
+            }),
+        )
+        .route(
+            "/500/3/watch/providers/tv",
+            get(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "Server Error").into_response() }),
+        )
+        .route(
+            "/invalid_json/3/watch/providers/tv",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    [("content-type", "application/json")],
+                    "not json",
+                )
+                    .into_response()
+            }),
+        );
+    let base_url = spawn_test_server(app).await;
+
+    // 1. Bearer token
+    let adapter_bearer = TmdbScheduleAdapter::new().with_base_url(format!("{base_url}/bearer"));
+    let res_bearer = adapter_bearer
+        .fetch_watch_providers("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.fake", "GB")
+        .await;
+    assert!(res_bearer.is_ok());
+
+    // 2. HTTP 500
+    let adapter_500 = TmdbScheduleAdapter::new().with_base_url(format!("{base_url}/500"));
+    let res_500 = adapter_500.fetch_watch_providers("key", "GB").await;
+    assert!(res_500.is_err());
+    assert!(res_500.unwrap_err().to_string().contains("HTTP 500"));
+
+    // 3. Invalid JSON
+    let adapter_json = TmdbScheduleAdapter::new().with_base_url(format!("{base_url}/invalid_json"));
+    let res_json = adapter_json.fetch_watch_providers("key", "GB").await;
+    assert!(res_json.is_err());
+    assert!(res_json
+        .unwrap_err()
+        .to_string()
+        .contains("Failed to parse TMDB watch providers JSON"));
+
+    // 4. Network error (port 1 unlikely to be open)
+    let adapter_net = TmdbScheduleAdapter::new().with_base_url("http://127.0.0.1:1");
+    let res_net = adapter_net.fetch_watch_providers("key", "GB").await;
+    assert!(res_net.is_err());
+    assert!(res_net
+        .unwrap_err()
+        .to_string()
+        .contains("network request failed"));
+}
+
+#[tokio::test]
+async fn test_tmdb_adapter_relative_poster_path_and_paramount_plus() {
+    let app = Router::new().route(
+        "/3/discover/tv",
+        get(|| async {
+            let body = r#"{
+                "page": 1,
+                "results": [
+                    {
+                        "id": 888,
+                        "name": "Paramount Show",
+                        "first_air_date": "2026-05-01",
+                        "poster_path": "/relative_poster.jpg",
+                        "overview": "A show on Paramount+"
+                    }
+                ]
+            }"#;
+            (StatusCode::OK, [("content-type", "application/json")], body).into_response()
+        }),
+    );
+    let base_url = spawn_test_server(app).await;
+    let adapter = TmdbScheduleAdapter::new().with_base_url(base_url);
+
+    let items = adapter
+        .fetch_streaming_schedule("key", &["paramount_plus".into()])
+        .await
+        .unwrap();
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].show_title, "Paramount Show");
+    assert_eq!(
+        items[0].poster_url.as_deref(),
+        Some("https://image.tmdb.org/t/p/w500/relative_poster.jpg")
+    );
+    assert_eq!(items[0].provider_name, "Paramount+");
+}
