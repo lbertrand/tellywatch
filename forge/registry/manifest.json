@@ -503,8 +503,7 @@
                 "T03"
               ]
             }
-          ],
-          "effective_status": "VERIFIED"
+          ]
         },
         {
           "id": "B004",
@@ -607,11 +606,9 @@
                 "T08"
               ]
             }
-          ],
-          "effective_status": "VERIFIED"
+          ]
         }
-      ],
-      "effective_status": "VERIFIED"
+      ]
     },
     {
       "id": "S0005",
@@ -839,7 +836,7 @@
             {
               "id": "T01",
               "title": "SQLite Schema Migration & Dynamic Provider Sync Engine",
-              "status": "READY",
+              "status": "REVIEW",
               "blocks": [
                 "T02",
                 "T03"
