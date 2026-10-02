@@ -80,8 +80,46 @@ pub enum ValidatorError {
     InvalidResponse(String),
 }
 
+/// Identifies external upstream sources for watch providers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ExternalProviderSource {
+    #[serde(rename = "tmdb")]
+    Tmdb,
+    #[serde(rename = "tvmaze")]
+    TvMaze,
+}
+
+impl ExternalProviderSource {
+    /// Returns the canonical static string representation.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Tmdb => "tmdb",
+            Self::TvMaze => "tvmaze",
+        }
+    }
+}
+
+impl std::fmt::Display for ExternalProviderSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_str())
+    }
+}
+
+impl std::str::FromStr for ExternalProviderSource {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().as_str() {
+            "tmdb" => Ok(Self::Tmdb),
+            "tvmaze" => Ok(Self::TvMaze),
+            other => Err(format!("Unknown external provider source: {other}")),
+        }
+    }
+}
+
 /// Provider subscription information for UK TV networks and streaming services.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+
 pub struct ProviderInfo {
     pub id: String,
     pub name: String,
