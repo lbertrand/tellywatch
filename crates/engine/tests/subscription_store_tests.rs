@@ -54,6 +54,89 @@ async fn test_migration_0002_creates_providers_and_subscriptions() {
 }
 
 #[tokio::test]
+async fn test_migration_0010_dynamic_providers_and_seeded_mappings() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_migration_0010.db");
+    let engine = SqliteEngine::new(&db_path);
+
+    engine
+        .initialize()
+        .await
+        .expect("Failed to initialize engine");
+
+    let pool = engine.pool().await.expect("Pool should be present");
+
+    // 1. Static subscriptions purged, only 3 seeded providers remain in all_providers
+    let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM all_providers")
+        .fetch_one(&pool)
+        .await
+        .expect("Failed to query all_providers count");
+    assert_eq!(count.0, 3);
+
+    // 2. All 3 providers transitioned to 'seeded'
+    let seeded_rows: Vec<(String, String)> = sqlx::query_as("SELECT id, provider_type FROM all_providers ORDER BY id ASC")
+        .fetch_all(&pool)
+        .await
+        .expect("Failed to query providers");
+    assert_eq!(seeded_rows.len(), 3);
+    for (id, ptype) in &seeded_rows {
+        assert_eq!(ptype, "seeded", "Provider {id} should have provider_type 'seeded'");
+    }
+
+    // 3. provider_regions contains ('bbc_iplayer', 'GB'), ('itvx', 'GB'), ('channel4', 'GB')
+    let region_rows: Vec<(String, String)> = sqlx::query_as("SELECT provider_id, region FROM provider_regions ORDER BY provider_id ASC")
+        .fetch_all(&pool)
+        .await
+        .expect("Failed to query provider_regions");
+    assert_eq!(region_rows.len(), 3);
+    assert_eq!(region_rows[0], ("bbc_iplayer".into(), "GB".into()));
+    assert_eq!(region_rows[1], ("channel4".into(), "GB".into()));
+    assert_eq!(region_rows[2], ("itvx".into(), "GB".into()));
+
+    // 4. TMDB mappings in provider_external_ids
+    let tmdb_rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT provider_id, external_id FROM provider_external_ids WHERE source = 'tmdb' ORDER BY provider_id ASC"
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("Failed to query tmdb external IDs");
+    assert_eq!(tmdb_rows.len(), 3);
+    assert_eq!(tmdb_rows[0], ("bbc_iplayer".into(), "38".into()));
+    assert_eq!(tmdb_rows[1], ("channel4".into(), "103".into()));
+    assert_eq!(tmdb_rows[2], ("itvx".into(), "41".into()));
+
+    // 5. TVMaze mappings in provider_external_ids
+    // bbc_iplayer (12, 37, 40, 101, 26), itvx (35, 54), channel4 (45, 41, 46, 52)
+    let tvmaze_bbc: Vec<(String,)> = sqlx::query_as(
+        "SELECT external_id FROM provider_external_ids WHERE source = 'tvmaze' AND provider_id = 'bbc_iplayer' ORDER BY CAST(external_id AS INTEGER) ASC"
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("Failed to query bbc tvmaze IDs");
+    let bbc_ids: Vec<String> = tvmaze_bbc.into_iter().map(|(id,)| id).collect();
+    assert_eq!(bbc_ids, vec!["12", "26", "37", "40", "101"]);
+
+    let tvmaze_itvx: Vec<(String,)> = sqlx::query_as(
+        "SELECT external_id FROM provider_external_ids WHERE source = 'tvmaze' AND provider_id = 'itvx' ORDER BY CAST(external_id AS INTEGER) ASC"
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("Failed to query itvx tvmaze IDs");
+    let itvx_ids: Vec<String> = tvmaze_itvx.into_iter().map(|(id,)| id).collect();
+    assert_eq!(itvx_ids, vec!["35", "54"]);
+
+    let tvmaze_c4: Vec<(String,)> = sqlx::query_as(
+        "SELECT external_id FROM provider_external_ids WHERE source = 'tvmaze' AND provider_id = 'channel4' ORDER BY CAST(external_id AS INTEGER) ASC"
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("Failed to query c4 tvmaze IDs");
+    let c4_ids: Vec<String> = tvmaze_c4.into_iter().map(|(id,)| id).collect();
+    assert_eq!(c4_ids, vec!["41", "45", "46", "52"]);
+}
+
+
+#[tokio::test]
 async fn test_update_subscriptions_and_is_enabled() {
     let temp_dir = tempfile::tempdir().unwrap();
     let db_path = temp_dir.path().join("test_update.db");
