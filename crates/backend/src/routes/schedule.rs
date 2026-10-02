@@ -58,7 +58,12 @@ pub async fn get_schedule_handler(
             }
         };
 
-        let enabled_providers = match state.subscription_store.get_all_providers().await {
+        let region = state
+            .config_store
+            .get_region()
+            .await
+            .unwrap_or_else(|_| "GB".to_string());
+        let enabled_providers = match state.subscription_store.get_all_providers(&region).await {
             Ok(providers) => providers
                 .into_iter()
                 .filter(|p| p.is_enabled)

@@ -635,19 +635,33 @@ mod when_using_external_provider_source {
         assert_eq!(format!("{tmdb}"), "tmdb");
         assert_eq!(format!("{tvmaze}"), "tvmaze");
 
-        assert_eq!("tmdb".parse::<ExternalProviderSource>().unwrap(), ExternalProviderSource::Tmdb);
-        assert_eq!("TMDB".parse::<ExternalProviderSource>().unwrap(), ExternalProviderSource::Tmdb);
-        assert_eq!("tvmaze".parse::<ExternalProviderSource>().unwrap(), ExternalProviderSource::TvMaze);
-        assert_eq!("TVMaze".parse::<ExternalProviderSource>().unwrap(), ExternalProviderSource::TvMaze);
+        assert_eq!(
+            "tmdb".parse::<ExternalProviderSource>().unwrap(),
+            ExternalProviderSource::Tmdb
+        );
+        assert_eq!(
+            "TMDB".parse::<ExternalProviderSource>().unwrap(),
+            ExternalProviderSource::Tmdb
+        );
+        assert_eq!(
+            "tvmaze".parse::<ExternalProviderSource>().unwrap(),
+            ExternalProviderSource::TvMaze
+        );
+        assert_eq!(
+            "TVMaze".parse::<ExternalProviderSource>().unwrap(),
+            ExternalProviderSource::TvMaze
+        );
 
         let serialized_tmdb = serde_json::to_string(&tmdb).unwrap();
         assert_eq!(serialized_tmdb, r#""tmdb""#);
-        let deserialized_tmdb: ExternalProviderSource = serde_json::from_str(&serialized_tmdb).unwrap();
+        let deserialized_tmdb: ExternalProviderSource =
+            serde_json::from_str(&serialized_tmdb).unwrap();
         assert_eq!(deserialized_tmdb, ExternalProviderSource::Tmdb);
 
         let serialized_tvmaze = serde_json::to_string(&tvmaze).unwrap();
         assert_eq!(serialized_tvmaze, r#""tvmaze""#);
-        let deserialized_tvmaze: ExternalProviderSource = serde_json::from_str(&serialized_tvmaze).unwrap();
+        let deserialized_tvmaze: ExternalProviderSource =
+            serde_json::from_str(&serialized_tvmaze).unwrap();
         assert_eq!(deserialized_tvmaze, ExternalProviderSource::TvMaze);
 
         assert!("unknown".parse::<ExternalProviderSource>().is_err());
@@ -660,4 +674,3 @@ mod when_using_external_provider_source {
         assert!(uuid::Uuid::parse_str(&id).is_ok());
     }
 }
-

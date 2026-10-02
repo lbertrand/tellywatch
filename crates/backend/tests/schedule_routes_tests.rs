@@ -45,10 +45,10 @@ mod when_querying_schedule_with_stored_listings {
                     episode_number: 1,
                     air_date: "2024-05-12".into(),
                     air_time: "08:00".into(),
-                    provider_id: "netflix_uk".into(),
-                    provider_name: "Netflix UK".into(),
-                    is_free_to_air: false,
-                    deep_link: Some("https://www.netflix.com/title/stranger_things".into()),
+                    provider_id: "itvx".into(),
+                    provider_name: "ITVX".into(),
+                    is_free_to_air: true,
+                    deep_link: Some("https://www.itv.com/watch/stranger_things".into()),
                     poster_url: Some("https://static.tvmaze.com/stranger_things.jpg".into()),
                     description: None,
                 },
@@ -56,7 +56,7 @@ mod when_querying_schedule_with_stored_listings {
 
             sqlite_engine.insert_schedule_items(&items).await.unwrap();
 
-            // Disable netflix_uk
+            // Disable itvx
             let enabled_providers = vec!["bbc_iplayer".to_string()];
             sqlite_engine
                 .update_subscriptions(&enabled_providers)
@@ -251,7 +251,7 @@ mod when_querying_schedule_concurrently {
                 .await
                 .unwrap();
 
-            let enabled_providers = vec!["bbc_iplayer".to_string(), "apple_tv_plus".to_string()];
+            let enabled_providers = vec!["bbc_iplayer".to_string(), "itvx".to_string()];
             sqlite_engine
                 .update_subscriptions(&enabled_providers)
                 .await
@@ -265,9 +265,9 @@ mod when_querying_schedule_concurrently {
                 episode_number: 1,
                 air_date: "2024-05-13".into(),
                 air_time: "00:00".into(),
-                provider_id: "apple_tv_plus".into(),
-                provider_name: "Apple TV+".into(),
-                is_free_to_air: false,
+                provider_id: "itvx".into(),
+                provider_name: "ITVX".into(),
+                is_free_to_air: true,
                 deep_link: Some("https://www.themoviedb.org/tv/94997".into()),
                 poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".into()),
                 description: None,
@@ -305,9 +305,9 @@ mod when_querying_schedule_concurrently {
             assert!(schedule
                 .iter()
                 .any(|item| item.provider_id == "bbc_iplayer" && item.show_title == "Doctor Who"));
-            assert!(schedule.iter().any(
-                |item| item.provider_id == "apple_tv_plus" && item.show_title == "Slow Horses"
-            ));
+            assert!(schedule
+                .iter()
+                .any(|item| item.provider_id == "itvx" && item.show_title == "Slow Horses"));
         }
     }
 
@@ -572,7 +572,7 @@ mod when_querying_schedule_with_duplicate_drops {
                 .await
                 .unwrap();
 
-            let enabled_providers = vec!["bbc_iplayer".to_string(), "disney_plus_uk".to_string()];
+            let enabled_providers = vec!["bbc_iplayer".to_string(), "channel4".to_string()];
             sqlite_engine
                 .update_subscriptions(&enabled_providers)
                 .await
@@ -586,9 +586,9 @@ mod when_querying_schedule_with_duplicate_drops {
                 episode_number: 1,
                 air_date: "2024-05-11".into(),
                 air_time: "00:00".into(),
-                provider_id: "disney_plus_uk".into(),
-                provider_name: "Disney+ UK".into(),
-                is_free_to_air: false,
+                provider_id: "channel4".into(),
+                provider_name: "Channel 4".into(),
+                is_free_to_air: true,
                 deep_link: Some("https://www.themoviedb.org/tv/94997".into()),
                 poster_url: Some("https://image.tmdb.org/t/p/w500/doctor_who_high.jpg".into()),
                 description: Some("TMDB overview".into()),

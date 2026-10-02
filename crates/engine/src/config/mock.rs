@@ -10,6 +10,7 @@ use crate::traits::ConfigStore;
 #[derive(Debug, Clone, Default)]
 pub struct MockConfigStore {
     key: Arc<RwLock<Option<String>>>,
+    region: Arc<RwLock<Option<String>>>,
     concurrency: Arc<RwLock<Option<usize>>>,
     fail_get: Arc<AtomicBool>,
     fail_set: Arc<AtomicBool>,
@@ -25,6 +26,7 @@ impl MockConfigStore {
     pub fn with_key<S: Into<String>>(key: S) -> Self {
         Self {
             key: Arc::new(RwLock::new(Some(key.into()))),
+            region: Arc::new(RwLock::new(None)),
             concurrency: Arc::new(RwLock::new(None)),
             fail_get: Arc::new(AtomicBool::new(false)),
             fail_set: Arc::new(AtomicBool::new(false)),
@@ -51,6 +53,16 @@ impl MockConfigStore {
         });
         self
     }
+
+    /// Pre-configures a region code.
+    pub fn with_region<S: Into<String>>(self, region: S) -> Self {
+        let region_arc = self.region.clone();
+        let region_str = region.into();
+        tokio::spawn(async move {
+            *region_arc.write().await = Some(region_str);
+        });
+        self
+    }
 }
 
 #[async_trait]
@@ -69,6 +81,23 @@ impl ConfigStore for MockConfigStore {
         }
         let mut guard = self.key.write().await;
         *guard = Some(key.to_string());
+        Ok(())
+    }
+
+    async fn get_region(&self) -> Result<String, ConfigError> {
+        if self.fail_get.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock get failure".to_string()));
+        }
+        let guard = self.region.read().await;
+        Ok(guard.clone().unwrap_or_else(|| "GB".to_string()))
+    }
+
+    async fn set_region(&self, region: &str) -> Result<(), ConfigError> {
+        if self.fail_set.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock set failure".to_string()));
+        }
+        let mut guard = self.region.write().await;
+        *guard = Some(region.to_string());
         Ok(())
     }
 
@@ -149,5 +178,18 @@ mod tests {
         let store_set_fail = MockConfigStore::new().with_set_failure(true);
         assert!(store_set_fail.set_tmdb_api_key("err").await.is_err());
         assert!(store_set_fail.get_tmdb_api_key().await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_mock_config_store_region() {
+        let store = MockConfigStore::new();
+        assert_eq!(store.get_region().await.unwrap(), "GB");
+
+        store.set_region("FR").await.unwrap();
+        assert_eq!(store.get_region().await.unwrap(), "FR");
+
+        let store_with_region = MockConfigStore::new().with_region("US");
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        assert_eq!(store_with_region.get_region().await.unwrap(), "US");
     }
 }

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use shared::models::{EngineError, ScheduleItem};
 use std::time::Duration;
 
@@ -8,11 +8,28 @@ use crate::traits::MetadataProvider;
 pub const DEFAULT_TMDB_BASE_URL: &str = "https://api.themoviedb.org";
 pub const DEFAULT_TIMEOUT_SECS: u64 = 10;
 
+/// Provider model for TMDB watch provider response.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TmdbWatchProvider {
+    pub provider_id: u32,
+    pub provider_name: String,
+    #[serde(default)]
+    pub logo_path: Option<String>,
+    #[serde(default)]
+    pub display_priority: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TmdbWatchProvidersResponse {
+    pub results: Vec<TmdbWatchProvider>,
+}
+
 /// Production TMDB schedule adapter implementing `MetadataProvider`.
 #[derive(Debug, Clone)]
 pub struct TmdbScheduleAdapter {
     client: reqwest::Client,
     base_url: String,
+    region: String,
 }
 
 impl Default for TmdbScheduleAdapter {
@@ -32,6 +49,7 @@ impl TmdbScheduleAdapter {
         Self {
             client,
             base_url: DEFAULT_TMDB_BASE_URL.to_string(),
+            region: "GB".to_string(),
         }
     }
 
@@ -39,6 +57,17 @@ impl TmdbScheduleAdapter {
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = base_url.into();
         self
+    }
+
+    /// Sets the target watch region.
+    pub fn with_region(mut self, region: impl Into<String>) -> Self {
+        self.region = region.into();
+        self
+    }
+
+    /// Returns the target watch region.
+    pub fn region(&self) -> &str {
+        &self.region
     }
 
     /// Sets a custom request timeout.
@@ -59,6 +88,67 @@ impl TmdbScheduleAdapter {
     /// Returns the configured base URL.
     pub fn base_url(&self) -> &str {
         &self.base_url
+    }
+
+    /// Fetches available watch providers from TMDB `/3/watch/providers/tv` for the specified region.
+    pub async fn fetch_watch_providers(
+        &self,
+        api_key: &str,
+        region: &str,
+    ) -> Result<Vec<TmdbWatchProvider>, EngineError> {
+        let trimmed_key = api_key.trim();
+        if trimmed_key.is_empty() {
+            return Err(EngineError::ConnectionFailed(
+                "TMDB API key is empty or missing (HTTP 401)".to_string(),
+            ));
+        }
+
+        let url = format!(
+            "{}/3/watch/providers/tv",
+            self.base_url.trim_end_matches('/')
+        );
+
+        let mut req = self
+            .client
+            .get(&url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .query(&[("watch_region", region)]);
+
+        if trimmed_key.starts_with("eyJ") {
+            req = req.header(
+                reqwest::header::AUTHORIZATION,
+                format!("Bearer {trimmed_key}"),
+            );
+        } else {
+            req = req.query(&[("api_key", trimmed_key)]);
+        }
+
+        let resp = req.send().await.map_err(|err| {
+            EngineError::ConnectionFailed(format!("TMDB network request failed: {err}"))
+        })?;
+
+        let status = resp.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(EngineError::ConnectionFailed(
+                "TMDB request unauthorized (HTTP 401)".to_string(),
+            ));
+        }
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            return Err(EngineError::ConnectionFailed(
+                "TMDB request rate limited (HTTP 429)".to_string(),
+            ));
+        }
+        if !status.is_success() {
+            return Err(EngineError::ConnectionFailed(format!(
+                "TMDB request failed with status HTTP {status}"
+            )));
+        }
+
+        let body: TmdbWatchProvidersResponse = resp.json().await.map_err(|err| {
+            EngineError::DatabaseError(format!("Failed to parse TMDB watch providers JSON: {err}"))
+        })?;
+
+        Ok(body.results)
     }
 }
 
@@ -145,7 +235,7 @@ impl MetadataProvider for TmdbScheduleAdapter {
                 .get(&url)
                 .header(reqwest::header::ACCEPT, "application/json")
                 .query(&[
-                    ("watch_region", "GB"),
+                    ("watch_region", self.region.as_str()),
                     ("with_watch_providers", &tmdb_provider_id.to_string()),
                 ]);
 
@@ -403,5 +493,96 @@ mod tests {
         );
         assert_eq!(items[1].show_title, "Show Without Poster");
         assert_eq!(items[1].poster_url, None);
+    }
+
+    #[tokio::test]
+    async fn test_fetch_watch_providers_success() {
+        let app = Router::new().route(
+            "/3/watch/providers/tv",
+            get(
+                |axum::extract::Query(params): axum::extract::Query<
+                    std::collections::HashMap<String, String>,
+                >| async move {
+                    assert_eq!(params.get("watch_region").map(|s| s.as_str()), Some("GB"));
+                    assert_eq!(
+                        params.get("api_key").map(|s| s.as_str()),
+                        Some("test_api_key")
+                    );
+
+                    let body = r#"{
+                    "results": [
+                        {
+                            "provider_id": 8,
+                            "provider_name": "Netflix",
+                            "logo_path": "/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg",
+                            "display_priority": 1
+                        },
+                        {
+                            "provider_id": 337,
+                            "provider_name": "Disney Plus",
+                            "logo_path": "/7rwgEs15tFwyR9NPQ5vpzxTj19Q.jpg",
+                            "display_priority": 2
+                        }
+                    ]
+                }"#;
+                    (StatusCode::OK, [("content-type", "application/json")], body).into_response()
+                },
+            ),
+        );
+        let base_url = spawn_test_server(app).await;
+        let adapter = TmdbScheduleAdapter::new()
+            .with_base_url(base_url)
+            .with_region("GB");
+
+        assert_eq!(adapter.region(), "GB");
+
+        let providers = adapter
+            .fetch_watch_providers("test_api_key", "GB")
+            .await
+            .expect("fetch_watch_providers should succeed");
+
+        assert_eq!(providers.len(), 2);
+        assert_eq!(providers[0].provider_id, 8);
+        assert_eq!(providers[0].provider_name, "Netflix");
+        assert_eq!(
+            providers[0].logo_path.as_deref(),
+            Some("/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg")
+        );
+        assert_eq!(providers[0].display_priority, Some(1));
+
+        assert_eq!(providers[1].provider_id, 337);
+        assert_eq!(providers[1].provider_name, "Disney Plus");
+    }
+
+    #[tokio::test]
+    async fn test_fetch_watch_providers_unauthorized_and_rate_limited() {
+        let app = Router::new()
+            .route(
+                "/401/3/watch/providers/tv",
+                get(|| async { (StatusCode::UNAUTHORIZED, "Unauthorized").into_response() }),
+            )
+            .route(
+                "/429/3/watch/providers/tv",
+                get(|| async { (StatusCode::TOO_MANY_REQUESTS, "Rate limited").into_response() }),
+            );
+        let base_url = spawn_test_server(app).await;
+
+        let adapter_401 = TmdbScheduleAdapter::new().with_base_url(format!("{base_url}/401"));
+        let res_401 = adapter_401.fetch_watch_providers("bad_key", "GB").await;
+        assert!(res_401.is_err());
+        assert!(res_401.unwrap_err().to_string().contains("HTTP 401"));
+
+        let adapter_429 = TmdbScheduleAdapter::new().with_base_url(format!("{base_url}/429"));
+        let res_429 = adapter_429.fetch_watch_providers("key", "GB").await;
+        assert!(res_429.is_err());
+        assert!(res_429.unwrap_err().to_string().contains("HTTP 429"));
+
+        let adapter = TmdbScheduleAdapter::new();
+        let res_empty = adapter.fetch_watch_providers("  ", "GB").await;
+        assert!(res_empty.is_err());
+        assert!(res_empty
+            .unwrap_err()
+            .to_string()
+            .contains("empty or missing"));
     }
 }

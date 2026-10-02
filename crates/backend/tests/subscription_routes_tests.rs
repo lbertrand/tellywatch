@@ -38,7 +38,7 @@ async fn test_get_subscriptions_returns_200_with_all_uk_providers() {
 
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let providers: Vec<ProviderInfo> = serde_json::from_slice(&body).unwrap();
-    assert_eq!(providers.len(), 10);
+    assert_eq!(providers.len(), 3);
 
     // All should be enabled by default
     assert!(providers.iter().all(|p| p.is_enabled));
@@ -146,6 +146,6 @@ async fn test_post_subscriptions_invalid_returns_400_and_preserves_state() {
     let body = get_response.into_body().collect().await.unwrap().to_bytes();
     let providers: Vec<ProviderInfo> = serde_json::from_slice(&body).unwrap();
 
-    assert_eq!(providers.len(), 10);
+    assert_eq!(providers.len(), 3);
     assert!(providers.iter().all(|p| p.is_enabled));
 }

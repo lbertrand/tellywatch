@@ -15,6 +15,8 @@ pub struct TellywatchConfig {
     pub tmdb_api_key: Option<String>,
     #[serde(default)]
     pub prefetch_concurrency: Option<usize>,
+    #[serde(default)]
+    pub region: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -110,6 +112,22 @@ impl ConfigStore for FsConfigStore {
     async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError> {
         let mut config = self.read_config().await.unwrap_or_default();
         config.tmdb_api_key = Some(key.to_string());
+        self.write_config(&config).await
+    }
+
+    async fn get_region(&self) -> Result<String, ConfigError> {
+        let config = self.read_config().await?;
+        let region = config
+            .region
+            .map(|r| r.trim().to_uppercase())
+            .filter(|r| !r.is_empty())
+            .unwrap_or_else(|| "GB".to_string());
+        Ok(region)
+    }
+
+    async fn set_region(&self, region: &str) -> Result<(), ConfigError> {
+        let mut config = self.read_config().await.unwrap_or_default();
+        config.region = Some(region.trim().to_uppercase());
         self.write_config(&config).await
     }
 
@@ -373,6 +391,23 @@ mod tests {
 
             let content = tokio::fs::read_to_string(&config_path).await.unwrap();
             assert!(content.contains("prefetch_concurrency = 16"));
+        }
+
+        #[tokio::test]
+        async fn persists_and_retrieves_region() {
+            let temp_dir = TempDir::new().expect("Failed to create temp dir");
+            let config_path = temp_dir.path().join("tellywatch.toml");
+            let store = FsConfigStore::with_path(&config_path);
+
+            // Default is "GB"
+            assert_eq!(store.get_region().await.unwrap(), "GB");
+
+            // Persist US
+            store.set_region("us").await.unwrap();
+            assert_eq!(store.get_region().await.unwrap(), "US");
+
+            let content = tokio::fs::read_to_string(&config_path).await.unwrap();
+            assert!(content.contains(r#"region = "US""#));
         }
 
         #[tokio::test]

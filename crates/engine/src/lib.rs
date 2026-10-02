@@ -18,7 +18,7 @@ pub use mock::{
 pub use pure::{
     merge_schedules, sanitize_fts_query, DailyExportParser, FtsQuerySanitizer, ScheduleMerger,
 };
-pub use shell::{MockMetadataProvider, TmdbScheduleAdapter};
+pub use shell::{MockMetadataProvider, TmdbScheduleAdapter, TmdbWatchProvider};
 pub use sqlite::SqliteEngine;
 pub use tmdb::client::TmdbClient;
 pub use tmdb::mock::MockTmdbValidator;
@@ -26,9 +26,9 @@ pub use tmdb::mock_enricher::MockCatalogEnricher;
 pub use tmdb::prefetch::TmdbPrefetcher;
 pub use tmdb::seeder::TmdbExportSeeder;
 pub use traits::{
-    CatalogEnricher, CatalogStore, ConfigStore, MetadataProvider, ScheduleProvider, ScheduleStore,
-    ShowMetadataUpdate, StorageEngine, SubscriptionStore, TmdbSeeder, TmdbValidator,
-    ValidatorError,
+    CatalogEnricher, CatalogStore, ConfigStore, ExternalProviderSource, MetadataProvider,
+    ScheduleProvider, ScheduleStore, ShowMetadataUpdate, StorageEngine, SubscriptionStore,
+    TmdbSeeder, TmdbValidator, ValidatorError,
 };
 
 pub use tvmaze::{MockScheduleProvider, TvMazeClient};

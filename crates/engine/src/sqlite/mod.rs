@@ -1,6 +1,7 @@
 use async_trait::async_trait;
-use shared::models::{DbStatus, EngineError};
+use shared::models::{DbStatus, EngineError, ExternalProviderSource};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+
 use sqlx::{Pool, Sqlite};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -105,7 +106,10 @@ impl StorageEngine for SqliteEngine {
 
 #[async_trait]
 impl crate::traits::SubscriptionStore for SqliteEngine {
-    async fn get_all_providers(&self) -> Result<Vec<shared::models::ProviderInfo>, EngineError> {
+    async fn get_all_providers(
+        &self,
+        region: &str,
+    ) -> Result<Vec<shared::models::ProviderInfo>, EngineError> {
         let guard = self.pool.read().await;
         let pool = guard.as_ref().ok_or_else(|| {
             EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
@@ -118,14 +122,17 @@ impl crate::traits::SubscriptionStore for SqliteEngine {
                 p.name,
                 p.provider_type,
                 p.icon_slug,
-                COALESCE(s.is_enabled, 1) as is_enabled
+                COALESCE(s.is_enabled, CASE WHEN p.provider_type = 'dynamic' THEN 0 ELSE 1 END) as is_enabled
             FROM all_providers p
+            JOIN provider_regions r ON p.id = r.provider_id
             LEFT JOIN user_subscriptions s ON p.id = s.provider_id
+            WHERE r.region = ?
             ORDER BY
-                CASE WHEN p.provider_type = 'free_to_air' THEN 0 ELSE 1 END,
+                CASE WHEN p.provider_type = 'seeded' THEN 0 WHEN p.provider_type = 'free_to_air' THEN 0 ELSE 1 END,
                 p.name ASC
             "#,
         )
+        .bind(region)
         .fetch_all(pool)
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
@@ -222,6 +229,200 @@ impl crate::traits::SubscriptionStore for SqliteEngine {
                 "Provider '{provider_id}' not found"
             ))),
         }
+    }
+
+    async fn upsert_provider_with_external_id(
+        &self,
+        source: ExternalProviderSource,
+        external_id: &str,
+        name: &str,
+        icon_slug: Option<&str>,
+        region: &str,
+    ) -> Result<shared::models::ProviderInfo, EngineError> {
+        let guard = self.pool.read().await;
+        let pool = guard.as_ref().ok_or_else(|| {
+            EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
+        })?;
+
+        let source_str = source.as_str();
+
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        let existing: Option<(String, String, String, Option<String>, i64)> = sqlx::query_as(
+            r#"
+            SELECT
+                p.id,
+                p.name,
+                p.provider_type,
+                p.icon_slug,
+                COALESCE(s.is_enabled, CASE WHEN p.provider_type = 'dynamic' THEN 0 ELSE 1 END) as is_enabled
+            FROM provider_external_ids pe
+            JOIN all_providers p ON pe.provider_id = p.id
+            LEFT JOIN user_subscriptions s ON p.id = s.provider_id
+            WHERE pe.source = ? AND pe.external_id = ?
+            "#,
+        )
+        .bind(source_str)
+        .bind(external_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        let provider_info = if let Some((id, _, ptype, existing_icon, is_enabled)) = existing {
+            let final_icon = icon_slug.map(|s| s.to_string()).or(existing_icon);
+            sqlx::query(
+                r#"
+                UPDATE all_providers
+                SET name = ?, icon_slug = COALESCE(?, icon_slug)
+                WHERE id = ?
+                "#,
+            )
+            .bind(name)
+            .bind(icon_slug)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+            sqlx::query(
+                r#"
+                INSERT OR IGNORE INTO provider_regions (provider_id, region)
+                VALUES (?, ?)
+                "#,
+            )
+            .bind(&id)
+            .bind(region)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+            shared::models::ProviderInfo {
+                id,
+                name: name.to_string(),
+                provider_type: ptype,
+                is_enabled: is_enabled == 1,
+                icon_slug: final_icon,
+            }
+        } else {
+            let new_id = uuid::Uuid::new_v4().to_string();
+
+            sqlx::query(
+                r#"
+                INSERT INTO all_providers (id, name, provider_type, icon_slug)
+                VALUES (?, ?, 'dynamic', ?)
+                "#,
+            )
+            .bind(&new_id)
+            .bind(name)
+            .bind(icon_slug)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+            sqlx::query(
+                r#"
+                INSERT OR IGNORE INTO user_subscriptions (provider_id, is_enabled)
+                VALUES (?, 0)
+                "#,
+            )
+            .bind(&new_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+            sqlx::query(
+                r#"
+                INSERT OR IGNORE INTO provider_regions (provider_id, region)
+                VALUES (?, ?)
+                "#,
+            )
+            .bind(&new_id)
+            .bind(region)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+            sqlx::query(
+                r#"
+                INSERT OR REPLACE INTO provider_external_ids (provider_id, source, external_id)
+                VALUES (?, ?, ?)
+                "#,
+            )
+            .bind(&new_id)
+            .bind(source_str)
+            .bind(external_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+            shared::models::ProviderInfo {
+                id: new_id,
+                name: name.to_string(),
+                provider_type: "dynamic".to_string(),
+                is_enabled: false,
+                icon_slug: icon_slug.map(|s| s.to_string()),
+            }
+        };
+
+        tx.commit()
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(provider_info)
+    }
+
+    async fn find_provider_by_external_id(
+        &self,
+        source: ExternalProviderSource,
+        external_id: &str,
+    ) -> Result<Option<String>, EngineError> {
+        let guard = self.pool.read().await;
+        let pool = guard.as_ref().ok_or_else(|| {
+            EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
+        })?;
+
+        let row: Option<(String,)> = sqlx::query_as(
+            r#"
+            SELECT provider_id
+            FROM provider_external_ids
+            WHERE source = ? AND external_id = ?
+            "#,
+        )
+        .bind(source.as_str())
+        .bind(external_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(row.map(|(id,)| id))
+    }
+
+    async fn cache_tvmaze_mapping(
+        &self,
+        provider_id: &str,
+        network_id: &str,
+    ) -> Result<(), EngineError> {
+        let guard = self.pool.read().await;
+        let pool = guard.as_ref().ok_or_else(|| {
+            EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
+        })?;
+
+        sqlx::query(
+            r#"
+            INSERT OR REPLACE INTO provider_external_ids (provider_id, source, external_id)
+            VALUES (?, 'tvmaze', ?)
+            "#,
+        )
+        .bind(provider_id)
+        .bind(network_id)
+        .execute(pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(())
     }
 }
 

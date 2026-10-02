@@ -71,40 +71,70 @@ impl StorageEngine for MockStorageEngine {
     }
 }
 
-/// Mock implementation of `SubscriptionStore` for unit and integration testing.
+/// In-memory mock implementation of `SubscriptionStore` for testing.
 #[derive(Debug, Clone)]
 pub struct MockSubscriptionStore {
     providers: Arc<tokio::sync::RwLock<Vec<shared::models::ProviderInfo>>>,
+    provider_regions: Arc<
+        tokio::sync::RwLock<std::collections::HashMap<String, std::collections::HashSet<String>>>,
+    >,
+    external_ids: Arc<tokio::sync::RwLock<std::collections::HashMap<(String, String), String>>>,
 }
 
 impl MockSubscriptionStore {
-    /// Creates a new `MockSubscriptionStore` pre-seeded with the 9 canonical UK providers enabled.
+    /// Creates a new `MockSubscriptionStore` pre-seeded with the 3 baseline UK providers enabled.
     pub fn new() -> Self {
         use shared::models::ProviderInfo;
-        let default_providers = [
-            ("bbc_iplayer", "BBC iPlayer", "free_to_air"),
-            ("itvx", "ITVX", "free_to_air"),
-            ("channel4", "Channel 4", "free_to_air"),
-            ("sky_tv", "Sky TV", "subscription"),
-            ("netflix_uk", "Netflix UK", "subscription"),
-            ("disney_plus_uk", "Disney+ UK", "subscription"),
-            ("apple_tv_plus", "Apple TV+", "subscription"),
-            ("prime_video_uk", "Prime Video UK", "subscription"),
-            ("now_tv", "NOW", "subscription"),
-            ("paramount_plus", "Paramount+", "subscription"),
-        ]
-        .into_iter()
-        .map(|(id, name, ptype)| ProviderInfo {
-            id: id.into(),
-            name: name.into(),
-            provider_type: ptype.into(),
-            is_enabled: true,
-            icon_slug: Some(id.into()),
-        })
-        .collect();
+        let default_providers = vec![
+            ProviderInfo {
+                id: "bbc_iplayer".into(),
+                name: "BBC iPlayer".into(),
+                provider_type: "seeded".into(),
+                is_enabled: true,
+                icon_slug: Some("bbc_iplayer".into()),
+            },
+            ProviderInfo {
+                id: "itvx".into(),
+                name: "ITVX".into(),
+                provider_type: "seeded".into(),
+                is_enabled: true,
+                icon_slug: Some("itvx".into()),
+            },
+            ProviderInfo {
+                id: "channel4".into(),
+                name: "Channel 4".into(),
+                provider_type: "seeded".into(),
+                is_enabled: true,
+                icon_slug: Some("channel4".into()),
+            },
+        ];
+
+        let mut regions_map = std::collections::HashMap::new();
+        let mut gb_set = std::collections::HashSet::new();
+        gb_set.insert("bbc_iplayer".to_string());
+        gb_set.insert("itvx".to_string());
+        gb_set.insert("channel4".to_string());
+        regions_map.insert("GB".to_string(), gb_set);
+
+        let mut ext_map = std::collections::HashMap::new();
+        ext_map.insert(("tmdb".into(), "38".into()), "bbc_iplayer".into());
+        ext_map.insert(("tmdb".into(), "41".into()), "itvx".into());
+        ext_map.insert(("tmdb".into(), "103".into()), "channel4".into());
+
+        for id in ["12", "37", "40", "101", "26"] {
+            ext_map.insert(("tvmaze".into(), id.into()), "bbc_iplayer".into());
+        }
+        for id in ["35", "54"] {
+            ext_map.insert(("tvmaze".into(), id.into()), "itvx".into());
+        }
+        for id in ["45", "41", "46", "52"] {
+            ext_map.insert(("tvmaze".into(), id.into()), "channel4".into());
+        }
 
         Self {
             providers: Arc::new(tokio::sync::RwLock::new(default_providers)),
+            provider_regions: Arc::new(tokio::sync::RwLock::new(regions_map)),
+            external_ids: Arc::new(tokio::sync::RwLock::new(ext_map)),
         }
     }
 }
@@ -117,8 +147,22 @@ impl Default for MockSubscriptionStore {
 
 #[async_trait]
 impl crate::traits::SubscriptionStore for MockSubscriptionStore {
-    async fn get_all_providers(&self) -> Result<Vec<shared::models::ProviderInfo>, EngineError> {
-        Ok(self.providers.read().await.clone())
+    async fn get_all_providers(
+        &self,
+        region: &str,
+    ) -> Result<Vec<shared::models::ProviderInfo>, EngineError> {
+        let regions = self.provider_regions.read().await;
+        let allowed = match regions.get(region) {
+            Some(set) => set.clone(),
+            None => std::collections::HashSet::new(),
+        };
+
+        let providers = self.providers.read().await;
+        Ok(providers
+            .iter()
+            .filter(|p| allowed.contains(&p.id))
+            .cloned()
+            .collect())
     }
 
     async fn update_subscriptions(&self, enabled_ids: &[String]) -> Result<(), EngineError> {
@@ -146,6 +190,80 @@ impl crate::traits::SubscriptionStore for MockSubscriptionStore {
             .find(|p| p.id == provider_id)
             .map(|p| p.is_enabled)
             .ok_or_else(|| EngineError::NotFound(format!("Provider '{provider_id}' not found")))
+    }
+
+    async fn upsert_provider_with_external_id(
+        &self,
+        source: shared::models::ExternalProviderSource,
+        external_id: &str,
+        name: &str,
+        icon_slug: Option<&str>,
+        region: &str,
+    ) -> Result<shared::models::ProviderInfo, EngineError> {
+        let key = (source.as_str().to_string(), external_id.to_string());
+        let ext_guard = self.external_ids.read().await;
+        let existing_id = ext_guard.get(&key).cloned();
+        drop(ext_guard);
+
+        if let Some(id) = existing_id {
+            let mut guard = self.providers.write().await;
+            if let Some(p) = guard.iter_mut().find(|p| p.id == id) {
+                p.name = name.to_string();
+                if let Some(slug) = icon_slug {
+                    p.icon_slug = Some(slug.to_string());
+                }
+                let mut reg_guard = self.provider_regions.write().await;
+                reg_guard
+                    .entry(region.to_string())
+                    .or_default()
+                    .insert(id.clone());
+                return Ok(p.clone());
+            }
+        }
+
+        let new_id = uuid::Uuid::new_v4().to_string();
+        let new_info = shared::models::ProviderInfo {
+            id: new_id.clone(),
+            name: name.to_string(),
+            provider_type: "dynamic".to_string(),
+            is_enabled: false,
+            icon_slug: icon_slug.map(|s| s.to_string()),
+        };
+
+        let mut guard = self.providers.write().await;
+        guard.push(new_info.clone());
+
+        let mut ext_guard = self.external_ids.write().await;
+        ext_guard.insert(key, new_id.clone());
+
+        let mut reg_guard = self.provider_regions.write().await;
+        reg_guard
+            .entry(region.to_string())
+            .or_default()
+            .insert(new_id);
+
+        Ok(new_info)
+    }
+
+    async fn find_provider_by_external_id(
+        &self,
+        source: shared::models::ExternalProviderSource,
+        external_id: &str,
+    ) -> Result<Option<String>, EngineError> {
+        let key = (source.as_str().to_string(), external_id.to_string());
+        let ext_guard = self.external_ids.read().await;
+        Ok(ext_guard.get(&key).cloned())
+    }
+
+    async fn cache_tvmaze_mapping(
+        &self,
+        provider_id: &str,
+        network_id: &str,
+    ) -> Result<(), EngineError> {
+        let key = ("tvmaze".to_string(), network_id.to_string());
+        let mut ext_guard = self.external_ids.write().await;
+        ext_guard.insert(key, provider_id.to_string());
+        Ok(())
     }
 }
 
