@@ -159,12 +159,14 @@ impl axum::extract::FromRef<ServerState> for ConfigState {
 #[derive(Clone)]
 pub struct SubscriptionState {
     pub subscription_store: Arc<dyn SubscriptionStore>,
+    pub config_store: Arc<dyn ConfigStore>,
 }
 
 impl axum::extract::FromRef<ServerState> for SubscriptionState {
     fn from_ref(state: &ServerState) -> Self {
         Self {
             subscription_store: state.subscription_store.clone(),
+            config_store: state.config_store.clone(),
         }
     }
 }

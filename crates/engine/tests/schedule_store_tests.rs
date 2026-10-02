@@ -38,10 +38,10 @@ async fn test_schedule_store_insert_and_get_filtered_schedule() {
             episode_number: 1,
             air_date: "2024-06-16".into(),
             air_time: "21:00".into(),
-            provider_id: "sky_tv".into(),
-            provider_name: "Sky TV".into(),
-            is_free_to_air: false,
-            deep_link: Some("https://www.sky.com/watch/hotd".into()),
+            provider_id: "itvx".into(),
+            provider_name: "ITVX".into(),
+            is_free_to_air: true,
+            deep_link: Some("https://www.itv.com/watch/hotd".into()),
             poster_url: Some("https://images.tvmaze.com/hotd.jpg".into()),
             description: None,
         },
@@ -53,10 +53,10 @@ async fn test_schedule_store_insert_and_get_filtered_schedule() {
             episode_number: 1,
             air_date: "2024-05-16".into(),
             air_time: "08:00".into(),
-            provider_id: "netflix_uk".into(),
-            provider_name: "Netflix UK".into(),
-            is_free_to_air: false,
-            deep_link: Some("https://www.netflix.com/title/123".into()),
+            provider_id: "channel4".into(),
+            provider_name: "Channel 4".into(),
+            is_free_to_air: true,
+            deep_link: Some("https://www.channel4.com/programmes/123".into()),
             poster_url: Some("https://images.tvmaze.com/bridgerton.jpg".into()),
             description: None,
         },
@@ -75,8 +75,8 @@ async fn test_schedule_store_insert_and_get_filtered_schedule() {
     assert_eq!(schedule[0].provider_id, "bbc_iplayer");
     assert!(schedule[0].is_free_to_air);
 
-    // Disable netflix_uk
-    let enabled = vec!["bbc_iplayer".to_string(), "sky_tv".to_string()];
+    // Disable channel4
+    let enabled = vec!["bbc_iplayer".to_string(), "itvx".to_string()];
     engine
         .update_subscriptions(&enabled)
         .await
@@ -87,9 +87,9 @@ async fn test_schedule_store_insert_and_get_filtered_schedule() {
         .await
         .expect("Failed to get filtered schedule");
     assert_eq!(filtered.len(), 2);
-    assert!(!filtered.iter().any(|item| item.provider_id == "netflix_uk"));
+    assert!(!filtered.iter().any(|item| item.provider_id == "channel4"));
     assert_eq!(filtered[0].provider_id, "bbc_iplayer");
-    assert_eq!(filtered[1].provider_id, "sky_tv");
+    assert_eq!(filtered[1].provider_id, "itvx");
 }
 
 #[tokio::test]

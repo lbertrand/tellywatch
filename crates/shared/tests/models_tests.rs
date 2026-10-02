@@ -621,3 +621,56 @@ mod when_testing_catalog_models {
         );
     }
 }
+
+mod when_using_external_provider_source {
+    use super::*;
+
+    #[test]
+    fn serializes_and_deserializes_tmdb_and_tvmaze() {
+        let tmdb = ExternalProviderSource::Tmdb;
+        let tvmaze = ExternalProviderSource::TvMaze;
+
+        assert_eq!(tmdb.as_str(), "tmdb");
+        assert_eq!(tvmaze.as_str(), "tvmaze");
+        assert_eq!(format!("{tmdb}"), "tmdb");
+        assert_eq!(format!("{tvmaze}"), "tvmaze");
+
+        assert_eq!(
+            "tmdb".parse::<ExternalProviderSource>().unwrap(),
+            ExternalProviderSource::Tmdb
+        );
+        assert_eq!(
+            "TMDB".parse::<ExternalProviderSource>().unwrap(),
+            ExternalProviderSource::Tmdb
+        );
+        assert_eq!(
+            "tvmaze".parse::<ExternalProviderSource>().unwrap(),
+            ExternalProviderSource::TvMaze
+        );
+        assert_eq!(
+            "TVMaze".parse::<ExternalProviderSource>().unwrap(),
+            ExternalProviderSource::TvMaze
+        );
+
+        let serialized_tmdb = serde_json::to_string(&tmdb).unwrap();
+        assert_eq!(serialized_tmdb, r#""tmdb""#);
+        let deserialized_tmdb: ExternalProviderSource =
+            serde_json::from_str(&serialized_tmdb).unwrap();
+        assert_eq!(deserialized_tmdb, ExternalProviderSource::Tmdb);
+
+        let serialized_tvmaze = serde_json::to_string(&tvmaze).unwrap();
+        assert_eq!(serialized_tvmaze, r#""tvmaze""#);
+        let deserialized_tvmaze: ExternalProviderSource =
+            serde_json::from_str(&serialized_tvmaze).unwrap();
+        assert_eq!(deserialized_tvmaze, ExternalProviderSource::TvMaze);
+
+        assert!("unknown".parse::<ExternalProviderSource>().is_err());
+    }
+
+    #[test]
+    fn generates_valid_v4_uuid() {
+        let id = uuid::Uuid::new_v4().to_string();
+        assert_eq!(id.len(), 36);
+        assert!(uuid::Uuid::parse_str(&id).is_ok());
+    }
+}

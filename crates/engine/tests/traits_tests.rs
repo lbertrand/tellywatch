@@ -1,0 +1,179 @@
+use async_trait::async_trait;
+use engine::traits::{
+    CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore, ShowMetadataUpdate,
+};
+use shared::models::{
+    CatalogStats, CatalogSyncMetadata, ConfigError, EngineError, ShowSearchResult,
+};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+struct MinimalConfigStore;
+
+#[async_trait]
+impl ConfigStore for MinimalConfigStore {
+    async fn get_tmdb_api_key(&self) -> Result<Option<String>, ConfigError> {
+        Ok(None)
+    }
+
+    async fn set_tmdb_api_key(&self, _key: &str) -> Result<(), ConfigError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn test_config_store_default_methods() {
+    let store = MinimalConfigStore;
+    assert_eq!(store.get_region().await.unwrap(), "GB");
+    assert!(store.set_region("US").await.is_ok());
+    assert_eq!(store.get_prefetch_concurrency().await.unwrap(), None);
+    assert!(store.set_prefetch_concurrency(4).await.is_ok());
+}
+
+struct MinimalCatalogStore {
+    shows: HashMap<String, ShowSearchResult>,
+}
+
+#[async_trait]
+impl CatalogStore for MinimalCatalogStore {
+    async fn search_shows(&self, _query: &str) -> Result<Vec<ShowSearchResult>, EngineError> {
+        Ok(Vec::new())
+    }
+
+    async fn upsert_shows(&self, _shows: &[ShowSearchResult]) -> Result<(), EngineError> {
+        Ok(())
+    }
+
+    async fn get_catalog_stats(&self) -> Result<CatalogStats, EngineError> {
+        Ok(CatalogStats {
+            total_shows: 0,
+            last_synced_at: None,
+            detailed_shows: 0,
+            cached_images: 0,
+            total_images: 0,
+        })
+    }
+
+    async fn get_sync_metadata(&self) -> Result<Option<CatalogSyncMetadata>, EngineError> {
+        Ok(None)
+    }
+
+    async fn set_sync_metadata(&self, _metadata: &CatalogSyncMetadata) -> Result<(), EngineError> {
+        Ok(())
+    }
+
+    async fn get_unhydrated_popular_shows(
+        &self,
+        _limit: usize,
+    ) -> Result<Vec<String>, EngineError> {
+        Ok(vec!["show1".to_string(), "missing".to_string()])
+    }
+
+    async fn update_show_metadata(
+        &self,
+        _id: &str,
+        _poster_url: Option<&str>,
+        _release_year: Option<u32>,
+        _overview: Option<&str>,
+    ) -> Result<(), EngineError> {
+        Ok(())
+    }
+
+    async fn get_show_by_id(&self, id: &str) -> Result<Option<ShowSearchResult>, EngineError> {
+        Ok(self.shows.get(id).cloned())
+    }
+}
+
+#[tokio::test]
+async fn test_catalog_store_default_methods() {
+    let mut shows = HashMap::new();
+    shows.insert(
+        "show1".to_string(),
+        ShowSearchResult {
+            id: "show1".to_string(),
+            title: "Test Show".to_string(),
+            poster_url: Some("https://example.com/poster.jpg".to_string()),
+            release_year: Some(2024),
+            overview: Some("Overview".to_string()),
+            provider_ids: vec!["bbc_iplayer".into()],
+            popularity: Some(100.0),
+        },
+    );
+
+    let store = MinimalCatalogStore { shows };
+
+    let unhydrated = store.get_unhydrated_shows_metadata(10).await.unwrap();
+    assert_eq!(unhydrated.len(), 1);
+    assert_eq!(unhydrated[0].id, "show1");
+
+    let needing_meta = store.get_shows_needing_metadata(10).await.unwrap();
+    assert_eq!(needing_meta.len(), 1);
+
+    let needing_img = store.get_shows_needing_image_cache(10).await.unwrap();
+    assert!(needing_img.is_empty());
+
+    let updates = vec![ShowMetadataUpdate {
+        id: "show1".to_string(),
+        poster_url: Some("https://example.com/new.jpg".to_string()),
+        release_year: Some(2025),
+        overview: Some("New Overview".to_string()),
+        poster_cached: Some(false),
+    }];
+    assert!(store.update_shows_metadata_batch(&updates).await.is_ok());
+
+    let raw_poster = store.get_raw_poster_url("show1").await.unwrap();
+    assert_eq!(
+        raw_poster,
+        Some("https://example.com/poster.jpg".to_string())
+    );
+
+    let missing_poster = store.get_raw_poster_url("missing").await.unwrap();
+    assert_eq!(missing_poster, None);
+
+    let titles = store.get_existing_show_titles().await.unwrap();
+    assert!(titles.is_empty());
+
+    assert!(store.mark_posters_cached(&["show1".into()]).await.is_ok());
+    assert!(store.mark_posters_uncached(&["show1".into()]).await.is_ok());
+}
+
+struct MinimalCatalogEnricher;
+
+#[async_trait]
+impl CatalogEnricher for MinimalCatalogEnricher {
+    async fn prefetch_top_popular(
+        &self,
+        _store: &dyn CatalogStore,
+        _image_store: &dyn ImageCacheStore,
+        _limit: usize,
+    ) -> Result<shared::models::PrefetchOutcome, EngineError> {
+        Ok(shared::models::PrefetchOutcome::default())
+    }
+
+    async fn enrich_query(
+        &self,
+        _query: &str,
+        _store: Arc<dyn CatalogStore>,
+        _image_store: Arc<dyn ImageCacheStore>,
+    ) -> Result<Vec<ShowSearchResult>, EngineError> {
+        Ok(Vec::new())
+    }
+}
+
+#[tokio::test]
+async fn test_catalog_enricher_default_methods() {
+    let enricher = MinimalCatalogEnricher;
+    let catalog = MinimalCatalogStore {
+        shows: HashMap::new(),
+    };
+    let mock_img = engine::cache::MockImageStore::new();
+
+    let meta_outcome = enricher.prefetch_metadata(&catalog, 10).await.unwrap();
+    assert_eq!(meta_outcome.shows_enriched, 0);
+
+    let img_outcome = enricher
+        .cache_remote_images(&catalog, &mock_img, 10)
+        .await
+        .unwrap();
+    assert_eq!(img_outcome.shows_enriched, 0);
+}

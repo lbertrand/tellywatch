@@ -1,5 +1,7 @@
 use async_trait::async_trait;
-pub use shared::models::{ConfigError, PrefetchOutcome, SyncOutcome, ValidatorError};
+pub use shared::models::{
+    ConfigError, ExternalProviderSource, PrefetchOutcome, SyncOutcome, ValidatorError,
+};
 use shared::models::{DbStatus, EngineError};
 use std::sync::Arc;
 
@@ -22,6 +24,16 @@ pub trait ConfigStore: Send + Sync {
     /// Persists the TMDB API key, creating required directories and file if needed.
     async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError>;
 
+    /// Retrieves the configured region code, defaulting to "GB" if unconfigured.
+    async fn get_region(&self) -> Result<String, ConfigError> {
+        Ok("GB".to_string())
+    }
+
+    /// Sets the configured region code in the configuration store.
+    async fn set_region(&self, _region: &str) -> Result<(), ConfigError> {
+        Ok(())
+    }
+
     /// Retrieves the configured prefetch concurrency level from configuration, if set.
     async fn get_prefetch_concurrency(&self) -> Result<Option<usize>, ConfigError> {
         Ok(None)
@@ -41,17 +53,47 @@ pub trait TmdbValidator: Send + Sync {
     async fn validate_key(&self, key: &str) -> Result<bool, ValidatorError>;
 }
 
-/// Subscription persistence interface for managing UK provider subscriptions.
+/// Subscription persistence interface for managing provider subscriptions.
 #[async_trait]
 pub trait SubscriptionStore: Send + Sync {
-    /// Retrieves all available UK providers along with their user subscription state.
-    async fn get_all_providers(&self) -> Result<Vec<shared::models::ProviderInfo>, EngineError>;
+    /// Retrieves all available providers for the specified region along with their user subscription state.
+    async fn get_all_providers(
+        &self,
+        region: &str,
+    ) -> Result<Vec<shared::models::ProviderInfo>, EngineError>;
 
     /// Atomically updates enabled provider subscriptions. Rejects unknown provider IDs.
     async fn update_subscriptions(&self, enabled_ids: &[String]) -> Result<(), EngineError>;
 
     /// Checks whether a specific provider is currently enabled.
     async fn is_provider_enabled(&self, provider_id: &str) -> Result<bool, EngineError>;
+
+    /// Upserts a provider mapped to an external ID and region.
+    /// If the (source, external_id) exists, updates the name and icon_slug and ensures region junction exists.
+    /// If not, generates a new v4 UUID, sets provider_type to 'dynamic' and is_enabled to false,
+    /// links to the region, and creates the external ID mapping.
+    async fn upsert_provider_with_external_id(
+        &self,
+        source: ExternalProviderSource,
+        external_id: &str,
+        name: &str,
+        icon_slug: Option<&str>,
+        region: &str,
+    ) -> Result<shared::models::ProviderInfo, EngineError>;
+
+    /// Finds a provider's internal ID using its external ID from a specific source.
+    async fn find_provider_by_external_id(
+        &self,
+        source: ExternalProviderSource,
+        external_id: &str,
+    ) -> Result<Option<String>, EngineError>;
+
+    /// Caches a TVMaze network mapping to a provider ID.
+    async fn cache_tvmaze_mapping(
+        &self,
+        provider_id: &str,
+        network_id: &str,
+    ) -> Result<(), EngineError>;
 }
 
 /// Schedule persistence interface for reading and storing schedule items.

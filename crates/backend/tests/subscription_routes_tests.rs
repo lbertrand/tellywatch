@@ -38,7 +38,7 @@ async fn test_get_subscriptions_returns_200_with_all_uk_providers() {
 
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let providers: Vec<ProviderInfo> = serde_json::from_slice(&body).unwrap();
-    assert_eq!(providers.len(), 10);
+    assert_eq!(providers.len(), 3);
 
     // All should be enabled by default
     assert!(providers.iter().all(|p| p.is_enabled));
@@ -146,6 +146,48 @@ async fn test_post_subscriptions_invalid_returns_400_and_preserves_state() {
     let body = get_response.into_body().collect().await.unwrap().to_bytes();
     let providers: Vec<ProviderInfo> = serde_json::from_slice(&body).unwrap();
 
-    assert_eq!(providers.len(), 10);
+    assert_eq!(providers.len(), 3);
     assert!(providers.iter().all(|p| p.is_enabled));
+}
+
+#[tokio::test]
+async fn test_subscription_routes_internal_server_error() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("uninit_routes.db");
+    // Do NOT initialize sqlite_engine so operations return EngineError::ConnectionFailed
+    let uninit_engine = Arc::new(SqliteEngine::new(&db_path));
+
+    let state = ServerState::new(
+        uninit_engine.clone(),
+        uninit_engine.clone(),
+        uninit_engine.clone(),
+        Arc::new(engine::MockConfigStore::new()),
+        Arc::new(engine::MockTmdbValidator::new(true)),
+        Arc::new(engine::MockScheduleProvider::new()),
+        Arc::new(engine::shell::MockMetadataProvider::new()),
+    );
+
+    let app = create_router(state);
+
+    // 1. GET returns 500
+    let get_req = Request::builder()
+        .uri("/api/v1/config/subscriptions")
+        .method("GET")
+        .body(Body::empty())
+        .unwrap();
+    let get_resp = app.clone().oneshot(get_req).await.unwrap();
+    assert_eq!(get_resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    // 2. POST returns 500
+    let payload = SubscriptionUpdateRequest {
+        enabled_provider_ids: vec!["bbc_iplayer".to_string()],
+    };
+    let post_req = Request::builder()
+        .uri("/api/v1/config/subscriptions")
+        .method("POST")
+        .header("content-type", "application/json")
+        .body(Body::from(serde_json::to_string(&payload).unwrap()))
+        .unwrap();
+    let post_resp = app.oneshot(post_req).await.unwrap();
+    assert_eq!(post_resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
 }

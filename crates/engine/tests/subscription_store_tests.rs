@@ -1,7 +1,8 @@
 use engine::sqlite::SqliteEngine;
-use engine::traits::SubscriptionStore;
-use engine::MockSubscriptionStore;
+use engine::traits::{ScheduleStore, SubscriptionStore};
 use engine::StorageEngine;
+use engine::{MockScheduleStore, MockSubscriptionStore};
+use shared::models::EngineError;
 
 #[tokio::test]
 async fn test_migration_0002_creates_providers_and_subscriptions() {
@@ -20,37 +21,37 @@ async fn test_migration_0002_creates_providers_and_subscriptions() {
         .fetch_one(&pool)
         .await
         .expect("Failed to query all_providers count");
-    assert_eq!(count.0, 10);
+    assert_eq!(count.0, 3);
 
     let providers = engine
-        .get_all_providers()
+        .get_all_providers("GB")
         .await
         .expect("Failed to get all providers");
-    assert_eq!(providers.len(), 10);
+    assert_eq!(providers.len(), 3);
 
     let bbc = providers
         .iter()
         .find(|p| p.id == "bbc_iplayer")
         .expect("BBC iPlayer missing");
     assert_eq!(bbc.name, "BBC iPlayer");
-    assert_eq!(bbc.provider_type, "free_to_air");
+    assert_eq!(bbc.provider_type, "seeded");
     assert!(bbc.is_enabled);
 
-    let netflix = providers
+    let itvx = providers
         .iter()
-        .find(|p| p.id == "netflix_uk")
-        .expect("Netflix UK missing");
-    assert_eq!(netflix.name, "Netflix UK");
-    assert_eq!(netflix.provider_type, "subscription");
-    assert!(netflix.is_enabled);
+        .find(|p| p.id == "itvx")
+        .expect("ITVX missing");
+    assert_eq!(itvx.name, "ITVX");
+    assert_eq!(itvx.provider_type, "seeded");
+    assert!(itvx.is_enabled);
 
-    let paramount = providers
+    let channel4 = providers
         .iter()
-        .find(|p| p.id == "paramount_plus")
-        .expect("Paramount+ missing");
-    assert_eq!(paramount.name, "Paramount+");
-    assert_eq!(paramount.provider_type, "subscription");
-    assert!(paramount.is_enabled);
+        .find(|p| p.id == "channel4")
+        .expect("Channel 4 missing");
+    assert_eq!(channel4.name, "Channel 4");
+    assert_eq!(channel4.provider_type, "seeded");
+    assert!(channel4.is_enabled);
 }
 
 #[tokio::test]
@@ -65,23 +66,23 @@ async fn test_update_subscriptions_and_is_enabled() {
         .expect("Failed to initialize engine");
 
     assert!(engine.is_provider_enabled("bbc_iplayer").await.unwrap());
-    assert!(engine.is_provider_enabled("netflix_uk").await.unwrap());
+    assert!(engine.is_provider_enabled("itvx").await.unwrap());
+    assert!(engine.is_provider_enabled("channel4").await.unwrap());
 
-    // Update to only enable bbc_iplayer and itvx
-    let enabled = vec!["bbc_iplayer".to_string(), "itvx".to_string()];
+    // Update to only enable bbc_iplayer
+    let enabled = vec!["bbc_iplayer".to_string()];
     engine
         .update_subscriptions(&enabled)
         .await
         .expect("Failed to update subscriptions");
 
     assert!(engine.is_provider_enabled("bbc_iplayer").await.unwrap());
-    assert!(engine.is_provider_enabled("itvx").await.unwrap());
-    assert!(!engine.is_provider_enabled("netflix_uk").await.unwrap());
-    assert!(!engine.is_provider_enabled("sky_tv").await.unwrap());
+    assert!(!engine.is_provider_enabled("itvx").await.unwrap());
+    assert!(!engine.is_provider_enabled("channel4").await.unwrap());
 
-    let all = engine.get_all_providers().await.unwrap();
+    let all = engine.get_all_providers("GB").await.unwrap();
     let enabled_count = all.iter().filter(|p| p.is_enabled).count();
-    assert_eq!(enabled_count, 2);
+    assert_eq!(enabled_count, 1);
 }
 
 #[tokio::test]
@@ -95,13 +96,13 @@ async fn test_update_subscriptions_with_invalid_id_fails_and_preserves_state() {
         .await
         .expect("Failed to initialize engine");
 
-    let initial = engine.get_all_providers().await.unwrap();
+    let initial = engine.get_all_providers("GB").await.unwrap();
 
     let invalid = vec!["hulu_us".to_string()];
     let result = engine.update_subscriptions(&invalid).await;
     assert!(result.is_err(), "Expected error for invalid provider ID");
 
-    let after = engine.get_all_providers().await.unwrap();
+    let after = engine.get_all_providers("GB").await.unwrap();
     assert_eq!(
         initial, after,
         "Database state should remain unchanged on error"
@@ -109,13 +110,150 @@ async fn test_update_subscriptions_with_invalid_id_fails_and_preserves_state() {
 }
 
 #[tokio::test]
+async fn test_get_all_providers_region_filtering() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_regions.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    // GB returns the 3 seeded providers
+    let gb_providers = engine.get_all_providers("GB").await.unwrap();
+    assert_eq!(gb_providers.len(), 3);
+
+    // US has no providers linked yet
+    let us_providers = engine.get_all_providers("US").await.unwrap();
+    assert_eq!(us_providers.len(), 0);
+
+    // Upsert a provider for US
+    let us_p = engine
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "15",
+            "Hulu",
+            Some("hulu"),
+            "US",
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(us_p.name, "Hulu");
+    assert_eq!(us_p.provider_type, "dynamic");
+    assert!(!us_p.is_enabled);
+
+    // Now US returns 1 provider, GB still returns 3
+    let us_providers_after = engine.get_all_providers("US").await.unwrap();
+    assert_eq!(us_providers_after.len(), 1);
+    assert_eq!(us_providers_after[0].id, us_p.id);
+
+    let gb_providers_after = engine.get_all_providers("GB").await.unwrap();
+    assert_eq!(gb_providers_after.len(), 3);
+}
+
+#[tokio::test]
+async fn test_upsert_provider_existing_external_id_updates_row_without_new_id() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_upsert_existing.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    // TMDB 38 is pre-mapped to bbc_iplayer
+    let updated = engine
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "38",
+            "BBC iPlayer HD",
+            Some("bbc_iplayer_hd"),
+            "GB",
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(updated.id, "bbc_iplayer");
+    assert_eq!(updated.name, "BBC iPlayer HD");
+    assert_eq!(updated.provider_type, "seeded"); // Preserves seeded provenance
+    assert!(updated.is_enabled); // Preserves subscription status
+}
+
+#[tokio::test]
+async fn test_upsert_provider_new_dynamic_generates_v4_uuid() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_upsert_new.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    // TMDB 999 is unknown
+    let new_provider = engine
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "999",
+            "New Streaming Service",
+            Some("new_stream"),
+            "GB",
+        )
+        .await
+        .unwrap();
+
+    // ID is a valid v4 UUID
+    let parsed_uuid = uuid::Uuid::parse_str(&new_provider.id);
+    assert!(
+        parsed_uuid.is_ok(),
+        "ID should be a valid UUID: {}",
+        new_provider.id
+    );
+    assert_eq!(parsed_uuid.unwrap().get_version_num(), 4);
+
+    assert_eq!(new_provider.provider_type, "dynamic");
+    assert!(!new_provider.is_enabled); // Disabled by default
+
+    // External ID can be looked up
+    let resolved = engine
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::Tmdb, "999")
+        .await
+        .unwrap();
+    assert_eq!(resolved, Some(new_provider.id));
+}
+
+#[tokio::test]
+async fn test_tvmaze_external_id_resolution_and_caching() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_tvmaze.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    // Pre-mapped TVMaze network 12 (BBC One) resolves instantly to bbc_iplayer
+    let resolved_12 = engine
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::TvMaze, "12")
+        .await
+        .unwrap();
+    assert_eq!(resolved_12, Some("bbc_iplayer".to_string()));
+
+    // Pre-mapped TVMaze network 35 (ITV1) resolves to itvx
+    let resolved_35 = engine
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::TvMaze, "35")
+        .await
+        .unwrap();
+    assert_eq!(resolved_35, Some("itvx".to_string()));
+
+    // Cache a new TVMaze network mapping
+    engine
+        .cache_tvmaze_mapping("channel4", "9999")
+        .await
+        .unwrap();
+    let resolved_new = engine
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::TvMaze, "9999")
+        .await
+        .unwrap();
+    assert_eq!(resolved_new, Some("channel4".to_string()));
+}
+
+#[tokio::test]
 async fn test_mock_subscription_store() {
     let mock = MockSubscriptionStore::new();
-    let providers = mock.get_all_providers().await.unwrap();
-    assert_eq!(providers.len(), 10);
+    let providers = mock.get_all_providers("GB").await.unwrap();
+    assert_eq!(providers.len(), 3);
 
     assert!(mock.is_provider_enabled("bbc_iplayer").await.unwrap());
-    assert!(mock.is_provider_enabled("paramount_plus").await.unwrap());
+    assert!(mock.is_provider_enabled("itvx").await.unwrap());
 
     let updated = vec!["channel4".to_string()];
     mock.update_subscriptions(&updated).await.unwrap();
@@ -125,4 +263,290 @@ async fn test_mock_subscription_store() {
 
     let invalid = vec!["invalid".to_string()];
     assert!(mock.update_subscriptions(&invalid).await.is_err());
+}
+
+#[tokio::test]
+async fn test_migration_0010_dynamic_providers_and_seeded_mappings() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_migration_0010.db");
+    let engine = SqliteEngine::new(&db_path);
+
+    engine
+        .initialize()
+        .await
+        .expect("Failed to initialize engine");
+
+    let pool = engine.pool().await.expect("Pool should be present");
+
+    // 1. Static subscriptions purged, only 3 seeded providers remain in all_providers
+    let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM all_providers")
+        .fetch_one(&pool)
+        .await
+        .expect("Failed to query all_providers count");
+    assert_eq!(count.0, 3);
+
+    // 2. All 3 providers transitioned to 'seeded'
+    let seeded_rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, provider_type FROM all_providers ORDER BY id ASC")
+            .fetch_all(&pool)
+            .await
+            .expect("Failed to query providers");
+    assert_eq!(seeded_rows.len(), 3);
+    for (id, ptype) in &seeded_rows {
+        assert_eq!(
+            ptype, "seeded",
+            "Provider {id} should have provider_type 'seeded'"
+        );
+    }
+
+    // 3. provider_regions contains ('bbc_iplayer', 'GB'), ('itvx', 'GB'), ('channel4', 'GB')
+    let region_rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT provider_id, region FROM provider_regions ORDER BY provider_id ASC")
+            .fetch_all(&pool)
+            .await
+            .expect("Failed to query provider_regions");
+    assert_eq!(region_rows.len(), 3);
+    assert_eq!(region_rows[0], ("bbc_iplayer".into(), "GB".into()));
+    assert_eq!(region_rows[1], ("channel4".into(), "GB".into()));
+    assert_eq!(region_rows[2], ("itvx".into(), "GB".into()));
+
+    // 4. TMDB mappings in provider_external_ids
+    let tmdb_rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT provider_id, external_id FROM provider_external_ids WHERE source = 'tmdb' ORDER BY provider_id ASC"
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("Failed to query tmdb external IDs");
+    assert_eq!(tmdb_rows.len(), 3);
+    assert_eq!(tmdb_rows[0], ("bbc_iplayer".into(), "38".into()));
+    assert_eq!(tmdb_rows[1], ("channel4".into(), "103".into()));
+    assert_eq!(tmdb_rows[2], ("itvx".into(), "41".into()));
+
+    // 5. TVMaze mappings in provider_external_ids
+    // bbc_iplayer (12, 37, 40, 101, 26), itvx (35, 54), channel4 (45, 41, 46, 52)
+    let tvmaze_bbc: Vec<(String,)> = sqlx::query_as(
+        "SELECT external_id FROM provider_external_ids WHERE source = 'tvmaze' AND provider_id = 'bbc_iplayer' ORDER BY CAST(external_id AS INTEGER) ASC"
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("Failed to query bbc tvmaze IDs");
+    let bbc_ids: Vec<String> = tvmaze_bbc.into_iter().map(|(id,)| id).collect();
+    assert_eq!(bbc_ids, vec!["12", "26", "37", "40", "101"]);
+
+    let tvmaze_itvx: Vec<(String,)> = sqlx::query_as(
+        "SELECT external_id FROM provider_external_ids WHERE source = 'tvmaze' AND provider_id = 'itvx' ORDER BY CAST(external_id AS INTEGER) ASC"
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("Failed to query itvx tvmaze IDs");
+    let itvx_ids: Vec<String> = tvmaze_itvx.into_iter().map(|(id,)| id).collect();
+    assert_eq!(itvx_ids, vec!["35", "54"]);
+
+    let tvmaze_c4: Vec<(String,)> = sqlx::query_as(
+        "SELECT external_id FROM provider_external_ids WHERE source = 'tvmaze' AND provider_id = 'channel4' ORDER BY CAST(external_id AS INTEGER) ASC"
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("Failed to query c4 tvmaze IDs");
+    let c4_ids: Vec<String> = tvmaze_c4.into_iter().map(|(id,)| id).collect();
+    assert_eq!(c4_ids, vec!["41", "45", "46", "52"]);
+}
+
+#[tokio::test]
+async fn test_uninitialized_sqlite_engine_subscription_methods_return_connection_failed() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("uninit.db");
+    let engine = SqliteEngine::new(&db_path);
+
+    // Call all methods without initialize()
+    match engine.get_all_providers("GB").await {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+
+    match engine.update_subscriptions(&["bbc_iplayer".into()]).await {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+
+    match engine.is_provider_enabled("bbc_iplayer").await {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+
+    match engine
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "100",
+            "Test",
+            None,
+            "GB",
+        )
+        .await
+    {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+
+    match engine
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::Tmdb, "100")
+        .await
+    {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+
+    match engine.cache_tvmaze_mapping("bbc_iplayer", "123").await {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+
+    match engine.get_filtered_schedule().await {
+        Err(EngineError::ConnectionFailed(msg)) => {
+            assert!(msg.contains("uninitialized"));
+        }
+        other => panic!("Expected ConnectionFailed, got {:?}", other),
+    }
+}
+
+#[tokio::test]
+async fn test_is_provider_enabled_missing_returns_not_found() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("not_found.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    let res = engine.is_provider_enabled("unknown_provider").await;
+    match res {
+        Err(EngineError::NotFound(msg)) => {
+            assert!(msg.contains("unknown_provider"));
+        }
+        other => panic!("Expected NotFound, got {:?}", other),
+    }
+}
+
+#[tokio::test]
+async fn test_upsert_provider_existing_icon_slug_coalescing() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("icon_coalesce.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    // 1. Update existing provider (bbc_iplayer) with None icon_slug -> retains existing icon_slug
+    let updated = engine
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "38",
+            "BBC iPlayer Plus",
+            None,
+            "GB",
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.name, "BBC iPlayer Plus");
+    assert_eq!(updated.icon_slug, Some("bbc_iplayer".to_string()));
+
+    // 2. Update existing provider with new icon_slug -> overrides
+    let updated2 = engine
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "38",
+            "BBC iPlayer Max",
+            Some("bbc_max"),
+            "GB",
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated2.name, "BBC iPlayer Max");
+    assert_eq!(updated2.icon_slug, Some("bbc_max".to_string()));
+}
+
+#[tokio::test]
+async fn test_mock_subscription_and_schedule_store_full_coverage() {
+    let mock = MockSubscriptionStore::default();
+
+    // is_provider_enabled for existing and missing
+    assert!(mock.is_provider_enabled("bbc_iplayer").await.unwrap());
+    assert!(mock.is_provider_enabled("nonexistent").await.is_err());
+
+    // find_provider_by_external_id for missing
+    let missing = mock
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::Tmdb, "99999")
+        .await
+        .unwrap();
+    assert_eq!(missing, None);
+
+    // cache_tvmaze_mapping
+    mock.cache_tvmaze_mapping("itvx", "5555").await.unwrap();
+    let found = mock
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::TvMaze, "5555")
+        .await
+        .unwrap();
+    assert_eq!(found, Some("itvx".to_string()));
+
+    // upsert new dynamic provider
+    let dyn_p = mock
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "777",
+            "Dynamic Channel",
+            Some("dyn_slug"),
+            "GB",
+        )
+        .await
+        .unwrap();
+    assert_eq!(dyn_p.name, "Dynamic Channel");
+
+    // upsert existing dynamic provider to trigger line 208-219 in mock/mod.rs
+    let dyn_updated = mock
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "777",
+            "Dynamic Channel Renamed",
+            Some("dyn_slug_2"),
+            "GB",
+        )
+        .await
+        .unwrap();
+    assert_eq!(dyn_updated.name, "Dynamic Channel Renamed");
+    assert_eq!(dyn_updated.icon_slug, Some("dyn_slug_2".to_string()));
+
+    // MockScheduleStore with_items and default
+    let default_store = MockScheduleStore::default();
+    assert!(default_store
+        .get_filtered_schedule()
+        .await
+        .unwrap()
+        .is_empty());
+
+    let item = shared::models::ScheduleItem {
+        id: "item1".to_string(),
+        show_title: "Test".to_string(),
+        episode_title: "Ep 1".to_string(),
+        season_number: 1,
+        episode_number: 1,
+        air_date: "2026-10-02".to_string(),
+        air_time: "20:00".to_string(),
+        provider_id: "bbc_iplayer".to_string(),
+        provider_name: "BBC iPlayer".to_string(),
+        is_free_to_air: true,
+        poster_url: None,
+        deep_link: None,
+        description: None,
+    };
+    let with_items_store = MockScheduleStore::with_items(vec![item]);
+    let items = with_items_store.get_filtered_schedule().await.unwrap();
+    assert_eq!(items.len(), 1);
 }

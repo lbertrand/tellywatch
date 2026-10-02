@@ -11,7 +11,12 @@ pub use crate::state::SubscriptionState;
 pub async fn get_subscriptions_handler(
     State(state): State<SubscriptionState>,
 ) -> impl IntoResponse {
-    match state.subscription_store.get_all_providers().await {
+    let region = state
+        .config_store
+        .get_region()
+        .await
+        .unwrap_or_else(|_| "GB".to_string());
+    match state.subscription_store.get_all_providers(&region).await {
         Ok(providers) => (StatusCode::OK, Json(providers)).into_response(),
         Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,
