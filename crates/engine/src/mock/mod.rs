@@ -1,0 +1,316 @@
+pub use crate::tmdb::mock::MockTmdbSeeder;
+use async_trait::async_trait;
+use shared::models::{DbStatus, EngineError, ExternalProviderSource, ProviderInfo, ScheduleItem};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use tokio::sync::RwLock;
+
+use crate::traits::{ScheduleStore, StorageEngine, SubscriptionStore};
+
+pub mod catalog;
+pub use catalog::MockCatalogStore;
+
+/// In-memory mock implementation of `StorageEngine` for testing.
+#[derive(Debug, Clone)]
+pub struct MockStorageEngine {
+    health_status: Arc<Mutex<DbStatus>>,
+    fail_initialize: Arc<AtomicBool>,
+    initialized: Arc<AtomicBool>,
+}
+
+impl MockStorageEngine {
+    /// Creates a new `MockStorageEngine` with default `DbStatus::Connected`.
+    pub fn new() -> Self {
+        Self {
+            health_status: Arc::new(Mutex::new(DbStatus::Connected)),
+            fail_initialize: Arc::new(AtomicBool::new(false)),
+            initialized: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Configures the health status returned by `check_health`.
+    pub fn with_health_status(self, status: DbStatus) -> Self {
+        if let Ok(mut guard) = self.health_status.lock() {
+            *guard = status;
+        }
+        self
+    }
+
+    /// Configures whether `initialize()` should fail.
+    pub fn with_initialize_failure(self, fail: bool) -> Self {
+        self.fail_initialize.store(fail, Ordering::SeqCst);
+        self
+    }
+
+    /// Returns whether `initialize()` was called.
+    pub fn is_initialized(&self) -> bool {
+        self.initialized.load(Ordering::SeqCst)
+    }
+}
+
+impl Default for MockStorageEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[async_trait]
+impl StorageEngine for MockStorageEngine {
+    async fn initialize(&self) -> Result<(), EngineError> {
+        if self.fail_initialize.load(Ordering::SeqCst) {
+            return Err(EngineError::DatabaseError(
+                "Mock initialization failure".to_string(),
+            ));
+        }
+        self.initialized.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    async fn check_health(&self) -> Result<DbStatus, EngineError> {
+        let guard = self
+            .health_status
+            .lock()
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+        Ok(guard.clone())
+    }
+}
+
+/// In-memory mock implementation of `SubscriptionStore` for testing.
+#[derive(Debug, Clone)]
+pub struct MockSubscriptionStore {
+    providers: Arc<RwLock<Vec<ProviderInfo>>>,
+    provider_regions: Arc<RwLock<HashMap<String, HashSet<String>>>>,
+    external_ids: Arc<RwLock<HashMap<(String, String), String>>>,
+}
+
+impl MockSubscriptionStore {
+    /// Creates a new `MockSubscriptionStore` pre-seeded with the 3 baseline UK providers enabled.
+    pub fn new() -> Self {
+        let default_providers = vec![
+            ProviderInfo {
+                id: "bbc_iplayer".into(),
+                name: "BBC iPlayer".into(),
+                provider_type: "seeded".into(),
+                is_enabled: true,
+                icon_slug: Some("bbc_iplayer".into()),
+            },
+            ProviderInfo {
+                id: "itvx".into(),
+                name: "ITVX".into(),
+                provider_type: "seeded".into(),
+                is_enabled: true,
+                icon_slug: Some("itvx".into()),
+            },
+            ProviderInfo {
+                id: "channel4".into(),
+                name: "Channel 4".into(),
+                provider_type: "seeded".into(),
+                is_enabled: true,
+                icon_slug: Some("channel4".into()),
+            },
+        ];
+
+        let mut regions_map = HashMap::new();
+        let mut gb_set = HashSet::new();
+        gb_set.insert("bbc_iplayer".to_string());
+        gb_set.insert("itvx".to_string());
+        gb_set.insert("channel4".to_string());
+        regions_map.insert("GB".to_string(), gb_set);
+
+        let mut ext_map = HashMap::new();
+        ext_map.insert(("tmdb".into(), "38".into()), "bbc_iplayer".into());
+        ext_map.insert(("tmdb".into(), "41".into()), "itvx".into());
+        ext_map.insert(("tmdb".into(), "103".into()), "channel4".into());
+
+        for id in ["12", "37", "40", "101", "26"] {
+            ext_map.insert(("tvmaze".into(), id.into()), "bbc_iplayer".into());
+        }
+        for id in ["35", "54"] {
+            ext_map.insert(("tvmaze".into(), id.into()), "itvx".into());
+        }
+        for id in ["45", "41", "46", "52"] {
+            ext_map.insert(("tvmaze".into(), id.into()), "channel4".into());
+        }
+
+        Self {
+            providers: Arc::new(RwLock::new(default_providers)),
+            provider_regions: Arc::new(RwLock::new(regions_map)),
+            external_ids: Arc::new(RwLock::new(ext_map)),
+        }
+    }
+}
+
+impl Default for MockSubscriptionStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[async_trait]
+impl SubscriptionStore for MockSubscriptionStore {
+    async fn get_all_providers(&self, region: &str) -> Result<Vec<ProviderInfo>, EngineError> {
+        let regions = self.provider_regions.read().await;
+        let allowed = match regions.get(region) {
+            Some(set) => set.clone(),
+            None => HashSet::new(),
+        };
+
+        let providers = self.providers.read().await;
+        Ok(providers
+            .iter()
+            .filter(|p| allowed.contains(&p.id))
+            .cloned()
+            .collect())
+    }
+
+    async fn update_subscriptions(&self, enabled_ids: &[String]) -> Result<(), EngineError> {
+        let mut guard = self.providers.write().await;
+        let valid_ids: HashSet<String> = guard.iter().map(|p| p.id.clone()).collect();
+
+        for id in enabled_ids {
+            if !valid_ids.contains(id) {
+                return Err(EngineError::NotFound(format!("Unknown provider ID: {id}")));
+            }
+        }
+
+        for provider in guard.iter_mut() {
+            provider.is_enabled = enabled_ids.contains(&provider.id);
+        }
+
+        Ok(())
+    }
+
+    async fn is_provider_enabled(&self, provider_id: &str) -> Result<bool, EngineError> {
+        let guard = self.providers.read().await;
+        guard
+            .iter()
+            .find(|p| p.id == provider_id)
+            .map(|p| p.is_enabled)
+            .ok_or_else(|| EngineError::NotFound(format!("Provider '{provider_id}' not found")))
+    }
+
+    async fn upsert_provider_with_external_id(
+        &self,
+        source: ExternalProviderSource,
+        external_id: &str,
+        name: &str,
+        icon_slug: Option<&str>,
+        region: &str,
+    ) -> Result<ProviderInfo, EngineError> {
+        let key = (source.as_str().to_string(), external_id.to_string());
+        let ext_guard = self.external_ids.read().await;
+        let existing_id = ext_guard.get(&key).cloned();
+        drop(ext_guard);
+
+        if let Some(id) = existing_id {
+            let mut guard = self.providers.write().await;
+            if let Some(p) = guard.iter_mut().find(|p| p.id == id) {
+                p.name = name.to_string();
+                if let Some(slug) = icon_slug {
+                    p.icon_slug = Some(slug.to_string());
+                }
+                let mut reg_guard = self.provider_regions.write().await;
+                reg_guard
+                    .entry(region.to_string())
+                    .or_default()
+                    .insert(id.clone());
+                return Ok(p.clone());
+            }
+        }
+
+        let new_id = uuid::Uuid::new_v4().to_string();
+        let new_info = ProviderInfo {
+            id: new_id.clone(),
+            name: name.to_string(),
+            provider_type: "dynamic".to_string(),
+            is_enabled: false,
+            icon_slug: icon_slug.map(|s| s.to_string()),
+        };
+
+        let mut guard = self.providers.write().await;
+        guard.push(new_info.clone());
+
+        let mut ext_guard = self.external_ids.write().await;
+        ext_guard.insert(key, new_id.clone());
+
+        let mut reg_guard = self.provider_regions.write().await;
+        reg_guard
+            .entry(region.to_string())
+            .or_default()
+            .insert(new_id);
+
+        Ok(new_info)
+    }
+
+    async fn find_provider_by_external_id(
+        &self,
+        source: ExternalProviderSource,
+        external_id: &str,
+    ) -> Result<Option<String>, EngineError> {
+        let key = (source.as_str().to_string(), external_id.to_string());
+        let ext_guard = self.external_ids.read().await;
+        Ok(ext_guard.get(&key).cloned())
+    }
+
+    async fn cache_tvmaze_mapping(
+        &self,
+        provider_id: &str,
+        network_id: &str,
+    ) -> Result<(), EngineError> {
+        let key = ("tvmaze".to_string(), network_id.to_string());
+        let mut ext_guard = self.external_ids.write().await;
+        ext_guard.insert(key, provider_id.to_string());
+        Ok(())
+    }
+}
+
+/// Mock implementation of `ScheduleStore` for unit and integration testing.
+#[derive(Debug, Clone, Default)]
+pub struct MockScheduleStore {
+    items: Arc<RwLock<Vec<ScheduleItem>>>,
+}
+
+impl MockScheduleStore {
+    /// Creates a new empty `MockScheduleStore`.
+    pub fn new() -> Self {
+        Self {
+            items: Arc::new(RwLock::new(Vec::new())),
+        }
+    }
+
+    /// Creates a new `MockScheduleStore` pre-seeded with items.
+    pub fn with_items(items: Vec<ScheduleItem>) -> Self {
+        Self {
+            items: Arc::new(RwLock::new(items)),
+        }
+    }
+}
+
+#[async_trait]
+impl ScheduleStore for MockScheduleStore {
+    async fn get_filtered_schedule(&self) -> Result<Vec<ScheduleItem>, EngineError> {
+        let guard = self.items.read().await;
+        let mut items = guard.clone();
+        items.sort_by(|a, b| {
+            b.is_free_to_air
+                .cmp(&a.is_free_to_air)
+                .then_with(|| a.air_date.cmp(&b.air_date))
+                .then_with(|| a.air_time.cmp(&b.air_time))
+                .then_with(|| a.show_title.cmp(&b.show_title))
+        });
+        Ok(items)
+    }
+
+    async fn insert_schedule_items(&self, items: &[ScheduleItem]) -> Result<(), EngineError> {
+        let mut guard = self.items.write().await;
+        for item in items {
+            if let Some(pos) = guard.iter().position(|existing| existing.id == item.id) {
+                guard[pos] = item.clone();
+            } else {
+                guard.push(item.clone());
+            }
+        }
+        Ok(())
+    }
+}
