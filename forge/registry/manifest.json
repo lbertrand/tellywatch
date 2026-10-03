@@ -856,7 +856,7 @@
             {
               "id": "T03",
               "title": "Settings Grid Verification & Closed-Loop Assembly",
-              "status": "READY",
+              "status": "IN_PROGRESS",
               "depends_on": [
                 "T01",
                 "T02"
