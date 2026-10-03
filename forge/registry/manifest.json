@@ -866,11 +866,11 @@
         },
         {
           "id": "B002",
-          "title": "Decoupled Worker Sync State & Symmetrical Prefetching Engine",
+          "title": "Symmetrical Prefetching Engine & Status Index Pacing",
           "tasks": [
             {
               "id": "T01",
-              "title": "show_sync_state Migration & Storage Engine Alignment",
+              "title": "Status Column Alignment & Composite Pacing Indexes",
               "status": "READY",
               "blocks": [
                 "T02",
