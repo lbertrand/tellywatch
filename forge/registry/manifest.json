@@ -845,7 +845,7 @@
             {
               "id": "T02",
               "title": "Dynamic Discovery & Lifecycle Sync Mounting",
-              "status": "REVIEW",
+              "status": "PROPOSED",
               "depends_on": [
                 "T01"
               ],
