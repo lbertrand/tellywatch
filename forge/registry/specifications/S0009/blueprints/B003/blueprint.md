@@ -1,8 +1,8 @@
 # B003: Canonical Provider Normalization, Linear Channel Presentation & Legal Attribution
 
 ## 1. OBJECTIVE
-- INTENT: Satisfy S0009 by establishing a pristine, data-driven canonical provider architecture, distinguishing high-level subscription umbrellas from granular linear broadcast channels, eliminating duplicate UUID providers, and ensuring legal attribution compliance for TMDB and JustWatch.
-- GOAL: Purge dynamic UUID duplicates, implement deterministic suffix normalization mapping raw TMDB providers 1-to-N into canonical UK slugs, render exact linear broadcast channel badges (e.g., "BBC One", "ITV1") on schedule cards, and mount required TMDB/JustWatch legal attribution logos in the application shell.
+- INTENT: Satisfy S0009 by establishing a pristine, data-driven canonical provider architecture, distinguishing high-level subscription umbrellas from granular linear broadcast channels, eliminating duplicate UUID providers, and ensuring legal attribution compliance for TMDB, JustWatch, and TVmaze.
+- GOAL: Purge dynamic UUID duplicates, implement deterministic suffix normalization mapping raw TMDB providers 1-to-N into canonical UK slugs, render exact linear broadcast channel badges (e.g., "BBC One", "ITV1") on schedule cards, and mount required TMDB, JustWatch, and TVmaze (CC BY-SA 4.0) legal attribution in the application shell.
 
 ## 2. TECHNICAL DESIGN (RE-28, RE-29)
 
@@ -11,7 +11,7 @@
 - `crates/engine/src/pure/provider_normalizer.rs`: Pure deterministic normalization engine. Filters out digital purchase stores (`" Store"`), strips channel suffixes (`" Amazon Channel"`, `" Apple TV channel"`) and plan tiers (`" with Ads"`, `" Free with Ads"`), and groups raw TMDB external IDs 1-to-N under canonical slugs.
 - `crates/engine/src/sqlite/subscriptions.rs`: Updates `upsert_provider_with_external_id` to match against canonical slugs and attach external IDs without generating random UUID duplicates.
 - `crates/frontend/src/views/schedule.rs`: Updates `ScheduleCard` presentation. When `network_name` is present (from TVMaze linear schedule), renders the linear channel badge (e.g. "BBC One", "ITV1") with the air time. For streaming drops, renders the streaming provider badge ("Netflix", "Prime Video").
-- `crates/frontend/src/components/settings/view.rs`: Mounts the official TMDB logo, JustWatch credit, and mandatory legal disclaimer in the Settings modal and application footer.
+- `crates/frontend/src/components/settings/view.rs`: Mounts the official TMDB logo, TVmaze attribution link (CC BY-SA 4.0), JustWatch credit, and mandatory legal disclaimers in the Settings modal and application footer.
 
 ### 2.2 Interface Contracts (RE-29)
 - `ProviderNormalizer::normalize(raw_name: &str) -> Option<CanonicalProvider>`:
@@ -34,12 +34,12 @@
   - Mount Point / Shell: `ScheduleView` EPG timeline grid.
   - Route / Command: `/schedule` (default home view).
   - Call-Chain Trace: `AppShell -> ScheduleView -> ScheduleCard -> display_channel_badge`
-- Component: TMDB & JustWatch Legal Attribution Badge
+- Component: Legal Attribution Footer (TMDB, TVmaze, JustWatch)
   - Parent Mount File: `crates/frontend/src/components/settings/view.rs`
-  - Mount Point / Shell: `SettingsModal` footer section.
-  - Route / Command: `/settings` dialog.
+  - Mount Point / Shell: `SettingsModal` footer section and application footer.
+  - Route / Command: `/settings` dialog and main layout.
   - Call-Chain Trace: `AppShell -> HeaderNav -> SettingsButton -> SettingsModal -> AttributionFooter`
-  - Visual Mock Reference: TMDB Logo Attribution Guidelines (`themoviedb.org/about/logos-attribution`).
+  - Visual Mock Reference: TMDB Logo Attribution Guidelines & TVmaze CC BY-SA 4.0 terms.
 
 ### 2.5 Hyrum's Law Awareness
 - Schedule consumers previously expected `provider_name` to be the sole badge label. `ScheduleItem.network_name` is preserved and prioritized for visual badges while `provider_id` remains the stable filter key for user subscription filtering.
@@ -54,15 +54,15 @@
 - Digital Store Exclusion: GIVEN raw TMDB provider "Apple TV Store" WHEN normalized THEN the normalizer returns None and excludes it from the TV subscription catalog.
 - Linear Channel Priority: GIVEN a TVMaze schedule item with network_name "BBC One" and provider_name "BBC iPlayer" WHEN rendered in ScheduleCard THEN the card badge displays "BBC One" and links to "BBC iPlayer".
 - Duplicate UUID Prevention: GIVEN "BBC iPlayer" exists in all_providers WHEN TVMaze returns external ID "webchannel:26" THEN the ID is attached to "bbc_iplayer" in provider_external_ids without creating a duplicate row.
-- Legal Attribution Rendering: GIVEN user opens SettingsModal WHEN inspecting footer THEN the official TMDB logo and mandatory disclaimer text are visible.
+- Legal Attribution Rendering: GIVEN user opens SettingsModal WHEN inspecting footer THEN the official TMDB logo, TVmaze CC BY-SA attribution link, and mandatory disclaimer text are visible.
 
 ### 3.2 Provable Properties (Invariants)
 - P-1 (Zero UUID Providers): All entries in `all_providers` MUST have deterministic, human-readable slugs. Random UUIDs are strictly prohibited.
 - P-2 (Linear Preservation): Schedule drops originating from linear broadcast channels MUST render their exact `network_name` ("BBC One", "ITV1") rather than their umbrella catch-up service.
-- P-3 (Legal Compliance): The application SHALL render the TMDB attribution statement and logo on all views where TMDB metadata or images are displayed.
+- P-3 (Legal Compliance): The application SHALL render TMDB, JustWatch, and TVmaze (CC BY-SA 4.0) attribution statements on all views where their metadata or schedules are displayed.
 
 ## 4. SUCCESS CRITERIA
 - Migration `0013_clean_canonical_providers.sql` wipes legacy UUID duplicates and restores clean canonical slugs.
 - All 120+ raw TMDB providers collapse deterministically into clean canonical UK providers.
 - Schedule cards display "BBC One", "ITV1", etc. for live linear TV broadcasts.
-- TMDB official logo and attribution disclaimer rendered in Settings modal.
+- TMDB official logo, TVmaze attribution link, and legal disclaimers rendered in Settings modal.
