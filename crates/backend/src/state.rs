@@ -144,6 +144,8 @@ impl ServerState {
 pub struct ConfigState {
     pub config_store: Arc<dyn ConfigStore>,
     pub tmdb_validator: Arc<dyn TmdbValidator>,
+    pub subscription_store: Arc<dyn SubscriptionStore>,
+    pub tmdb_provider: Arc<dyn MetadataProvider>,
 }
 
 impl axum::extract::FromRef<ServerState> for ConfigState {
@@ -151,6 +153,8 @@ impl axum::extract::FromRef<ServerState> for ConfigState {
         Self {
             config_store: state.config_store.clone(),
             tmdb_validator: state.tmdb_validator.clone(),
+            subscription_store: state.subscription_store.clone(),
+            tmdb_provider: state.tmdb_provider.clone(),
         }
     }
 }

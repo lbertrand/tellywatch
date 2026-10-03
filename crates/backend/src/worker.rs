@@ -21,6 +21,61 @@ pub fn spawn_tmdb_seeder_worker<
     })
 }
 
+/// Fetches the TMDB watch providers for the configured region and upserts them into the store.
+/// Returns the number of providers synchronized.
+pub async fn sync_tmdb_providers(
+    config_store: &dyn engine::traits::ConfigStore,
+    tmdb_provider: &dyn engine::traits::MetadataProvider,
+    subscription_store: &dyn engine::traits::SubscriptionStore,
+    api_key: &str,
+) -> Result<usize, shared::models::EngineError> {
+    let region = crate::routes::schedule::configured_region(config_store).await;
+    let providers = tmdb_provider
+        .fetch_available_providers(api_key, &region)
+        .await?;
+    for provider in &providers {
+        subscription_store
+            .upsert_provider_with_external_id(
+                engine::traits::ExternalProviderSource::Tmdb,
+                &provider.provider_id.to_string(),
+                &provider.provider_name,
+                None,
+                &region,
+            )
+            .await?;
+    }
+    Ok(providers.len())
+}
+
+/// Spawns the background provider refresh that runs on startup when a TMDB key is configured.
+pub fn spawn_provider_sync_worker<
+    C: engine::traits::ConfigStore + 'static,
+    M: engine::traits::MetadataProvider + 'static,
+    S: engine::traits::SubscriptionStore + 'static,
+>(
+    config_store: Arc<C>,
+    tmdb_provider: Arc<M>,
+    subscription_store: Arc<S>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let api_key = match config_store.get_tmdb_api_key().await {
+            Ok(Some(key)) if !key.trim().is_empty() => key,
+            _ => return,
+        };
+        match sync_tmdb_providers(
+            &*config_store,
+            &*tmdb_provider,
+            &*subscription_store,
+            &api_key,
+        )
+        .await
+        {
+            Ok(count) => info!("Background TMDB provider sync completed: providers={count}"),
+            Err(error) => tracing::warn!("Background TMDB provider sync error: {error}"),
+        }
+    })
+}
+
 /// Spawns decoupled background TMDB workers with independent enrichers for metadata and image caching.
 pub fn spawn_decoupled_prefetch_workers<
     M: engine::traits::CatalogEnricher + 'static,

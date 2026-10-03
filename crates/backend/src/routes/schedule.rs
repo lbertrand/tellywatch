@@ -1,19 +1,33 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
-use engine::{ScheduleMerger, ScheduleProvider, ScheduleStore};
+use engine::{ConfigStore, ScheduleMerger, ScheduleProvider, ScheduleStore, SubscriptionStore};
 use shared::models::ScheduleItem;
 
 pub use crate::state::ScheduleState;
 
-/// Ingests UK schedule listings from `ScheduleProvider` into `ScheduleStore`.
+/// Returns the configured region, falling back to "GB" when the store cannot provide one.
+pub async fn configured_region(config_store: &dyn ConfigStore) -> String {
+    config_store
+        .get_region()
+        .await
+        .unwrap_or_else(|_| "GB".to_string())
+}
+
+/// Ingests schedule listings for `region` from `ScheduleProvider` into `ScheduleStore`.
+/// Unmapped networks are registered dynamically through `subscription_store` before insertion.
 pub async fn sync_uk_schedule(
     provider: &dyn ScheduleProvider,
-    store: &dyn ScheduleStore,
+    schedule_store: &dyn ScheduleStore,
+    subscription_store: &dyn SubscriptionStore,
+    region: &str,
 ) -> Result<usize, shared::models::EngineError> {
-    let items = provider.fetch_uk_schedule().await?;
+    let providers = subscription_store.get_all_providers(region).await?;
+    let items = provider
+        .fetch_schedule(region, &providers, subscription_store)
+        .await?;
     if !items.is_empty() {
-        store.insert_schedule_items(&items).await?;
+        schedule_store.insert_schedule_items(&items).await?;
     }
     Ok(items.len())
 }
@@ -36,8 +50,14 @@ pub async fn get_schedule_handler(
             })?;
 
         if items.is_empty() {
-            if let Ok(count) =
-                sync_uk_schedule(&*state.schedule_provider, &*state.schedule_store).await
+            let region = configured_region(&*state.config_store).await;
+            if let Ok(count) = sync_uk_schedule(
+                &*state.schedule_provider,
+                &*state.schedule_store,
+                &*state.subscription_store,
+                &region,
+            )
+            .await
             {
                 if count > 0 {
                     if let Ok(refreshed) = state.schedule_store.get_filtered_schedule().await {
@@ -99,7 +119,15 @@ pub async fn get_schedule_handler(
 pub async fn sync_schedule_handler(
     State(state): State<ScheduleState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    match sync_uk_schedule(&*state.schedule_provider, &*state.schedule_store).await {
+    let region = configured_region(&*state.config_store).await;
+    match sync_uk_schedule(
+        &*state.schedule_provider,
+        &*state.schedule_store,
+        &*state.subscription_store,
+        &region,
+    )
+    .await
+    {
         Ok(count) => Ok(Json(serde_json::json!({
             "status": "ok",
             "synced_items": count
@@ -154,8 +182,11 @@ mod tests {
     struct FailingProvider;
     #[async_trait::async_trait]
     impl ScheduleProvider for FailingProvider {
-        async fn fetch_uk_schedule(
+        async fn fetch_schedule(
             &self,
+            _region: &str,
+            _providers: &[shared::models::ProviderInfo],
+            _subscription_store: &dyn SubscriptionStore,
         ) -> Result<Vec<ScheduleItem>, shared::models::EngineError> {
             Err(shared::models::EngineError::ConnectionFailed(
                 "network timeout".into(),

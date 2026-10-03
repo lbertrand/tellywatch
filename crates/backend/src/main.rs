@@ -1,6 +1,6 @@
 use backend::{
-    spawn_decoupled_prefetch_workers, spawn_tmdb_seeder_worker, BrowserLauncher, ServerState,
-    SystemBrowserLauncher, TellywatchApp,
+    spawn_decoupled_prefetch_workers, spawn_provider_sync_worker, spawn_tmdb_seeder_worker,
+    BrowserLauncher, ServerState, SystemBrowserLauncher, TellywatchApp,
 };
 use engine::{
     ConfigStore, FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient,
@@ -77,8 +77,19 @@ where
     let tvmaze_client = Arc::new(TvMazeClient::new());
     let tmdb_adapter = Arc::new(TmdbScheduleAdapter::new());
 
-    // Ingest/sync initial UK schedule listings from TvMazeClient into SQLite store:
-    if let Err(error) = backend::sync_uk_schedule(&*tvmaze_client, &*engine).await {
+    // Refresh TMDB providers in the background (non-blocking) when a key is configured:
+    if tmdb_api_key.is_some() {
+        spawn_provider_sync_worker(config_store.clone(), tmdb_adapter.clone(), engine.clone());
+    }
+
+    // Ingest/sync schedule listings from TvMazeClient into SQLite store for the configured region:
+    let region = config_store
+        .get_region()
+        .await
+        .unwrap_or_else(|_| "GB".to_string());
+    if let Err(error) =
+        backend::sync_uk_schedule(&*tvmaze_client, &*engine, &*engine, &region).await
+    {
         tracing::warn!("Initial TVMaze schedule ingestion warning: {error}");
     }
 

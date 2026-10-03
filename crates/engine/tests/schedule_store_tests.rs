@@ -133,3 +133,38 @@ async fn test_mock_schedule_store_filtering_and_ordering() {
     assert_eq!(retrieved.len(), 2);
     assert_eq!(retrieved[0].id, "s2");
 }
+
+#[tokio::test]
+async fn test_insert_schedule_items_rejects_unknown_provider_atomically() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let engine = SqliteEngine::new(temp_dir.path().join("test_atomic.db"));
+    engine.initialize().await.unwrap();
+
+    let item = |id: &str, provider_id: &str| ScheduleItem {
+        id: id.into(),
+        show_title: "Show".into(),
+        episode_title: "Ep".into(),
+        season_number: 1,
+        episode_number: 1,
+        air_date: "2024-05-11".into(),
+        air_time: "19:00".into(),
+        provider_id: provider_id.into(),
+        provider_name: "N/A".into(),
+        is_free_to_air: false,
+        deep_link: None,
+        poster_url: None,
+        description: None,
+    };
+
+    let result = engine
+        .insert_schedule_items(&[item("ok_1", "bbc_iplayer"), item("bad_1", "ghost_provider")])
+        .await;
+    let error = result.expect_err("unknown provider must be rejected");
+    assert!(error.to_string().contains("ghost_provider"));
+
+    let schedule = engine.get_filtered_schedule().await.unwrap();
+    assert!(
+        schedule.iter().all(|i| i.id != "ok_1"),
+        "valid item in the same batch must not persist"
+    );
+}

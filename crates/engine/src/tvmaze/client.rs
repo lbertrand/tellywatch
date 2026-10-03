@@ -1,9 +1,10 @@
 use async_trait::async_trait;
 use serde::Deserialize;
-use shared::models::{EngineError, ScheduleItem};
+use shared::models::{EngineError, ProviderInfo, ScheduleItem};
+use std::collections::HashMap;
 use std::time::Duration;
 
-use crate::traits::ScheduleProvider;
+use crate::traits::{ExternalProviderSource, ScheduleProvider, SubscriptionStore};
 
 pub const DEFAULT_TVMAZE_BASE_URL: &str = "https://api.tvmaze.com";
 pub const DEFAULT_TIMEOUT_SECS: u64 = 10;
@@ -96,6 +97,7 @@ struct TvMazeImage {
 
 #[derive(Debug, Deserialize)]
 struct TvMazeNetwork {
+    id: Option<i64>,
     name: Option<String>,
 }
 
@@ -134,16 +136,90 @@ pub fn map_network_to_uk_provider(name: &str) -> Option<(&'static str, &'static 
     }
 }
 
+/// Resolved provider identity for a TVMaze network or web channel.
+#[derive(Debug, Clone)]
+struct ResolvedProvider {
+    id: String,
+    name: String,
+    is_free_to_air: bool,
+}
+
+/// Builds the stable external ID and display name for a TVMaze network/web channel.
+/// Web channels live in a separate TVMaze ID namespace, so they are prefixed.
+fn external_key(network: &TvMazeNetwork, is_web_channel: bool) -> Option<(String, String)> {
+    let key = match (network.id, network.name.as_deref()) {
+        (Some(id), _) if is_web_channel => format!("webchannel:{id}"),
+        (Some(id), _) => id.to_string(),
+        (None, Some(name)) => format!("name:{name}"),
+        (None, None) => return None,
+    };
+    let name = network
+        .name
+        .clone()
+        .unwrap_or_else(|| format!("TVMaze network {key}"));
+    Some((key, name))
+}
+
+impl TvMazeClient {
+    async fn resolve_provider(
+        network: &TvMazeNetwork,
+        is_web_channel: bool,
+        region: &str,
+        providers: &[ProviderInfo],
+        subscription_store: &dyn SubscriptionStore,
+    ) -> Result<Option<ResolvedProvider>, EngineError> {
+        let Some((key, name)) = external_key(network, is_web_channel) else {
+            return Ok(None);
+        };
+
+        let mapped = subscription_store
+            .find_provider_by_external_id(ExternalProviderSource::TvMaze, &key)
+            .await?;
+        let (id, info_name, provider_type) = match mapped {
+            Some(id) => match providers.iter().find(|p| p.id == id) {
+                Some(p) => (id, p.name.clone(), p.provider_type.clone()),
+                None => (id, name, "dynamic".to_string()),
+            },
+            None => {
+                let p = subscription_store
+                    .upsert_provider_with_external_id(
+                        ExternalProviderSource::TvMaze,
+                        &key,
+                        &name,
+                        None,
+                        region,
+                    )
+                    .await?;
+                (p.id, p.name, p.provider_type)
+            }
+        };
+
+        Ok(Some(ResolvedProvider {
+            id,
+            name: info_name,
+            is_free_to_air: provider_type == "seeded",
+        }))
+    }
+}
+
 #[async_trait]
 impl ScheduleProvider for TvMazeClient {
-    async fn fetch_uk_schedule(&self) -> Result<Vec<ScheduleItem>, EngineError> {
-        let endpoint = format!(
-            "{}/schedule?country=GB",
-            self.base_url.trim_end_matches('/')
-        );
-        let response = self.client.get(&endpoint).send().await.map_err(|error| {
-            EngineError::ConnectionFailed(format!("TVMaze request failed: {error}"))
-        })?;
+    async fn fetch_schedule(
+        &self,
+        region: &str,
+        providers: &[ProviderInfo],
+        subscription_store: &dyn SubscriptionStore,
+    ) -> Result<Vec<ScheduleItem>, EngineError> {
+        let endpoint = format!("{}/schedule", self.base_url.trim_end_matches('/'));
+        let response = self
+            .client
+            .get(&endpoint)
+            .query(&[("country", region)])
+            .send()
+            .await
+            .map_err(|error| {
+                EngineError::ConnectionFailed(format!("TVMaze request failed: {error}"))
+            })?;
 
         if !response.status().is_success() {
             return Err(EngineError::DatabaseError(format!(
@@ -156,20 +232,40 @@ impl ScheduleProvider for TvMazeClient {
             EngineError::DatabaseError(format!("Failed to parse TVMaze response: {error}"))
         })?;
 
+        let mut resolved_cache: HashMap<(bool, String), ResolvedProvider> = HashMap::new();
         let mut items = Vec::new();
         for ep in episodes {
             let Some(show) = ep.show else { continue };
-            let network_name = show
+            let network_ref = show
                 .network
                 .as_ref()
-                .and_then(|n| n.name.as_deref())
-                .or_else(|| show.web_channel.as_ref().and_then(|w| w.name.as_deref()));
-
-            let Some(name) = network_name else { continue };
-            let Some((provider_id, provider_name, is_free_to_air)) =
-                map_network_to_uk_provider(name)
-            else {
+                .filter(|n| n.id.is_some() || n.name.is_some())
+                .map(|n| (n, false))
+                .or_else(|| show.web_channel.as_ref().map(|w| (w, true)));
+            let Some((network, is_web_channel)) = network_ref else {
                 continue;
+            };
+            let Some((key, _)) = external_key(network, is_web_channel) else {
+                continue;
+            };
+
+            let provider = match resolved_cache.get(&(is_web_channel, key.clone())) {
+                Some(provider) => provider.clone(),
+                None => {
+                    let Some(provider) = Self::resolve_provider(
+                        network,
+                        is_web_channel,
+                        region,
+                        providers,
+                        subscription_store,
+                    )
+                    .await?
+                    else {
+                        continue;
+                    };
+                    resolved_cache.insert((is_web_channel, key), provider.clone());
+                    provider
+                }
             };
 
             let poster_url = show
@@ -183,7 +279,7 @@ impl ScheduleProvider for TvMazeClient {
                 .or_else(|| show.url.clone())
                 .or_else(|| ep.url.clone());
 
-            let item = ScheduleItem {
+            items.push(ScheduleItem {
                 id: format!("tvmaze_{}", ep.id),
                 show_title: show.name.unwrap_or_else(|| "Unknown Show".to_string()),
                 episode_title: ep.name.unwrap_or_else(|| "TBA".to_string()),
@@ -191,14 +287,13 @@ impl ScheduleProvider for TvMazeClient {
                 episode_number: ep.number.unwrap_or(1),
                 air_date: ep.airdate.unwrap_or_default(),
                 air_time: ep.airtime.unwrap_or_default(),
-                provider_id: provider_id.to_string(),
-                provider_name: provider_name.to_string(),
-                is_free_to_air,
+                provider_id: provider.id,
+                provider_name: provider.name,
+                is_free_to_air: provider.is_free_to_air,
                 deep_link,
                 poster_url,
                 description: None,
-            };
-            items.push(item);
+            });
         }
 
         Ok(items)
@@ -311,12 +406,13 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
+        let store = crate::mock::MockSubscriptionStore::new();
         let error_client = TvMazeClient::new().with_base_url(format!("http://{addr}/error"));
-        let err_res = error_client.fetch_uk_schedule().await;
+        let err_res = error_client.fetch_schedule("GB", &[], &store).await;
         assert!(err_res.is_err());
 
         let bad_json_client = TvMazeClient::new().with_base_url(format!("http://{addr}/bad_json"));
-        let bad_json_res = bad_json_client.fetch_uk_schedule().await;
+        let bad_json_res = bad_json_client.fetch_schedule("GB", &[], &store).await;
         assert!(bad_json_res.is_err());
 
         handle.abort();

@@ -3,6 +3,7 @@ use shared::models::{EngineError, ScheduleItem};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
+use crate::shell::TmdbWatchProvider;
 use crate::traits::MetadataProvider;
 
 /// Test double for `MetadataProvider`.
@@ -10,6 +11,8 @@ use crate::traits::MetadataProvider;
 pub struct MockMetadataProvider {
     items: Arc<RwLock<Vec<ScheduleItem>>>,
     should_fail: Arc<RwLock<Option<EngineError>>>,
+    available_providers: Arc<RwLock<Vec<TmdbWatchProvider>>>,
+    requested_regions: Arc<RwLock<Vec<String>>>,
 }
 
 impl MockMetadataProvider {
@@ -20,14 +23,21 @@ impl MockMetadataProvider {
     pub fn with_items(items: Vec<ScheduleItem>) -> Self {
         Self {
             items: Arc::new(RwLock::new(items)),
-            should_fail: Arc::new(RwLock::new(None)),
+            ..Self::default()
         }
     }
 
     pub fn with_error(error: EngineError) -> Self {
         Self {
-            items: Arc::new(RwLock::new(Vec::new())),
             should_fail: Arc::new(RwLock::new(Some(error))),
+            ..Self::default()
+        }
+    }
+
+    pub fn with_available_providers(providers: Vec<TmdbWatchProvider>) -> Self {
+        Self {
+            available_providers: Arc::new(RwLock::new(providers)),
+            ..Self::default()
         }
     }
 
@@ -39,6 +49,11 @@ impl MockMetadataProvider {
     pub async fn set_error(&self, error: Option<EngineError>) {
         let mut guard = self.should_fail.write().await;
         *guard = error;
+    }
+
+    /// Regions passed to `fetch_available_providers`, in call order.
+    pub async fn requested_regions(&self) -> Vec<String> {
+        self.requested_regions.read().await.clone()
     }
 }
 
@@ -61,6 +76,21 @@ impl MetadataProvider for MockMetadataProvider {
             .filter(|item| providers.contains(&item.provider_id))
             .collect();
         Ok(filtered)
+    }
+
+    async fn fetch_available_providers(
+        &self,
+        _api_key: &str,
+        region: &str,
+    ) -> Result<Vec<TmdbWatchProvider>, EngineError> {
+        self.requested_regions
+            .write()
+            .await
+            .push(region.to_string());
+        if let Some(err) = self.should_fail.read().await.clone() {
+            return Err(err);
+        }
+        Ok(self.available_providers.read().await.clone())
     }
 }
 
