@@ -298,6 +298,8 @@ impl MetadataProvider for TmdbScheduleAdapter {
                     deep_link,
                     poster_url,
                     description: show.overview,
+                    network_name: None,
+                    show_id: Some(show.id.to_string()),
                 });
             }
         }

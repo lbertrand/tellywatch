@@ -31,6 +31,8 @@ mod when_searching_shows {
                 poster_url: Some("https://example.com/dw.jpg".into()),
                 provider_ids: vec!["bbc_iplayer".into()],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             }];
             sqlite_engine.upsert_shows(&shows).await.unwrap();
 
@@ -114,6 +116,8 @@ mod when_searching_shows {
                     poster_url: Some(format!("http://{addr}/images/fast_1.jpg")),
                     provider_ids: vec!["bbc_iplayer".into()],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 }])
                 .await
                 .unwrap();
@@ -237,6 +241,8 @@ mod when_getting_catalog_status {
                 poster_url: None,
                 provider_ids: vec!["bbc_iplayer".into()],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             }];
             sqlite_engine.upsert_shows(&shows).await.unwrap();
 
@@ -448,6 +454,8 @@ mod when_concurrency_mounting_and_closed_loop_assembled {
                     poster_url: None,
                     provider_ids: vec!["bbc_iplayer".into()],
                     popularity: Some(88.5),
+                    imdb_id: None,
+                    tvdb_id: None,
                 }])
                 .await
                 .unwrap();
@@ -691,6 +699,8 @@ mod when_getting_show_by_id {
             poster_url: Some("/api/v1/images/posters/slow_horses.jpg".into()),
             provider_ids: vec!["apple_tv_plus".into()],
             popularity: Some(125.4),
+            imdb_id: None,
+            tvdb_id: None,
         };
         sqlite_engine.upsert_shows(&[show]).await.unwrap();
 

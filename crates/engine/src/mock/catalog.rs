@@ -138,6 +138,8 @@ impl CatalogStore for MockCatalogStore {
         poster_url: Option<&str>,
         release_year: Option<u32>,
         overview: Option<&str>,
+        imdb_id: Option<&str>,
+        tvdb_id: Option<&str>,
     ) -> Result<(), EngineError> {
         let mut guard = self.shows.write().await;
         if let Some(show) = guard.iter_mut().find(|s| s.id == id) {
@@ -150,8 +152,24 @@ impl CatalogStore for MockCatalogStore {
             if let Some(ov) = overview {
                 show.overview = Some(ov.to_string());
             }
+            if let Some(imdb) = imdb_id {
+                show.imdb_id = Some(imdb.to_string());
+            }
+            if let Some(tvdb) = tvdb_id {
+                show.tvdb_id = Some(tvdb.to_string());
+            }
         }
         Ok(())
+    }
+
+    async fn get_show_id_by_imdb(&self, imdb_id: &str) -> Result<Option<String>, EngineError> {
+        let guard = self.shows.read().await;
+        for (id, show) in guard.iter().map(|s| (s.id.clone(), s)) {
+            if show.imdb_id.as_deref() == Some(imdb_id) {
+                return Ok(Some(id));
+            }
+        }
+        Ok(None)
     }
 
     async fn get_show_by_id(&self, id: &str) -> Result<Option<ShowSearchResult>, EngineError> {
@@ -229,6 +247,12 @@ impl CatalogStore for MockCatalogStore {
                 }
                 if let Some(ref o) = u.overview {
                     show.overview = Some(o.clone());
+                }
+                if let Some(ref imdb) = u.imdb_id {
+                    show.imdb_id = Some(imdb.clone());
+                }
+                if let Some(ref tvdb) = u.tvdb_id {
+                    show.tvdb_id = Some(tvdb.clone());
                 }
                 if let Some(true) = u.poster_cached {
                     cached.insert(u.id.clone());

@@ -199,6 +199,14 @@ pub trait CatalogStore: Send + Sync {
         self.get_unhydrated_shows_metadata(limit).await
     }
 
+    /// Returns shows missing metadata (where metadata_cached = 0) up to the limit.
+    async fn get_shows_missing_metadata(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
+        self.get_shows_needing_metadata(limit).await
+    }
+
     /// Returns shows with remote poster URLs needing local caching up to the limit.
     async fn get_shows_needing_image_cache(
         &self,
@@ -207,13 +215,15 @@ pub trait CatalogStore: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Updates show metadata (poster_url, release_year, overview) in the catalog store.
+    /// Updates show metadata (poster_url, release_year, overview, imdb_id, tvdb_id) in the catalog store.
     async fn update_show_metadata(
         &self,
         id: &str,
         poster_url: Option<&str>,
         release_year: Option<u32>,
         overview: Option<&str>,
+        imdb_id: Option<&str>,
+        tvdb_id: Option<&str>,
     ) -> Result<(), EngineError>;
 
     /// Updates show metadata in batches. Defaults to updating each item sequentially.
@@ -227,6 +237,8 @@ pub trait CatalogStore: Send + Sync {
                 update.poster_url.as_deref(),
                 update.release_year,
                 update.overview.as_deref(),
+                update.imdb_id.as_deref(),
+                update.tvdb_id.as_deref(),
             )
             .await?;
         }
@@ -238,6 +250,11 @@ pub trait CatalogStore: Send + Sync {
         &self,
         id: &str,
     ) -> Result<Option<shared::models::ShowSearchResult>, EngineError>;
+
+    /// Finds a show's local TMDB ID using its IMDb ID.
+    async fn get_show_id_by_imdb(&self, _imdb_id: &str) -> Result<Option<String>, EngineError> {
+        Ok(None)
+    }
 
     /// Returns the raw remote poster URL for a show if known.
     async fn get_raw_poster_url(&self, id: &str) -> Result<Option<String>, EngineError> {
@@ -271,6 +288,9 @@ pub struct ShowMetadataUpdate {
     pub release_year: Option<u32>,
     pub overview: Option<String>,
     pub poster_cached: Option<bool>,
+    pub imdb_id: Option<String>,
+    pub tvdb_id: Option<String>,
+    pub metadata_cached: Option<bool>,
 }
 
 /// TMDB catalog seeder interface for background synchronization of TMDB cumulative snapshots.
@@ -306,14 +326,6 @@ pub trait ImageCacheStore: Send + Sync {
 /// TMDB prefetch worker interface for background catalog enrichment and poster prefetching.
 #[async_trait]
 pub trait CatalogEnricher: Send + Sync {
-    /// Prefetches metadata and posters for the top N unhydrated popular shows.
-    async fn prefetch_top_popular(
-        &self,
-        store: &dyn CatalogStore,
-        image_store: &dyn ImageCacheStore,
-        limit: usize,
-    ) -> Result<shared::models::PrefetchOutcome, EngineError>;
-
     /// Prefetches metadata only (overview, release year, poster URL) without downloading image bytes.
     async fn prefetch_metadata(
         &self,

@@ -545,6 +545,8 @@ async fn test_mock_subscription_and_schedule_store_full_coverage() {
         poster_url: None,
         deep_link: None,
         description: None,
+        network_name: None,
+        show_id: None,
     };
     let with_items_store = MockScheduleStore::with_items(vec![item]);
     let items = with_items_store.get_filtered_schedule().await.unwrap();

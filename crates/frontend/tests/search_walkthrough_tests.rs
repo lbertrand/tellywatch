@@ -91,6 +91,8 @@ mod when_server_boots_and_seeder_completes {
                 poster_url: None,
                 provider_ids: vec!["apple-tv".to_string()],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             };
             let sherlock = ShowSearchResult {
                 id: "sherlock".to_string(),
@@ -100,6 +102,8 @@ mod when_server_boots_and_seeder_completes {
                 poster_url: None,
                 provider_ids: vec!["bbc-iplayer".to_string()],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             };
 
             store
@@ -132,7 +136,7 @@ mod when_server_boots_and_seeder_completes {
             // THEN the prefetch worker executed and cached poster files to disk
             assert!(
                 mock_enricher.call_count() >= 1,
-                "Prefetch worker must invoke prefetch_top_popular on enricher"
+                "Prefetch worker must invoke prefetch operations on enricher"
             );
             assert!(
                 image_store
@@ -177,6 +181,8 @@ mod when_searching_offline_for_slow_horses {
                 poster_url: Some("/api/v1/images/posters/slow-horses.jpg".to_string()),
                 provider_ids: vec!["apple-tv".to_string()],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             }];
 
             // WHEN results populate
@@ -289,6 +295,8 @@ mod when_clicking_result_in_search_dropdown {
                         poster_url: Some("/api/v1/images/posters/slow-horses.jpg".to_string()),
                         provider_ids: vec!["apple-tv".to_string()],
                         popularity: None,
+                        imdb_id: None,
+                        tvdb_id: None,
                     };
 
                     walkthrough.search("Slow Horses");
@@ -359,6 +367,8 @@ mod when_clicking_result_in_search_dropdown {
                 poster_url: Some("/api/v1/images/posters/slow-horses.jpg".to_string()),
                 provider_ids: vec![],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             };
 
             let item_html = SearchItemCard(SearchItemCardProps {

@@ -196,15 +196,6 @@ mod tests {
 
     #[async_trait]
     impl CatalogEnricher for FailingEnricher {
-        async fn prefetch_top_popular(
-            &self,
-            _store: &dyn CatalogStore,
-            _image_store: &dyn ImageCacheStore,
-            _limit: usize,
-        ) -> Result<PrefetchOutcome, EngineError> {
-            Err(EngineError::DatabaseError("prefetch failure".to_string()))
-        }
-
         async fn prefetch_metadata(
             &self,
             _store: &dyn CatalogStore,

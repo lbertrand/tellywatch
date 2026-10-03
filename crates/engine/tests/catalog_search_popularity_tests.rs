@@ -28,6 +28,8 @@ async fn given_identical_title_matches_when_searching_then_results_ordered_by_po
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(3.5),
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "uk_version".into(),
@@ -37,6 +39,8 @@ async fn given_identical_title_matches_when_searching_then_results_ordered_by_po
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(42.0),
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "us_version".into(),
@@ -46,6 +50,8 @@ async fn given_identical_title_matches_when_searching_then_results_ordered_by_po
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(18.2),
+            imdb_id: None,
+            tvdb_id: None,
         },
     ];
 
@@ -86,6 +92,8 @@ async fn given_batch_metadata_updates_when_executed_then_persists_in_sqlite() {
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(10.0),
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "show_b".into(),
@@ -95,6 +103,8 @@ async fn given_batch_metadata_updates_when_executed_then_persists_in_sqlite() {
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(20.0),
+            imdb_id: None,
+            tvdb_id: None,
         },
     ];
     engine.upsert_shows(&shows).await.unwrap();
@@ -106,6 +116,9 @@ async fn given_batch_metadata_updates_when_executed_then_persists_in_sqlite() {
             release_year: Some(2021),
             overview: Some("Overview Alpha".into()),
             poster_cached: None,
+            imdb_id: None,
+            tvdb_id: None,
+            metadata_cached: Some(true),
         },
         ShowMetadataUpdate {
             id: "show_b".into(),
@@ -113,6 +126,9 @@ async fn given_batch_metadata_updates_when_executed_then_persists_in_sqlite() {
             release_year: Some(2022),
             overview: Some("Overview Beta".into()),
             poster_cached: None,
+            imdb_id: None,
+            tvdb_id: None,
+            metadata_cached: Some(true),
         },
     ];
 
@@ -201,6 +217,8 @@ async fn given_search_results_with_details_missing_when_enriched_then_batches_up
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(50.0),
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "102".into(),
@@ -210,6 +228,8 @@ async fn given_search_results_with_details_missing_when_enriched_then_batches_up
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(40.0),
+            imdb_id: None,
+            tvdb_id: None,
         },
     ];
     engine.upsert_shows(&shows).await.unwrap();

@@ -206,6 +206,8 @@ mod tests {
             _poster_url: Option<&str>,
             _release_year: Option<u32>,
             _overview: Option<&str>,
+            _imdb_id: Option<&str>,
+            _tvdb_id: Option<&str>,
         ) -> Result<(), EngineError> {
             Err(EngineError::DatabaseError(
                 "update metadata disk failure".into(),
@@ -290,6 +292,8 @@ mod tests {
                     poster_url: None,
                     provider_ids: vec!["bbc_iplayer".into()],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 }];
                 store.upsert_shows(&shows).await.unwrap();
 
@@ -351,6 +355,8 @@ mod tests {
                     poster_url: None,
                     provider_ids: vec!["bbc_iplayer".into()],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 }];
                 store.upsert_shows(&shows).await.unwrap();
 
@@ -448,6 +454,8 @@ mod tests {
                     poster_url: Some("/poster.jpg".into()),
                     provider_ids: vec!["apple_tv_plus".into()],
                     popularity: Some(99.0),
+                    imdb_id: None,
+                    tvdb_id: None,
                 }])
                 .await
                 .unwrap();

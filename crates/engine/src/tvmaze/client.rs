@@ -2,18 +2,30 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use shared::models::{EngineError, ProviderInfo, ScheduleItem};
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
-use crate::traits::{ExternalProviderSource, ScheduleProvider, SubscriptionStore};
+use crate::traits::{CatalogStore, ExternalProviderSource, ScheduleProvider, SubscriptionStore};
 
 pub const DEFAULT_TVMAZE_BASE_URL: &str = "https://api.tvmaze.com";
 pub const DEFAULT_TIMEOUT_SECS: u64 = 10;
 
 /// Production TVMaze API client implementing `ScheduleProvider`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TvMazeClient {
     client: reqwest::Client,
     base_url: String,
+    catalog_store: Option<Arc<dyn CatalogStore>>,
+}
+
+impl std::fmt::Debug for TvMazeClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TvMazeClient")
+            .field("client", &self.client)
+            .field("base_url", &self.base_url)
+            .field("has_catalog_store", &self.catalog_store.is_some())
+            .finish()
+    }
 }
 
 impl Default for TvMazeClient {
@@ -33,7 +45,14 @@ impl TvMazeClient {
         Self {
             client,
             base_url: DEFAULT_TVMAZE_BASE_URL.to_string(),
+            catalog_store: None,
         }
+    }
+
+    /// Sets an optional catalog store for IMDb show deduplication.
+    pub fn with_catalog_store(mut self, catalog_store: Arc<dyn CatalogStore>) -> Self {
+        self.catalog_store = Some(catalog_store);
+        self
     }
 
     /// Sets a custom base URL (useful for integration testing with mock servers).
@@ -76,6 +95,11 @@ struct TvMazeEpisode {
 }
 
 #[derive(Debug, Deserialize)]
+struct TvMazeExternals {
+    imdb: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct TvMazeShow {
     #[allow(dead_code)]
     id: i64,
@@ -87,6 +111,7 @@ struct TvMazeShow {
     web_channel: Option<TvMazeNetwork>,
     #[serde(rename = "officialSite")]
     official_site: Option<String>,
+    externals: Option<TvMazeExternals>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -279,6 +304,19 @@ impl ScheduleProvider for TvMazeClient {
                 .or_else(|| show.url.clone())
                 .or_else(|| ep.url.clone());
 
+            let original_network_name = network.name.clone();
+            let imdb_id_opt = show
+                .externals
+                .as_ref()
+                .and_then(|ext| ext.imdb.as_deref())
+                .filter(|s| !s.trim().is_empty());
+            let matched_show_id =
+                if let (Some(imdb), Some(store)) = (imdb_id_opt, &self.catalog_store) {
+                    store.get_show_id_by_imdb(imdb).await.unwrap_or(None)
+                } else {
+                    None
+                };
+
             items.push(ScheduleItem {
                 id: format!("tvmaze_{}", ep.id),
                 show_title: show.name.unwrap_or_else(|| "Unknown Show".to_string()),
@@ -293,6 +331,8 @@ impl ScheduleProvider for TvMazeClient {
                 deep_link,
                 poster_url,
                 description: None,
+                network_name: original_network_name,
+                show_id: matched_show_id,
             });
         }
 

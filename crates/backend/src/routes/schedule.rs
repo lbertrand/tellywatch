@@ -223,6 +223,8 @@ mod tests {
                     deep_link: None,
                     poster_url: None,
                     description: None,
+                    network_name: None,
+                    show_id: None,
                 }])
             }
         }
@@ -310,6 +312,8 @@ mod tests {
                     deep_link: None,
                     poster_url: None,
                     description: None,
+                    network_name: None,
+                    show_id: None,
                 }];
                 let store = Arc::new(MockScheduleStore::new());
                 let provider = Arc::new(MockScheduleProvider::with_items(items));
@@ -345,6 +349,8 @@ mod tests {
                     deep_link: None,
                     poster_url: None,
                     description: None,
+                    network_name: None,
+                    show_id: None,
                 }];
                 let state = mock_schedule_state(
                     Arc::new(MockScheduleStore::new()),

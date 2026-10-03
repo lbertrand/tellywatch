@@ -32,50 +32,6 @@ impl MockCatalogEnricher {
 
 #[async_trait]
 impl CatalogEnricher for MockCatalogEnricher {
-    async fn prefetch_top_popular(
-        &self,
-        store: &dyn CatalogStore,
-        image_store: &dyn ImageCacheStore,
-        limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-
-        if self.is_offline.load(Ordering::SeqCst) {
-            return Ok(PrefetchOutcome {
-                shows_enriched: 0,
-                skipped: 0,
-                is_throttled: false,
-            });
-        }
-
-        let ids = store.get_unhydrated_popular_shows(limit).await?;
-        let mut shows_enriched = 0;
-        let mut skipped = 0;
-
-        for id in ids {
-            let filename = format!("{id}.jpg");
-            if image_store.has_poster(&filename).await.unwrap_or(false) {
-                skipped += 1;
-                continue;
-            }
-
-            let dummy_bytes = vec![0xFF, 0xD8, 0xFF, 0xE0];
-            let local_url = image_store
-                .save_poster_bytes(&filename, &dummy_bytes)
-                .await?;
-            store
-                .update_show_metadata(&id, Some(&local_url), Some(2023), Some("Mock overview"))
-                .await?;
-            shows_enriched += 1;
-        }
-
-        Ok(PrefetchOutcome {
-            shows_enriched,
-            skipped,
-            is_throttled: false,
-        })
-    }
-
     async fn prefetch_metadata(
         &self,
         store: &dyn CatalogStore,
@@ -96,6 +52,9 @@ impl CatalogEnricher for MockCatalogEnricher {
                 release_year: Some(2023),
                 overview: Some("Mock overview".to_string()),
                 poster_cached: Some(false),
+                imdb_id: None,
+                tvdb_id: None,
+                metadata_cached: Some(true),
             });
             shows_enriched += 1;
         }
@@ -169,6 +128,8 @@ impl CatalogEnricher for MockCatalogEnricher {
                                 Some(&local_url),
                                 release_year,
                                 overview.as_deref(),
+                                None,
+                                None,
                             )
                             .await;
                     }
@@ -200,23 +161,22 @@ mod tests {
                 poster_url: None,
                 provider_ids: vec![],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             }])
             .await
             .unwrap();
 
         assert_eq!(enricher.call_count(), 0);
 
-        let outcome = enricher
-            .prefetch_top_popular(&*store, &*image_store, 10)
-            .await
-            .unwrap();
+        let outcome = enricher.prefetch_metadata(&*store, 10).await.unwrap();
         assert_eq!(outcome.shows_enriched, 1);
         assert_eq!(enricher.call_count(), 1);
 
         // Offline mode
         let offline_enricher = MockCatalogEnricher::new().with_offline(true);
         let outcome_offline = offline_enricher
-            .prefetch_top_popular(&*store, &*image_store, 10)
+            .prefetch_metadata(&*store, 10)
             .await
             .unwrap();
         assert_eq!(outcome_offline.shows_enriched, 0);

@@ -36,6 +36,8 @@ mod when_querying_schedule_with_stored_listings {
                     deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
                     poster_url: Some("https://static.tvmaze.com/doctor_who.jpg".into()),
                     description: None,
+                    network_name: None,
+                    show_id: None,
                 },
                 ScheduleItem {
                     id: "sched_2".into(),
@@ -51,6 +53,8 @@ mod when_querying_schedule_with_stored_listings {
                     deep_link: Some("https://www.itv.com/watch/stranger_things".into()),
                     poster_url: Some("https://static.tvmaze.com/stranger_things.jpg".into()),
                     description: None,
+                    network_name: None,
+                    show_id: None,
                 },
             ];
 
@@ -123,6 +127,8 @@ mod when_querying_schedule_with_stored_listings {
                 deep_link: Some("https://www.bbc.co.uk/iplayer/sherlock".into()),
                 poster_url: None,
                 description: None,
+                network_name: None,
+                show_id: None,
             }];
 
             let mock_provider = Arc::new(engine::MockScheduleProvider::with_items(items));
@@ -185,6 +191,8 @@ mod when_syncing_schedule {
                 deep_link: None,
                 poster_url: None,
                 description: None,
+                network_name: None,
+                show_id: None,
             }];
 
             let mock_provider = Arc::new(engine::MockScheduleProvider::with_items(items));
@@ -245,6 +253,8 @@ mod when_querying_schedule_concurrently {
                 deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
                 poster_url: Some("https://static.tvmaze.com/doctor_who.jpg".into()),
                 description: None,
+                network_name: None,
+                show_id: None,
             }];
             sqlite_engine
                 .insert_schedule_items(&tvmaze_items)
@@ -271,6 +281,8 @@ mod when_querying_schedule_concurrently {
                 deep_link: Some("https://www.themoviedb.org/tv/94997".into()),
                 poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".into()),
                 description: None,
+                network_name: None,
+                show_id: None,
             }];
             let tmdb_provider =
                 Arc::new(engine::shell::MockMetadataProvider::with_items(tmdb_items));
@@ -335,6 +347,8 @@ mod when_querying_schedule_concurrently {
                 deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
                 poster_url: Some("https://static.tvmaze.com/doctor_who.jpg".into()),
                 description: None,
+                network_name: None,
+                show_id: None,
             }];
             sqlite_engine
                 .insert_schedule_items(&tvmaze_items)
@@ -406,6 +420,8 @@ mod when_querying_schedule_with_tmdb_key_configuration {
                 deep_link: None,
                 poster_url: None,
                 description: None,
+                network_name: None,
+                show_id: None,
             }];
             sqlite_engine
                 .insert_schedule_items(&tvmaze_items)
@@ -426,6 +442,8 @@ mod when_querying_schedule_with_tmdb_key_configuration {
                 deep_link: None,
                 poster_url: None,
                 description: None,
+                network_name: None,
+                show_id: None,
             }];
             let tmdb_provider =
                 Arc::new(engine::shell::MockMetadataProvider::with_items(tmdb_items));
@@ -484,6 +502,8 @@ mod when_querying_schedule_with_tmdb_key_configuration {
                 deep_link: None,
                 poster_url: None,
                 description: None,
+                network_name: None,
+                show_id: None,
             }];
             sqlite_engine
                 .insert_schedule_items(&tvmaze_items)
@@ -504,6 +524,8 @@ mod when_querying_schedule_with_tmdb_key_configuration {
                 deep_link: None,
                 poster_url: None,
                 description: None,
+                network_name: None,
+                show_id: None,
             }];
             let tmdb_provider =
                 Arc::new(engine::shell::MockMetadataProvider::with_items(tmdb_items));
@@ -566,6 +588,8 @@ mod when_querying_schedule_with_duplicate_drops {
                 deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
                 poster_url: Some("https://static.tvmaze.com/doctor_who_low.jpg".into()),
                 description: Some("TVMaze synopsis".into()),
+                network_name: None,
+                show_id: None,
             }];
             sqlite_engine
                 .insert_schedule_items(&tvmaze_items)
@@ -592,6 +616,8 @@ mod when_querying_schedule_with_duplicate_drops {
                 deep_link: Some("https://www.themoviedb.org/tv/94997".into()),
                 poster_url: Some("https://image.tmdb.org/t/p/w500/doctor_who_high.jpg".into()),
                 description: Some("TMDB overview".into()),
+                network_name: None,
+                show_id: None,
             }];
             let tmdb_provider =
                 Arc::new(engine::shell::MockMetadataProvider::with_items(tmdb_items));

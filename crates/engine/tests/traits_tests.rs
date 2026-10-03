@@ -75,6 +75,8 @@ impl CatalogStore for MinimalCatalogStore {
         _poster_url: Option<&str>,
         _release_year: Option<u32>,
         _overview: Option<&str>,
+        _imdb_id: Option<&str>,
+        _tvdb_id: Option<&str>,
     ) -> Result<(), EngineError> {
         Ok(())
     }
@@ -97,6 +99,8 @@ async fn test_catalog_store_default_methods() {
             overview: Some("Overview".to_string()),
             provider_ids: vec!["bbc_iplayer".into()],
             popularity: Some(100.0),
+            imdb_id: None,
+            tvdb_id: None,
         },
     );
 
@@ -118,6 +122,9 @@ async fn test_catalog_store_default_methods() {
         release_year: Some(2025),
         overview: Some("New Overview".to_string()),
         poster_cached: Some(false),
+        imdb_id: None,
+        tvdb_id: None,
+        metadata_cached: Some(true),
     }];
     assert!(store.update_shows_metadata_batch(&updates).await.is_ok());
 
@@ -141,15 +148,6 @@ struct MinimalCatalogEnricher;
 
 #[async_trait]
 impl CatalogEnricher for MinimalCatalogEnricher {
-    async fn prefetch_top_popular(
-        &self,
-        _store: &dyn CatalogStore,
-        _image_store: &dyn ImageCacheStore,
-        _limit: usize,
-    ) -> Result<shared::models::PrefetchOutcome, EngineError> {
-        Ok(shared::models::PrefetchOutcome::default())
-    }
-
     async fn enrich_query(
         &self,
         _query: &str,

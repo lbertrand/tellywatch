@@ -10,6 +10,7 @@ use tracing::info;
 use crate::traits::StorageEngine;
 
 pub mod catalog;
+pub mod catalog_mapping;
 pub mod schedule;
 pub mod subscriptions;
 

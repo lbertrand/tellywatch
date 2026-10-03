@@ -173,6 +173,8 @@ mod when_serving_cached_poster_images {
                 poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".into()),
                 provider_ids: vec!["apple_tv_plus".into()],
                 popularity: Some(99.0),
+                imdb_id: None,
+                tvdb_id: None,
             };
             sqlite.upsert_shows(&[show]).await.unwrap();
             sqlite
@@ -322,6 +324,8 @@ mod when_searching_shows_with_hybrid_enrichment {
                 poster_url: None,
                 provider_ids: vec!["bbc_iplayer".into()],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             };
             store.upsert_shows(&[show]).await.unwrap();
 
@@ -376,6 +380,8 @@ mod when_searching_shows_with_hybrid_enrichment {
                 poster_url: None,
                 provider_ids: vec!["bbc_iplayer".into()],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             };
             store.upsert_shows(&[show]).await.unwrap();
 

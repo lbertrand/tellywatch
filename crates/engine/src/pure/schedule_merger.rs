@@ -43,7 +43,12 @@ impl ScheduleMerger {
                     tvmaze_item.deep_link = tmdb_item.deep_link.clone();
                 }
 
-                // Exact broadcast time (tvmaze_item.air_time) is explicitly preserved
+                // Retain show_id from TMDB if not already set on TVMaze item
+                if tvmaze_item.show_id.is_none() && tmdb_item.show_id.is_some() {
+                    tvmaze_item.show_id = tmdb_item.show_id.clone();
+                }
+
+                // Exact broadcast time (tvmaze_item.air_time) and network_name are explicitly preserved
             }
 
             result.push(tvmaze_item);
@@ -78,6 +83,11 @@ pub fn is_duplicate(first_item: &ScheduleItem, second_item: &ScheduleItem) -> bo
     if first_item.id == second_item.id {
         return true;
     }
+    if let (Some(ref id1), Some(ref id2)) = (&first_item.show_id, &second_item.show_id) {
+        if !id1.is_empty() && id1 == id2 {
+            return true;
+        }
+    }
     let normalized_first_title = normalize_title(&first_item.show_title);
     let normalized_second_title = normalize_title(&second_item.show_title);
     !normalized_first_title.is_empty() && normalized_first_title == normalized_second_title
@@ -108,6 +118,8 @@ mod tests {
             deep_link: None,
             poster_url: poster.map(|poster_url| poster_url.to_string()),
             description: description.map(|synopsis| synopsis.to_string()),
+            network_name: None,
+            show_id: None,
         }
     }
 

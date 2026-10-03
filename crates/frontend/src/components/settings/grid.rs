@@ -129,41 +129,45 @@ pub fn ProviderToggleGrid(
             }}
             <div class="provider-toggle-grid" aria-label="UK Provider Subscriptions">
                 {move || {
-                    providers.get().into_iter().map(|provider| {
-                        let id = provider.id.clone();
-                        let name = provider.name.clone();
-                        let is_free_to_air = provider.provider_type == "free_to_air";
-                        let is_enabled = provider.is_enabled;
-                        let toggle_id = id.clone();
-
+                    let list = providers.get();
+                    if list.is_empty() {
                         view! {
-                            <div class="provider-card" class:enabled=is_enabled>
-                                <div class="provider-info-wrap">
-                                    <span class="provider-name">{name.clone()}</span>
-                                    <span
-                                        class="provider-badge"
-                                        class:badge-free=is_free_to_air
-                                        class:badge-sub=!is_free_to_air
-                                    >
-                                        {if is_free_to_air { "Free-to-Air" } else { "Subscription" }}
-                                    </span>
-                                </div>
-                                <div class="provider-toggle-wrap">
-                                    <button
-                                        type="button"
-                                        role="switch"
-                                        aria-checked=is_enabled.to_string()
-                                        aria-label=format!("Toggle {}", name)
-                                        class="provider-switch"
-                                        class:active=is_enabled
-                                        on:click=move |_| on_toggle.run(toggle_id.clone())
-                                    >
-                                        <span class="switch-handle" />
-                                    </button>
-                                </div>
+                            <div class="provider-empty-state">
+                                <p class="empty-title">"No Providers Configured"</p>
+                                <p class="empty-desc">"No UK broadcast or streaming providers are currently configured."</p>
                             </div>
-                        }
-                    }).collect::<Vec<_>>()
+                        }.into_any()
+                    } else {
+                        view! {
+                            {list.into_iter().map(|provider| {
+                                let id = provider.id.clone();
+                                let name = provider.name.clone();
+                                let is_enabled = provider.is_enabled;
+                                let toggle_id = id.clone();
+
+                                view! {
+                                    <div class="provider-card" class:enabled=is_enabled>
+                                        <div class="provider-info-wrap">
+                                            <span class="provider-name">{name.clone()}</span>
+                                        </div>
+                                        <div class="provider-toggle-wrap">
+                                            <button
+                                                type="button"
+                                                role="switch"
+                                                aria-checked=is_enabled.to_string()
+                                                aria-label=format!("Toggle {}", name)
+                                                class="provider-switch"
+                                                class:active=is_enabled
+                                                on:click=move |_| on_toggle.run(toggle_id.clone())
+                                            >
+                                                <span class="switch-handle" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            }).collect::<Vec<_>>()}
+                        }.into_any()
+                    }
                 }}
             </div>
         </div>

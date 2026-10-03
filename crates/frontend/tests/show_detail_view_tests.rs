@@ -168,6 +168,8 @@ mod when_rendering_show_detail_view {
             poster_url: Some("/api/v1/images/posters/slow_horses.jpg".into()),
             provider_ids: vec!["apple_tv_plus".into(), "bbc_iplayer".into()],
             popularity: Some(152.8),
+            imdb_id: None,
+            tvdb_id: None,
         };
 
         let html = ShowDetailView(ShowDetailViewProps {
@@ -227,6 +229,8 @@ mod when_rendering_show_detail_view {
             poster_url: None,
             provider_ids: vec![],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         };
 
         let html = ShowDetailView(ShowDetailViewProps {

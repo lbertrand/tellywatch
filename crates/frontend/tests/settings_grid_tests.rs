@@ -1,13 +1,8 @@
 use leptos::prelude::*;
 
 #[cfg(not(target_arch = "wasm32"))]
-mod settings_grid_tests {
-    use super::*;
-    use frontend::components::render_app_tab_content;
-    use frontend::components::settings::{
-        default_uk_providers, handle_provider_toggle_optimistic, handle_provider_toggle_rollback,
-        ProviderToggleGrid, ProviderToggleGridProps, SettingsView, SettingsViewProps,
-    };
+mod when_loading_default_providers {
+    use frontend::components::settings::default_uk_providers;
 
     #[tokio::test]
     async fn test_default_uk_providers_contains_canonical_providers() {
@@ -46,9 +41,18 @@ mod settings_grid_tests {
         assert_eq!(paramount.provider_type, "subscription");
         assert!(paramount.is_enabled);
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod when_rendering_settings_grid_four_state_surface {
+    use super::*;
+    use frontend::components::settings::{
+        default_uk_providers, handle_provider_toggle_optimistic, handle_provider_toggle_rollback,
+        ProviderToggleGrid, ProviderToggleGridProps,
+    };
 
     #[tokio::test]
-    async fn test_settings_view_and_grid_renders_all_providers() {
+    async fn test_settings_grid_renders_content_state_with_all_providers() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
@@ -82,14 +86,75 @@ mod settings_grid_tests {
                 assert!(html.contains("Apple TV+"));
                 assert!(html.contains("Prime Video UK"));
                 assert!(html.contains("NOW"));
-                assert!(html.contains("Free-to-Air"));
-                assert!(html.contains("Subscription"));
+                assert!(!html.contains("provider-badge"));
+                assert!(!html.contains("settings-error-toast"));
+                assert!(html.contains("toast-none"));
             })
             .await;
     }
 
     #[tokio::test]
-    async fn test_optimistic_toggle_and_error_rollback() {
+    async fn test_settings_grid_renders_empty_state_when_providers_empty() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![]);
+                let error_message = RwSignal::new(None::<String>);
+                let on_toggle = Callback::new(|_| {});
+
+                let html = ProviderToggleGrid(ProviderToggleGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: Some(error_message.into()),
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("provider-toggle-grid"));
+                assert!(html.contains("provider-empty-state"));
+                assert!(html.contains("No Providers Configured"));
+                assert!(!html.contains("provider-card"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_settings_grid_renders_error_state_toast_in_html() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(default_uk_providers());
+                let error_message = RwSignal::new(Some(
+                    "Network failure: unable to update subscription".to_string(),
+                ));
+                let on_toggle = Callback::new(|_| {});
+
+                let html = ProviderToggleGrid(ProviderToggleGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: Some(error_message.into()),
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("settings-error-toast"));
+                assert!(html.contains(r#"role="alert""#));
+                assert!(html.contains("Network failure: unable to update subscription"));
+                assert!(!html.contains("toast-none"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_optimistic_toggle_and_error_rollback_lifecycle() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
@@ -135,9 +200,35 @@ mod settings_grid_tests {
                     error_message.get(),
                     Some("Network connection failed: unable to sync subscriptions".to_string())
                 );
+
+                // Four-State Visual Verification: HTML must now render the error toast
+                let on_toggle = Callback::new(|_| {});
+                let html = ProviderToggleGrid(ProviderToggleGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: Some(error_message.into()),
+                })
+                .into_view()
+                .to_html();
+
+                assert!(
+                    html.contains("settings-error-toast"),
+                    "HTML must visually render the error toast upon rollback"
+                );
+                assert!(
+                    html.contains("Network connection failed: unable to sync subscriptions"),
+                    "HTML must contain the exact rollback error text"
+                );
             })
             .await;
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod when_rendering_settings_view_and_app_shell {
+    use super::*;
+    use frontend::components::render_app_tab_content;
+    use frontend::components::settings::{SettingsView, SettingsViewProps};
 
     #[tokio::test]
     async fn test_app_shell_mounting_settings_view() {
@@ -183,6 +274,58 @@ mod settings_grid_tests {
             })
             .await;
     }
+
+    #[test]
+    fn test_handle_app_tab_select_decoupled_from_settings_modal() {
+        let _owner = leptos::reactive::owner::Owner::new();
+        _owner.set();
+
+        let active_tab = RwSignal::new("discover".to_string());
+        let show_settings = RwSignal::new(false);
+
+        frontend::components::handle_app_tab_select(
+            "settings".to_string(),
+            active_tab,
+            show_settings,
+        );
+        assert_eq!(active_tab.get(), "settings");
+        assert!(
+            !show_settings.get(),
+            "handle_app_tab_select SHALL NOT set show_settings = true when navigating to settings tab"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_settings_view_renders_catalog_status_card_and_sync_now_trigger() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let html = SettingsView(SettingsViewProps {
+                    initial_providers: None,
+                    initial_tmdb_configured: None,
+                    is_configured: None,
+                    on_update_tmdb_key: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("catalog-status-card"));
+                assert!(html.contains("Catalog Status"));
+                assert!(html.contains("btn-sync-now"));
+                assert!(html.contains("Sync Now"));
+            })
+            .await;
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod when_evaluating_tmdb_integration_status {
+    use super::*;
+    use frontend::components::settings::{SettingsView, SettingsViewProps};
 
     #[tokio::test]
     async fn test_settings_view_tmdb_status_connected_when_configured() {
@@ -240,52 +383,6 @@ mod settings_grid_tests {
                 assert!(html.contains("Status: Missing"));
                 assert!(html.contains("status-missing"));
                 assert!(html.contains("Update TMDB Key"));
-            })
-            .await;
-    }
-
-    #[test]
-    fn test_handle_app_tab_select_decoupled_from_settings_modal() {
-        let _owner = leptos::reactive::owner::Owner::new();
-        _owner.set();
-
-        let active_tab = RwSignal::new("discover".to_string());
-        let show_settings = RwSignal::new(false);
-
-        frontend::components::handle_app_tab_select(
-            "settings".to_string(),
-            active_tab,
-            show_settings,
-        );
-        assert_eq!(active_tab.get(), "settings");
-        assert!(
-            !show_settings.get(),
-            "handle_app_tab_select SHALL NOT set show_settings = true when navigating to settings tab"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_settings_view_renders_catalog_status_card_and_sync_now_trigger() {
-        let local = tokio::task::LocalSet::new();
-        local
-            .run_until(async {
-                let _ = any_spawner::Executor::init_tokio();
-                let _owner = leptos::reactive::owner::Owner::new();
-                _owner.set();
-
-                let html = SettingsView(SettingsViewProps {
-                    initial_providers: None,
-                    initial_tmdb_configured: None,
-                    is_configured: None,
-                    on_update_tmdb_key: None,
-                })
-                .into_view()
-                .to_html();
-
-                assert!(html.contains("catalog-status-card"));
-                assert!(html.contains("Catalog Status"));
-                assert!(html.contains("btn-sync-now"));
-                assert!(html.contains("Sync Now"));
             })
             .await;
     }

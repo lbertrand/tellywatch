@@ -22,6 +22,8 @@ async fn test_sqlite_catalog_store_search_exact_and_prefix() {
             poster_url: Some("https://example.com/docwho.jpg".into()),
             provider_ids: vec!["bbc_iplayer".into()],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "show_2".into(),
@@ -31,6 +33,8 @@ async fn test_sqlite_catalog_store_search_exact_and_prefix() {
             poster_url: Some("https://example.com/hotd.jpg".into()),
             provider_ids: vec!["sky_tv".into(), "now_tv".into()],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "show_3".into(),
@@ -40,6 +44,8 @@ async fn test_sqlite_catalog_store_search_exact_and_prefix() {
             poster_url: None,
             provider_ids: vec!["apple_tv_plus".into()],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         },
     ];
 
@@ -90,6 +96,8 @@ async fn test_sqlite_catalog_store_search_with_special_characters_and_colons() {
             poster_url: None,
             provider_ids: vec!["paramount_plus".into()],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "show_line_duty".into(),
@@ -101,6 +109,8 @@ async fn test_sqlite_catalog_store_search_with_special_characters_and_colons() {
             poster_url: None,
             provider_ids: vec!["bbc_iplayer".into()],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         },
     ];
 
@@ -167,6 +177,8 @@ async fn test_sqlite_catalog_store_stats_and_sync_metadata() {
         poster_url: None,
         provider_ids: vec!["bbc_iplayer".into()],
         popularity: None,
+        imdb_id: None,
+        tvdb_id: None,
     }];
     engine.upsert_shows(&shows).await.expect("Upsert failed");
 
@@ -287,6 +299,8 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
             poster_url: None,
             provider_ids: vec![],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "show_unhydrated_2".into(),
@@ -296,6 +310,8 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
             poster_url: Some("https://image.tmdb.org/t/p/w500/remote.jpg".into()),
             provider_ids: vec![],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "show_hydrated_3".into(),
@@ -305,6 +321,8 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
             poster_url: Some("https://image.tmdb.org/t/p/w500/hydrated.jpg".into()),
             provider_ids: vec![],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         },
     ];
 
@@ -328,6 +346,8 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
             Some("https://image.tmdb.org/t/p/w500/show_1.jpg"),
             Some(2023),
             Some("New enriched overview"),
+            None,
+            None,
         )
         .await
         .unwrap();
@@ -427,6 +447,8 @@ async fn test_sqlite_busy_timeout_lock_resilience() {
         poster_url: None,
         provider_ids: vec![],
         popularity: None,
+        imdb_id: None,
+        tvdb_id: None,
     }];
     engine.upsert_shows(&shows).await.unwrap();
     let elapsed = start.elapsed();
@@ -457,6 +479,8 @@ async fn test_sqlite_catalog_store_get_existing_show_titles() {
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(10.0),
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "s2".into(),
@@ -466,6 +490,8 @@ async fn test_sqlite_catalog_store_get_existing_show_titles() {
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(20.0),
+            imdb_id: None,
+            tvdb_id: None,
         },
     ];
     engine.upsert_shows(&shows).await.unwrap();
@@ -492,6 +518,8 @@ async fn test_sqlite_catalog_store_unhydrated_shows_popularity_descending() {
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(5.2),
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "high_pop".into(),
@@ -501,6 +529,8 @@ async fn test_sqlite_catalog_store_unhydrated_shows_popularity_descending() {
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(99.8),
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "mid_pop".into(),
@@ -510,6 +540,8 @@ async fn test_sqlite_catalog_store_unhydrated_shows_popularity_descending() {
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(42.0),
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "hydrated_pop".into(),
@@ -519,6 +551,8 @@ async fn test_sqlite_catalog_store_unhydrated_shows_popularity_descending() {
             poster_url: Some("https://image.tmdb.org/t/p/w500/hydrated.jpg".into()),
             provider_ids: vec![],
             popularity: Some(150.0),
+            imdb_id: None,
+            tvdb_id: None,
         },
     ];
     engine.upsert_shows(&shows).await.unwrap();
@@ -566,6 +600,8 @@ async fn test_sqlite_fts_trigger_only_fires_on_title_or_overview_change() {
         poster_url: Some("https://image.tmdb.org/t/p/w500/severance.jpg".into()),
         provider_ids: vec!["apple_tv_plus".into()],
         popularity: Some(85.0),
+        imdb_id: None,
+        tvdb_id: None,
     }];
     engine.upsert_shows(&shows).await.unwrap();
 
@@ -593,6 +629,9 @@ async fn test_sqlite_fts_trigger_only_fires_on_title_or_overview_change() {
             release_year: None,
             overview: Some("A mysterious macrodata refinement procedure.".into()),
             poster_cached: None,
+            imdb_id: None,
+            tvdb_id: None,
+            metadata_cached: Some(true),
         }])
         .await
         .unwrap();
@@ -651,6 +690,8 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
             poster_url: None,
             provider_ids: vec!["disney_plus".into()],
             popularity: Some(99.0),
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "show_r2".into(),
@@ -660,6 +701,8 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
             poster_url: None,
             provider_ids: vec!["disney_plus".into(), "hulu".into()],
             popularity: Some(95.0),
+            imdb_id: None,
+            tvdb_id: None,
         },
     ];
     engine.upsert_shows(&shows).await.unwrap();
@@ -686,6 +729,9 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
                 "Cassian Andor embarks on a path destined to discover rebellion.".into(),
             ),
             poster_cached: Some(false),
+            imdb_id: None,
+            tvdb_id: None,
+            metadata_cached: Some(true),
         },
         engine::traits::ShowMetadataUpdate {
             id: "show_r2".into(),
@@ -695,6 +741,9 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
                 "A young chef from the fine dining world returns home to Chicago.".into(),
             ),
             poster_cached: Some(true),
+            imdb_id: None,
+            tvdb_id: None,
+            metadata_cached: Some(true),
         },
     ];
     engine.update_shows_metadata_batch(&updates).await.unwrap();
