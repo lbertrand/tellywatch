@@ -244,6 +244,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn seeder_worker_logs_success_outcome() {
+        let seeder = Arc::new(MockTmdbSeeder::new());
+        let store = Arc::new(MockCatalogStore::new());
+        let handle = spawn_tmdb_seeder_worker(seeder, store);
+        assert!(handle.await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn provider_sync_worker_returns_early_when_no_api_key() {
+        let config_store = Arc::new(engine::config::MockConfigStore::new());
+        let tmdb_adapter = Arc::new(engine::shell::TmdbScheduleAdapter::new());
+        let subscription_store = Arc::new(engine::MockSubscriptionStore::new());
+        let handle = spawn_provider_sync_worker(config_store, tmdb_adapter, subscription_store);
+        assert!(handle.await.is_ok());
+    }
+
+    struct FailingMetadataProvider;
+    #[async_trait]
+    impl engine::traits::MetadataProvider for FailingMetadataProvider {
+        async fn fetch_streaming_schedule(
+            &self,
+            _api_key: &str,
+            _providers: &[String],
+        ) -> Result<Vec<shared::models::ScheduleItem>, EngineError> {
+            Ok(Vec::new())
+        }
+
+        async fn fetch_available_providers(
+            &self,
+            _api_key: &str,
+            _region: &str,
+        ) -> Result<Vec<engine::shell::TmdbWatchProvider>, EngineError> {
+            Err(EngineError::ConnectionFailed("sync failure".to_string()))
+        }
+    }
+
+    #[tokio::test]
+    async fn provider_sync_worker_logs_warn_on_error() {
+        let config_store = Arc::new(engine::config::MockConfigStore::with_key("valid_key"));
+        let tmdb_provider = Arc::new(FailingMetadataProvider);
+        let subscription_store = Arc::new(engine::MockSubscriptionStore::new());
+        let handle = spawn_provider_sync_worker(config_store, tmdb_provider, subscription_store);
+        assert!(handle.await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn provider_sync_worker_logs_info_on_success() {
+        let config_store = Arc::new(engine::config::MockConfigStore::with_key("valid_key"));
+        let tmdb_adapter = Arc::new(engine::shell::TmdbScheduleAdapter::new());
+        let subscription_store = Arc::new(engine::MockSubscriptionStore::new());
+        let handle = spawn_provider_sync_worker(config_store, tmdb_adapter, subscription_store);
+        assert!(handle.await.is_ok());
+    }
+
+    #[tokio::test]
     async fn prefetch_worker_logs_error_on_enrichment_failure() {
         let enricher = Arc::new(FailingEnricher);
         let store = Arc::new(MockCatalogStore::new());

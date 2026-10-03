@@ -145,8 +145,80 @@ async fn test_mock_schedule_provider() {
 }
 
 #[test]
-fn test_map_network_to_uk_provider_paramount_plus() {
+fn test_map_network_to_uk_provider_all_variants() {
     use engine::tvmaze::client::map_network_to_uk_provider;
+    assert_eq!(
+        map_network_to_uk_provider("BBC One"),
+        Some(("bbc_iplayer", "BBC iPlayer", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("CBBC"),
+        Some(("bbc_iplayer", "BBC iPlayer", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("CBeebies"),
+        Some(("bbc_iplayer", "BBC iPlayer", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("ITV1"),
+        Some(("itvx", "ITVX", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("STV"),
+        Some(("itvx", "ITVX", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Channel 4"),
+        Some(("channel4", "Channel 4", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Channel4"),
+        Some(("channel4", "Channel 4", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("E4"),
+        Some(("channel4", "Channel 4", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("More4"),
+        Some(("channel4", "Channel 4", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Film4"),
+        Some(("channel4", "Channel 4", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("4seven"),
+        Some(("channel4", "Channel 4", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Sky Atlantic"),
+        Some(("sky_tv", "Sky TV", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Netflix UK"),
+        Some(("netflix_uk", "Netflix UK", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Disney+ UK"),
+        Some(("disney_plus_uk", "Disney+ UK", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Apple TV+"),
+        Some(("apple_tv_plus", "Apple TV+", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Amazon Prime"),
+        Some(("prime_video_uk", "Prime Video UK", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Prime Video"),
+        Some(("prime_video_uk", "Prime Video UK", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("NOW"),
+        Some(("now_tv", "NOW", false))
+    );
     assert_eq!(
         map_network_to_uk_provider("Paramount+"),
         Some(("paramount_plus", "Paramount+", false))
@@ -155,6 +227,7 @@ fn test_map_network_to_uk_provider_paramount_plus() {
         map_network_to_uk_provider("Paramount Network"),
         Some(("paramount_plus", "Paramount+", false))
     );
+    assert_eq!(map_network_to_uk_provider("Syfy Channel"), None);
 }
 
 async fn spawn_schedule_server(
@@ -274,4 +347,76 @@ async fn test_tvmaze_client_requests_dynamic_region() {
     client.fetch_schedule("US", &[], &store).await.unwrap();
     server.abort();
     assert_eq!(seen.lock().unwrap().as_deref(), Some("US"));
+}
+
+#[tokio::test]
+async fn test_tvmaze_client_errors_and_edge_cases() {
+    use axum::http::StatusCode;
+
+    // 1. 500 error from API
+    let app = Router::new().route(
+        "/schedule",
+        get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let client = TvMazeClient::new().with_base_url(format!("http://{addr}"));
+    let store = MockSubscriptionStore::new();
+    let err = client.fetch_schedule("GB", &[], &store).await.unwrap_err();
+    assert!(err.to_string().contains("500"));
+    server.abort();
+
+    // 2. Connection failure
+    let client_bad = TvMazeClient::new().with_base_url("http://127.0.0.1:1");
+    let err_conn = client_bad
+        .fetch_schedule("GB", &[], &store)
+        .await
+        .unwrap_err();
+    assert!(err_conn.to_string().contains("TVMaze request failed"));
+
+    // 3. Edge cases in parsing:
+    // - Episode without show: skipped
+    // - Network with ID only (name null): falls back to "TVMaze network 555"
+    // - Network with both id and name null: skipped
+    let payload = serde_json::json!([
+        {
+            "id": 1,
+            "airdate": "2024-05-11",
+            "airtime": "19:00",
+            "show": null
+        },
+        {
+            "id": 2,
+            "airdate": "2024-05-11",
+            "airtime": "19:00",
+            "show": {
+                "id": 99,
+                "name": "Nameless Net Show",
+                "network": { "id": 555, "name": null },
+                "webChannel": null
+            }
+        },
+        {
+            "id": 3,
+            "airdate": "2024-05-11",
+            "airtime": "19:00",
+            "show": {
+                "id": 100,
+                "name": "Ghost Net Show",
+                "network": { "id": null, "name": null },
+                "webChannel": null
+            }
+        }
+    ]);
+    let (base, server) = spawn_schedule_server(payload).await;
+    let client = TvMazeClient::new().with_base_url(base);
+    let items = client.fetch_schedule("GB", &[], &store).await.unwrap();
+    server.abort();
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].show_title, "Nameless Net Show");
+    assert_eq!(items[0].provider_name, "TVMaze network 555");
 }

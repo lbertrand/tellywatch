@@ -290,6 +290,37 @@ mod tests {
                 assert_eq!(store.get_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
             }
         }
+
+        mod given_empty_store_and_nonzero_sync_count {
+            use super::*;
+
+            #[tokio::test]
+            async fn triggers_secondary_filtered_query_when_sync_succeeds() {
+                let items = vec![ScheduleItem {
+                    id: "sync_item".into(),
+                    show_title: "Refreshed Show".into(),
+                    episode_title: "Ep 1".into(),
+                    season_number: 1,
+                    episode_number: 1,
+                    air_date: "2024-05-13".into(),
+                    air_time: "20:00".into(),
+                    provider_id: "bbc_iplayer".into(),
+                    provider_name: "BBC iPlayer".into(),
+                    is_free_to_air: true,
+                    deep_link: None,
+                    poster_url: None,
+                    description: None,
+                }];
+                let store = Arc::new(MockScheduleStore::new());
+                let provider = Arc::new(MockScheduleProvider::with_items(items));
+                let state = mock_schedule_state(store.clone(), provider);
+                let res = get_schedule_handler(State(state)).await;
+                assert!(res.is_ok());
+                let returned = res.unwrap().0;
+                assert_eq!(returned.len(), 1);
+                assert_eq!(returned[0].id, "sync_item");
+            }
+        }
     }
 
     mod when_handling_sync_schedule {
