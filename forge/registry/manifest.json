@@ -896,6 +896,38 @@
               ]
             }
           ]
+        },
+        {
+          "id": "B003",
+          "title": "Canonical Provider Normalization, Linear Channel Presentation & Legal Attribution",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "Provider Database Cleanup & Normalization Engine",
+              "blocks": [
+                "T02",
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Linear Channel Display & Schedule Presentation Polish",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Settings UI Tiering & Legal Attribution",
+              "depends_on": [
+                "T01",
+                "T02"
+              ]
+            }
+          ]
         }
       ]
     },
