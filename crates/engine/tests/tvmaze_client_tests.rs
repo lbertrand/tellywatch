@@ -1,6 +1,7 @@
 use axum::{routing::get, Json, Router};
-use engine::traits::ScheduleProvider;
+use engine::traits::{ExternalProviderSource, ScheduleProvider, SubscriptionStore};
 use engine::tvmaze::{MockScheduleProvider, TvMazeClient};
+use engine::MockSubscriptionStore;
 use shared::models::ScheduleItem;
 use std::net::SocketAddr;
 
@@ -76,8 +77,10 @@ async fn test_tvmaze_client_fetches_and_maps_uk_schedule() {
     });
 
     let client = TvMazeClient::new().with_base_url(format!("http://{addr}"));
+    let store = MockSubscriptionStore::new();
+    let providers = store.get_all_providers("GB").await.unwrap();
     let items = client
-        .fetch_uk_schedule()
+        .fetch_schedule("GB", &providers, &store)
         .await
         .expect("Failed to fetch schedule");
 
@@ -102,8 +105,13 @@ async fn test_tvmaze_client_fetches_and_maps_uk_schedule() {
         .iter()
         .find(|i| i.show_title == "House of the Dragon")
         .unwrap();
-    assert_eq!(hotd.provider_id, "sky_tv");
-    assert_eq!(hotd.provider_name, "Sky TV");
+    let registered = store
+        .find_provider_by_external_id(ExternalProviderSource::TvMaze, "20")
+        .await
+        .unwrap()
+        .expect("unmapped network 20 must be registered dynamically");
+    assert_eq!(hotd.provider_id, registered);
+    assert_eq!(hotd.provider_name, "Sky Atlantic");
     assert!(!hotd.is_free_to_air);
 }
 
@@ -127,17 +135,90 @@ async fn test_mock_schedule_provider() {
     }];
     mock.set_items(sample.clone()).await;
 
-    let items = mock.fetch_uk_schedule().await.unwrap();
+    let store = MockSubscriptionStore::new();
+    let items = mock.fetch_schedule("GB", &[], &store).await.unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].show_title, "Mock Show");
 
     mock.set_failure(true).await;
-    assert!(mock.fetch_uk_schedule().await.is_err());
+    assert!(mock.fetch_schedule("GB", &[], &store).await.is_err());
 }
 
 #[test]
-fn test_map_network_to_uk_provider_paramount_plus() {
+fn test_map_network_to_uk_provider_all_variants() {
     use engine::tvmaze::client::map_network_to_uk_provider;
+    assert_eq!(
+        map_network_to_uk_provider("BBC One"),
+        Some(("bbc_iplayer", "BBC iPlayer", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("CBBC"),
+        Some(("bbc_iplayer", "BBC iPlayer", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("CBeebies"),
+        Some(("bbc_iplayer", "BBC iPlayer", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("ITV1"),
+        Some(("itvx", "ITVX", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("STV"),
+        Some(("itvx", "ITVX", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Channel 4"),
+        Some(("channel4", "Channel 4", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Channel4"),
+        Some(("channel4", "Channel 4", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("E4"),
+        Some(("channel4", "Channel 4", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("More4"),
+        Some(("channel4", "Channel 4", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Film4"),
+        Some(("channel4", "Channel 4", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("4seven"),
+        Some(("channel4", "Channel 4", true))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Sky Atlantic"),
+        Some(("sky_tv", "Sky TV", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Netflix UK"),
+        Some(("netflix_uk", "Netflix UK", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Disney+ UK"),
+        Some(("disney_plus_uk", "Disney+ UK", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Apple TV+"),
+        Some(("apple_tv_plus", "Apple TV+", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Amazon Prime"),
+        Some(("prime_video_uk", "Prime Video UK", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("Prime Video"),
+        Some(("prime_video_uk", "Prime Video UK", false))
+    );
+    assert_eq!(
+        map_network_to_uk_provider("NOW"),
+        Some(("now_tv", "NOW", false))
+    );
     assert_eq!(
         map_network_to_uk_provider("Paramount+"),
         Some(("paramount_plus", "Paramount+", false))
@@ -146,4 +227,196 @@ fn test_map_network_to_uk_provider_paramount_plus() {
         map_network_to_uk_provider("Paramount Network"),
         Some(("paramount_plus", "Paramount+", false))
     );
+    assert_eq!(map_network_to_uk_provider("Syfy Channel"), None);
+}
+
+async fn spawn_schedule_server(
+    payload: serde_json::Value,
+) -> (String, tokio::task::JoinHandle<()>) {
+    let app = Router::new().route(
+        "/schedule",
+        get(move || {
+            let p = payload.clone();
+            async move { Json(p) }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr: SocketAddr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (format!("http://{addr}"), handle)
+}
+
+fn episode(
+    id: i64,
+    network: serde_json::Value,
+    web_channel: serde_json::Value,
+) -> serde_json::Value {
+    serde_json::json!({
+        "id": id, "url": null, "name": "Ep", "season": 1, "number": 1,
+        "airdate": "2024-05-11", "airtime": "19:00",
+        "show": {
+            "id": 900 + id, "url": null, "name": format!("Show {id}"), "image": null,
+            "network": network, "webChannel": web_channel, "officialSite": null
+        }
+    })
+}
+
+#[tokio::test]
+async fn test_tvmaze_client_keeps_every_episode_and_registers_each_unseen_network_once() {
+    let null = serde_json::Value::Null;
+    let payload = serde_json::json!([
+        episode(
+            1,
+            serde_json::json!({"id": 12, "name": "BBC One"}),
+            null.clone()
+        ),
+        episode(
+            2,
+            serde_json::json!({"id": 777, "name": "Quirky TV"}),
+            null.clone()
+        ),
+        episode(
+            3,
+            serde_json::json!({"id": 777, "name": "Quirky TV"}),
+            null.clone()
+        ),
+        episode(
+            4,
+            null.clone(),
+            serde_json::json!({"id": 888, "name": "Web Thing"})
+        ),
+        episode(5, serde_json::json!({"name": "No Id Net"}), null.clone()),
+        episode(6, null.clone(), null.clone()),
+    ]);
+    let (base, server) = spawn_schedule_server(payload).await;
+    let client = TvMazeClient::new().with_base_url(base);
+    let store = MockSubscriptionStore::new();
+    let providers = store.get_all_providers("GB").await.unwrap();
+
+    let items = client
+        .fetch_schedule("GB", &providers, &store)
+        .await
+        .unwrap();
+    server.abort();
+
+    assert_eq!(
+        items.len(),
+        5,
+        "only the episode with no network at all is skipped"
+    );
+    assert_eq!(items[0].provider_id, "bbc_iplayer");
+    assert!(items[0].is_free_to_air);
+    assert_eq!(items[1].provider_id, items[2].provider_id);
+    assert_ne!(items[1].provider_id, "bbc_iplayer");
+    assert_eq!(items[1].provider_name, "Quirky TV");
+    assert!(!items[1].is_free_to_air);
+    assert_eq!(items[3].provider_name, "Web Thing");
+    assert_eq!(items[4].provider_name, "No Id Net");
+
+    let all = store.get_all_providers("GB").await.unwrap();
+    assert_eq!(all.iter().filter(|p| p.name == "Quirky TV").count(), 1);
+}
+
+#[tokio::test]
+async fn test_tvmaze_client_requests_dynamic_region() {
+    use axum::extract::Query;
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    let seen = Arc::new(Mutex::new(None));
+    let seen_handler = seen.clone();
+    let app = Router::new().route(
+        "/schedule",
+        get(move |Query(q): Query<HashMap<String, String>>| {
+            let seen = seen_handler.clone();
+            async move {
+                *seen.lock().unwrap() = q.get("country").cloned();
+                Json(serde_json::json!([]))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let client = TvMazeClient::new().with_base_url(format!("http://{addr}"));
+    let store = MockSubscriptionStore::new();
+    client.fetch_schedule("US", &[], &store).await.unwrap();
+    server.abort();
+    assert_eq!(seen.lock().unwrap().as_deref(), Some("US"));
+}
+
+#[tokio::test]
+async fn test_tvmaze_client_errors_and_edge_cases() {
+    use axum::http::StatusCode;
+
+    // 1. 500 error from API
+    let app = Router::new().route(
+        "/schedule",
+        get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let client = TvMazeClient::new().with_base_url(format!("http://{addr}"));
+    let store = MockSubscriptionStore::new();
+    let err = client.fetch_schedule("GB", &[], &store).await.unwrap_err();
+    assert!(err.to_string().contains("500"));
+    server.abort();
+
+    // 2. Connection failure
+    let client_bad = TvMazeClient::new().with_base_url("http://127.0.0.1:1");
+    let err_conn = client_bad
+        .fetch_schedule("GB", &[], &store)
+        .await
+        .unwrap_err();
+    assert!(err_conn.to_string().contains("TVMaze request failed"));
+
+    // 3. Edge cases in parsing:
+    // - Episode without show: skipped
+    // - Network with ID only (name null): falls back to "TVMaze network 555"
+    // - Network with both id and name null: skipped
+    let payload = serde_json::json!([
+        {
+            "id": 1,
+            "airdate": "2024-05-11",
+            "airtime": "19:00",
+            "show": null
+        },
+        {
+            "id": 2,
+            "airdate": "2024-05-11",
+            "airtime": "19:00",
+            "show": {
+                "id": 99,
+                "name": "Nameless Net Show",
+                "network": { "id": 555, "name": null },
+                "webChannel": null
+            }
+        },
+        {
+            "id": 3,
+            "airdate": "2024-05-11",
+            "airtime": "19:00",
+            "show": {
+                "id": 100,
+                "name": "Ghost Net Show",
+                "network": { "id": null, "name": null },
+                "webChannel": null
+            }
+        }
+    ]);
+    let (base, server) = spawn_schedule_server(payload).await;
+    let client = TvMazeClient::new().with_base_url(base);
+    let items = client.fetch_schedule("GB", &[], &store).await.unwrap();
+    server.abort();
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].show_title, "Nameless Net Show");
+    assert_eq!(items[0].provider_name, "TVMaze network 555");
 }

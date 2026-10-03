@@ -1,10 +1,10 @@
 use async_trait::async_trait;
-use shared::models::{EngineError, ScheduleItem};
+use shared::models::{EngineError, ProviderInfo, ScheduleItem};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-use crate::traits::ScheduleProvider;
+use crate::traits::{ScheduleProvider, SubscriptionStore};
 
 /// In-memory mock implementation of `ScheduleProvider` for testing.
 #[derive(Debug, Clone, Default)]
@@ -40,7 +40,12 @@ impl MockScheduleProvider {
 
 #[async_trait]
 impl ScheduleProvider for MockScheduleProvider {
-    async fn fetch_uk_schedule(&self) -> Result<Vec<ScheduleItem>, EngineError> {
+    async fn fetch_schedule(
+        &self,
+        _region: &str,
+        _providers: &[ProviderInfo],
+        _subscription_store: &dyn SubscriptionStore,
+    ) -> Result<Vec<ScheduleItem>, EngineError> {
         if self.fail.load(Ordering::SeqCst) {
             return Err(EngineError::ConnectionFailed(
                 "Mock TVMaze schedule fetch failed".to_string(),
@@ -72,10 +77,18 @@ mod tests {
             description: None,
         }]);
 
-        let items = mock.fetch_uk_schedule().await.unwrap();
+        let store = crate::mock::MockSubscriptionStore::new();
+        let items = mock.fetch_schedule("GB", &[], &store).await.unwrap();
         assert_eq!(items.len(), 1);
 
         let default_mock = MockScheduleProvider::default();
-        assert_eq!(default_mock.fetch_uk_schedule().await.unwrap().len(), 0);
+        assert_eq!(
+            default_mock
+                .fetch_schedule("GB", &[], &store)
+                .await
+                .unwrap()
+                .len(),
+            0
+        );
     }
 }

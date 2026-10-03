@@ -304,4 +304,12 @@ impl MetadataProvider for TmdbScheduleAdapter {
 
         Ok(items)
     }
+
+    async fn fetch_available_providers(
+        &self,
+        api_key: &str,
+        region: &str,
+    ) -> Result<Vec<TmdbWatchProvider>, EngineError> {
+        self.fetch_watch_providers(api_key, region).await
+    }
 }

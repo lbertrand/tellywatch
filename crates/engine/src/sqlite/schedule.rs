@@ -104,6 +104,19 @@ impl ScheduleStore for SqliteEngine {
             .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
         for item in items {
+            let provider_exists: Option<(i64,)> =
+                sqlx::query_as("SELECT 1 FROM all_providers WHERE id = ?")
+                    .bind(&item.provider_id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+            if provider_exists.is_none() {
+                return Err(EngineError::NotFound(format!(
+                    "Provider '{}' not found for schedule item '{}'",
+                    item.provider_id, item.id
+                )));
+            }
+
             sqlx::query(
                 r#"
                 INSERT INTO schedule_items (

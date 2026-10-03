@@ -113,8 +113,15 @@ pub trait ScheduleStore: Send + Sync {
 /// Schedule aggregation provider interface for fetching external schedule data.
 #[async_trait]
 pub trait ScheduleProvider: Send + Sync {
-    /// Fetches UK broadcast and streaming listings.
-    async fn fetch_uk_schedule(&self) -> Result<Vec<shared::models::ScheduleItem>, EngineError>;
+    /// Fetches broadcast and streaming listings for `region`.
+    /// Networks not present in `providers` or the external ID mappings are registered dynamically
+    /// through `subscription_store`, so no listing is dropped for an unknown origin.
+    async fn fetch_schedule(
+        &self,
+        region: &str,
+        providers: &[shared::models::ProviderInfo],
+        subscription_store: &dyn SubscriptionStore,
+    ) -> Result<Vec<shared::models::ScheduleItem>, EngineError>;
 }
 
 /// Metadata provider interface for fetching streaming release schedules.
@@ -126,6 +133,15 @@ pub trait MetadataProvider: Send + Sync {
         api_key: &str,
         providers: &[String],
     ) -> Result<Vec<shared::models::ScheduleItem>, EngineError>;
+
+    /// Fetches the watch providers available in `region` from the external provider.
+    async fn fetch_available_providers(
+        &self,
+        _api_key: &str,
+        _region: &str,
+    ) -> Result<Vec<crate::shell::TmdbWatchProvider>, EngineError> {
+        Ok(Vec::new())
+    }
 }
 
 /// Catalog persistence interface for searching TV shows and tracking catalog synchronization.

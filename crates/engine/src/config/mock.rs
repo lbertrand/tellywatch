@@ -46,21 +46,14 @@ impl MockConfigStore {
     }
 
     /// Pre-configures a concurrency level.
-    pub fn with_concurrency(self, concurrency: usize) -> Self {
-        let concurrency_arc = self.concurrency.clone();
-        tokio::spawn(async move {
-            *concurrency_arc.write().await = Some(concurrency);
-        });
+    pub fn with_concurrency(mut self, concurrency: usize) -> Self {
+        self.concurrency = Arc::new(RwLock::new(Some(concurrency)));
         self
     }
 
     /// Pre-configures a region code.
-    pub fn with_region<S: Into<String>>(self, region: S) -> Self {
-        let region_arc = self.region.clone();
-        let region_str = region.into();
-        tokio::spawn(async move {
-            *region_arc.write().await = Some(region_str);
-        });
+    pub fn with_region<S: Into<String>>(mut self, region: S) -> Self {
+        self.region = Arc::new(RwLock::new(Some(region.into())));
         self
     }
 }

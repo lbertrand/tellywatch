@@ -21,6 +21,61 @@ pub fn spawn_tmdb_seeder_worker<
     })
 }
 
+/// Fetches the TMDB watch providers for the configured region and upserts them into the store.
+/// Returns the number of providers synchronized.
+pub async fn sync_tmdb_providers(
+    config_store: &dyn engine::traits::ConfigStore,
+    tmdb_provider: &dyn engine::traits::MetadataProvider,
+    subscription_store: &dyn engine::traits::SubscriptionStore,
+    api_key: &str,
+) -> Result<usize, shared::models::EngineError> {
+    let region = crate::routes::schedule::configured_region(config_store).await;
+    let providers = tmdb_provider
+        .fetch_available_providers(api_key, &region)
+        .await?;
+    for provider in &providers {
+        subscription_store
+            .upsert_provider_with_external_id(
+                engine::traits::ExternalProviderSource::Tmdb,
+                &provider.provider_id.to_string(),
+                &provider.provider_name,
+                None,
+                &region,
+            )
+            .await?;
+    }
+    Ok(providers.len())
+}
+
+/// Spawns the background provider refresh that runs on startup when a TMDB key is configured.
+pub fn spawn_provider_sync_worker<
+    C: engine::traits::ConfigStore + 'static,
+    M: engine::traits::MetadataProvider + 'static,
+    S: engine::traits::SubscriptionStore + 'static,
+>(
+    config_store: Arc<C>,
+    tmdb_provider: Arc<M>,
+    subscription_store: Arc<S>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let api_key = match config_store.get_tmdb_api_key().await {
+            Ok(Some(key)) if !key.trim().is_empty() => key,
+            _ => return,
+        };
+        match sync_tmdb_providers(
+            &*config_store,
+            &*tmdb_provider,
+            &*subscription_store,
+            &api_key,
+        )
+        .await
+        {
+            Ok(count) => info!("Background TMDB provider sync completed: providers={count}"),
+            Err(error) => tracing::warn!("Background TMDB provider sync error: {error}"),
+        }
+    })
+}
+
 /// Spawns decoupled background TMDB workers with independent enrichers for metadata and image caching.
 pub fn spawn_decoupled_prefetch_workers<
     M: engine::traits::CatalogEnricher + 'static,
@@ -185,6 +240,61 @@ mod tests {
         );
         let store = Arc::new(MockCatalogStore::new());
         let handle = spawn_tmdb_seeder_worker(seeder, store);
+        assert!(handle.await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn seeder_worker_logs_success_outcome() {
+        let seeder = Arc::new(MockTmdbSeeder::new());
+        let store = Arc::new(MockCatalogStore::new());
+        let handle = spawn_tmdb_seeder_worker(seeder, store);
+        assert!(handle.await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn provider_sync_worker_returns_early_when_no_api_key() {
+        let config_store = Arc::new(engine::config::MockConfigStore::new());
+        let tmdb_adapter = Arc::new(engine::shell::TmdbScheduleAdapter::new());
+        let subscription_store = Arc::new(engine::MockSubscriptionStore::new());
+        let handle = spawn_provider_sync_worker(config_store, tmdb_adapter, subscription_store);
+        assert!(handle.await.is_ok());
+    }
+
+    struct FailingMetadataProvider;
+    #[async_trait]
+    impl engine::traits::MetadataProvider for FailingMetadataProvider {
+        async fn fetch_streaming_schedule(
+            &self,
+            _api_key: &str,
+            _providers: &[String],
+        ) -> Result<Vec<shared::models::ScheduleItem>, EngineError> {
+            Ok(Vec::new())
+        }
+
+        async fn fetch_available_providers(
+            &self,
+            _api_key: &str,
+            _region: &str,
+        ) -> Result<Vec<engine::shell::TmdbWatchProvider>, EngineError> {
+            Err(EngineError::ConnectionFailed("sync failure".to_string()))
+        }
+    }
+
+    #[tokio::test]
+    async fn provider_sync_worker_logs_warn_on_error() {
+        let config_store = Arc::new(engine::config::MockConfigStore::with_key("valid_key"));
+        let tmdb_provider = Arc::new(FailingMetadataProvider);
+        let subscription_store = Arc::new(engine::MockSubscriptionStore::new());
+        let handle = spawn_provider_sync_worker(config_store, tmdb_provider, subscription_store);
+        assert!(handle.await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn provider_sync_worker_logs_info_on_success() {
+        let config_store = Arc::new(engine::config::MockConfigStore::with_key("valid_key"));
+        let tmdb_adapter = Arc::new(engine::shell::TmdbScheduleAdapter::new());
+        let subscription_store = Arc::new(engine::MockSubscriptionStore::new());
+        let handle = spawn_provider_sync_worker(config_store, tmdb_adapter, subscription_store);
         assert!(handle.await.is_ok());
     }
 

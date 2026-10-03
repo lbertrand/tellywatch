@@ -177,3 +177,43 @@ async fn test_catalog_enricher_default_methods() {
         .unwrap();
     assert_eq!(img_outcome.shows_enriched, 0);
 }
+
+struct MinimalMetadataProvider;
+
+#[async_trait]
+impl engine::traits::MetadataProvider for MinimalMetadataProvider {
+    async fn fetch_streaming_schedule(
+        &self,
+        _api_key: &str,
+        _providers: &[String],
+    ) -> Result<Vec<shared::models::ScheduleItem>, EngineError> {
+        Ok(Vec::new())
+    }
+}
+
+struct MinimalTmdbSeeder;
+
+#[async_trait]
+impl engine::traits::TmdbSeeder for MinimalTmdbSeeder {
+    async fn sync_catalog(
+        &self,
+        _store: &dyn CatalogStore,
+        _force: bool,
+    ) -> Result<shared::models::SyncOutcome, EngineError> {
+        Ok(shared::models::SyncOutcome::Success)
+    }
+}
+
+#[tokio::test]
+async fn test_metadata_provider_and_seeder_default_methods() {
+    use engine::traits::{MetadataProvider, TmdbSeeder};
+    let provider = MinimalMetadataProvider;
+    let providers = provider
+        .fetch_available_providers("key", "GB")
+        .await
+        .unwrap();
+    assert!(providers.is_empty());
+
+    let seeder = MinimalTmdbSeeder;
+    assert!(!seeder.is_syncing());
+}

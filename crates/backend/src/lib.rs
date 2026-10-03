@@ -20,7 +20,8 @@ pub use routes::{
 };
 pub use state::ServerState;
 pub use worker::{
-    spawn_decoupled_prefetch_workers, spawn_tmdb_prefetch_worker, spawn_tmdb_seeder_worker,
+    spawn_decoupled_prefetch_workers, spawn_provider_sync_worker, spawn_tmdb_prefetch_worker,
+    spawn_tmdb_seeder_worker, sync_tmdb_providers,
 };
 
 /// Constructs the Axum application router with health endpoint, config endpoints, schedule endpoint, catalog endpoints, image endpoint, and static asset fallback.
@@ -30,6 +31,10 @@ pub fn create_router(state: ServerState) -> Router {
         .route(
             "/api/v1/config",
             get(get_config_handler).post(set_config_handler),
+        )
+        .route(
+            "/api/v1/config/tmdb",
+            axum::routing::post(set_config_handler),
         )
         .route(
             "/api/v1/config/subscriptions",
