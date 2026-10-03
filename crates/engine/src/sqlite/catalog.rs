@@ -108,12 +108,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                 let provider_ids_json = serde_json::to_string(&show.provider_ids)
                     .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-                let is_meta_cached = if show
-                    .overview
-                    .as_deref()
-                    .map(|s| !s.trim().is_empty())
-                    .unwrap_or(false)
-                {
+                let is_meta_cached = if show.imdb_id.is_some() || show.tvdb_id.is_some() {
                     1i64
                 } else {
                     0i64
@@ -270,7 +265,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             r#"
             SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_cached, imdb_id, tvdb_id
             FROM shows
-            WHERE (poster_cached = 0 AND (poster_url IS NULL OR poster_url != 'none')) OR metadata_cached = 0
+            WHERE (poster_cached = 0 AND (poster_url IS NULL OR poster_url != 'none')) OR overview IS NULL
             ORDER BY popularity DESC, rowid ASC
             LIMIT ?
             "#,

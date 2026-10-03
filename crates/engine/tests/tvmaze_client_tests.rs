@@ -1,9 +1,10 @@
 use axum::{routing::get, Json, Router};
-use engine::traits::{ExternalProviderSource, ScheduleProvider, SubscriptionStore};
+use engine::traits::{CatalogStore, ExternalProviderSource, ScheduleProvider, SubscriptionStore};
 use engine::tvmaze::{MockScheduleProvider, TvMazeClient};
-use engine::MockSubscriptionStore;
-use shared::models::ScheduleItem;
+use engine::{MockCatalogStore, MockSubscriptionStore};
+use shared::models::{ScheduleItem, ShowSearchResult};
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 #[tokio::test]
 async fn test_tvmaze_client_fetches_and_maps_uk_schedule() {
@@ -31,7 +32,10 @@ async fn test_tvmaze_client_fetches_and_maps_uk_schedule() {
                     "country": { "name": "United Kingdom", "code": "GB" }
                 },
                 "webChannel": null,
-                "officialSite": "https://www.bbc.co.uk/programmes/b006q2x0"
+                "officialSite": "https://www.bbc.co.uk/programmes/b006q2x0",
+                "externals": {
+                    "imdb": "tt0436992"
+                }
             }
         },
         {
@@ -56,7 +60,10 @@ async fn test_tvmaze_client_fetches_and_maps_uk_schedule() {
                     "country": { "name": "United Kingdom", "code": "GB" }
                 },
                 "webChannel": null,
-                "officialSite": null
+                "officialSite": null,
+                "externals": {
+                    "imdb": null
+                }
             }
         }
     ]);
@@ -76,7 +83,25 @@ async fn test_tvmaze_client_fetches_and_maps_uk_schedule() {
         axum::serve(listener, app).await.unwrap();
     });
 
-    let client = TvMazeClient::new().with_base_url(format!("http://{addr}"));
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    catalog_store
+        .upsert_shows(&[ShowSearchResult {
+            id: "tmdb_show_doc_who".into(),
+            title: "Doctor Who".into(),
+            release_year: Some(2005),
+            overview: Some("Doctor Who overview".into()),
+            poster_url: None,
+            provider_ids: vec!["bbc_iplayer".into()],
+            popularity: Some(100.0),
+            imdb_id: Some("tt0436992".into()),
+            tvdb_id: None,
+        }])
+        .await
+        .unwrap();
+
+    let client = TvMazeClient::new()
+        .with_base_url(format!("http://{addr}"))
+        .with_catalog_store(catalog_store);
     let store = MockSubscriptionStore::new();
     let providers = store.get_all_providers("GB").await.unwrap();
     let items = client
@@ -92,6 +117,8 @@ async fn test_tvmaze_client_fetches_and_maps_uk_schedule() {
     assert_eq!(doc_who.provider_id, "bbc_iplayer");
     assert_eq!(doc_who.provider_name, "BBC iPlayer");
     assert!(doc_who.is_free_to_air);
+    assert_eq!(doc_who.network_name.as_deref(), Some("BBC One"));
+    assert_eq!(doc_who.show_id.as_deref(), Some("tmdb_show_doc_who"));
     assert_eq!(
         doc_who.deep_link.as_deref(),
         Some("https://www.bbc.co.uk/programmes/b006q2x0")
@@ -112,6 +139,8 @@ async fn test_tvmaze_client_fetches_and_maps_uk_schedule() {
         .expect("unmapped network 20 must be registered dynamically");
     assert_eq!(hotd.provider_id, registered);
     assert_eq!(hotd.provider_name, "Sky Atlantic");
+    assert_eq!(hotd.network_name.as_deref(), Some("Sky Atlantic"));
+    assert_eq!(hotd.show_id, None);
     assert!(!hotd.is_free_to_air);
 }
 
@@ -309,13 +338,17 @@ async fn test_tvmaze_client_keeps_every_episode_and_registers_each_unseen_networ
         "only the episode with no network at all is skipped"
     );
     assert_eq!(items[0].provider_id, "bbc_iplayer");
+    assert_eq!(items[0].network_name.as_deref(), Some("BBC One"));
     assert!(items[0].is_free_to_air);
     assert_eq!(items[1].provider_id, items[2].provider_id);
     assert_ne!(items[1].provider_id, "bbc_iplayer");
     assert_eq!(items[1].provider_name, "Quirky TV");
+    assert_eq!(items[1].network_name.as_deref(), Some("Quirky TV"));
     assert!(!items[1].is_free_to_air);
     assert_eq!(items[3].provider_name, "Web Thing");
+    assert_eq!(items[3].network_name.as_deref(), Some("Web Thing"));
     assert_eq!(items[4].provider_name, "No Id Net");
+    assert_eq!(items[4].network_name.as_deref(), Some("No Id Net"));
 
     let all = store.get_all_providers("GB").await.unwrap();
     assert_eq!(all.iter().filter(|p| p.name == "Quirky TV").count(), 1);
@@ -421,4 +454,106 @@ async fn test_tvmaze_client_errors_and_edge_cases() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].show_title, "Nameless Net Show");
     assert_eq!(items[0].provider_name, "TVMaze network 555");
+}
+
+#[tokio::test]
+async fn test_tvmaze_client_imdb_linkage_and_network_name_bdd() {
+    let payload = serde_json::json!([
+        {
+            "id": 201,
+            "airdate": "2024-05-11",
+            "airtime": "19:00",
+            "show": {
+                "id": 801,
+                "name": "Doctor Who",
+                "network": { "id": 12, "name": "BBC One" },
+                "webChannel": null,
+                "externals": { "imdb": "tt0436992" }
+            }
+        },
+        {
+            "id": 202,
+            "airdate": "2024-05-11",
+            "airtime": "20:00",
+            "show": {
+                "id": 802,
+                "name": "Unmatched Mystery",
+                "network": { "id": 12, "name": "BBC One" },
+                "webChannel": null,
+                "externals": { "imdb": "tt9999999" }
+            }
+        },
+        {
+            "id": 203,
+            "airdate": "2024-05-11",
+            "airtime": "21:00",
+            "show": {
+                "id": 803,
+                "name": "Null IMDb Show",
+                "network": { "id": 20, "name": "Sky Atlantic" },
+                "webChannel": null,
+                "externals": { "imdb": null }
+            }
+        }
+    ]);
+
+    let (base, server) = spawn_schedule_server(payload).await;
+
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    catalog_store
+        .upsert_shows(&[ShowSearchResult {
+            id: "show_tmdb_doctor_who".into(),
+            title: "Doctor Who".into(),
+            release_year: Some(2005),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec!["bbc_iplayer".into()],
+            popularity: Some(100.0),
+            imdb_id: Some("tt0436992".into()),
+            tvdb_id: None,
+        }])
+        .await
+        .unwrap();
+
+    let client = TvMazeClient::new()
+        .with_base_url(base.clone())
+        .with_catalog_store(catalog_store);
+
+    let store = MockSubscriptionStore::new();
+    let providers = store.get_all_providers("GB").await.unwrap();
+    let items = client
+        .fetch_schedule("GB", &providers, &store)
+        .await
+        .unwrap();
+
+    // 1. Linked show: Doctor Who links to local TMDB show_id via IMDb
+    let dw = items.iter().find(|i| i.show_title == "Doctor Who").unwrap();
+    assert_eq!(dw.show_id.as_deref(), Some("show_tmdb_doctor_who"));
+    assert_eq!(dw.network_name.as_deref(), Some("BBC One"));
+
+    // 2. Unmatched IMDb returns None
+    let unmatched = items
+        .iter()
+        .find(|i| i.show_title == "Unmatched Mystery")
+        .unwrap();
+    assert_eq!(unmatched.show_id, None);
+    assert_eq!(unmatched.network_name.as_deref(), Some("BBC One"));
+
+    // 3. Null IMDb returns None
+    let null_imdb = items
+        .iter()
+        .find(|i| i.show_title == "Null IMDb Show")
+        .unwrap();
+    assert_eq!(null_imdb.show_id, None);
+    assert_eq!(null_imdb.network_name.as_deref(), Some("Sky Atlantic"));
+
+    // 4. Client without catalog_store does not link
+    let client_no_store = TvMazeClient::new().with_base_url(base);
+    let items_no_store = client_no_store
+        .fetch_schedule("GB", &providers, &store)
+        .await
+        .unwrap();
+    assert_eq!(items_no_store[0].show_id, None);
+
+    server.abort();
 }

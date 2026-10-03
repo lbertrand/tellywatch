@@ -248,6 +248,12 @@ impl CatalogStore for MockCatalogStore {
                 if let Some(ref o) = u.overview {
                     show.overview = Some(o.clone());
                 }
+                if let Some(ref imdb) = u.imdb_id {
+                    show.imdb_id = Some(imdb.clone());
+                }
+                if let Some(ref tvdb) = u.tvdb_id {
+                    show.tvdb_id = Some(tvdb.clone());
+                }
                 if let Some(true) = u.poster_cached {
                     cached.insert(u.id.clone());
                 } else if let Some(false) = u.poster_cached {
