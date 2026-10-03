@@ -607,7 +607,7 @@ body {
   gap: 1.5rem;
 }
 
-.schedule-empty-state, .watchlist-empty-state {
+.schedule-empty-state, .watchlist-empty-state, .provider-empty-state {
   background-color: var(--surface-dark);
   border: 1px dashed var(--surface-border);
   border-radius: 8px;
