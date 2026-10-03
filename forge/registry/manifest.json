@@ -863,6 +863,39 @@
               ]
             }
           ]
+        },
+        {
+          "id": "B002",
+          "title": "Decoupled Worker Sync State & Symmetrical Prefetching Engine",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "show_sync_state Migration & Storage Engine Alignment",
+              "status": "READY",
+              "blocks": [
+                "T02",
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Symmetrical Batch Prefetching & Terminal 4xx Handling",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Seeder Lifecycle & Frontend Signal Synchronization",
+              "depends_on": [
+                "T01",
+                "T02"
+              ]
+            }
+          ]
         }
       ]
     },
