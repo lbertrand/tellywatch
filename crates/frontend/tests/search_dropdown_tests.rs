@@ -25,6 +25,8 @@ mod when_rendering_search_dropdown_four_state_surface {
                 poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".to_string()),
                 provider_ids: vec!["apple-tv".to_string()],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             },
             ShowSearchResult {
                 id: "luther".to_string(),
@@ -34,6 +36,8 @@ mod when_rendering_search_dropdown_four_state_surface {
                 poster_url: None,
                 provider_ids: vec!["bbc-iplayer".to_string()],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             },
         ];
 
@@ -192,6 +196,8 @@ mod when_rendering_search_dropdown_four_state_surface {
             poster_url: None,
             provider_ids: vec![],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         }];
 
         let html = SearchDropdown(SearchDropdownProps {
@@ -240,6 +246,8 @@ mod when_selecting_search_results {
             poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".to_string()),
             provider_ids: vec!["apple-tv".to_string()],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         };
 
         let show_clone = target_show.clone();
@@ -284,6 +292,8 @@ mod when_selecting_search_results {
             poster_url: None,
             provider_ids: vec!["bbc-iplayer".to_string(), "netflix".to_string()],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         };
 
         on_select.run(show.clone());
@@ -346,6 +356,8 @@ mod when_fetching_search_results {
                 poster_url: None,
                 provider_ids: vec![],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             }],
         };
 
@@ -389,6 +401,8 @@ mod when_verifying_end_to_end_search_walkthrough_closed_loop {
                     poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".to_string()),
                     provider_ids: vec!["apple-tv".to_string()],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 };
                 driver.dispatch_search_results(vec![show.clone()]);
                 assert!(driver.is_dropdown_visible());

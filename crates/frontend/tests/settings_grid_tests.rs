@@ -82,8 +82,7 @@ mod settings_grid_tests {
                 assert!(html.contains("Apple TV+"));
                 assert!(html.contains("Prime Video UK"));
                 assert!(html.contains("NOW"));
-                assert!(html.contains("Free-to-Air"));
-                assert!(html.contains("Subscription"));
+                assert!(!html.contains("provider-badge"));
             })
             .await;
     }

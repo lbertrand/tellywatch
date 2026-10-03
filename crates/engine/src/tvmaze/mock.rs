@@ -75,6 +75,8 @@ mod tests {
             deep_link: None,
             poster_url: None,
             description: None,
+            network_name: None,
+            show_id: None,
         }]);
 
         let store = crate::mock::MockSubscriptionStore::new();

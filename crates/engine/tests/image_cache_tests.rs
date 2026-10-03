@@ -123,6 +123,8 @@ mod when_prefetching_top_popular_shows {
                     poster_url: None,
                     provider_ids: vec![],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 });
             }
             engine.upsert_shows(&initial_shows).await.unwrap();
@@ -162,16 +164,22 @@ mod when_prefetching_top_popular_shows {
                 .with_image_base_url(format!("http://{addr}/t/p/w500"))
                 .with_rate_limit_delay(Duration::from_millis(1));
 
-            let outcome = prefetcher
-                .prefetch_top_popular(&engine, &image_store, 10)
+            let outcome_meta = prefetcher
+                .prefetch_metadata(&engine, 10)
                 .await
-                .expect("Prefetch should succeed");
+                .expect("Prefetch metadata should succeed");
+            let outcome_img = prefetcher
+                .cache_remote_images(&engine, &image_store, 10)
+                .await
+                .expect("Cache images should succeed");
 
             server.abort();
 
-            assert_eq!(outcome.shows_enriched, 5);
-            assert_eq!(outcome.skipped, 0);
-            assert!(!outcome.is_throttled);
+            assert_eq!(outcome_meta.shows_enriched, 5);
+            assert_eq!(outcome_img.shows_enriched, 5);
+            assert_eq!(outcome_img.skipped, 0);
+            assert!(!outcome_meta.is_throttled);
+            assert!(!outcome_img.is_throttled);
 
             // Verify shows in SQLite are hydrated with local poster URL and metadata
             for i in 1..=5 {
@@ -229,6 +237,8 @@ mod when_prefetching_top_popular_shows {
                     poster_url: None,
                     provider_ids: vec![],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 }])
                 .await
                 .unwrap();
@@ -239,17 +249,22 @@ mod when_prefetching_top_popular_shows {
                 .with_image_base_url("http://127.0.0.1:1/t/p/w500")
                 .with_rate_limit_delay(Duration::from_millis(0));
 
-            // BDD Scenario: GIVEN disconnected network WHEN prefetch_top_popular runs THEN it SHALL return without raising an error.
-            let result = prefetcher
-                .prefetch_top_popular(&engine, &image_store, 10)
+            // BDD Scenario: GIVEN disconnected network WHEN prefetch runs THEN it SHALL return without raising an error.
+            let result_meta = prefetcher.prefetch_metadata(&engine, 10).await;
+            let result_img = prefetcher
+                .cache_remote_images(&engine, &image_store, 10)
                 .await;
 
             assert!(
-                result.is_ok(),
-                "Offline prefetch should return Ok without error"
+                result_meta.is_ok(),
+                "Offline prefetch_metadata should return Ok without error"
             );
-            let outcome = result.unwrap();
-            assert_eq!(outcome.shows_enriched, 0);
+            assert!(
+                result_img.is_ok(),
+                "Offline cache_remote_images should return Ok without error"
+            );
+            assert_eq!(result_meta.unwrap().shows_enriched, 0);
+            assert_eq!(result_img.unwrap().shows_enriched, 0);
         }
     }
 
@@ -286,6 +301,8 @@ mod when_prefetching_top_popular_shows {
                     poster_url: None,
                     provider_ids: vec![],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 })
                 .collect();
             engine.upsert_shows(&shows).await.unwrap();
@@ -325,16 +342,22 @@ mod when_prefetching_top_popular_shows {
                 .with_rate_limit_delay(Duration::from_millis(0));
 
             // BDD Scenario: GIVEN 200 unhydrated popular shows, WHEN prefetcher runs, THEN posters are downloaded to local disk and paths stored in SQLite.
-            let outcome = prefetcher
-                .prefetch_top_popular(&engine, &image_store, 200)
+            let outcome_meta = prefetcher
+                .prefetch_metadata(&engine, 200)
                 .await
-                .expect("Prefetching 200 shows should succeed");
+                .expect("Prefetching 200 shows metadata should succeed");
+            let outcome_img = prefetcher
+                .cache_remote_images(&engine, &image_store, 200)
+                .await
+                .expect("Caching 200 shows images should succeed");
 
             server.abort();
 
-            assert_eq!(outcome.shows_enriched, 200);
-            assert_eq!(outcome.skipped, 0);
-            assert!(!outcome.is_throttled);
+            assert_eq!(outcome_meta.shows_enriched, 200);
+            assert_eq!(outcome_img.shows_enriched, 200);
+            assert_eq!(outcome_img.skipped, 0);
+            assert!(!outcome_meta.is_throttled);
+            assert!(!outcome_img.is_throttled);
 
             // Spot-check first and 200th show in SQLite
             let show_1 = engine.get_show_by_id("show_1").await.unwrap().unwrap();
@@ -356,12 +379,16 @@ mod when_prefetching_top_popular_shows {
             assert!(image_store.has_poster("show_200.jpg").await.unwrap());
 
             // Idempotency check: Running prefetch again should find 0 unhydrated shows and enrich 0
-            let outcome_rerun = prefetcher
-                .prefetch_top_popular(&engine, &image_store, 200)
+            let outcome_rerun_meta = prefetcher
+                .prefetch_metadata(&engine, 200)
                 .await
-                .expect("Rerun should succeed");
-            assert_eq!(outcome_rerun.shows_enriched, 0);
-            assert_eq!(outcome_rerun.skipped, 0);
+                .expect("Rerun metadata should succeed");
+            let outcome_rerun_img = prefetcher
+                .cache_remote_images(&engine, &image_store, 200)
+                .await
+                .expect("Rerun images should succeed");
+            assert_eq!(outcome_rerun_meta.shows_enriched, 0);
+            assert_eq!(outcome_rerun_img.shows_enriched, 0);
 
             // Skip check: When a show is in SQLite unhydrated but image is already on disk, it is skipped
             engine
@@ -370,9 +397,11 @@ mod when_prefetching_top_popular_shows {
                     title: "Cached Show".into(),
                     release_year: None,
                     overview: None,
-                    poster_url: None,
+                    poster_url: Some(format!("http://{addr}/t/p/w500/show_already_cached.jpg")),
                     provider_ids: vec![],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 }])
                 .await
                 .unwrap();
@@ -382,7 +411,7 @@ mod when_prefetching_top_popular_shows {
                 .unwrap();
 
             let outcome_skip = prefetcher
-                .prefetch_top_popular(&engine, &image_store, 10)
+                .cache_remote_images(&engine, &image_store, 10)
                 .await
                 .expect("Prefetch should succeed");
             assert_eq!(outcome_skip.shows_enriched, 0);
@@ -410,7 +439,7 @@ mod when_prefetching_top_popular_shows {
             engine.initialize().await.unwrap();
 
             let cache_dir = temp_dir.path().join("posters");
-            let image_store = LocalImageStore::new(&cache_dir);
+            let _image_store = LocalImageStore::new(&cache_dir);
 
             engine
                 .upsert_shows(&[ShowSearchResult {
@@ -421,6 +450,8 @@ mod when_prefetching_top_popular_shows {
                     poster_url: None,
                     provider_ids: vec![],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 }])
                 .await
                 .unwrap();
@@ -440,7 +471,7 @@ mod when_prefetching_top_popular_shows {
                 .with_rate_limit_delay(Duration::from_millis(0));
 
             let outcome = prefetcher
-                .prefetch_top_popular(&engine, &image_store, 10)
+                .prefetch_metadata(&engine, 10)
                 .await
                 .expect("Should not panic or error on 429");
 
@@ -475,7 +506,7 @@ mod when_prefetching_top_popular_shows {
             engine.initialize().await.unwrap();
 
             let cache_dir = temp_dir.path().join("posters");
-            let image_store = LocalImageStore::new(&cache_dir);
+            let _image_store = LocalImageStore::new(&cache_dir);
 
             // Insert 3 unhydrated shows
             let shows = vec![
@@ -487,6 +518,8 @@ mod when_prefetching_top_popular_shows {
                     poster_url: None,
                     provider_ids: vec![],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 },
                 ShowSearchResult {
                     id: "rate_2".into(),
@@ -496,6 +529,8 @@ mod when_prefetching_top_popular_shows {
                     poster_url: None,
                     provider_ids: vec![],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 },
                 ShowSearchResult {
                     id: "rate_3".into(),
@@ -505,6 +540,8 @@ mod when_prefetching_top_popular_shows {
                     poster_url: None,
                     provider_ids: vec![],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 },
             ];
             engine.upsert_shows(&shows).await.unwrap();
@@ -545,10 +582,7 @@ mod when_prefetching_top_popular_shows {
                 .with_rate_limit_delay(Duration::from_millis(50));
 
             let start = Instant::now();
-            let outcome = prefetcher
-                .prefetch_top_popular(&engine, &image_store, 3)
-                .await
-                .unwrap();
+            let outcome = prefetcher.prefetch_metadata(&engine, 3).await.unwrap();
             let elapsed = start.elapsed();
 
             server.abort();
@@ -614,6 +648,8 @@ mod when_enriching_search_queries {
                     poster_url: Some(format!("http://{addr}/posters/st.jpg")),
                     provider_ids: vec!["netflix".into()],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 }])
                 .await
                 .unwrap();
@@ -696,6 +732,8 @@ mod when_enriching_search_queries {
                     poster_url: Some(format!("http://{addr}/slow_posters/202.jpg")),
                     provider_ids: vec![],
                     popularity: None,
+                    imdb_id: None,
+                    tvdb_id: None,
                 }])
                 .await
                 .unwrap();
@@ -778,6 +816,8 @@ mod when_enriching_search_queries {
                     poster_url: None,
                     provider_ids: vec!["bbc_iplayer".into()],
                     popularity: Some(25.0),
+                    imdb_id: None,
+                    tvdb_id: None,
                 }])
                 .await
                 .unwrap();

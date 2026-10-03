@@ -29,6 +29,8 @@ async fn test_schedule_store_insert_and_get_filtered_schedule() {
             deep_link: Some("https://www.bbc.co.uk/iplayer/episode/1".into()),
             poster_url: Some("https://images.tvmaze.com/docwho.jpg".into()),
             description: None,
+            network_name: None,
+            show_id: None,
         },
         ScheduleItem {
             id: "sched_2".into(),
@@ -44,6 +46,8 @@ async fn test_schedule_store_insert_and_get_filtered_schedule() {
             deep_link: Some("https://www.itv.com/watch/hotd".into()),
             poster_url: Some("https://images.tvmaze.com/hotd.jpg".into()),
             description: None,
+            network_name: None,
+            show_id: None,
         },
         ScheduleItem {
             id: "sched_3".into(),
@@ -59,6 +63,8 @@ async fn test_schedule_store_insert_and_get_filtered_schedule() {
             deep_link: Some("https://www.channel4.com/programmes/123".into()),
             poster_url: Some("https://images.tvmaze.com/bridgerton.jpg".into()),
             description: None,
+            network_name: None,
+            show_id: None,
         },
     ];
 
@@ -110,6 +116,8 @@ async fn test_mock_schedule_store_filtering_and_ordering() {
             deep_link: None,
             poster_url: None,
             description: None,
+            network_name: None,
+            show_id: None,
         },
         ScheduleItem {
             id: "s2".into(),
@@ -125,6 +133,8 @@ async fn test_mock_schedule_store_filtering_and_ordering() {
             deep_link: None,
             poster_url: None,
             description: None,
+            network_name: None,
+            show_id: None,
         },
     ];
 
@@ -154,6 +164,8 @@ async fn test_insert_schedule_items_rejects_unknown_provider_atomically() {
         deep_link: None,
         poster_url: None,
         description: None,
+        network_name: None,
+        show_id: None,
     };
 
     let result = engine

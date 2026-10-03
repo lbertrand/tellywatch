@@ -104,6 +104,21 @@ impl DailyExportParser {
             .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok())
             .unwrap_or_default();
 
+        let imdb_id = obj
+            .get("imdb_id")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let tvdb_id = obj
+            .get("tvdb_id")
+            .and_then(|v| {
+                v.as_str()
+                    .map(|s| s.trim().to_string())
+                    .or_else(|| v.as_i64().map(|n| n.to_string()))
+            })
+            .filter(|s| !s.is_empty());
+
         Some(ShowSearchResult {
             id,
             title,
@@ -112,6 +127,8 @@ impl DailyExportParser {
             poster_url,
             provider_ids,
             popularity,
+            imdb_id,
+            tvdb_id,
         })
     }
 

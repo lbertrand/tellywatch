@@ -118,6 +118,8 @@ mod tests {
             deep_link: None,
             poster_url: None,
             description: None,
+            network_name: None,
+            show_id: None,
         };
 
         let provider_with_items = MockMetadataProvider::with_items(vec![test_item.clone()]);

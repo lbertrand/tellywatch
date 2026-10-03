@@ -132,7 +132,6 @@ pub fn ProviderToggleGrid(
                     providers.get().into_iter().map(|provider| {
                         let id = provider.id.clone();
                         let name = provider.name.clone();
-                        let is_free_to_air = provider.provider_type == "free_to_air";
                         let is_enabled = provider.is_enabled;
                         let toggle_id = id.clone();
 
@@ -140,13 +139,6 @@ pub fn ProviderToggleGrid(
                             <div class="provider-card" class:enabled=is_enabled>
                                 <div class="provider-info-wrap">
                                     <span class="provider-name">{name.clone()}</span>
-                                    <span
-                                        class="provider-badge"
-                                        class:badge-free=is_free_to_air
-                                        class:badge-sub=!is_free_to_air
-                                    >
-                                        {if is_free_to_air { "Free-to-Air" } else { "Subscription" }}
-                                    </span>
                                 </div>
                                 <div class="provider-toggle-wrap">
                                     <button

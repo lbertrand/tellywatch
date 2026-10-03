@@ -25,6 +25,8 @@ impl ScheduleStore for SqliteEngine {
             i64,
             Option<String>,
             Option<String>,
+            Option<String>,
+            Option<String>,
         )> = sqlx::query_as(
             r#"
             SELECT
@@ -36,10 +38,12 @@ impl ScheduleStore for SqliteEngine {
                 s.air_date,
                 s.air_time,
                 s.provider_id,
-                p.name as provider_name,
+                COALESCE(s.network_name, p.name) as provider_name,
                 s.is_free_to_air,
                 s.deep_link,
-                s.poster_url
+                s.poster_url,
+                s.network_name,
+                s.show_id
             FROM schedule_items s
             JOIN all_providers p ON s.provider_id = p.id
             JOIN user_subscriptions u ON s.provider_id = u.provider_id
@@ -71,6 +75,8 @@ impl ScheduleStore for SqliteEngine {
                     is_free_to_air,
                     deep_link,
                     poster_url,
+                    network_name,
+                    show_id,
                 )| {
                     ScheduleItem {
                         id,
@@ -86,6 +92,8 @@ impl ScheduleStore for SqliteEngine {
                         deep_link,
                         poster_url,
                         description: None,
+                        network_name,
+                        show_id,
                     }
                 },
             )
@@ -121,9 +129,10 @@ impl ScheduleStore for SqliteEngine {
                 r#"
                 INSERT INTO schedule_items (
                     id, show_title, episode_title, season_number, episode_number,
-                    air_date, air_time, provider_id, is_free_to_air, deep_link, poster_url
+                    air_date, air_time, provider_id, is_free_to_air, deep_link, poster_url,
+                    network_name, show_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     show_title = excluded.show_title,
                     episode_title = excluded.episode_title,
@@ -134,7 +143,9 @@ impl ScheduleStore for SqliteEngine {
                     provider_id = excluded.provider_id,
                     is_free_to_air = excluded.is_free_to_air,
                     deep_link = excluded.deep_link,
-                    poster_url = excluded.poster_url
+                    poster_url = excluded.poster_url,
+                    network_name = excluded.network_name,
+                    show_id = excluded.show_id
                 "#,
             )
             .bind(&item.id)
@@ -148,6 +159,8 @@ impl ScheduleStore for SqliteEngine {
             .bind(if item.is_free_to_air { 1i64 } else { 0i64 })
             .bind(&item.deep_link)
             .bind(&item.poster_url)
+            .bind(&item.network_name)
+            .bind(&item.show_id)
             .execute(&mut *tx)
             .await
             .map_err(|error| EngineError::DatabaseError(error.to_string()))?;

@@ -411,6 +411,8 @@ mod tests {
             poster_url: None,
             provider_ids: vec![],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         };
 
         let results = Signal::derive(move || vec![show.clone()]);

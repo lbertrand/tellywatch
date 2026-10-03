@@ -449,6 +449,8 @@ mod when_testing_schedule_item {
                 "https://static.tvmaze.com/uploads/images/medium_portrait/doctor_who.jpg".into(),
             ),
             description: Some("Fifteenth Doctor and Ruby Sunday embark on adventures.".into()),
+            network_name: None,
+            show_id: None,
         };
 
         let json = serde_json::to_string(&item).expect("Failed to serialize ScheduleItem");
@@ -478,6 +480,8 @@ mod when_testing_schedule_item {
             deep_link: None,
             poster_url: None,
             description: None,
+            network_name: None,
+            show_id: None,
         };
         let cloned = item.clone();
         assert_eq!(cloned, item);
@@ -500,6 +504,8 @@ mod when_testing_catalog_models {
             poster_url: Some("https://example.com/poster.jpg".into()),
             provider_ids: vec!["bbc_iplayer".into()],
             popularity: Some(85.5),
+            imdb_id: None,
+            tvdb_id: None,
         };
         let json = serde_json::to_string(&result).expect("Failed to serialize ShowSearchResult");
         let deserialized: ShowSearchResult =

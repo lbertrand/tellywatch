@@ -27,6 +27,8 @@ fn test_schedule_card_enforces_2_3_aspect_ratio_and_renders_badges() {
         deep_link: Some("https://www.bbc.co.uk/iplayer/episodes/b006q2x0".into()),
         poster_url: Some("https://static.tvmaze.com/docwho.jpg".into()),
         description: None,
+        network_name: None,
+        show_id: None,
     };
 
     let html = ScheduleCard(ScheduleCardProps { item })
@@ -66,6 +68,8 @@ fn test_schedule_card_subscription_without_poster_renders_fallback() {
         deep_link: Some("https://tv.apple.com/slow-horses".into()),
         poster_url: None,
         description: None,
+        network_name: None,
+        show_id: None,
     };
 
     let html = ScheduleCard(ScheduleCardProps { item })
@@ -114,6 +118,8 @@ fn test_schedule_view_renders_cards_with_initial_items() {
         deep_link: None,
         poster_url: None,
         description: None,
+        network_name: None,
+        show_id: None,
     }];
 
     let html = ScheduleView(ScheduleViewProps {
@@ -225,6 +231,8 @@ fn test_schedule_view_renders_toast_on_partial_rate_limit() {
         deep_link: None,
         poster_url: None,
         description: None,
+        network_name: None,
+        show_id: None,
     }];
 
     // BDD: GIVEN a backend response indicating a TMDB rate limit,
@@ -318,6 +326,8 @@ fn test_schedule_interactive_driver_lifecycle_and_shell_mounting() {
         deep_link: None,
         poster_url: None,
         description: None,
+        network_name: None,
+        show_id: None,
     }];
 
     let driver = ScheduleInteractiveDriver::new(Some(items.clone()), true);
@@ -372,6 +382,8 @@ fn test_schedule_card_without_deep_link_renders_no_link_span() {
         deep_link: None,
         poster_url: None,
         description: None,
+        network_name: None,
+        show_id: None,
     };
 
     let html = ScheduleCard(ScheduleCardProps { item })

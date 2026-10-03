@@ -317,6 +317,8 @@ mod tests {
             poster_url: Some("/api/v1/images/posters/slow_horses.jpg".into()),
             provider_ids: vec!["apple_tv_plus".into()],
             popularity: Some(145.2),
+            imdb_id: None,
+            tvdb_id: None,
         };
 
         let html = ShowDetailView(ShowDetailViewProps {

@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
+use super::{FetchTmdbOutcome, TmdbPrefetcher};
 use crate::traits::{CatalogStore, ImageCacheStore, ShowMetadataUpdate};
 use shared::models::{EngineError, ShowSearchResult};
 
@@ -38,7 +39,8 @@ pub async fn enrich_query_shows(
                 show.poster_url = Some(local_url);
             }
 
-            let needs_metadata = show.release_year.is_none() || show.overview.is_none();
+            let needs_metadata =
+                show.release_year.is_none() || show.overview.is_none() || show.imdb_id.is_none();
             if (!has_local_poster || needs_metadata) && !in_flight_guard.contains(&show.id) {
                 in_flight_guard.insert(show.id.clone());
                 shows_needing_enrichment.push((show.clone(), has_local_poster));
@@ -73,7 +75,64 @@ pub async fn enrich_query_shows(
                     let _permit = sem.acquire().await.ok()?;
                     let filename = format!("{}.jpg", show.id);
 
-                    if let Some(ref remote_url) = show
+                    let outcome = TmdbPrefetcher::fetch_tmdb_show(
+                        &client,
+                        &base_url,
+                        api_key_opt.as_deref(),
+                        &show.id,
+                    )
+                    .await;
+
+                    if let FetchTmdbOutcome::Success(fetched) = outcome {
+                        let mut local_poster_url = if has_local_poster {
+                            Some(format!("/api/v1/images/posters/{filename}"))
+                        } else {
+                            None
+                        };
+
+                        if !has_local_poster {
+                            if let Some(ref path) = fetched.poster_path {
+                                let download_url = format!(
+                                    "{}{}{}",
+                                    image_base_url.trim_end_matches('/'),
+                                    if path.starts_with('/') { "" } else { "/" },
+                                    path
+                                );
+                                if let Ok(img_resp) = client.get(&download_url).send().await {
+                                    if img_resp.status().is_success() {
+                                        if let Ok(bytes) = img_resp.bytes().await {
+                                            if let Ok(saved_url) = image_store
+                                                .save_poster_bytes(&filename, &bytes)
+                                                .await
+                                            {
+                                                local_poster_url = Some(saved_url);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        let is_cached = local_poster_url.is_some() || fetched.poster_path.is_none();
+                        let remote_url_to_save = fetched.poster_path.as_ref().map(|p| {
+                            format!(
+                                "{}/{}",
+                                image_base_url.trim_end_matches('/'),
+                                p.trim_start_matches('/')
+                            )
+                        });
+
+                        return Some(ShowMetadataUpdate {
+                            id: show.id,
+                            poster_url: remote_url_to_save,
+                            release_year: fetched.release_year.or(show.release_year),
+                            overview: fetched.overview.or(show.overview),
+                            poster_cached: Some(is_cached),
+                            imdb_id: fetched.imdb_id.or(show.imdb_id),
+                            tvdb_id: fetched.tvdb_id.or(show.tvdb_id),
+                            metadata_cached: Some(true),
+                        });
+                    } else if let Some(ref remote_url) = show
                         .poster_url
                         .as_deref()
                         .filter(|u| !u.starts_with('/') && *u != "none")
@@ -113,88 +172,10 @@ pub async fn enrich_query_shows(
                                 release_year: show.release_year,
                                 overview: show.overview,
                                 poster_cached: Some(saved_poster_url.is_some()),
+                                imdb_id: show.imdb_id,
+                                tvdb_id: show.tvdb_id,
+                                metadata_cached: Some(false),
                             });
-                        }
-                    } else if let Some(ref api_key) = api_key_opt {
-                        let tv_url = format!(
-                            "{}/tv/{}?api_key={api_key}",
-                            base_url.trim_end_matches('/'),
-                            show.id
-                        );
-
-                        if let Ok(resp) = client.get(&tv_url).send().await {
-                            if resp.status().is_success() {
-                                if let Ok(json) = resp.json::<serde_json::Value>().await {
-                                    let fetched_poster = json
-                                        .get("poster_path")
-                                        .and_then(|v| v.as_str())
-                                        .map(|p| p.to_string());
-                                    let fetched_year = json
-                                        .get("first_air_date")
-                                        .and_then(|v| v.as_str())
-                                        .and_then(|d| {
-                                            let s = d.trim();
-                                            if s.len() >= 4 {
-                                                s[..4].parse::<u32>().ok()
-                                            } else {
-                                                None
-                                            }
-                                        })
-                                        .or(show.release_year);
-                                    let fetched_overview = json
-                                        .get("overview")
-                                        .and_then(|v| v.as_str())
-                                        .map(|o| o.to_string())
-                                        .or(show.overview);
-
-                                    let mut local_poster_url = if has_local_poster {
-                                        Some(format!("/api/v1/images/posters/{filename}"))
-                                    } else {
-                                        None
-                                    };
-
-                                    if !has_local_poster {
-                                        if let Some(ref path) = fetched_poster {
-                                            let download_url = format!(
-                                                "{}{}{}",
-                                                image_base_url.trim_end_matches('/'),
-                                                if path.starts_with('/') { "" } else { "/" },
-                                                path
-                                            );
-                                            if let Ok(img_resp) =
-                                                client.get(&download_url).send().await
-                                            {
-                                                if img_resp.status().is_success() {
-                                                    if let Ok(bytes) = img_resp.bytes().await {
-                                                        if let Ok(saved_url) = image_store
-                                                            .save_poster_bytes(&filename, &bytes)
-                                                            .await
-                                                        {
-                                                            local_poster_url = Some(saved_url);
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    let is_cached = local_poster_url.is_some();
-                                    let remote_url_to_save = fetched_poster.map(|p| {
-                                        format!(
-                                            "{}/{}",
-                                            image_base_url.trim_end_matches('/'),
-                                            p.trim_start_matches('/')
-                                        )
-                                    });
-                                    return Some(ShowMetadataUpdate {
-                                        id: show.id,
-                                        poster_url: remote_url_to_save,
-                                        release_year: fetched_year,
-                                        overview: fetched_overview,
-                                        poster_cached: Some(is_cached),
-                                    });
-                                }
-                            }
                         }
                     }
 

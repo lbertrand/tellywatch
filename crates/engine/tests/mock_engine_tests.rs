@@ -76,6 +76,8 @@ async fn test_mock_catalog_store_operations() {
             poster_url: Some("https://example.com/poster.jpg".into()),
             provider_ids: vec!["bbc_iplayer".into()],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         },
         ShowSearchResult {
             id: "show_2".into(),
@@ -85,6 +87,8 @@ async fn test_mock_catalog_store_operations() {
             poster_url: None,
             provider_ids: vec!["apple_tv_plus".into()],
             popularity: None,
+            imdb_id: None,
+            tvdb_id: None,
         },
     ];
 

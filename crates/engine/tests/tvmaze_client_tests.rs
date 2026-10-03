@@ -132,6 +132,8 @@ async fn test_mock_schedule_provider() {
         deep_link: None,
         poster_url: None,
         description: None,
+        network_name: None,
+        show_id: None,
     }];
     mock.set_items(sample.clone()).await;
 

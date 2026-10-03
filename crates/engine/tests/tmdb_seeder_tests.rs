@@ -252,6 +252,8 @@ mod when_syncing_catalog {
                 poster_url: None,
                 provider_ids: vec![],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             };
             engine.upsert_shows(&[show]).await.unwrap();
 
@@ -305,6 +307,8 @@ mod when_syncing_catalog {
                 poster_url: None,
                 provider_ids: vec![],
                 popularity: None,
+                imdb_id: None,
+                tvdb_id: None,
             };
             engine.upsert_shows(&[show]).await.unwrap();
 
@@ -530,6 +534,8 @@ mod when_delta_diffing {
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(100.0),
+            imdb_id: None,
+            tvdb_id: None,
         };
         engine.upsert_shows(&[initial_show]).await.unwrap();
 
@@ -609,6 +615,8 @@ mod when_delta_diffing {
             poster_url: None,
             provider_ids: vec![],
             popularity: Some(50.0),
+            imdb_id: None,
+            tvdb_id: None,
         };
         engine.upsert_shows(&[initial_show]).await.unwrap();
 
@@ -671,6 +679,8 @@ mod when_delta_diffing {
                 poster_url: None,
                 provider_ids: vec![],
                 popularity: Some(i as f64),
+                imdb_id: None,
+                tvdb_id: None,
             })
             .collect();
 

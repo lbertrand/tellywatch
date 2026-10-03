@@ -150,6 +150,10 @@ pub struct ScheduleItem {
     pub poster_url: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
+    #[serde(default)]
+    pub network_name: Option<String>,
+    #[serde(default)]
+    pub show_id: Option<String>,
 }
 
 /// Search result for a TV show from the local FTS5 catalog.
@@ -163,6 +167,10 @@ pub struct ShowSearchResult {
     pub provider_ids: Vec<String>,
     #[serde(default)]
     pub popularity: Option<f64>,
+    #[serde(default)]
+    pub imdb_id: Option<String>,
+    #[serde(default)]
+    pub tvdb_id: Option<String>,
 }
 
 /// Statistics about the local show catalog.

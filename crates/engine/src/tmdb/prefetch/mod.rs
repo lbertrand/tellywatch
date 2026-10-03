@@ -106,7 +106,7 @@ impl TmdbPrefetcher {
         self.concurrency
     }
 
-    /// Controls whether `prefetch_top_popular` downloads poster images immediately.
+    /// Controls whether prefetch operations download poster images immediately.
     pub fn with_download_images(mut self, download: bool) -> Self {
         self.download_images = download;
         self
@@ -131,19 +131,123 @@ impl TmdbPrefetcher {
         }
         None
     }
+
+    /// Shared DRY helper method to fetch show details with external IDs from TMDB.
+    /// Appends `append_to_response=external_ids` to `/3/tv/{id}`.
+    /// Extracts `external_ids.imdb_id` and `external_ids.tvdb_id`.
+    /// Replaces `'none'` or missing poster with `None` (storing NULL in database).
+    pub async fn fetch_tmdb_show(
+        client: &reqwest::Client,
+        base_url: &str,
+        api_key: Option<&str>,
+        show_id: &str,
+    ) -> FetchTmdbOutcome {
+        let base = base_url.trim_end_matches('/');
+        let mut api_url = format!("{base}/tv/{show_id}?append_to_response=external_ids");
+        if let Some(key) = api_key {
+            api_url.push_str(&format!("&api_key={key}"));
+        }
+
+        let resp = match client.get(&api_url).send().await {
+            Ok(r) => r,
+            Err(e) => return FetchTmdbOutcome::Failed(e.to_string()),
+        };
+
+        if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            return FetchTmdbOutcome::Throttled;
+        }
+
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return FetchTmdbOutcome::NotFound;
+        }
+
+        if !resp.status().is_success() {
+            return FetchTmdbOutcome::Failed(format!("HTTP {}", resp.status()));
+        }
+
+        let json: serde_json::Value = match resp.json().await {
+            Ok(j) => j,
+            Err(e) => return FetchTmdbOutcome::Failed(e.to_string()),
+        };
+
+        let overview = json
+            .get("overview")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let release_year = json
+            .get("first_air_date")
+            .and_then(|v| v.as_str())
+            .and_then(|d| {
+                let s = d.trim();
+                if s.len() >= 4 {
+                    s[..4].parse::<u32>().ok()
+                } else {
+                    None
+                }
+            });
+
+        // Replace 'none' magic string with NULL (None)
+        let poster_path = json
+            .get("poster_path")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|p| !p.is_empty() && p != "none" && p != "null");
+
+        let ext = json.get("external_ids");
+        let imdb_id = ext
+            .and_then(|e| e.get("imdb_id"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty() && s != "none" && s != "null");
+
+        let tvdb_id = ext.and_then(|e| e.get("tvdb_id")).and_then(|v| {
+            if let Some(n) = v.as_i64() {
+                Some(n.to_string())
+            } else if let Some(s) = v.as_str() {
+                let trimmed = s.trim();
+                if trimmed.is_empty() || trimmed == "null" {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                }
+            } else {
+                None
+            }
+        });
+
+        FetchTmdbOutcome::Success(FetchedTmdbShow {
+            poster_path,
+            release_year,
+            overview,
+            imdb_id,
+            tvdb_id,
+        })
+    }
+}
+
+/// Extracted TMDB show details with external IDs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FetchedTmdbShow {
+    pub poster_path: Option<String>,
+    pub release_year: Option<u32>,
+    pub overview: Option<String>,
+    pub imdb_id: Option<String>,
+    pub tvdb_id: Option<String>,
+}
+
+/// Result outcome of `fetch_tmdb_show`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FetchTmdbOutcome {
+    Success(FetchedTmdbShow),
+    Throttled,
+    NotFound,
+    Failed(String),
 }
 
 #[async_trait]
 impl CatalogEnricher for TmdbPrefetcher {
-    async fn prefetch_top_popular(
-        &self,
-        store: &dyn CatalogStore,
-        image_store: &dyn ImageCacheStore,
-        limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        batch::prefetch_top_popular(self, store, image_store, limit).await
-    }
-
     async fn prefetch_metadata(
         &self,
         store: &dyn CatalogStore,
