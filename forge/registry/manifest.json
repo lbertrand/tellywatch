@@ -890,7 +890,7 @@
             {
               "id": "T03",
               "title": "Seeder Lifecycle & Frontend Signal Synchronization",
-              "status": "REVIEW",
+              "status": "PROPOSED",
               "depends_on": [
                 "T01",
                 "T02"
