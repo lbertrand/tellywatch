@@ -6,7 +6,7 @@ use axum::{
 };
 use engine::{
     CatalogEnricher, CatalogStore, ImageCacheStore, LocalImageStore, ShowMetadataUpdate,
-    SqliteEngine, StorageEngine, TmdbPrefetcher,
+    ShowSyncStatus, SqliteEngine, StorageEngine, TmdbPrefetcher,
 };
 use shared::models::ShowSearchResult;
 use std::net::SocketAddr;
@@ -115,20 +115,20 @@ async fn given_batch_metadata_updates_when_executed_then_persists_in_sqlite() {
             poster_url: Some("/api/v1/images/posters/show_a.jpg".into()),
             release_year: Some(2021),
             overview: Some("Overview Alpha".into()),
-            poster_cached: None,
+            poster_status: None,
             imdb_id: None,
             tvdb_id: None,
-            metadata_cached: Some(true),
+            metadata_status: Some(ShowSyncStatus::Completed),
         },
         ShowMetadataUpdate {
             id: "show_b".into(),
             poster_url: Some("/api/v1/images/posters/show_b.jpg".into()),
             release_year: Some(2022),
             overview: Some("Overview Beta".into()),
-            poster_cached: None,
+            poster_status: None,
             imdb_id: None,
             tvdb_id: None,
-            metadata_cached: Some(true),
+            metadata_status: Some(ShowSyncStatus::Completed),
         },
     ];
 

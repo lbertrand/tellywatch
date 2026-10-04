@@ -2,7 +2,9 @@ use futures::StreamExt;
 use shared::models::{EngineError, PrefetchOutcome};
 
 use super::{FetchTmdbOutcome, TmdbPrefetcher};
-use crate::traits::{CatalogStore, ImageCacheStore, ShowMetadataUpdate};
+use crate::traits::{
+    CatalogStore, ImageCacheStore, PosterStatus, ShowMetadataUpdate, ShowSyncStatus,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ShowOutcome {
@@ -58,14 +60,14 @@ pub async fn prefetch_metadata(
                             poster_url,
                             release_year: fetched.release_year,
                             overview: fetched.overview,
-                            poster_cached: if has_no_poster {
-                                Some(true)
+                            poster_status: Some(if has_no_poster {
+                                PosterStatus::Unavailable
                             } else {
-                                Some(false)
-                            },
+                                PosterStatus::Remote
+                            }),
                             imdb_id: fetched.imdb_id,
                             tvdb_id: fetched.tvdb_id,
-                            metadata_cached: Some(true),
+                            metadata_status: Some(ShowSyncStatus::Completed),
                         };
                         (Some(update), ShowOutcome::Enriched)
                     }

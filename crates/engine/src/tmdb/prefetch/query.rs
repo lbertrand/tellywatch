@@ -3,7 +3,9 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 use super::{FetchTmdbOutcome, TmdbPrefetcher};
-use crate::traits::{CatalogStore, ImageCacheStore, ShowMetadataUpdate};
+use crate::traits::{
+    CatalogStore, ImageCacheStore, PosterStatus, ShowMetadataUpdate, ShowSyncStatus,
+};
 use shared::models::{EngineError, ShowSearchResult};
 
 /// Context parameters for enriching shows from a search query.
@@ -75,13 +77,20 @@ pub async fn enrich_query_shows(
                     let _permit = sem.acquire().await.ok()?;
                     let filename = format!("{}.jpg", show.id);
 
-                    let outcome = TmdbPrefetcher::fetch_tmdb_show(
-                        &client,
-                        &base_url,
-                        api_key_opt.as_deref(),
-                        &show.id,
-                    )
-                    .await;
+                    let should_fetch_tmdb = api_key_opt.is_some()
+                        || (!base_url.starts_with("https://api.themoviedb.org")
+                            && !base_url.starts_with("http://api.themoviedb.org"));
+                    let outcome = if should_fetch_tmdb {
+                        TmdbPrefetcher::fetch_tmdb_show(
+                            &client,
+                            &base_url,
+                            api_key_opt.as_deref(),
+                            &show.id,
+                        )
+                        .await
+                    } else {
+                        FetchTmdbOutcome::NotFound
+                    };
 
                     if let FetchTmdbOutcome::Success(fetched) = outcome {
                         let mut local_poster_url = if has_local_poster {
@@ -127,10 +136,14 @@ pub async fn enrich_query_shows(
                             poster_url: remote_url_to_save,
                             release_year: fetched.release_year.or(show.release_year),
                             overview: fetched.overview.or(show.overview),
-                            poster_cached: Some(is_cached),
+                            poster_status: Some(if is_cached {
+                                PosterStatus::Cached
+                            } else {
+                                PosterStatus::Remote
+                            }),
                             imdb_id: fetched.imdb_id.or(show.imdb_id),
                             tvdb_id: fetched.tvdb_id.or(show.tvdb_id),
-                            metadata_cached: Some(true),
+                            metadata_status: Some(ShowSyncStatus::Completed),
                         });
                     } else if let Some(ref remote_url) = show
                         .poster_url
@@ -171,10 +184,14 @@ pub async fn enrich_query_shows(
                                 poster_url: None,
                                 release_year: show.release_year,
                                 overview: show.overview,
-                                poster_cached: Some(saved_poster_url.is_some()),
+                                poster_status: Some(if saved_poster_url.is_some() {
+                                    PosterStatus::Cached
+                                } else {
+                                    PosterStatus::Remote
+                                }),
                                 imdb_id: show.imdb_id,
                                 tvdb_id: show.tvdb_id,
-                                metadata_cached: Some(false),
+                                metadata_status: Some(ShowSyncStatus::Pending),
                             });
                         }
                     }

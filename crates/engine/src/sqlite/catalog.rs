@@ -6,7 +6,7 @@ use sqlx::{Pool, Sqlite};
 
 use crate::pure::fts_query::FtsQuerySanitizer;
 use crate::sqlite::catalog_mapping::{map_show_tuple, ShowRowTuple};
-use crate::traits::{CatalogStore, ShowMetadataUpdate};
+use crate::traits::{CatalogStore, PosterStatus, ShowMetadataUpdate, ShowSyncStatus};
 
 impl crate::sqlite::SqliteEngine {
     async fn acquire_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
@@ -20,11 +20,16 @@ impl crate::sqlite::SqliteEngine {
             return Ok(());
         }
         let pool = self.acquire_pool().await?;
-        let cached_val = if cached { 1 } else { 0 };
+        let status_val = if cached {
+            PosterStatus::Cached
+        } else {
+            PosterStatus::Remote
+        }
+        .as_db_value();
         for chunk in ids.chunks(100) {
-            let mut qb = sqlx::QueryBuilder::new(format!(
-                "UPDATE shows SET poster_status = {cached_val}, updated_at = CURRENT_TIMESTAMP WHERE id IN ("
-            ));
+            let mut qb = sqlx::QueryBuilder::new("UPDATE shows SET poster_status = ");
+            qb.push_bind(status_val);
+            qb.push(", updated_at = CURRENT_TIMESTAMP WHERE id IN (");
             let mut sep = qb.separated(", ");
             for id in chunk {
                 sep.push_bind(id);
@@ -376,19 +381,16 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                 "WITH batch(id, poster_url, release_year, overview, poster_status, imdb_id, tvdb_id, metadata_status) AS (",
             );
             qb.push_values(chunk, |mut b, u| {
-                let cached_val = u.poster_cached.map(|b| if b { 1i64 } else { 0i64 });
-                let meta_val = u
-                    .metadata_cached
-                    .map(|b| if b { 1i64 } else { 0i64 })
-                    .unwrap_or(1i64);
+                let poster_status_val = u.poster_status.map(PosterStatus::as_db_value);
+                let metadata_status_val = u.metadata_status.map(ShowSyncStatus::as_db_value);
                 b.push_bind(&u.id)
                     .push_bind(u.poster_url.as_deref())
                     .push_bind(u.release_year.map(|y| y as i64))
                     .push_bind(u.overview.as_deref())
-                    .push_bind(cached_val)
+                    .push_bind(poster_status_val)
                     .push_bind(u.imdb_id.as_deref())
                     .push_bind(u.tvdb_id.as_deref())
-                    .push_bind(meta_val);
+                    .push_bind(metadata_status_val);
             });
             qb.push(
                 ") UPDATE shows SET \
@@ -398,7 +400,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                  poster_status = COALESCE(batch.poster_status, shows.poster_status), \
                  imdb_id = COALESCE(batch.imdb_id, shows.imdb_id), \
                  tvdb_id = COALESCE(batch.tvdb_id, shows.tvdb_id), \
-                 metadata_status = COALESCE(batch.metadata_status, 1), \
+                 metadata_status = COALESCE(batch.metadata_status, shows.metadata_status), \
                  updated_at = CURRENT_TIMESTAMP \
                  FROM batch WHERE shows.id = batch.id",
             );

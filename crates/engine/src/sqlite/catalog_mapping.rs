@@ -1,7 +1,9 @@
+use crate::traits::PosterStatus;
 use shared::models::ShowSearchResult;
 
-/// `poster_status` value meaning no poster exists (0 = remote URL, 1 = locally cached).
-const POSTER_STATUS_NONE: i64 = 2;
+const POSTER_STATUS_REMOTE: i64 = PosterStatus::Remote.as_db_value();
+const POSTER_STATUS_CACHED: i64 = PosterStatus::Cached.as_db_value();
+const POSTER_STATUS_NONE: i64 = PosterStatus::Unavailable.as_db_value();
 
 pub(crate) type ShowRowTuple = (
     String,
@@ -38,12 +40,12 @@ pub(crate) fn map_show_tuple(row: ShowRowTuple) -> ShowSearchResult {
             None
         } else if trimmed.starts_with('/') {
             Some(trimmed.to_string())
-        } else if poster_status.unwrap_or(0) == 1 {
+        } else if poster_status.unwrap_or(POSTER_STATUS_REMOTE) == POSTER_STATUS_CACHED {
             Some(format!("/api/v1/images/posters/{id}.jpg"))
         } else {
             Some(trimmed.to_string())
         }
-    } else if poster_status.unwrap_or(0) == 1 {
+    } else if poster_status.unwrap_or(POSTER_STATUS_REMOTE) == POSTER_STATUS_CACHED {
         Some(format!("/api/v1/images/posters/{id}.jpg"))
     } else {
         None

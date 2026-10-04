@@ -1,5 +1,7 @@
 use engine::sqlite::SqliteEngine;
-use engine::traits::{CatalogStore, StorageEngine};
+use engine::traits::{
+    CatalogStore, PosterStatus, ShowMetadataUpdate, ShowSyncStatus, StorageEngine,
+};
 
 async fn init_engine(dir: &tempfile::TempDir) -> SqliteEngine {
     let engine = SqliteEngine::new(&dir.path().join("status_pacing.db"));
@@ -32,7 +34,8 @@ mod when_applying_migration_0012 {
             ("idx_shows_poster_status", "poster_status"),
         ] {
             let info: Vec<(i64, i64, Option<String>)> =
-                sqlx::query_as(&format!("PRAGMA index_info({index})"))
+                sqlx::query_as("SELECT seqno, cid, name FROM pragma_index_info(?) ORDER BY seqno")
+                    .bind(index)
                     .fetch_all(&pool)
                     .await
                     .unwrap();
@@ -76,7 +79,7 @@ mod when_querying_missing_metadata {
         let pool = engine.pool().await.unwrap();
 
         let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
-            "EXPLAIN QUERY PLAN SELECT id FROM shows WHERE metadata_status = 0 ORDER BY popularity DESC LIMIT 200",
+            "EXPLAIN QUERY PLAN SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id FROM shows WHERE metadata_status = 0 ORDER BY popularity DESC, rowid ASC LIMIT 200",
         )
         .fetch_all(&pool)
         .await
@@ -85,6 +88,20 @@ mod when_querying_missing_metadata {
         let joined = details.join(" | ");
         assert!(joined.contains("idx_shows_metadata_status"), "{joined}");
         assert!(!joined.contains("TEMP B-TREE"), "{joined}");
+
+        let poster_plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+            "EXPLAIN QUERY PLAN SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id FROM shows WHERE poster_status = 0 AND (poster_url LIKE 'https://%' OR poster_url LIKE 'http://%') ORDER BY popularity DESC, rowid ASC LIMIT 200",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let poster_details: Vec<String> = poster_plan.into_iter().map(|p| p.3).collect();
+        let poster_joined = poster_details.join(" | ");
+        assert!(
+            poster_joined.contains("idx_shows_poster_status"),
+            "{poster_joined}"
+        );
+        assert!(!poster_joined.contains("TEMP B-TREE"), "{poster_joined}");
 
         sqlx::query(
             "INSERT INTO shows (id, title, popularity, metadata_status) VALUES ('a','A',1.0,0),('b','B',9.0,0),('c','C',5.0,1)",
@@ -139,5 +156,40 @@ mod when_mapping_poster_status {
             poster_for(1, Some(REMOTE)).await,
             Some("/api/v1/images/posters/s1.jpg".to_string())
         );
+    }
+}
+
+mod when_no_poster_is_reported_through_the_domain_api {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_unavailable_status_persists_and_resolves_to_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = init_engine(&dir).await;
+        let pool = engine.pool().await.unwrap();
+        sqlx::query("INSERT INTO shows (id, title) VALUES ('s1','S')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        engine
+            .update_shows_metadata_batch(&[ShowMetadataUpdate {
+                id: "s1".to_string(),
+                poster_status: Some(PosterStatus::Unavailable),
+                metadata_status: Some(ShowSyncStatus::Completed),
+                ..Default::default()
+            }])
+            .await
+            .unwrap();
+
+        let (status,): (i64,) = sqlx::query_as("SELECT poster_status FROM shows WHERE id = 's1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(status, 2);
+        let show = engine.get_show_by_id("s1").await.unwrap().unwrap();
+        assert_eq!(show.poster_url, None);
+        let candidates = engine.get_shows_needing_image_cache(10).await.unwrap();
+        assert!(candidates.is_empty());
     }
 }

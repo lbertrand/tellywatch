@@ -3,7 +3,7 @@ use shared::models::{EngineError, PrefetchOutcome, ShowSearchResult};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use crate::traits::{CatalogEnricher, CatalogStore, ImageCacheStore};
+use crate::traits::{CatalogEnricher, CatalogStore, ImageCacheStore, PosterStatus, ShowSyncStatus};
 
 /// In-memory mock implementation of `CatalogEnricher` for testing.
 #[derive(Debug, Clone, Default)]
@@ -51,10 +51,10 @@ impl CatalogEnricher for MockCatalogEnricher {
                 poster_url: Some(format!("https://image.tmdb.org/t/p/w500/{}.jpg", show.id)),
                 release_year: Some(2023),
                 overview: Some("Mock overview".to_string()),
-                poster_cached: Some(false),
+                poster_status: Some(PosterStatus::Remote),
                 imdb_id: None,
                 tvdb_id: None,
-                metadata_cached: Some(true),
+                metadata_status: Some(ShowSyncStatus::Completed),
             });
             shows_enriched += 1;
         }

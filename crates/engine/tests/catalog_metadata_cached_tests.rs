@@ -366,8 +366,8 @@ mod when_metadata_worker_processes_missing_posters {
 
         assert_eq!(row.0, None, "poster_url must be NULL in SQLite, not 'none'");
         assert_eq!(
-            row.1, 1,
-            "poster_status must be 1 so image downloader ignores it"
+            row.1, 2,
+            "poster_status must be 2 (Unavailable) so image downloader ignores it and UI resolves to None"
         );
         assert_eq!(row.2, 1, "metadata_status must be 1");
 
