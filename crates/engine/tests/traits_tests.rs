@@ -121,10 +121,10 @@ async fn test_catalog_store_default_methods() {
         poster_url: Some("https://example.com/new.jpg".to_string()),
         release_year: Some(2025),
         overview: Some("New Overview".to_string()),
-        poster_cached: Some(false),
+        poster_status: Some(engine::traits::PosterStatus::Remote),
         imdb_id: None,
         tvdb_id: None,
-        metadata_cached: Some(true),
+        metadata_status: Some(engine::traits::ShowSyncStatus::Completed),
     }];
     assert!(store.update_shows_metadata_batch(&updates).await.is_ok());
 
@@ -214,4 +214,54 @@ async fn test_metadata_provider_and_seeder_default_methods() {
 
     let seeder = MinimalTmdbSeeder;
     assert!(!seeder.is_syncing());
+}
+
+#[test]
+fn test_sync_status_and_poster_status_conversions() {
+    use engine::traits::{PosterStatus, ShowSyncStatus};
+
+    assert_eq!(ShowSyncStatus::Pending.as_db_value(), 0);
+    assert_eq!(ShowSyncStatus::Completed.as_db_value(), 1);
+    assert_eq!(ShowSyncStatus::Unavailable.as_db_value(), 2);
+    assert_eq!(ShowSyncStatus::from_db_value(0), ShowSyncStatus::Pending);
+    assert_eq!(ShowSyncStatus::from_db_value(1), ShowSyncStatus::Completed);
+    assert_eq!(
+        ShowSyncStatus::from_db_value(2),
+        ShowSyncStatus::Unavailable
+    );
+    assert_eq!(ShowSyncStatus::from_db_value(99), ShowSyncStatus::Pending);
+
+    assert_eq!(PosterStatus::Remote.as_db_value(), 0);
+    assert_eq!(PosterStatus::Cached.as_db_value(), 1);
+    assert_eq!(PosterStatus::Unavailable.as_db_value(), 2);
+    assert_eq!(PosterStatus::from_db_value(0), PosterStatus::Remote);
+    assert_eq!(PosterStatus::from_db_value(1), PosterStatus::Cached);
+    assert_eq!(PosterStatus::from_db_value(2), PosterStatus::Unavailable);
+    assert_eq!(PosterStatus::from_db_value(99), PosterStatus::Remote);
+
+    assert_eq!(
+        ShowSyncStatus::from(PosterStatus::Remote),
+        ShowSyncStatus::Pending
+    );
+    assert_eq!(
+        ShowSyncStatus::from(PosterStatus::Cached),
+        ShowSyncStatus::Completed
+    );
+    assert_eq!(
+        ShowSyncStatus::from(PosterStatus::Unavailable),
+        ShowSyncStatus::Unavailable
+    );
+
+    assert_eq!(
+        PosterStatus::from(ShowSyncStatus::Pending),
+        PosterStatus::Remote
+    );
+    assert_eq!(
+        PosterStatus::from(ShowSyncStatus::Completed),
+        PosterStatus::Cached
+    );
+    assert_eq!(
+        PosterStatus::from(ShowSyncStatus::Unavailable),
+        PosterStatus::Unavailable
+    );
 }

@@ -6,7 +6,7 @@ use sqlx::{Pool, Sqlite};
 
 use crate::pure::fts_query::FtsQuerySanitizer;
 use crate::sqlite::catalog_mapping::{map_show_tuple, ShowRowTuple};
-use crate::traits::{CatalogStore, ShowMetadataUpdate};
+use crate::traits::{CatalogStore, PosterStatus, ShowMetadataUpdate, ShowSyncStatus};
 
 impl crate::sqlite::SqliteEngine {
     async fn acquire_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
@@ -20,11 +20,16 @@ impl crate::sqlite::SqliteEngine {
             return Ok(());
         }
         let pool = self.acquire_pool().await?;
-        let cached_val = if cached { 1 } else { 0 };
+        let status_val = if cached {
+            PosterStatus::Cached
+        } else {
+            PosterStatus::Remote
+        }
+        .as_db_value();
         for chunk in ids.chunks(100) {
-            let mut qb = sqlx::QueryBuilder::new(format!(
-                "UPDATE shows SET poster_cached = {cached_val}, updated_at = CURRENT_TIMESTAMP WHERE id IN ("
-            ));
+            let mut qb = sqlx::QueryBuilder::new("UPDATE shows SET poster_status = ");
+            qb.push_bind(status_val);
+            qb.push(", updated_at = CURRENT_TIMESTAMP WHERE id IN (");
             let mut sep = qb.separated(", ");
             for id in chunk {
                 sep.push_bind(id);
@@ -60,7 +65,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                 s.poster_url,
                 s.provider_ids,
                 s.popularity,
-                s.poster_cached,
+                s.poster_status,
                 s.imdb_id,
                 s.tvdb_id
             FROM shows_fts f
@@ -117,7 +122,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                 let res = sqlx::query(
                     r#"
                     INSERT INTO shows (
-                        id, title, release_year, overview, poster_url, provider_ids, popularity, imdb_id, tvdb_id, metadata_cached, updated_at
+                        id, title, release_year, overview, poster_url, provider_ids, popularity, imdb_id, tvdb_id, metadata_status, updated_at
                     )
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                     ON CONFLICT(id) DO UPDATE SET
@@ -129,7 +134,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                         popularity = excluded.popularity,
                         imdb_id = COALESCE(excluded.imdb_id, shows.imdb_id),
                         tvdb_id = COALESCE(excluded.tvdb_id, shows.tvdb_id),
-                        metadata_cached = CASE WHEN shows.metadata_cached = 1 OR excluded.metadata_cached = 1 THEN 1 ELSE 0 END,
+                        metadata_status = CASE WHEN shows.metadata_status = 1 OR excluded.metadata_status = 1 THEN 1 ELSE 0 END,
                         updated_at = CURRENT_TIMESTAMP
                     WHERE shows.title != excluded.title
                        OR shows.release_year IS NOT excluded.release_year
@@ -174,8 +179,8 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             r#"
             SELECT
                 (SELECT COUNT(*) FROM shows),
-                (SELECT COUNT(*) FROM shows WHERE metadata_cached = 1),
-                (SELECT COUNT(*) FROM shows WHERE poster_cached = 1)
+                (SELECT COUNT(*) FROM shows WHERE metadata_status = 1),
+                (SELECT COUNT(*) FROM shows WHERE poster_status = 1)
             "#,
         )
         .fetch_one(&pool)
@@ -263,9 +268,9 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         let pool = self.acquire_pool().await?;
         let rows: Vec<ShowRowTuple> = sqlx::query_as(
             r#"
-            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_cached, imdb_id, tvdb_id
+            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id
             FROM shows
-            WHERE (poster_cached = 0 AND (poster_url IS NULL OR poster_url != 'none')) OR overview IS NULL
+            WHERE (poster_status = 0 AND (poster_url IS NULL OR poster_url != 'none')) OR overview IS NULL
             ORDER BY popularity DESC, rowid ASC
             LIMIT ?
             "#,
@@ -285,9 +290,9 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         let pool = self.acquire_pool().await?;
         let rows: Vec<ShowRowTuple> = sqlx::query_as(
             r#"
-            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_cached, imdb_id, tvdb_id
+            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id
             FROM shows
-            WHERE metadata_cached = 0
+            WHERE metadata_status = 0
             ORDER BY popularity DESC, rowid ASC
             LIMIT ?
             "#,
@@ -314,9 +319,9 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         let pool = self.acquire_pool().await?;
         let rows: Vec<ShowRowTuple> = sqlx::query_as(
             r#"
-            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_cached, imdb_id, tvdb_id
+            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id
             FROM shows
-            WHERE poster_cached = 0 AND (poster_url LIKE 'https://%' OR poster_url LIKE 'http://%')
+            WHERE poster_status = 0 AND (poster_url LIKE 'https://%' OR poster_url LIKE 'http://%')
             ORDER BY popularity DESC, rowid ASC
             LIMIT ?
             "#,
@@ -346,7 +351,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
              overview = COALESCE(?, overview), \
              imdb_id = COALESCE(?, imdb_id), \
              tvdb_id = COALESCE(?, tvdb_id), \
-             metadata_cached = 1, \
+             metadata_status = 1, \
              updated_at = CURRENT_TIMESTAMP \
              WHERE id = ?",
         )
@@ -373,32 +378,29 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         let pool = self.acquire_pool().await?;
         for chunk in updates.chunks(100) {
             let mut qb = sqlx::QueryBuilder::new(
-                "WITH batch(id, poster_url, release_year, overview, poster_cached, imdb_id, tvdb_id, metadata_cached) AS (",
+                "WITH batch(id, poster_url, release_year, overview, poster_status, imdb_id, tvdb_id, metadata_status) AS (",
             );
             qb.push_values(chunk, |mut b, u| {
-                let cached_val = u.poster_cached.map(|b| if b { 1i64 } else { 0i64 });
-                let meta_val = u
-                    .metadata_cached
-                    .map(|b| if b { 1i64 } else { 0i64 })
-                    .unwrap_or(1i64);
+                let poster_status_val = u.poster_status.map(PosterStatus::as_db_value);
+                let metadata_status_val = u.metadata_status.map(ShowSyncStatus::as_db_value);
                 b.push_bind(&u.id)
                     .push_bind(u.poster_url.as_deref())
                     .push_bind(u.release_year.map(|y| y as i64))
                     .push_bind(u.overview.as_deref())
-                    .push_bind(cached_val)
+                    .push_bind(poster_status_val)
                     .push_bind(u.imdb_id.as_deref())
                     .push_bind(u.tvdb_id.as_deref())
-                    .push_bind(meta_val);
+                    .push_bind(metadata_status_val);
             });
             qb.push(
                 ") UPDATE shows SET \
                  poster_url = COALESCE(batch.poster_url, shows.poster_url), \
                  release_year = COALESCE(batch.release_year, shows.release_year), \
                  overview = COALESCE(batch.overview, shows.overview), \
-                 poster_cached = COALESCE(batch.poster_cached, shows.poster_cached), \
+                 poster_status = COALESCE(batch.poster_status, shows.poster_status), \
                  imdb_id = COALESCE(batch.imdb_id, shows.imdb_id), \
                  tvdb_id = COALESCE(batch.tvdb_id, shows.tvdb_id), \
-                 metadata_cached = COALESCE(batch.metadata_cached, 1), \
+                 metadata_status = COALESCE(batch.metadata_status, shows.metadata_status), \
                  updated_at = CURRENT_TIMESTAMP \
                  FROM batch WHERE shows.id = batch.id",
             );
@@ -422,7 +424,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
     async fn get_show_by_id(&self, id: &str) -> Result<Option<ShowSearchResult>, EngineError> {
         let pool = self.acquire_pool().await?;
         let row: Option<ShowRowTuple> = sqlx::query_as(
-            "SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_cached, imdb_id, tvdb_id FROM shows WHERE id = ?",
+            "SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id FROM shows WHERE id = ?",
         )
         .bind(id)
         .fetch_optional(&pool)

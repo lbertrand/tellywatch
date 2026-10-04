@@ -199,7 +199,7 @@ pub trait CatalogStore: Send + Sync {
         self.get_unhydrated_shows_metadata(limit).await
     }
 
-    /// Returns shows missing metadata (where metadata_cached = 0) up to the limit.
+    /// Returns shows missing metadata (where metadata_status = 0) up to the limit.
     async fn get_shows_missing_metadata(
         &self,
         limit: usize,
@@ -274,9 +274,91 @@ pub trait CatalogStore: Send + Sync {
         Ok(())
     }
 
-    /// Marks the specified show identifiers as needing their posters locally cached (poster_cached = 0).
+    /// Marks the specified show identifiers as needing their posters locally cached (poster_status = 0).
     async fn mark_posters_uncached(&self, _ids: &[String]) -> Result<(), EngineError> {
         Ok(())
+    }
+}
+
+/// Status of show synchronization for worker pacing and resolution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShowSyncStatus {
+    /// Not yet processed or using remote fallback (0). Candidate for worker queries.
+    Pending,
+    /// Processed successfully (1). Metadata populated or image saved to disk.
+    Completed,
+    /// Terminal state (2). Content missing upstream / no poster available. Never retried.
+    Unavailable,
+}
+
+impl ShowSyncStatus {
+    /// Database representation of this status.
+    pub const fn as_db_value(self) -> i64 {
+        match self {
+            ShowSyncStatus::Pending => 0,
+            ShowSyncStatus::Completed => 1,
+            ShowSyncStatus::Unavailable => 2,
+        }
+    }
+
+    /// Convert from database integer representation.
+    pub const fn from_db_value(val: i64) -> Self {
+        match val {
+            1 => ShowSyncStatus::Completed,
+            2 => ShowSyncStatus::Unavailable,
+            _ => ShowSyncStatus::Pending,
+        }
+    }
+}
+
+/// Poster resolution state persisted in `shows.poster_status`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PosterStatus {
+    /// Poster is only available at the remote TMDB URL.
+    Remote,
+    /// Poster file is cached locally.
+    Cached,
+    /// No poster exists for this show.
+    Unavailable,
+}
+
+impl PosterStatus {
+    /// Database representation of this status.
+    pub const fn as_db_value(self) -> i64 {
+        match self {
+            PosterStatus::Remote => 0,
+            PosterStatus::Cached => 1,
+            PosterStatus::Unavailable => 2,
+        }
+    }
+
+    /// Convert from database integer representation.
+    pub const fn from_db_value(val: i64) -> Self {
+        match val {
+            1 => PosterStatus::Cached,
+            2 => PosterStatus::Unavailable,
+            _ => PosterStatus::Remote,
+        }
+    }
+}
+
+impl From<PosterStatus> for ShowSyncStatus {
+    fn from(status: PosterStatus) -> Self {
+        match status {
+            PosterStatus::Remote => ShowSyncStatus::Pending,
+            PosterStatus::Cached => ShowSyncStatus::Completed,
+            PosterStatus::Unavailable => ShowSyncStatus::Unavailable,
+        }
+    }
+}
+
+impl From<ShowSyncStatus> for PosterStatus {
+    fn from(status: ShowSyncStatus) -> Self {
+        match status {
+            ShowSyncStatus::Pending => PosterStatus::Remote,
+            ShowSyncStatus::Completed => PosterStatus::Cached,
+            ShowSyncStatus::Unavailable => PosterStatus::Unavailable,
+        }
     }
 }
 
@@ -287,10 +369,10 @@ pub struct ShowMetadataUpdate {
     pub poster_url: Option<String>,
     pub release_year: Option<u32>,
     pub overview: Option<String>,
-    pub poster_cached: Option<bool>,
+    pub poster_status: Option<PosterStatus>,
     pub imdb_id: Option<String>,
     pub tvdb_id: Option<String>,
-    pub metadata_cached: Option<bool>,
+    pub metadata_status: Option<ShowSyncStatus>,
 }
 
 /// TMDB catalog seeder interface for background synchronization of TMDB cumulative snapshots.

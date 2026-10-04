@@ -628,10 +628,10 @@ async fn test_sqlite_fts_trigger_only_fires_on_title_or_overview_change() {
             poster_url: None,
             release_year: None,
             overview: Some("A mysterious macrodata refinement procedure.".into()),
-            poster_cached: None,
+            poster_status: None,
             imdb_id: None,
             tvdb_id: None,
-            metadata_cached: Some(true),
+            metadata_status: Some(engine::traits::ShowSyncStatus::Completed),
         }])
         .await
         .unwrap();
@@ -728,10 +728,10 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
             overview: Some(
                 "Cassian Andor embarks on a path destined to discover rebellion.".into(),
             ),
-            poster_cached: Some(false),
+            poster_status: Some(engine::traits::PosterStatus::Remote),
             imdb_id: None,
             tvdb_id: None,
-            metadata_cached: Some(true),
+            metadata_status: Some(engine::traits::ShowSyncStatus::Completed),
         },
         engine::traits::ShowMetadataUpdate {
             id: "show_r2".into(),
@@ -740,10 +740,10 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
             overview: Some(
                 "A young chef from the fine dining world returns home to Chicago.".into(),
             ),
-            poster_cached: Some(true),
+            poster_status: Some(engine::traits::PosterStatus::Cached),
             imdb_id: None,
             tvdb_id: None,
-            metadata_cached: Some(true),
+            metadata_status: Some(engine::traits::ShowSyncStatus::Completed),
         },
     ];
     engine.update_shows_metadata_batch(&updates).await.unwrap();

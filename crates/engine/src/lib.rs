@@ -27,8 +27,8 @@ pub use tmdb::prefetch::TmdbPrefetcher;
 pub use tmdb::seeder::TmdbExportSeeder;
 pub use traits::{
     CatalogEnricher, CatalogStore, ConfigStore, ExternalProviderSource, MetadataProvider,
-    ScheduleProvider, ScheduleStore, ShowMetadataUpdate, StorageEngine, SubscriptionStore,
-    TmdbSeeder, TmdbValidator, ValidatorError,
+    PosterStatus, ScheduleProvider, ScheduleStore, ShowMetadataUpdate, ShowSyncStatus,
+    StorageEngine, SubscriptionStore, TmdbSeeder, TmdbValidator, ValidatorError,
 };
 
 pub use tvmaze::{MockScheduleProvider, TvMazeClient};

@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use shared::models::{EngineError, ShowSearchResult};
 use std::sync::Arc;
 
-use crate::traits::CatalogStore;
+use crate::traits::{CatalogStore, PosterStatus};
 
 /// Mock implementation of `CatalogStore` for unit and integration testing.
 #[derive(Debug, Clone, Default)]
@@ -254,10 +254,14 @@ impl CatalogStore for MockCatalogStore {
                 if let Some(ref tvdb) = u.tvdb_id {
                     show.tvdb_id = Some(tvdb.clone());
                 }
-                if let Some(true) = u.poster_cached {
-                    cached.insert(u.id.clone());
-                } else if let Some(false) = u.poster_cached {
-                    cached.remove(&u.id);
+                match u.poster_status {
+                    Some(PosterStatus::Cached) => {
+                        cached.insert(u.id.clone());
+                    }
+                    Some(PosterStatus::Remote | PosterStatus::Unavailable) => {
+                        cached.remove(&u.id);
+                    }
+                    None => {}
                 }
             }
         }
