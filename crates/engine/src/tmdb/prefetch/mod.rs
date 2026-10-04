@@ -150,14 +150,21 @@ impl TmdbPrefetcher {
 
         let resp = match client.get(&api_url).send().await {
             Ok(r) => r,
-            Err(e) => return FetchTmdbOutcome::Failed(e.to_string()),
+            Err(e) => {
+                if e.is_timeout() || e.is_connect() {
+                    return FetchTmdbOutcome::Throttled;
+                }
+                return FetchTmdbOutcome::Failed(e.to_string());
+            }
         };
 
-        if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
+            || resp.status().is_server_error()
+        {
             return FetchTmdbOutcome::Throttled;
         }
 
-        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        if resp.status() == reqwest::StatusCode::NOT_FOUND || resp.status().is_client_error() {
             return FetchTmdbOutcome::NotFound;
         }
 

@@ -14,6 +14,12 @@ pub enum ShowOutcome {
     Failed,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum ImageTaskResult {
+    Cached(String),
+    Unavailable(ShowMetadataUpdate),
+}
+
 /// Ingests metadata only (overview, release year, remote poster URL, external IDs) in high-throughput concurrent batches.
 pub async fn prefetch_metadata(
     prefetcher: &TmdbPrefetcher,
@@ -46,6 +52,14 @@ pub async fn prefetch_metadata(
                     TmdbPrefetcher::fetch_tmdb_show(client, base_url, api_key, &show.id).await;
                 match outcome {
                     FetchTmdbOutcome::Throttled => (None, ShowOutcome::Throttled),
+                    FetchTmdbOutcome::NotFound => {
+                        let update = ShowMetadataUpdate {
+                            id: show.id,
+                            metadata_status: Some(ShowSyncStatus::Unavailable),
+                            ..Default::default()
+                        };
+                        (Some(update), ShowOutcome::Skipped)
+                    }
                     FetchTmdbOutcome::Success(fetched) => {
                         let poster_url = fetched.poster_path.map(|p| {
                             format!(
@@ -126,6 +140,7 @@ pub async fn cache_remote_images(
     let mut skipped = 0;
     let mut is_throttled = false;
     let mut cached_ids = Vec::new();
+    let mut unavailable_updates = Vec::new();
 
     let mut stream = futures::stream::iter(shows)
         .map(|show| {
@@ -137,13 +152,28 @@ pub async fn cache_remote_images(
                 }
                 let filename = format!("{}.jpg", show.id);
                 if image_store.has_poster(&filename).await.unwrap_or(false) {
-                    return (Some(show.id), ShowOutcome::Skipped);
+                    return (Some(ImageTaskResult::Cached(show.id)), ShowOutcome::Skipped);
                 }
                 if let Some(ref remote_url) = show.poster_url {
                     match client.get(remote_url).send().await {
                         Ok(resp) => {
-                            if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                            if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
+                                || resp.status().is_server_error()
+                            {
                                 return (None, ShowOutcome::Throttled);
+                            }
+                            if resp.status() == reqwest::StatusCode::NOT_FOUND
+                                || resp.status().is_client_error()
+                            {
+                                let update = ShowMetadataUpdate {
+                                    id: show.id,
+                                    poster_status: Some(PosterStatus::Unavailable),
+                                    ..Default::default()
+                                };
+                                return (
+                                    Some(ImageTaskResult::Unavailable(update)),
+                                    ShowOutcome::Skipped,
+                                );
                             }
                             if resp.status().is_success() {
                                 if let Ok(bytes) = resp.bytes().await {
@@ -152,45 +182,83 @@ pub async fn cache_remote_images(
                                         .await
                                         .is_ok()
                                     {
-                                        return (Some(show.id), ShowOutcome::Enriched);
+                                        return (
+                                            Some(ImageTaskResult::Cached(show.id)),
+                                            ShowOutcome::Enriched,
+                                        );
                                     }
                                 }
                             }
                             (None, ShowOutcome::Failed)
                         }
-                        Err(_) => (None, ShowOutcome::Failed),
+                        Err(e) => {
+                            if e.is_timeout() || e.is_connect() {
+                                (None, ShowOutcome::Throttled)
+                            } else {
+                                (None, ShowOutcome::Failed)
+                            }
+                        }
                     }
                 } else {
-                    (None, ShowOutcome::Skipped)
+                    let update = ShowMetadataUpdate {
+                        id: show.id,
+                        poster_status: Some(PosterStatus::Unavailable),
+                        ..Default::default()
+                    };
+                    (
+                        Some(ImageTaskResult::Unavailable(update)),
+                        ShowOutcome::Skipped,
+                    )
                 }
             }
         })
         .buffer_unordered(prefetcher.concurrency);
 
-    while let Some((id_opt, outcome)) = stream.next().await {
+    while let Some((result_opt, outcome)) = stream.next().await {
         match outcome {
             ShowOutcome::Enriched => shows_enriched += 1,
             ShowOutcome::Skipped => skipped += 1,
             ShowOutcome::Throttled => {
                 is_throttled = true;
-                if let Some(id) = id_opt {
-                    cached_ids.push(id);
+                if let Some(res) = result_opt {
+                    match res {
+                        ImageTaskResult::Cached(id) => cached_ids.push(id),
+                        ImageTaskResult::Unavailable(update) => unavailable_updates.push(update),
+                    }
                 }
                 break;
             }
             ShowOutcome::Failed => {}
         }
-        if let Some(id) = id_opt {
-            cached_ids.push(id);
-            if cached_ids.len() >= 50 {
-                store.mark_posters_cached(&cached_ids).await?;
-                cached_ids.clear();
+        if let Some(res) = result_opt {
+            match res {
+                ImageTaskResult::Cached(id) => {
+                    cached_ids.push(id);
+                    if cached_ids.len() >= 50 {
+                        store.mark_posters_cached(&cached_ids).await?;
+                        cached_ids.clear();
+                    }
+                }
+                ImageTaskResult::Unavailable(update) => {
+                    unavailable_updates.push(update);
+                    if unavailable_updates.len() >= 50 {
+                        store
+                            .update_shows_metadata_batch(&unavailable_updates)
+                            .await?;
+                        unavailable_updates.clear();
+                    }
+                }
             }
         }
     }
 
     if !cached_ids.is_empty() {
         store.mark_posters_cached(&cached_ids).await?;
+    }
+    if !unavailable_updates.is_empty() {
+        store
+            .update_shows_metadata_batch(&unavailable_updates)
+            .await?;
     }
 
     Ok(PrefetchOutcome {
