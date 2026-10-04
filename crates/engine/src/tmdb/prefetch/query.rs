@@ -145,6 +145,12 @@ pub async fn enrich_query_shows(
                             tvdb_id: fetched.tvdb_id.or(show.tvdb_id),
                             metadata_status: Some(ShowSyncStatus::Completed),
                         });
+                    } else if should_fetch_tmdb && outcome == FetchTmdbOutcome::NotFound {
+                        return Some(ShowMetadataUpdate {
+                            id: show.id,
+                            metadata_status: Some(ShowSyncStatus::Unavailable),
+                            ..Default::default()
+                        });
                     } else if let Some(ref remote_url) = show
                         .poster_url
                         .as_deref()
@@ -163,6 +169,7 @@ pub async fn enrich_query_shows(
                         };
 
                         let mut saved_poster_url = None;
+                        let mut poster_unavailable = false;
                         if let Ok(resp) = client.get(&download_url).send().await {
                             if resp.status().is_success() {
                                 if let Ok(bytes) = resp.bytes().await {
@@ -172,7 +179,25 @@ pub async fn enrich_query_shows(
                                         saved_poster_url = Some(local_url);
                                     }
                                 }
+                            } else if resp.status() == reqwest::StatusCode::NOT_FOUND
+                                || (resp.status().is_client_error()
+                                    && resp.status() != reqwest::StatusCode::TOO_MANY_REQUESTS)
+                            {
+                                poster_unavailable = true;
                             }
+                        }
+
+                        if poster_unavailable {
+                            return Some(ShowMetadataUpdate {
+                                id: show.id,
+                                poster_url: None,
+                                release_year: show.release_year,
+                                overview: show.overview,
+                                poster_status: Some(PosterStatus::Unavailable),
+                                imdb_id: show.imdb_id,
+                                tvdb_id: show.tvdb_id,
+                                metadata_status: Some(ShowSyncStatus::Pending),
+                            });
                         }
 
                         if saved_poster_url.is_some()
