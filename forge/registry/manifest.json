@@ -879,7 +879,7 @@
             {
               "id": "T02",
               "title": "Symmetrical Batch Prefetching & Terminal 4xx Handling",
-              "status": "READY",
+              "status": "IN_PROGRESS",
               "depends_on": [
                 "T01"
               ],
