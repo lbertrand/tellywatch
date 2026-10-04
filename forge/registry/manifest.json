@@ -870,7 +870,7 @@
             {
               "id": "T01",
               "title": "Status Column Alignment & Composite Pacing Indexes",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "blocks": [
                 "T02",
                 "T03"
