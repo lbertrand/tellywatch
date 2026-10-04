@@ -199,7 +199,7 @@ pub trait CatalogStore: Send + Sync {
         self.get_unhydrated_shows_metadata(limit).await
     }
 
-    /// Returns shows missing metadata (where metadata_cached = 0) up to the limit.
+    /// Returns shows missing metadata (where metadata_status = 0) up to the limit.
     async fn get_shows_missing_metadata(
         &self,
         limit: usize,
@@ -274,7 +274,7 @@ pub trait CatalogStore: Send + Sync {
         Ok(())
     }
 
-    /// Marks the specified show identifiers as needing their posters locally cached (poster_cached = 0).
+    /// Marks the specified show identifiers as needing their posters locally cached (poster_status = 0).
     async fn mark_posters_uncached(&self, _ids: &[String]) -> Result<(), EngineError> {
         Ok(())
     }

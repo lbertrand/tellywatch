@@ -33,7 +33,7 @@ mod when_applying_migration_0011 {
 
         let pool = engine.pool().await.expect("Pool must be available");
 
-        // Check shows table columns: metadata_cached, imdb_id, tvdb_id
+        // Check shows table columns: metadata_status, imdb_id, tvdb_id
         let pragma_shows: Vec<(i64, String, String, i64, Option<String>, i64)> =
             sqlx::query_as("PRAGMA table_info(shows)")
                 .fetch_all(&pool)
@@ -42,8 +42,8 @@ mod when_applying_migration_0011 {
 
         let col_names: Vec<String> = pragma_shows.into_iter().map(|col| col.1).collect();
         assert!(
-            col_names.contains(&"metadata_cached".to_string()),
-            "shows table missing metadata_cached"
+            col_names.contains(&"metadata_status".to_string()),
+            "shows table missing metadata_status"
         );
         assert!(
             col_names.contains(&"imdb_id".to_string()),
@@ -54,14 +54,14 @@ mod when_applying_migration_0011 {
             "shows table missing tvdb_id"
         );
 
-        // Check idx_shows_metadata_cached index
+        // Check idx_shows_metadata_status index (renamed by migration 0012)
         let indexes: Vec<(String,)> = sqlx::query_as(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_shows_metadata_cached'"
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_shows_metadata_status'"
         )
         .fetch_all(&pool)
         .await
         .unwrap();
-        assert_eq!(indexes.len(), 1, "idx_shows_metadata_cached index missing");
+        assert_eq!(indexes.len(), 1, "idx_shows_metadata_status index missing");
 
         // Check schedule_items columns: network_name, show_id
         let pragma_sched: Vec<(i64, String, String, i64, Option<String>, i64)> =
@@ -106,7 +106,7 @@ mod when_querying_catalog_stats {
                 SELECT a.x + 10 * b.x + 100 * c.x + 1000 * d.x + 10000 * e.x + 1
                 FROM d a, d b, d c, d d, d e
               )
-            INSERT INTO shows (id, title, release_year, metadata_cached, poster_cached)
+            INSERT INTO shows (id, title, release_year, metadata_status, poster_status)
             SELECT 'perf_show_' || n, 'Performance Show ' || n, 2020, (n % 2), (n % 2)
             FROM num;
             "#,
@@ -155,7 +155,7 @@ mod when_querying_shows_missing_metadata {
         }];
         engine.upsert_shows(&shows).await.unwrap();
 
-        // Query shows missing metadata (checks metadata_cached = 0)
+        // Query shows missing metadata (checks metadata_status = 0)
         let missing = engine.get_shows_missing_metadata(10).await.unwrap();
         assert_eq!(missing.len(), 1);
         assert_eq!(missing[0].id, "show_unhydrated");
@@ -173,7 +173,7 @@ mod when_querying_shows_missing_metadata {
             .await
             .unwrap();
 
-        // Now missing metadata should return 0 shows because metadata_cached = 1
+        // Now missing metadata should return 0 shows because metadata_status = 1
         let missing_after = engine.get_shows_missing_metadata(10).await.unwrap();
         assert_eq!(missing_after.len(), 0);
 
@@ -358,7 +358,7 @@ mod when_metadata_worker_processes_missing_posters {
         // Verify stored poster_url is NULL in SQLite (not the magic string 'none')
         let pool = engine.pool().await.unwrap();
         let row: (Option<String>, i64, i64) = sqlx::query_as(
-            "SELECT poster_url, poster_cached, metadata_cached FROM shows WHERE id = 'show_no_poster_1'"
+            "SELECT poster_url, poster_status, metadata_status FROM shows WHERE id = 'show_no_poster_1'"
         )
         .fetch_one(&pool)
         .await
@@ -367,9 +367,9 @@ mod when_metadata_worker_processes_missing_posters {
         assert_eq!(row.0, None, "poster_url must be NULL in SQLite, not 'none'");
         assert_eq!(
             row.1, 1,
-            "poster_cached must be 1 so image downloader ignores it"
+            "poster_status must be 1 so image downloader ignores it"
         );
-        assert_eq!(row.2, 1, "metadata_cached must be 1");
+        assert_eq!(row.2, 1, "metadata_status must be 1");
 
         // Verify image downloader safely ignores shows without poster URLs
         let img_outcome = prefetcher
@@ -389,8 +389,8 @@ mod when_metadata_worker_processes_null_imdb_shows {
     async fn test_metadata_worker_null_imdb_id_sets_metadata_cached_and_skips_subsequent_runs_bdd()
     {
         // BDD 4: GIVEN TMDB returns null for an IMDb ID WHEN the worker processes it
-        // THEN the worker stores NULL, sets metadata_cached to 1, and safely skips it on subsequent runs.
-        // BDD 5: GIVEN a show in the database has an overview but metadata_cached = 0 WHEN the backend starts
+        // THEN the worker stores NULL, sets metadata_status to 1, and safely skips it on subsequent runs.
+        // BDD 5: GIVEN a show in the database has an overview but metadata_status = 0 WHEN the backend starts
         // THEN the prefetch worker fetches it from TMDB to backfill the external IDs and sets the flag.
         let temp_dir = tempfile::tempdir().unwrap();
         let db_path = temp_dir.path().join("null_imdb_bdd.db");
@@ -419,7 +419,7 @@ mod when_metadata_worker_processes_null_imdb_shows {
             axum::serve(listener, app).await.unwrap();
         });
 
-        // Show already has an overview, but metadata_cached = 0 (BDD 5)
+        // Show already has an overview, but metadata_status = 0 (BDD 5)
         engine
             .upsert_shows(&[ShowSearchResult {
                 id: "show_with_overview".into(),
@@ -435,7 +435,7 @@ mod when_metadata_worker_processes_null_imdb_shows {
             .await
             .unwrap();
 
-        // get_shows_missing_metadata checks metadata_cached = 0
+        // get_shows_missing_metadata checks metadata_status = 0
         let missing_before = engine.get_shows_missing_metadata(10).await.unwrap();
         assert_eq!(missing_before.len(), 1);
 
@@ -443,7 +443,7 @@ mod when_metadata_worker_processes_null_imdb_shows {
             .with_base_url(format!("http://{addr}/3"))
             .with_rate_limit_delay(Duration::ZERO);
 
-        // First run fetches from TMDB and sets metadata_cached = 1 even with null IMDb ID
+        // First run fetches from TMDB and sets metadata_status = 1 even with null IMDb ID
         let outcome1 = prefetcher
             .prefetch_metadata(engine.as_ref(), 10)
             .await
@@ -459,13 +459,13 @@ mod when_metadata_worker_processes_null_imdb_shows {
 
         let pool = engine.pool().await.unwrap();
         let meta_flag: (i64,) =
-            sqlx::query_as("SELECT metadata_cached FROM shows WHERE id = 'show_with_overview'")
+            sqlx::query_as("SELECT metadata_status FROM shows WHERE id = 'show_with_overview'")
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert_eq!(meta_flag.0, 1, "metadata_cached must be 1");
+        assert_eq!(meta_flag.0, 1, "metadata_status must be 1");
 
-        // Second run: show is skipped because metadata_cached = 1 (BDD 4)
+        // Second run: show is skipped because metadata_status = 1 (BDD 4)
         let missing_after = engine.get_shows_missing_metadata(10).await.unwrap();
         assert_eq!(missing_after.len(), 0);
 
