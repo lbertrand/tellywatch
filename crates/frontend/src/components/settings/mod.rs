@@ -1,4 +1,6 @@
 pub mod catalog_status;
+pub mod catalog_status_format;
+pub mod catalog_status_ops;
 pub mod grid;
 pub mod handlers;
 pub mod view;
@@ -18,10 +20,13 @@ pub fn SettingsModal(
     #[prop(optional)] on_configured: Option<Callback<()>>,
     #[prop(optional)] initial_providers: Option<Vec<ProviderInfo>>,
     #[prop(optional)] total_shows: Option<RwSignal<u64>>,
+    #[prop(optional)] detailed_shows: Option<RwSignal<u64>>,
     #[prop(optional)] last_synced_at: Option<RwSignal<Option<String>>>,
     #[prop(optional)] sync_outcome: Option<RwSignal<Option<String>>>,
     #[prop(optional)] is_syncing: Option<RwSignal<bool>>,
     #[prop(optional)] sync_error: Option<RwSignal<Option<String>>>,
+    #[prop(optional)] cached_images: Option<RwSignal<u64>>,
+    #[prop(optional)] total_images: Option<RwSignal<u64>>,
     #[prop(optional)] on_sync_now: Option<Callback<()>>,
 ) -> impl IntoView {
     let api_key = RwSignal::new(String::new());
@@ -29,10 +34,13 @@ pub fn SettingsModal(
     let error_message = RwSignal::new(None::<String>);
     let providers = RwSignal::new(initial_providers.unwrap_or_else(grid::default_uk_providers));
     let total_shows = total_shows.unwrap_or_else(|| RwSignal::new(0));
+    let detailed_shows = detailed_shows.unwrap_or_else(|| RwSignal::new(0));
     let last_synced_at = last_synced_at.unwrap_or_else(|| RwSignal::new(None::<String>));
     let sync_outcome = sync_outcome.unwrap_or_else(|| RwSignal::new(None::<String>));
     let is_syncing = is_syncing.unwrap_or_else(|| RwSignal::new(false));
     let sync_error = sync_error.unwrap_or_else(|| RwSignal::new(None::<String>));
+    let cached_images = cached_images.unwrap_or_else(|| RwSignal::new(0));
+    let total_images = total_images.unwrap_or_else(|| RwSignal::new(0));
 
     // Lock body scrolling while mounted
     lock_body_scroll();
@@ -62,19 +70,25 @@ pub fn SettingsModal(
             {
                 if res.ok() {
                     if let Ok(status) = res.json::<shared::models::CatalogStatusResponse>().await {
-                        catalog_status::update_catalog_signals_from_status(
+                        catalog_status::update_catalog_signals_full(
                             &status,
                             total_shows,
+                            detailed_shows,
                             last_synced_at,
                             sync_outcome,
                             is_syncing,
+                            cached_images,
+                            total_images,
                         );
                         if status.is_syncing {
-                            catalog_status::start_catalog_polling(
+                            catalog_status::start_catalog_polling_full(
                                 is_syncing,
                                 total_shows,
+                                detailed_shows,
                                 last_synced_at,
                                 sync_outcome,
+                                cached_images,
+                                total_images,
                                 sync_error,
                             );
                         }
@@ -149,11 +163,14 @@ pub fn SettingsModal(
                 )
                 .await;
                 if success && is_syncing.get() {
-                    catalog_status::start_catalog_polling(
+                    catalog_status::start_catalog_polling_full(
                         is_syncing,
                         total_shows,
+                        detailed_shows,
                         last_synced_at,
                         sync_outcome,
+                        cached_images,
+                        total_images,
                         sync_error,
                     );
                 }
@@ -186,10 +203,13 @@ pub fn SettingsModal(
             on_submit=handle_submit
             on_close=close_callback
             total_shows=total_shows
+            detailed_shows=detailed_shows
             last_synced_at=last_synced_at
             sync_outcome=sync_outcome
             is_syncing=is_syncing
             sync_error=sync_error
+            cached_images=cached_images
+            total_images=total_images
             on_sync_now=handle_sync_now
             providers=providers
             on_provider_toggle=on_provider_toggle
@@ -223,10 +243,13 @@ mod tests {
                     on_submit: None,
                     on_close: Some(close_callback),
                     total_shows: None,
+                    detailed_shows: None,
                     last_synced_at: None,
                     sync_outcome: None,
                     is_syncing: None,
                     sync_error: None,
+                    cached_images: None,
+                    total_images: None,
                     on_sync_now: None,
                     providers: None,
                     on_provider_toggle: None,
@@ -263,10 +286,13 @@ mod tests {
                     on_configured: Some(configure_callback),
                     initial_providers: None,
                     total_shows: None,
+                    detailed_shows: None,
                     last_synced_at: None,
                     sync_outcome: None,
                     is_syncing: None,
                     sync_error: None,
+                    cached_images: None,
+                    total_images: None,
                     on_sync_now: None,
                 })
                 .into_view()
@@ -326,10 +352,13 @@ mod tests {
                     on_configured: None,
                     initial_providers: None,
                     total_shows: None,
+                    detailed_shows: None,
                     last_synced_at: None,
                     sync_outcome: None,
                     is_syncing: None,
                     sync_error: None,
+                    cached_images: None,
+                    total_images: None,
                     on_sync_now: None,
                 })
                 .into_view()
