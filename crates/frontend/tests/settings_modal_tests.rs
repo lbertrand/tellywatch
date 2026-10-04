@@ -3,7 +3,9 @@
 use any_spawner::Executor;
 use frontend::components::header::{handle_tab_navigation, Header, HeaderProps};
 use frontend::components::onboarding::{execute_key_submission, SubmitKeyResult};
-use frontend::components::settings::catalog_status::{handle_sync_click_action, CatalogSyncResult};
+use frontend::components::settings::catalog_status::{
+    handle_sync_click_action, poll_catalog_status_tick_full, CatalogSyncResult,
+};
 use frontend::components::settings::{
     format_settings_error, handle_backdrop_click_target, handle_close_click,
     handle_settings_keydown, handle_settings_submit, should_dismiss_on_backdrop, SettingsModal,
@@ -70,10 +72,13 @@ pub struct SettingsModalInteractiveDriver {
     pub on_close: Callback<()>,
     pub on_configured: Callback<()>,
     pub total_shows: RwSignal<u64>,
+    pub detailed_shows: RwSignal<u64>,
     pub last_synced_at: RwSignal<Option<String>>,
     pub sync_outcome: RwSignal<Option<String>>,
     pub is_syncing: RwSignal<bool>,
     pub sync_error: RwSignal<Option<String>>,
+    pub cached_images: RwSignal<u64>,
+    pub total_images: RwSignal<u64>,
     pub sync_now_count: RwSignal<usize>,
     pub on_sync_now: Callback<()>,
 }
@@ -98,10 +103,13 @@ impl SettingsModalInteractiveDriver {
             configured_count.update(|c| *c += 1);
         });
         let total_shows = RwSignal::new(0);
+        let detailed_shows = RwSignal::new(0);
         let last_synced_at = RwSignal::new(None::<String>);
         let sync_outcome = RwSignal::new(None::<String>);
         let is_syncing = RwSignal::new(false);
         let sync_error = RwSignal::new(None::<String>);
+        let cached_images = RwSignal::new(0);
+        let total_images = RwSignal::new(0);
         let sync_now_count = RwSignal::new(0);
         let on_sync_now = Callback::new(move |()| {
             sync_now_count.update(|c| *c += 1);
@@ -115,10 +123,13 @@ impl SettingsModalInteractiveDriver {
             on_close,
             on_configured,
             total_shows,
+            detailed_shows,
             last_synced_at,
             sync_outcome,
             is_syncing,
             sync_error,
+            cached_images,
+            total_images,
             sync_now_count,
             on_sync_now,
         }
@@ -132,10 +143,13 @@ impl SettingsModalInteractiveDriver {
             on_submit: None,
             on_close: Some(self.on_close),
             total_shows: Some(self.total_shows),
+            detailed_shows: Some(self.detailed_shows),
             last_synced_at: Some(self.last_synced_at),
             sync_outcome: Some(self.sync_outcome),
             is_syncing: Some(self.is_syncing),
             sync_error: Some(self.sync_error),
+            cached_images: Some(self.cached_images),
+            total_images: Some(self.total_images),
             on_sync_now: Some(self.on_sync_now),
             providers: None,
             on_provider_toggle: None,
@@ -150,10 +164,13 @@ impl SettingsModalInteractiveDriver {
             on_configured: Some(self.on_configured),
             initial_providers: None,
             total_shows: Some(self.total_shows),
+            detailed_shows: Some(self.detailed_shows),
             last_synced_at: Some(self.last_synced_at),
             sync_outcome: Some(self.sync_outcome),
             is_syncing: Some(self.is_syncing),
             sync_error: Some(self.sync_error),
+            cached_images: Some(self.cached_images),
+            total_images: Some(self.total_images),
             on_sync_now: Some(self.on_sync_now),
         })
         .into_view()
@@ -715,10 +732,13 @@ mod when_rendering_settings_modal {
                     on_configured: None,
                     initial_providers: None,
                     total_shows: None,
+                    detailed_shows: None,
                     last_synced_at: None,
                     sync_outcome: None,
                     is_syncing: None,
                     sync_error: None,
+                    cached_images: None,
+                    total_images: None,
                     on_sync_now: None,
                 })
                 .into_view()
@@ -1242,10 +1262,13 @@ mod when_verifying_unified_settings_hub {
                     on_configured: None,
                     initial_providers: None,
                     total_shows: None,
+                    detailed_shows: None,
                     last_synced_at: None,
                     sync_outcome: None,
                     is_syncing: None,
                     sync_error: None,
+                    cached_images: None,
+                    total_images: None,
                     on_sync_now: None,
                 })
                 .into_view()
@@ -1388,6 +1411,87 @@ mod when_verifying_unified_settings_hub {
                 let idle_html = driver.render_modal();
                 assert!(!idle_html.contains("disabled"));
                 assert!(idle_html.contains("Sync Now"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn when_background_polling_ticks_execute_then_detailed_shows_and_cached_images_remain_stable(
+    ) {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let detailed_shows = RwSignal::new(1200);
+                let cached_images = RwSignal::new(950);
+                let total_shows = RwSignal::new(2000);
+                let is_syncing = RwSignal::new(true);
+                let last_synced_at = RwSignal::new(Some("2026-09-20T10:00:00Z".into()));
+                let sync_outcome = RwSignal::new(Some("success".into()));
+                let total_images = RwSignal::new(2000);
+
+                let html_before = SettingsModal(SettingsModalProps {
+                    on_close: None,
+                    on_configured: None,
+                    initial_providers: None,
+                    total_shows: Some(total_shows),
+                    detailed_shows: Some(detailed_shows),
+                    last_synced_at: Some(last_synced_at),
+                    sync_outcome: Some(sync_outcome),
+                    is_syncing: Some(is_syncing),
+                    sync_error: None,
+                    cached_images: Some(cached_images),
+                    total_images: Some(total_images),
+                    on_sync_now: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(
+                    html_before.contains("1,200 / 2,000 (60%)"),
+                    "Detailed shows must render bound signal in modal view"
+                );
+                assert!(
+                    html_before.contains("950 / 2,000 (48%)"),
+                    "Cached images must render bound signal in modal view"
+                );
+
+                // Execute a polling tick with empty stats during active sync
+                let tick_done = poll_catalog_status_tick_full(
+                    is_syncing,
+                    total_shows,
+                    detailed_shows,
+                    last_synced_at,
+                    sync_outcome,
+                    cached_images,
+                    total_images,
+                    || async {
+                        Ok(CatalogStatusResponse {
+                            total_shows: 2000,
+                            last_synced_at: Some("2026-09-20T10:00:00Z".into()),
+                            sync_metadata: None,
+                            stats: Default::default(), // 0 detailed, 0 cached
+                            is_syncing: true,
+                        })
+                    },
+                )
+                .await;
+
+                assert!(!tick_done);
+                // Signals must NOT have reset to 0!
+                assert_eq!(
+                    detailed_shows.get(),
+                    1200,
+                    "detailed_shows must remain stable and not reset to 0"
+                );
+                assert_eq!(
+                    cached_images.get(),
+                    950,
+                    "cached_images must remain stable and not reset to 0"
+                );
             })
             .await;
     }

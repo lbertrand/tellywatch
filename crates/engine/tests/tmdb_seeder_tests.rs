@@ -109,6 +109,62 @@ mod when_syncing_catalog {
             assert_eq!(meta.total_synced, 2);
             assert!(meta.last_synced_at.contains("2026-09-16"));
         }
+
+        #[tokio::test]
+        async fn when_sync_catalog_completes_then_inserted_shows_are_initialized_with_status_zero()
+        {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_seeder_status_zero.db");
+            let engine = SqliteEngine::new(&db_path);
+            engine.initialize().await.unwrap();
+
+            let fixed_ts = 1789560000;
+            let today_date = format_date_tmdb(fixed_ts);
+            let expected_route = format!("/p/exports/tv_series_ids_{today_date}.json.gz");
+
+            let sample_dump = "{\"id\":9901,\"name\":\"Status Zero Show\",\"popularity\":15.5}\n";
+            let compressed_bytes = compress_to_gzip(sample_dump);
+
+            let app = Router::new().route(
+                &expected_route,
+                get({
+                    let body = compressed_bytes.clone();
+                    move || {
+                        let b = body.clone();
+                        async move {
+                            (
+                                StatusCode::OK,
+                                [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+                                b,
+                            )
+                                .into_response()
+                        }
+                    }
+                }),
+            );
+
+            let base_url = spawn_test_server(app).await;
+            let seeder = TmdbExportSeeder::new()
+                .with_base_url(base_url)
+                .with_clock(move || fixed_ts);
+
+            let outcome = seeder
+                .sync_catalog(&engine, false)
+                .await
+                .expect("Sync failed");
+            assert_eq!(outcome, SyncOutcome::Success);
+
+            let pool = engine.pool().await.unwrap();
+            let (meta_status, poster_status): (i64, i64) = sqlx::query_as(
+                "SELECT metadata_status, poster_status FROM shows WHERE id = '9901'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+            assert_eq!(meta_status, 0, "metadata_status must be initialized to 0");
+            assert_eq!(poster_status, 0, "poster_status must be initialized to 0");
+        }
     }
 
     mod given_missing_today_snapshot {

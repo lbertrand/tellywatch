@@ -385,3 +385,91 @@ async fn test_terminal_4xx_client_errors_mark_unavailable() {
         "poster_url must be preserved"
     );
 }
+
+#[tokio::test]
+async fn test_batch_prefetch_with_200_shows_advances_past_404_without_looping() {
+    use axum::response::IntoResponse;
+
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_200_shows_batch.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    // GIVEN 200 shows in the database
+    let mut shows = Vec::with_capacity(200);
+    for i in 1..=200 {
+        shows.push(ShowSearchResult {
+            id: format!("show_{i}"),
+            title: format!("Show {i}"),
+            release_year: Some(2020),
+            overview: None,
+            poster_url: None,
+            provider_ids: vec![],
+            popularity: Some(100.0 - (i as f64) * 0.1),
+            imdb_id: None,
+            tvdb_id: None,
+        });
+    }
+    engine.upsert_shows(&shows).await.unwrap();
+
+    let missing_initial = engine.get_shows_missing_metadata(200).await.unwrap();
+    assert_eq!(missing_initial.len(), 200);
+
+    // Mock server: show_42 returns 404, all others return valid metadata
+    let app = Router::new().route(
+        "/3/tv/{id}",
+        get(
+            |axum::extract::Path(id): axum::extract::Path<String>| async move {
+                if id == "show_42" {
+                    StatusCode::NOT_FOUND.into_response()
+                } else {
+                    let json = serde_json::json!({
+                        "id": id,
+                        "overview": format!("Overview for {id}"),
+                        "first_air_date": "2020-01-01",
+                        "poster_path": format!("/{id}.jpg"),
+                    });
+                    (StatusCode::OK, axum::Json(json)).into_response()
+                }
+            },
+        ),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr: SocketAddr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let prefetcher = TmdbPrefetcher::new()
+        .with_base_url(format!("http://{addr}/3"))
+        .with_concurrency(8)
+        .with_rate_limit_delay(Duration::ZERO);
+
+    // WHEN prefetcher executes batch processing
+    let outcome = prefetcher.prefetch_metadata(&engine, 200).await.unwrap();
+    server.abort();
+
+    assert_eq!(outcome.shows_enriched, 199);
+    assert_eq!(outcome.skipped, 1);
+    assert!(!outcome.is_throttled);
+
+    // THEN the 404 show is marked with status 2
+    let pool = engine.pool().await.unwrap();
+    let (status_42,): (i64,) =
+        sqlx::query_as("SELECT metadata_status FROM shows WHERE id = 'show_42'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        status_42,
+        ShowSyncStatus::Unavailable.as_db_value(),
+        "show_42 must have metadata_status = 2"
+    );
+
+    // And subsequent batch queries advance without looping on the same show
+    let missing_after = engine.get_shows_missing_metadata(200).await.unwrap();
+    assert!(
+        missing_after.is_empty(),
+        "All shows must be drained from missing metadata queue without looping on show_42"
+    );
+}
