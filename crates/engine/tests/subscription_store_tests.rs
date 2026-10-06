@@ -21,7 +21,7 @@ async fn test_migration_0002_creates_providers_and_subscriptions() {
         .fetch_one(&pool)
         .await
         .expect("Failed to query all_providers count");
-    assert_eq!(count.0, 3);
+    assert_eq!(count.0, 10);
 
     let providers = engine
         .get_all_providers("GB")
@@ -278,16 +278,16 @@ async fn test_migration_0010_dynamic_providers_and_seeded_mappings() {
 
     let pool = engine.pool().await.expect("Pool should be present");
 
-    // 1. Static subscriptions purged, only 3 seeded providers remain in all_providers
+    // 1. All 10 canonical UK providers present in all_providers
     let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM all_providers")
         .fetch_one(&pool)
         .await
         .expect("Failed to query all_providers count");
-    assert_eq!(count.0, 3);
+    assert_eq!(count.0, 10);
 
-    // 2. All 3 providers transitioned to 'seeded'
+    // 2. All 3 free-to-air providers transitioned to 'seeded'
     let seeded_rows: Vec<(String, String)> =
-        sqlx::query_as("SELECT id, provider_type FROM all_providers ORDER BY id ASC")
+        sqlx::query_as("SELECT id, provider_type FROM all_providers WHERE provider_type = 'seeded' ORDER BY id ASC")
             .fetch_all(&pool)
             .await
             .expect("Failed to query providers");
@@ -551,4 +551,151 @@ async fn test_mock_subscription_and_schedule_store_full_coverage() {
     let with_items_store = MockScheduleStore::with_items(vec![item]);
     let items = with_items_store.get_filtered_schedule().await.unwrap();
     assert_eq!(items.len(), 1);
+}
+
+#[tokio::test]
+async fn test_migration_0013_purges_dynamic_uuids_and_reestablishes_canonical_slugs() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_migration_0013.db");
+    let engine = SqliteEngine::new(&db_path);
+
+    engine
+        .initialize()
+        .await
+        .expect("Failed to initialize engine");
+
+    let pool = engine.pool().await.expect("Pool should be present");
+
+    let expected_canonical_slugs = [
+        "apple_tv_plus",
+        "bbc_iplayer",
+        "channel4",
+        "disney_plus_uk",
+        "itvx",
+        "netflix_uk",
+        "now_tv",
+        "paramount_plus",
+        "prime_video_uk",
+        "sky_tv",
+    ];
+
+    for slug in expected_canonical_slugs {
+        let row: Option<(String, String)> =
+            sqlx::query_as("SELECT id, provider_type FROM all_providers WHERE id = ?")
+                .bind(slug)
+                .fetch_optional(&pool)
+                .await
+                .expect("Failed to query provider");
+        assert!(
+            row.is_some(),
+            "Canonical slug '{slug}' must exist in all_providers"
+        );
+    }
+
+    // Verify no UUID dynamic rows exist
+    let uuid_rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT id FROM all_providers WHERE provider_type = 'dynamic' OR length(id) = 36",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("Failed to query dynamic UUID providers");
+    assert!(
+        uuid_rows.is_empty(),
+        "No dynamic UUID providers should remain after migration 0013"
+    );
+}
+
+#[tokio::test]
+async fn test_upsert_provider_paramount_plus_amazon_channel_attaches_to_canonical_slug() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_paramount_upsert.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+    let pool = engine.pool().await.unwrap();
+
+    let initial_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM all_providers")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    // Upsert raw TMDB provider "Paramount+ Amazon Channel" with ID 582
+    let updated = engine
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::Tmdb,
+            "582",
+            "Paramount+ Amazon Channel",
+            None,
+            "GB",
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(updated.id, "paramount_plus");
+    assert_eq!(updated.name, "Paramount+");
+
+    // Must NOT insert duplicate row in all_providers
+    let final_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM all_providers")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        final_count.0, initial_count.0,
+        "No duplicate row should be inserted into all_providers"
+    );
+
+    // External ID 582 must resolve to paramount_plus
+    let resolved = engine
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::Tmdb, "582")
+        .await
+        .unwrap();
+    assert_eq!(resolved, Some("paramount_plus".to_string()));
+}
+
+#[tokio::test]
+async fn test_upsert_provider_tvmaze_webchannel_attaches_to_bbc_iplayer_without_duplicate() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_tvmaze_upsert.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+    let pool = engine.pool().await.unwrap();
+
+    let initial_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM all_providers")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    // Upsert TVMaze external ID "webchannel:26" for "BBC iPlayer"
+    let updated = engine
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::TvMaze,
+            "webchannel:26",
+            "BBC iPlayer",
+            None,
+            "GB",
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(updated.id, "bbc_iplayer");
+    assert_eq!(updated.name, "BBC iPlayer");
+
+    // Must NOT insert duplicate row in all_providers
+    let final_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM all_providers")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        final_count.0, initial_count.0,
+        "No duplicate row should be inserted into all_providers"
+    );
+
+    // External ID webchannel:26 must resolve to bbc_iplayer
+    let resolved = engine
+        .find_provider_by_external_id(
+            engine::traits::ExternalProviderSource::TvMaze,
+            "webchannel:26",
+        )
+        .await
+        .unwrap();
+    assert_eq!(resolved, Some("bbc_iplayer".to_string()));
 }

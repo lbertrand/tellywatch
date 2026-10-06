@@ -154,7 +154,9 @@ async fn startup_worker_refreshes_providers_in_background_when_key_configured() 
 
     assert_eq!(tmdb.requested_regions().await, vec!["GB".to_string()]);
     let providers = engine.get_all_providers("GB").await.unwrap();
-    assert!(providers.iter().any(|p| p.name == "Netflix"));
+    assert!(providers
+        .iter()
+        .any(|p| p.name == "Netflix UK" || p.name == "Netflix" || p.id == "netflix_uk"));
 }
 
 #[tokio::test]
@@ -225,4 +227,36 @@ async fn tvmaze_sync_registers_unseen_network_and_persists_episode_without_fk_er
     let visible = engine.get_filtered_schedule().await.unwrap();
     assert_eq!(visible.len(), 1);
     assert_eq!(visible[0].provider_name, "Brand New TV");
+}
+
+#[tokio::test]
+async fn test_sync_tmdb_providers_skips_apple_tv_store_and_normalizes_paramount_plus() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sqlite_engine(&dir).await;
+    let config = Arc::new(MockConfigStore::new().with_region("GB"));
+    let tmdb = Arc::new(MockMetadataProvider::with_available_providers(vec![
+        watch_provider(2, "Apple TV Store"),
+        watch_provider(582, "Paramount+ Amazon Channel"),
+    ]));
+
+    let synced = backend::worker::sync_tmdb_providers(&*config, &*tmdb, &*engine, "good_key")
+        .await
+        .unwrap();
+
+    // Apple TV Store is skipped, only Paramount+ is synced
+    assert_eq!(synced, 1);
+
+    // ID 582 is attached to paramount_plus
+    let resolved = engine
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::Tmdb, "582")
+        .await
+        .unwrap();
+    assert_eq!(resolved, Some("paramount_plus".to_string()));
+
+    // Apple TV Store (ID 2) is NOT ingested
+    let resolved_store = engine
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::Tmdb, "2")
+        .await
+        .unwrap();
+    assert_eq!(resolved_store, None);
 }

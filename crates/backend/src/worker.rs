@@ -33,18 +33,24 @@ pub async fn sync_tmdb_providers(
     let providers = tmdb_provider
         .fetch_available_providers(api_key, &region)
         .await?;
+    let mut synced_count = 0;
     for provider in &providers {
-        subscription_store
-            .upsert_provider_with_external_id(
-                engine::traits::ExternalProviderSource::Tmdb,
-                &provider.provider_id.to_string(),
-                &provider.provider_name,
-                None,
-                &region,
-            )
-            .await?;
+        if let Some(canonical) =
+            engine::pure::ProviderNormalizer::normalize(&provider.provider_name)
+        {
+            subscription_store
+                .upsert_provider_with_external_id(
+                    engine::traits::ExternalProviderSource::Tmdb,
+                    &provider.provider_id.to_string(),
+                    &provider.provider_name,
+                    canonical.icon_slug.as_deref(),
+                    &region,
+                )
+                .await?;
+            synced_count += 1;
+        }
     }
-    Ok(providers.len())
+    Ok(synced_count)
 }
 
 /// Spawns the background provider refresh that runs on startup when a TMDB key is configured.
