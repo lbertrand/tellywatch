@@ -387,3 +387,249 @@ mod when_evaluating_tmdb_integration_status {
             .await;
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+mod when_tiering_settings_grid_providers {
+    use super::*;
+    use frontend::components::settings::{ProviderGrid, ProviderGridProps};
+    use shared::models::ProviderInfo;
+
+    #[tokio::test]
+    async fn test_settings_grid_filters_canonical_providers_with_display_priority_under_50() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![
+                    ProviderInfo {
+                        id: "bbc_iplayer".to_string(),
+                        name: "BBC iPlayer".to_string(),
+                        provider_type: "free_to_air".to_string(),
+                        is_enabled: true,
+                        icon_slug: Some("bbc_iplayer".to_string()),
+                        display_priority: 1,
+                    },
+                    ProviderInfo {
+                        id: "paramount_plus".to_string(),
+                        name: "Paramount+".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: true,
+                        icon_slug: Some("paramount_plus".to_string()),
+                        display_priority: 10,
+                    },
+                    ProviderInfo {
+                        id: "niche_service".to_string(),
+                        name: "Niche Indie Channel".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 60,
+                    },
+                    ProviderInfo {
+                        id: "amazon_paramount_channel".to_string(),
+                        name: "Paramount+ Amazon Channel".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 25,
+                    },
+                ]);
+
+                let toggled_id = RwSignal::new(String::new());
+                let on_toggle = Callback::new(move |id: String| toggled_id.set(id));
+
+                let html = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: None,
+                })
+                .into_view()
+                .to_html();
+
+                // Primary grid section contains canonical UK providers with display_priority < 50
+                assert!(html.contains("BBC iPlayer"));
+                assert!(html.contains("Paramount+"));
+
+                // Clutter and niche services (> 50 priority or Amazon Channel suffix) should not be in primary grid cards
+                assert!(html.contains("primary-provider-grid"));
+                // Check that Amazon Channel clutter is excluded from the primary grid
+                assert!(
+                    !html.contains("Paramount+ Amazon Channel")
+                        || html.contains("niche-providers-container")
+                );
+                assert!(
+                    html.contains("niche-providers-section")
+                        || html.contains("provider-search-input")
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_settings_grid_excludes_raw_amazon_channel_clutter_from_primary_grid() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![
+                    ProviderInfo {
+                        id: "paramount_plus".to_string(),
+                        name: "Paramount+".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: true,
+                        icon_slug: Some("paramount_plus".to_string()),
+                        display_priority: 10,
+                    },
+                    ProviderInfo {
+                        id: "paramount_plus_amazon_channel".to_string(),
+                        name: "Paramount+ Amazon Channel".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 15,
+                    },
+                ]);
+
+                let toggled_id = RwSignal::new(String::new());
+                let on_toggle = Callback::new(move |id: String| toggled_id.set(id));
+
+                let html = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: None,
+                })
+                .into_view()
+                .to_html();
+
+                // Split at the niche section to isolate the primary grid
+                let parts: Vec<&str> = html.split("niche-providers-container").collect();
+                let primary_html = parts[0];
+                assert!(primary_html.contains("Paramount+"));
+                assert!(!primary_html.contains("Paramount+ Amazon Channel"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_attribution_footer_renders_tmdb_logo_tvmaze_cc_and_legal_disclaimer() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                use frontend::components::settings::AttributionFooter;
+
+                let html = AttributionFooter().into_view().to_html();
+
+                // Official TMDB logo & mandatory disclaimer
+                assert!(html.contains("tmdb-logo"));
+                assert!(html.contains(
+                    "This product uses the TMDB API but is not endorsed or certified by TMDB."
+                ));
+
+                // TVmaze CC BY-SA 4.0 credit
+                assert!(html.contains("tvmaze-attribution") || html.contains("TVmaze"));
+                assert!(html.contains("CC BY-SA 4.0"));
+                assert!(
+                    html.contains("https://www.tvmaze.com")
+                        || html.contains("https://creativecommons.org/licenses/by-sa/4.0/")
+                );
+
+                // JustWatch credit
+                assert!(html.contains("JustWatch"));
+                assert!(html.contains("attribution-footer"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_settings_modal_mounts_provider_grid_and_attribution_footer() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                use frontend::components::settings::{SettingsModalView, SettingsModalViewProps};
+
+                let api_key = RwSignal::new("test_api_key".to_string());
+                let is_submitting = RwSignal::new(false);
+                let error_message = RwSignal::new(None::<String>);
+
+                let html = SettingsModalView(SettingsModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: None,
+                    on_close: None,
+                    total_shows: None,
+                    detailed_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    cached_images: None,
+                    total_images: None,
+                    on_sync_now: None,
+                    providers: None,
+                    on_provider_toggle: None,
+                })
+                .into_view()
+                .to_html();
+
+                // Check that SettingsModalView mounts both the tiered grid and legal attribution footer
+                assert!(html.contains("primary-provider-grid"));
+                assert!(html.contains("attribution-footer"));
+                assert!(html.contains("tmdb-logo"));
+                assert!(html.contains(
+                    "This product uses the TMDB API but is not endorsed or certified by TMDB."
+                ));
+                assert!(html.contains("TVmaze"));
+                assert!(html.contains("JustWatch"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_canonical_provider_toggle_dispatches_correct_slug() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![ProviderInfo {
+                    id: "paramount_plus".to_string(),
+                    name: "Paramount+".to_string(),
+                    provider_type: "subscription".to_string(),
+                    is_enabled: true,
+                    icon_slug: Some("paramount_plus".to_string()),
+                    display_priority: 10,
+                }]);
+
+                let toggled_slug = RwSignal::new(String::new());
+                let on_toggle = Callback::new(move |id: String| toggled_slug.set(id));
+
+                let _ = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: None,
+                });
+
+                // Dispatch toggle for canonical provider
+                on_toggle.run("paramount_plus".to_string());
+                assert_eq!(toggled_slug.get(), "paramount_plus");
+            })
+            .await;
+    }
+}

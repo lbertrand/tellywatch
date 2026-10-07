@@ -36,15 +36,17 @@ impl SubscriptionStore for SqliteEngine {
 
         Ok(rows
             .into_iter()
-            .map(
-                |(id, name, provider_type, icon_slug, is_enabled)| ProviderInfo {
+            .map(|(id, name, provider_type, icon_slug, is_enabled)| {
+                let display_priority = shared::models::canonical_display_priority(&id);
+                ProviderInfo {
                     id,
                     name,
                     provider_type,
                     icon_slug,
                     is_enabled: is_enabled == 1,
-                },
-            )
+                    display_priority,
+                }
+            })
             .collect())
     }
 
@@ -196,12 +198,14 @@ impl SubscriptionStore for SqliteEngine {
             .await
             .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
+            let display_priority = shared::models::canonical_display_priority(&id);
             ProviderInfo {
                 id,
                 name: name.to_string(),
                 provider_type: ptype,
                 is_enabled: is_enabled == 1,
                 icon_slug: final_icon,
+                display_priority,
             }
         } else {
             let canonical_opt = crate::pure::ProviderNormalizer::normalize(name);
@@ -259,12 +263,14 @@ impl SubscriptionStore for SqliteEngine {
                 .await
                 .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
+                let display_priority = shared::models::canonical_display_priority(&id);
                 ProviderInfo {
                     id,
                     name: existing_name,
                     provider_type: ptype,
                     is_enabled: is_enabled == 1,
                     icon_slug: final_icon,
+                    display_priority,
                 }
             } else {
                 let new_id = uuid::Uuid::new_v4().to_string();
@@ -324,6 +330,7 @@ impl SubscriptionStore for SqliteEngine {
                     provider_type: "dynamic".to_string(),
                     is_enabled: false,
                     icon_slug: icon_slug.map(|s| s.to_string()),
+                    display_priority: 100,
                 }
             }
         };

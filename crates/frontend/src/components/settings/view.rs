@@ -175,7 +175,7 @@ pub fn SettingsModalView(
                             "Manage enabled broadcast and streaming providers."
                         </p>
                     </div>
-                    <super::grid::ProviderToggleGrid
+                    <super::grid::ProviderGrid
                         providers=providers_signal
                         on_toggle=Callback::new(move |id: String| {
                             if let Some(cb) = on_provider_toggle {
@@ -185,8 +185,9 @@ pub fn SettingsModalView(
                             }
                         })
                     />
-
                 </div>
+
+                <super::grid::AttributionFooter />
             </div>
         </div>
     }

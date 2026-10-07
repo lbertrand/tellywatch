@@ -384,15 +384,17 @@ mod when_testing_provider_info_and_subscriptions {
             provider_type: "free_to_air".into(),
             is_enabled: true,
             icon_slug: Some("bbc_iplayer".into()),
+            display_priority: 1,
         };
 
         let json = serde_json::to_string(&provider).expect("Failed to serialize ProviderInfo");
-        let expected = r#"{"id":"bbc_iplayer","name":"BBC iPlayer","provider_type":"free_to_air","is_enabled":true,"icon_slug":"bbc_iplayer"}"#;
+        let expected = r#"{"id":"bbc_iplayer","name":"BBC iPlayer","provider_type":"free_to_air","is_enabled":true,"icon_slug":"bbc_iplayer","display_priority":1}"#;
         assert_eq!(json, expected);
 
         let deserialized: ProviderInfo =
             serde_json::from_str(&json).expect("Failed to deserialize ProviderInfo");
         assert_eq!(deserialized, provider);
+        assert!(deserialized.is_canonical());
     }
 
     #[test]
@@ -419,6 +421,7 @@ mod when_testing_provider_info_and_subscriptions {
             provider_type: "subscription".into(),
             is_enabled: false,
             icon_slug: None,
+            display_priority: 5,
         };
         let cloned = provider.clone();
         assert_eq!(provider, cloned);

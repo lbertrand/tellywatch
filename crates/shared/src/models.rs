@@ -125,6 +125,36 @@ pub struct ProviderInfo {
     pub provider_type: String,
     pub is_enabled: bool,
     pub icon_slug: Option<String>,
+    #[serde(default = "default_display_priority")]
+    pub display_priority: u32,
+}
+
+pub fn default_display_priority() -> u32 {
+    100
+}
+
+/// Returns the canonical display priority (< 50) for primary UK broadcast and streaming services.
+pub fn canonical_display_priority(id: &str) -> u32 {
+    match id {
+        "bbc_iplayer" => 1,
+        "itvx" => 2,
+        "channel4" => 3,
+        "sky_tv" => 4,
+        "netflix_uk" => 5,
+        "disney_plus_uk" => 6,
+        "apple_tv_plus" => 7,
+        "prime_video_uk" => 8,
+        "now_tv" => 9,
+        "paramount_plus" => 10,
+        _ => 100,
+    }
+}
+
+impl ProviderInfo {
+    /// Returns true if this provider is a canonical UK provider (< 50 priority and no channel clutter).
+    pub fn is_canonical(&self) -> bool {
+        self.display_priority < 50 && !self.name.to_lowercase().contains("channel")
+    }
 }
 
 /// Request payload to update enabled provider subscriptions.

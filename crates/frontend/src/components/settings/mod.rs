@@ -1,13 +1,17 @@
+pub mod attribution;
 pub mod catalog_status;
 pub mod catalog_status_format;
 pub mod catalog_status_ops;
 pub mod grid;
 pub mod handlers;
+pub mod page;
 pub mod view;
 
+pub use attribution::*;
 pub use catalog_status::*;
 pub use grid::*;
 pub use handlers::*;
+pub use page::*;
 pub use view::*;
 
 use leptos::prelude::*;

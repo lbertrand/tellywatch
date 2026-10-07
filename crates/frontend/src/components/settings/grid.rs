@@ -1,7 +1,7 @@
 use leptos::prelude::*;
 use shared::models::ProviderInfo;
 
-/// Returns the 9 canonical UK providers with default enabled state.
+/// Returns the 10 canonical UK providers with default enabled state and display priority < 50.
 pub fn default_uk_providers() -> Vec<ProviderInfo> {
     vec![
         ProviderInfo {
@@ -10,6 +10,7 @@ pub fn default_uk_providers() -> Vec<ProviderInfo> {
             provider_type: "free_to_air".into(),
             is_enabled: true,
             icon_slug: Some("bbc_iplayer".into()),
+            display_priority: 1,
         },
         ProviderInfo {
             id: "itvx".into(),
@@ -17,6 +18,7 @@ pub fn default_uk_providers() -> Vec<ProviderInfo> {
             provider_type: "free_to_air".into(),
             is_enabled: true,
             icon_slug: Some("itvx".into()),
+            display_priority: 2,
         },
         ProviderInfo {
             id: "channel4".into(),
@@ -24,6 +26,7 @@ pub fn default_uk_providers() -> Vec<ProviderInfo> {
             provider_type: "free_to_air".into(),
             is_enabled: true,
             icon_slug: Some("channel4".into()),
+            display_priority: 3,
         },
         ProviderInfo {
             id: "sky_tv".into(),
@@ -31,6 +34,7 @@ pub fn default_uk_providers() -> Vec<ProviderInfo> {
             provider_type: "subscription".into(),
             is_enabled: true,
             icon_slug: Some("sky_tv".into()),
+            display_priority: 4,
         },
         ProviderInfo {
             id: "netflix_uk".into(),
@@ -38,6 +42,7 @@ pub fn default_uk_providers() -> Vec<ProviderInfo> {
             provider_type: "subscription".into(),
             is_enabled: true,
             icon_slug: Some("netflix_uk".into()),
+            display_priority: 5,
         },
         ProviderInfo {
             id: "disney_plus_uk".into(),
@@ -45,6 +50,7 @@ pub fn default_uk_providers() -> Vec<ProviderInfo> {
             provider_type: "subscription".into(),
             is_enabled: true,
             icon_slug: Some("disney_plus_uk".into()),
+            display_priority: 6,
         },
         ProviderInfo {
             id: "apple_tv_plus".into(),
@@ -52,6 +58,7 @@ pub fn default_uk_providers() -> Vec<ProviderInfo> {
             provider_type: "subscription".into(),
             is_enabled: true,
             icon_slug: Some("apple_tv_plus".into()),
+            display_priority: 7,
         },
         ProviderInfo {
             id: "prime_video_uk".into(),
@@ -59,6 +66,7 @@ pub fn default_uk_providers() -> Vec<ProviderInfo> {
             provider_type: "subscription".into(),
             is_enabled: true,
             icon_slug: Some("prime_video_uk".into()),
+            display_priority: 8,
         },
         ProviderInfo {
             id: "now_tv".into(),
@@ -66,6 +74,7 @@ pub fn default_uk_providers() -> Vec<ProviderInfo> {
             provider_type: "subscription".into(),
             is_enabled: true,
             icon_slug: Some("now_tv".into()),
+            display_priority: 9,
         },
         ProviderInfo {
             id: "paramount_plus".into(),
@@ -73,6 +82,7 @@ pub fn default_uk_providers() -> Vec<ProviderInfo> {
             provider_type: "subscription".into(),
             is_enabled: true,
             icon_slug: Some("paramount_plus".into()),
+            display_priority: 10,
         },
     ]
 }
@@ -102,13 +112,16 @@ pub fn handle_provider_toggle_rollback(
     error_message.set(Some(error_text.to_string()));
 }
 
-/// Interactive toggle grid component rendering provider cards with status badges and switches.
+/// Curated tiered provider grid component with primary UK canonical services and niche search filter.
 #[component]
-pub fn ProviderToggleGrid(
+pub fn ProviderGrid(
     #[prop(into)] providers: Signal<Vec<ProviderInfo>>,
     on_toggle: Callback<String>,
     #[prop(optional, into)] error_message: Option<Signal<Option<String>>>,
 ) -> impl IntoView {
+    let search_query = RwSignal::new(String::new());
+    let is_niche_expanded = RwSignal::new(false);
+
     view! {
         <div class="provider-grid-wrapper">
             {move || {
@@ -127,245 +140,164 @@ pub fn ProviderToggleGrid(
                     view! { <span class="toast-none" /> }.into_any()
                 }
             }}
-            <div class="provider-toggle-grid" aria-label="UK Provider Subscriptions">
-                {move || {
-                    let list = providers.get();
-                    if list.is_empty() {
-                        view! {
+
+            <div class="niche-controls">
+                <input
+                    type="search"
+                    class="provider-search-input"
+                    placeholder="Search providers..."
+                    prop:value=move || search_query.get()
+                    on:input=move |event| search_query.set(event_target_value(&event))
+                />
+                <button
+                    type="button"
+                    class="btn-toggle-niche"
+                    on:click=move |_| is_niche_expanded.update(|open| *open = !*open)
+                >
+                    {move || if is_niche_expanded.get() { "Hide Niche Providers ▲" } else { "Show Niche Providers ▼" }}
+                </button>
+            </div>
+
+            {move || {
+                let all_list = providers.get();
+                if all_list.is_empty() {
+                    view! {
+                        <div class="provider-toggle-grid provider-empty-grid" aria-label="UK Provider Subscriptions">
                             <div class="provider-empty-state">
                                 <p class="empty-title">"No Providers Configured"</p>
                                 <p class="empty-desc">"No UK broadcast or streaming providers are currently configured."</p>
                             </div>
-                        }.into_any()
-                    } else {
-                        view! {
-                            {list.into_iter().map(|provider| {
-                                let id = provider.id.clone();
-                                let name = provider.name.clone();
-                                let is_enabled = provider.is_enabled;
-                                let toggle_id = id.clone();
+                        </div>
+                    }.into_any()
+                } else {
+                    let query = search_query.get().trim().to_lowercase();
 
-                                view! {
-                                    <div class="provider-card" class:enabled=is_enabled>
-                                        <div class="provider-info-wrap">
-                                            <span class="provider-name">{name.clone()}</span>
+                    let primary: Vec<ProviderInfo> = all_list
+                        .iter()
+                        .filter(|p| p.is_canonical())
+                        .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
+                        .cloned()
+                        .collect();
+
+                    let niche: Vec<ProviderInfo> = all_list
+                        .iter()
+                        .filter(|p| !p.is_canonical())
+                        .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
+                        .cloned()
+                        .collect();
+
+                    view! {
+                        <div class="provider-grid-sections">
+                            <div class="provider-toggle-grid primary-provider-grid" aria-label="Primary UK Provider Subscriptions">
+                                {primary.into_iter().map(|provider| {
+                                    let id = provider.id.clone();
+                                    let name = provider.name.clone();
+                                    let is_enabled = provider.is_enabled;
+                                    let toggle_id = id.clone();
+
+                                    view! {
+                                        <div class="provider-card" class:enabled=is_enabled>
+                                            <div class="provider-info-wrap">
+                                                <span class="provider-name">{name.clone()}</span>
+                                            </div>
+                                            <div class="provider-toggle-wrap">
+                                                <button
+                                                    type="button"
+                                                    role="switch"
+                                                    aria-checked=is_enabled.to_string()
+                                                    aria-label=format!("Toggle {}", name)
+                                                    class="provider-switch"
+                                                    class:active=is_enabled
+                                                    on:click=move |_| on_toggle.run(toggle_id.clone())
+                                                >
+                                                    <span class="switch-handle" />
+                                                </button>
+                                            </div>
                                         </div>
-                                        <div class="provider-toggle-wrap">
-                                            <button
-                                                type="button"
-                                                role="switch"
-                                                aria-checked=is_enabled.to_string()
-                                                aria-label=format!("Toggle {}", name)
-                                                class="provider-switch"
-                                                class:active=is_enabled
-                                                on:click=move |_| on_toggle.run(toggle_id.clone())
-                                            >
-                                                <span class="switch-handle" />
-                                            </button>
-                                        </div>
-                                    </div>
-                                }
-                            }).collect::<Vec<_>>()}
-                        }.into_any()
-                    }
-                }}
-            </div>
+                                    }
+                                }).collect::<Vec<_>>()}
+                            </div>
+
+                            <div class="niche-providers-container">
+                                <div
+                                    class="niche-providers-section"
+                                    class:hidden=move || !is_niche_expanded.get() && search_query.get().trim().is_empty()
+                                >
+                                    {if !niche.is_empty() {
+                                        view! {
+                                            <div class="niche-section-heading">
+                                                <span class="niche-title">"Additional / Niche Services"</span>
+                                            </div>
+                                            <div class="provider-toggle-grid niche-provider-grid" aria-label="Niche Provider Subscriptions">
+                                                {niche.into_iter().map(|provider| {
+                                                    let id = provider.id.clone();
+                                                    let name = provider.name.clone();
+                                                    let is_enabled = provider.is_enabled;
+                                                    let toggle_id = id.clone();
+
+                                                    view! {
+                                                        <div class="provider-card niche-card" class:enabled=is_enabled>
+                                                            <div class="provider-info-wrap">
+                                                                <span class="provider-name">{name.clone()}</span>
+                                                            </div>
+                                                            <div class="provider-toggle-wrap">
+                                                                <button
+                                                                    type="button"
+                                                                    role="switch"
+                                                                    aria-checked=is_enabled.to_string()
+                                                                    aria-label=format!("Toggle {}", name)
+                                                                    class="provider-switch"
+                                                                    class:active=is_enabled
+                                                                    on:click=move |_| on_toggle.run(toggle_id.clone())
+                                                                >
+                                                                    <span class="switch-handle" />
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    }
+                                                }).collect::<Vec<_>>()}
+                                            </div>
+                                        }.into_any()
+                                    } else {
+                                        view! { <span class="niche-empty" /> }.into_any()
+                                    }}
+                                </div>
+                            </div>
+                        </div>
+                    }.into_any()
+                }
+            }}
         </div>
     }
 }
 
-/// Settings view container displaying UK subscription grid and settings management.
+/// Backward compatible alias for ProviderGrid.
 #[component]
-pub fn SettingsView(
-    #[prop(optional)] initial_providers: Option<Vec<ProviderInfo>>,
-    #[prop(optional)] initial_tmdb_configured: Option<bool>,
-    #[prop(optional)] is_configured: Option<Signal<bool>>,
-    #[prop(optional)] on_update_tmdb_key: Option<Callback<()>>,
+pub fn ProviderToggleGrid(
+    #[prop(into)] providers: Signal<Vec<ProviderInfo>>,
+    on_toggle: Callback<String>,
+    #[prop(optional, into)] error_message: Option<Signal<Option<String>>>,
 ) -> impl IntoView {
-    let providers = RwSignal::new(initial_providers.unwrap_or_else(default_uk_providers));
-    let error_message = RwSignal::new(None::<String>);
-    let internal_configured = RwSignal::new(initial_tmdb_configured.unwrap_or(false));
-    let tmdb_configured: Signal<bool> = match is_configured {
-        Some(sig) => sig,
-        None => internal_configured.into(),
-    };
-
-    #[cfg(target_arch = "wasm32")]
-    {
-        if is_configured.is_none() {
-            leptos::task::spawn_local(async move {
-                if let Ok(response) = gloo_net::http::Request::get("/api/v1/config").send().await {
-                    if response.ok() {
-                        if let Ok(config) = response.json::<shared::models::ConfigResponse>().await
-                        {
-                            internal_configured.set(config.is_configured);
-                        }
-                    }
-                }
-            });
-        }
-
-        leptos::task::spawn_local(async move {
-            if let Ok(response) = gloo_net::http::Request::get("/api/v1/config/subscriptions")
-                .send()
-                .await
-            {
-                if response.ok() {
-                    if let Ok(fetched) = response.json::<Vec<ProviderInfo>>().await {
-                        providers.set(fetched);
-                    }
-                }
-            }
-        });
-    }
-
-    let on_toggle = Callback::new(move |provider_id: String| {
-        #[allow(unused_variables)]
-        let previous = handle_provider_toggle_optimistic(&provider_id, providers);
-        error_message.set(None);
-
-        #[allow(unused_variables)]
-        let enabled_ids: Vec<String> = providers
-            .get_untracked()
-            .into_iter()
-            .filter(|p| p.is_enabled)
-            .map(|p| p.id)
-            .collect();
-
-        #[cfg(target_arch = "wasm32")]
-        leptos::task::spawn_local(async move {
-            let req = shared::models::SubscriptionUpdateRequest {
-                enabled_provider_ids: enabled_ids,
-            };
-            match gloo_net::http::Request::post("/api/v1/config/subscriptions").json(&req) {
-                Ok(request) => match request.send().await {
-                    Ok(response) if response.ok() => {}
-                    _ => {
-                        handle_provider_toggle_rollback(
-                            providers,
-                            error_message,
-                            previous,
-                            "Failed to update subscription. Reverting change.",
-                        );
-                    }
-                },
-                Err(_) => {
-                    handle_provider_toggle_rollback(
-                        providers,
-                        error_message,
-                        previous,
-                        "Failed to prepare subscription update. Reverting change.",
-                    );
-                }
-            }
-        });
-    });
-
-    let on_reset_defaults = move |_| {
-        #[allow(unused_variables)]
-        let previous = providers.get_untracked();
-        let defaults = default_uk_providers();
-        providers.set(defaults.clone());
-        error_message.set(None);
-
-        #[allow(unused_variables)]
-        let enabled_ids: Vec<String> = defaults.into_iter().map(|p| p.id).collect();
-
-        #[cfg(target_arch = "wasm32")]
-        leptos::task::spawn_local(async move {
-            let req = shared::models::SubscriptionUpdateRequest {
-                enabled_provider_ids: enabled_ids,
-            };
-            if let Ok(request) =
-                gloo_net::http::Request::post("/api/v1/config/subscriptions").json(&req)
-            {
-                if let Ok(resp) = request.send().await {
-                    if !resp.ok() {
-                        handle_provider_toggle_rollback(
-                            providers,
-                            error_message,
-                            previous,
-                            "Failed to reset subscriptions to defaults.",
-                        );
-                    }
-                }
-            }
-        });
-    };
-
     view! {
-        <main class="midnight-main settings-container">
-            <section class="settings-hero">
-                <div class="settings-hero-content">
-                    <h1 class="hero-title">"UK Provider Subscriptions & Settings"</h1>
-                    <p class="hero-subtitle">
-                        "Configure your UK broadcast and streaming subscriptions to filter your schedule drops and releases."
-                    </p>
-                    <div class="settings-actions">
-                        <button
-                            type="button"
-                            class="btn-reset-defaults"
-                            on:click=on_reset_defaults
-                        >
-                            "Reset to Defaults"
-                        </button>
-                    </div>
-                </div>
-
-                <super::catalog_status::CatalogStatusCard />
-
-                <section class="settings-integration-section" aria-label="TMDB API Integration">
-
-                    <div class="integration-header">
-                        <div class="integration-info">
-                            <h2 class="integration-title">"TMDB API Integration"</h2>
-                            <p class="integration-subtitle">
-                                "Manage your TMDB API credentials for metadata fetching and broadcast schedule matching."
-                            </p>
-                        </div>
-                        <div class="integration-controls">
-                            <div class="integration-status-wrap">
-                                <span class="status-label">"Status:"</span>
-                                {move || {
-                                    let connected = tmdb_configured.get();
-                                    let badge_class = if connected {
-                                        "integration-status-badge status-connected"
-                                    } else {
-                                        "integration-status-badge status-missing"
-                                    };
-                                    let status_text = if connected {
-                                        "Status: Connected"
-                                    } else {
-                                        "Status: Missing"
-                                    };
-                                    view! {
-                                        <span class=badge_class role="status">
-                                            {status_text}
-                                        </span>
-                                    }
-                                }}
-                            </div>
-                            <button
-                                type="button"
-                                class="btn-update-tmdb-key"
-                                on:click=move |_| {
-                                    if let Some(cb) = on_update_tmdb_key {
-                                        cb.run(());
-                                    }
-                                }
-                            >
-                                "Update TMDB Key"
-                            </button>
-                        </div>
-                    </div>
-                </section>
-
-                <ProviderToggleGrid
+        {if let Some(err) = error_message {
+            view! {
+                <ProviderGrid
                     providers=providers
                     on_toggle=on_toggle
-                    error_message=error_message
+                    error_message=err
                 />
-            </section>
-        </main>
+            }.into_any()
+        } else {
+            view! {
+                <ProviderGrid
+                    providers=providers
+                    on_toggle=on_toggle
+                />
+            }.into_any()
+        }}
     }
 }
+
+pub use super::attribution::AttributionFooter;
+
+pub use super::page::SettingsView;
