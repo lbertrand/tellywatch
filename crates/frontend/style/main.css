@@ -1763,6 +1763,132 @@ body {
   transform: translateX(22px);
 }
 
+/* Niche Provider Controls & Search Filter */
+.niche-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.provider-search-input {
+  flex: 1;
+  min-width: 200px;
+  background-color: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+  padding: 0.5rem 0.85rem;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.provider-search-input:focus {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+}
+
+.provider-search-input::placeholder {
+  color: var(--text-muted);
+}
+
+.btn-toggle-niche {
+  background-color: #1F2937;
+  color: var(--text-secondary);
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+  padding: 0.5rem 0.85rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-toggle-niche:hover {
+  background-color: #374151;
+  color: var(--text-primary);
+}
+
+.niche-providers-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.niche-section-heading {
+  margin-bottom: 0.5rem;
+}
+
+.niche-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.niche-card {
+  opacity: 0.9;
+  background-color: rgba(17, 24, 39, 0.7);
+}
+
+/* Legal Attribution Footer */
+.attribution-footer,
+.settings-modal-footer {
+  border-top: 1px solid var(--surface-border);
+  padding-top: 1.5rem;
+  margin-top: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.attribution-tmdb-brand {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.tmdb-logo {
+  height: 16px;
+  width: auto;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.tmdb-disclaimer {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.attribution-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.attribution-link {
+  color: var(--accent-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color 0.15s ease;
+}
+
+.attribution-link:hover {
+  color: #fff;
+}
+
+
 /* TMDB API Integration Section in Settings */
 .settings-integration-section {
   background-color: var(--surface-card);

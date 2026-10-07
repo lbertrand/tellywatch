@@ -1,13 +1,17 @@
+pub mod attribution;
 pub mod catalog_status;
 pub mod catalog_status_format;
 pub mod catalog_status_ops;
 pub mod grid;
 pub mod handlers;
+pub mod page;
 pub mod view;
 
+pub use attribution::*;
 pub use catalog_status::*;
 pub use grid::*;
 pub use handlers::*;
+pub use page::*;
 pub use view::*;
 
 use leptos::prelude::*;
@@ -233,8 +237,7 @@ mod tests {
                 let api_key = RwSignal::new(String::new());
                 let is_submitting = RwSignal::new(false);
                 let error_message = RwSignal::new(None::<String>);
-                let closed = RwSignal::new(false);
-                let close_callback = Callback::new(move |()| closed.set(true));
+                let close_callback = Callback::new(|()| {});
 
                 let html = SettingsModalView(SettingsModalViewProps {
                     api_key,
@@ -260,9 +263,7 @@ mod tests {
                 assert!(html.contains("settings-overlay"));
                 assert!(html.contains("settings-card"));
                 assert!(html.contains("settings-close-btn"));
-
-                close_callback.run(());
-                assert!(closed.get());
+                assert!(html.contains("Close Settings"));
             })
             .await;
     }

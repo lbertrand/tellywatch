@@ -94,6 +94,7 @@ impl MockSubscriptionStore {
                 provider_type: "seeded".into(),
                 is_enabled: true,
                 icon_slug: Some("bbc_iplayer".into()),
+                display_priority: 1,
             },
             ProviderInfo {
                 id: "itvx".into(),
@@ -101,6 +102,7 @@ impl MockSubscriptionStore {
                 provider_type: "seeded".into(),
                 is_enabled: true,
                 icon_slug: Some("itvx".into()),
+                display_priority: 2,
             },
             ProviderInfo {
                 id: "channel4".into(),
@@ -108,6 +110,7 @@ impl MockSubscriptionStore {
                 provider_type: "seeded".into(),
                 is_enabled: true,
                 icon_slug: Some("channel4".into()),
+                display_priority: 3,
             },
         ];
 
@@ -250,6 +253,7 @@ impl SubscriptionStore for MockSubscriptionStore {
             provider_type: "dynamic".to_string(),
             is_enabled: false,
             icon_slug: icon_slug.map(|s| s.to_string()),
+            display_priority: 100,
         };
 
         guard.push(new_info.clone());
