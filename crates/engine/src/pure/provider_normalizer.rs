@@ -1,15 +1,104 @@
+use serde::{Deserialize, Serialize};
+use shared::models::ExternalProviderSource;
+
 /// Pure canonical provider representation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CanonicalProvider {
     pub slug: String,
     pub name: String,
     pub icon_slug: Option<String>,
 }
 
+/// Raw provider variant representing an upstream provider entry (TMDB or TVmaze).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawProviderVariant {
+    pub source: ExternalProviderSource,
+    pub external_id: String,
+    pub raw_name: String,
+    pub display_priority: Option<u32>,
+}
+
+impl RawProviderVariant {
+    pub fn new(
+        source: ExternalProviderSource,
+        external_id: impl Into<String>,
+        raw_name: impl Into<String>,
+        display_priority: Option<u32>,
+    ) -> Self {
+        Self {
+            source,
+            external_id: external_id.into(),
+            raw_name: raw_name.into(),
+            display_priority,
+        }
+    }
+
+    pub fn tmdb(
+        external_id: impl Into<String>,
+        raw_name: impl Into<String>,
+        display_priority: Option<u32>,
+    ) -> Self {
+        Self::new(ExternalProviderSource::Tmdb, external_id, raw_name, display_priority)
+    }
+
+    pub fn tvmaze(
+        external_id: impl Into<String>,
+        raw_name: impl Into<String>,
+        display_priority: Option<u32>,
+    ) -> Self {
+        Self::new(ExternalProviderSource::TvMaze, external_id, raw_name, display_priority)
+    }
+}
+
+/// Unified provider family entity aggregating multiple raw upstream variants under a canonical slug.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupedProvider {
+    pub slug: String,
+    pub name: String,
+    pub display_priority: u32,
+    pub icon_slug: Option<String>,
+    pub raw_variants: Vec<RawProviderVariant>,
+}
+
 /// Normalizer for streaming watch providers and broadcast networks.
 pub struct ProviderNormalizer;
 
 impl ProviderNormalizer {
+    /// Groups raw TMDB providers into canonical families, aggregating display priority.
+    pub fn group_tmdb_providers(raw_variants: &[RawProviderVariant]) -> Vec<GroupedProvider> {
+        Self::group_raw_variants(raw_variants)
+    }
+
+    /// Groups raw provider variants into canonical families, calculating the minimum display priority across variants.
+    /// Excludes digital purchase/rental stores and invalid/empty names.
+    pub fn group_raw_variants(raw_variants: &[RawProviderVariant]) -> Vec<GroupedProvider> {
+        let mut groups: Vec<GroupedProvider> = Vec::new();
+
+        for variant in raw_variants {
+            let canonical = match Self::normalize(&variant.raw_name) {
+                Some(c) => c,
+                None => continue,
+            };
+
+            if let Some(existing) = groups.iter_mut().find(|g| g.slug == canonical.slug) {
+                existing.raw_variants.push(variant.clone());
+                if let Some(priority) = variant.display_priority {
+                    existing.display_priority = existing.display_priority.min(priority);
+                }
+            } else {
+                let initial_priority = variant.display_priority.unwrap_or(999);
+                groups.push(GroupedProvider {
+                    slug: canonical.slug,
+                    name: canonical.name,
+                    display_priority: initial_priority,
+                    icon_slug: canonical.icon_slug,
+                    raw_variants: vec![variant.clone()],
+                });
+            }
+        }
+
+        groups
+    }
     /// Normalizes a raw provider name into a deterministic canonical provider representation.
     /// Returns `None` if the provider is a digital purchase/rental store or empty.
     pub fn normalize(raw_name: &str) -> Option<CanonicalProvider> {
@@ -105,37 +194,17 @@ impl ProviderNormalizer {
     }
 
     fn strip_suffixes(name: &str) -> String {
-        let channel_suffixes = [
-            " Apple TV Channel",
-            " Amazon Channel",
-            " on Prime Video",
-            " Roku Channel",
-            " on Apple TV",
-            " on Amazon",
+        const CHANNEL_SUFFIXES: &[&str] = &[
+            " Apple TV Channel", " Amazon Channel", " on Prime Video",
+            " Roku Channel", " on Apple TV", " on Amazon",
         ];
 
-        let tier_suffixes = [
-            " Standard with Ads",
-            " standard with ads",
-            " Basic with Ads",
-            " basic with ads",
-            " free with ads",
-            " Free with Ads",
-            " (free with ads)",
-            " (Free with Ads)",
-            " (with Ads)",
-            " (with ads)",
-            " Ad-Supported",
-            " ad-supported",
-            " with Ads",
-            " with ads",
-            " With Ads",
-            " Premium",
-            " premium",
-            " HD",
-            " hd",
-            " 4K",
-            " 4k",
+        const TIER_SUFFIXES: &[&str] = &[
+            " Standard with Ads", " standard with ads", " Basic with Ads", " basic with ads",
+            " free with ads", " Free with Ads", " (free with ads)", " (Free with Ads)",
+            " (with Ads)", " (with ads)", " Ad-Supported", " ad-supported",
+            " with Ads", " with ads", " With Ads", " Premium", " premium",
+            " HD", " hd", " 4K", " 4k",
         ];
 
         let mut current = name.trim().to_string();
@@ -144,10 +213,9 @@ impl ProviderNormalizer {
         while stripped {
             stripped = false;
 
-            for suffix in channel_suffixes {
+            for suffix in CHANNEL_SUFFIXES {
                 if current.ends_with(suffix) {
-                    let new_len = current.len() - suffix.len();
-                    current.truncate(new_len);
+                    current.truncate(current.len() - suffix.len());
                     current = current.trim().to_string();
                     stripped = true;
                     break;
@@ -158,10 +226,9 @@ impl ProviderNormalizer {
                 continue;
             }
 
-            for suffix in tier_suffixes {
+            for suffix in TIER_SUFFIXES {
                 if current.ends_with(suffix) {
-                    let new_len = current.len() - suffix.len();
-                    current.truncate(new_len);
+                    current.truncate(current.len() - suffix.len());
                     current = current.trim().to_string();
                     stripped = true;
                     break;
@@ -174,60 +241,25 @@ impl ProviderNormalizer {
 
     fn canonical_uk_mapping(name: &str) -> Option<CanonicalProvider> {
         let lower = name.to_ascii_lowercase();
+        let c = |slug: &str, name: &str| {
+            Some(CanonicalProvider {
+                slug: slug.to_string(),
+                name: name.to_string(),
+                icon_slug: Some(slug.to_string()),
+            })
+        };
         match lower.as_str() {
-            "paramount+" | "paramount plus" | "paramount" => Some(CanonicalProvider {
-                slug: "paramount_plus".to_string(),
-                name: "Paramount+".to_string(),
-                icon_slug: Some("paramount_plus".to_string()),
-            }),
-            "bbc iplayer" | "bbc iplayer hd" => Some(CanonicalProvider {
-                slug: "bbc_iplayer".to_string(),
-                name: "BBC iPlayer".to_string(),
-                icon_slug: Some("bbc_iplayer".to_string()),
-            }),
-            "itvx" | "itv hub" | "itv" => Some(CanonicalProvider {
-                slug: "itvx".to_string(),
-                name: "ITVX".to_string(),
-                icon_slug: Some("itvx".to_string()),
-            }),
-            "channel 4" | "channel4" | "all 4" | "all4" => Some(CanonicalProvider {
-                slug: "channel4".to_string(),
-                name: "Channel 4".to_string(),
-                icon_slug: Some("channel4".to_string()),
-            }),
-            "sky tv" | "sky go" | "sky" => Some(CanonicalProvider {
-                slug: "sky_tv".to_string(),
-                name: "Sky TV".to_string(),
-                icon_slug: Some("sky_tv".to_string()),
-            }),
-            "now" | "now tv" | "now tv cinema" | "now tv entertainment" => {
-                Some(CanonicalProvider {
-                    slug: "now_tv".to_string(),
-                    name: "NOW".to_string(),
-                    icon_slug: Some("now_tv".to_string()),
-                })
-            }
-            "netflix" | "netflix uk" => Some(CanonicalProvider {
-                slug: "netflix_uk".to_string(),
-                name: "Netflix UK".to_string(),
-                icon_slug: Some("netflix_uk".to_string()),
-            }),
-            "disney+" | "disney plus" | "disney+ uk" => Some(CanonicalProvider {
-                slug: "disney_plus_uk".to_string(),
-                name: "Disney+ UK".to_string(),
-                icon_slug: Some("disney_plus_uk".to_string()),
-            }),
-            "apple tv+" | "apple tv plus" | "apple tv" => Some(CanonicalProvider {
-                slug: "apple_tv_plus".to_string(),
-                name: "Apple TV+".to_string(),
-                icon_slug: Some("apple_tv_plus".to_string()),
-            }),
+            "paramount+" | "paramount plus" | "paramount" => c("paramount_plus", "Paramount+"),
+            "bbc iplayer" | "bbc iplayer hd" => c("bbc_iplayer", "BBC iPlayer"),
+            "itvx" | "itv hub" | "itv" => c("itvx", "ITVX"),
+            "channel 4" | "channel4" | "all 4" | "all4" => c("channel4", "Channel 4"),
+            "sky tv" | "sky go" | "sky" => c("sky_tv", "Sky TV"),
+            "now" | "now tv" | "now tv cinema" | "now tv entertainment" => c("now_tv", "NOW"),
+            "netflix" | "netflix uk" => c("netflix_uk", "Netflix UK"),
+            "disney+" | "disney plus" | "disney+ uk" => c("disney_plus_uk", "Disney+ UK"),
+            "apple tv+" | "apple tv plus" | "apple tv" => c("apple_tv_plus", "Apple TV+"),
             "amazon prime video" | "prime video" | "prime video uk" | "amazon prime" => {
-                Some(CanonicalProvider {
-                    slug: "prime_video_uk".to_string(),
-                    name: "Prime Video UK".to_string(),
-                    icon_slug: Some("prime_video_uk".to_string()),
-                })
+                c("prime_video_uk", "Prime Video UK")
             }
             _ => None,
         }
@@ -327,4 +359,91 @@ mod tests {
         assert_eq!(britbox.slug, "britbox");
         assert_eq!(britbox.name, "BritBox");
     }
+
+    #[test]
+    fn test_provider_grouping_aggregates_family_and_calculates_min_priority() {
+        let variants = vec![
+            RawProviderVariant::tmdb("1", "Paramount Plus", Some(13)),
+            RawProviderVariant::tmdb("2", "Paramount+ Amazon Channel", Some(65)),
+        ];
+
+        let groups = ProviderNormalizer::group_tmdb_providers(&variants);
+        assert_eq!(groups.len(), 1);
+
+        let group = &groups[0];
+        assert_eq!(group.slug, "paramount_plus");
+        assert_eq!(group.name, "Paramount+");
+        assert_eq!(group.display_priority, 13);
+        assert_eq!(group.icon_slug, Some("paramount_plus".to_string()));
+        assert_eq!(group.raw_variants.len(), 2);
+        assert_eq!(group.raw_variants[0].raw_name, "Paramount Plus");
+        assert_eq!(group.raw_variants[1].raw_name, "Paramount+ Amazon Channel");
+    }
+
+    #[test]
+    fn test_provider_grouping_qualifies_under_50_threshold() {
+        let variants = vec![
+            RawProviderVariant::tmdb("10", "Acorn TV", Some(75)),
+            RawProviderVariant::tmdb("11", "Acorn TV Amazon Channel", Some(35)),
+        ];
+
+        let groups = ProviderNormalizer::group_tmdb_providers(&variants);
+        assert_eq!(groups.len(), 1);
+
+        let group = &groups[0];
+        assert_eq!(group.display_priority, 35);
+        assert!(group.display_priority < 50);
+    }
+
+    #[test]
+    fn test_provider_grouping_excludes_digital_stores() {
+        let variants = vec![
+            RawProviderVariant::tmdb("100", "Apple TV Store", Some(1)),
+            RawProviderVariant::tmdb("101", "Sky Store", Some(2)),
+            RawProviderVariant::tmdb("102", "Paramount+", Some(20)),
+        ];
+
+        let groups = ProviderNormalizer::group_tmdb_providers(&variants);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].slug, "paramount_plus");
+    }
+
+    #[test]
+    fn test_provider_grouping_handles_unmapped_providers_and_tier_stripping() {
+        let variants = vec![
+            RawProviderVariant::tmdb("200", "Discovery+ free with ads", Some(60)),
+            RawProviderVariant::tmdb("201", "Discovery+ Amazon Channel", Some(25)),
+        ];
+
+        let groups = ProviderNormalizer::group_tmdb_providers(&variants);
+        assert_eq!(groups.len(), 1);
+
+        let group = &groups[0];
+        assert_eq!(group.slug, "discovery_plus");
+        assert_eq!(group.name, "Discovery+");
+        assert_eq!(group.display_priority, 25);
+    }
+
+    #[test]
+    fn test_provider_grouping_handles_none_priorities_and_empty_names() {
+        let variants = vec![
+            RawProviderVariant::tmdb("300", "", Some(10)),
+            RawProviderVariant::tmdb("301", "   ", Some(10)),
+            RawProviderVariant::tmdb("302", "Custom Channel", None),
+            RawProviderVariant::tmdb("303", "Custom Channel on Amazon", Some(40)),
+            RawProviderVariant::tmdb("304", "All None Channel", None),
+        ];
+
+        let groups = ProviderNormalizer::group_tmdb_providers(&variants);
+        assert_eq!(groups.len(), 2);
+
+        let custom = groups.iter().find(|g| g.slug == "custom_channel").unwrap();
+        assert_eq!(custom.display_priority, 40);
+        assert_eq!(custom.raw_variants.len(), 2);
+
+        let all_none = groups.iter().find(|g| g.slug == "all_none_channel").unwrap();
+        assert_eq!(all_none.display_priority, 999);
+        assert_eq!(all_none.raw_variants.len(), 1);
+    }
 }
+

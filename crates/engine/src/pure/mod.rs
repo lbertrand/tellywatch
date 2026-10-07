@@ -5,5 +5,7 @@ pub mod schedule_merger;
 
 pub use daily_export::DailyExportParser;
 pub use fts_query::{sanitize as sanitize_fts_query, FtsQuerySanitizer};
-pub use provider_normalizer::{CanonicalProvider, ProviderNormalizer};
+pub use provider_normalizer::{
+    CanonicalProvider, GroupedProvider, ProviderNormalizer, RawProviderVariant,
+};
 pub use schedule_merger::{merge_schedules, ScheduleMerger};
