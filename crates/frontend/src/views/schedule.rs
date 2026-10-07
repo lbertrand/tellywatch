@@ -25,6 +25,14 @@ pub fn ScheduleCard(item: ScheduleItem) -> impl IntoView {
     let is_free_to_air = item.is_free_to_air;
     let air_time = item.air_time.clone();
 
+    let is_linear_channel = item.is_linear_channel();
+    let badge_text = item.display_badge_name().to_string();
+    let badge_class = if is_linear_channel {
+        format!("channel-badge badge-{}", provider_id)
+    } else {
+        format!("provider-badge badge-{}", provider_id)
+    };
+
     view! {
         <article
             class="schedule-card aspect-[2/3]"
@@ -50,8 +58,8 @@ pub fn ScheduleCard(item: ScheduleItem) -> impl IntoView {
                 }}
                 <div class="card-overlay">
                     <div class="card-badges">
-                        <span class=format!("provider-badge badge-{}", provider_id)>
-                            {provider_name.clone()}
+                        <span class=badge_class>
+                            {badge_text}
                         </span>
                         {if is_free_to_air {
                             view! {
