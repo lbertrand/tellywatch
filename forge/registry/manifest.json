@@ -914,6 +914,7 @@
             {
               "id": "T02",
               "title": "Linear Channel Display & Schedule Presentation Polish",
+              "status": "READY",
               "depends_on": [
                 "T01"
               ],
