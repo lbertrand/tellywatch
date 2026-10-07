@@ -703,7 +703,8 @@ body {
   flex-wrap: wrap;
 }
 
-.provider-badge {
+.provider-badge,
+.channel-badge {
   font-size: 0.7rem;
   font-weight: 700;
   padding: 0.2rem 0.5rem;

@@ -156,6 +156,26 @@ pub struct ScheduleItem {
     pub show_id: Option<String>,
 }
 
+impl ScheduleItem {
+    /// Returns the non-empty linear broadcast channel name if available.
+    pub fn channel_name(&self) -> Option<&str> {
+        self.network_name
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+    }
+
+    /// Returns the primary badge display label: exact linear broadcast channel if present,
+    /// or streaming provider name as fallback.
+    pub fn display_badge_name(&self) -> &str {
+        self.channel_name().unwrap_or(&self.provider_name)
+    }
+
+    /// Returns whether this schedule item represents a linear broadcast channel drop.
+    pub fn is_linear_channel(&self) -> bool {
+        self.channel_name().is_some()
+    }
+}
+
 /// Search result for a TV show from the local FTS5 catalog.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct ShowSearchResult {
@@ -227,4 +247,54 @@ pub struct PrefetchOutcome {
     pub shows_enriched: usize,
     pub skipped: usize,
     pub is_throttled: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_schedule_item_linear_channel_present() {
+        let item = ScheduleItem {
+            network_name: Some("BBC One".into()),
+            provider_name: "BBC iPlayer".into(),
+            ..Default::default()
+        };
+        assert_eq!(item.channel_name(), Some("BBC One"));
+        assert_eq!(item.display_badge_name(), "BBC One");
+        assert!(item.is_linear_channel());
+    }
+
+    #[test]
+    fn test_schedule_item_linear_channel_none_falls_back_to_provider() {
+        let item = ScheduleItem {
+            network_name: None,
+            provider_name: "Netflix".into(),
+            ..Default::default()
+        };
+        assert_eq!(item.channel_name(), None);
+        assert_eq!(item.display_badge_name(), "Netflix");
+        assert!(!item.is_linear_channel());
+    }
+
+    #[test]
+    fn test_schedule_item_linear_channel_empty_or_whitespace_falls_back() {
+        let empty = ScheduleItem {
+            network_name: Some("".into()),
+            provider_name: "Prime Video".into(),
+            ..Default::default()
+        };
+        assert_eq!(empty.channel_name(), None);
+        assert_eq!(empty.display_badge_name(), "Prime Video");
+        assert!(!empty.is_linear_channel());
+
+        let whitespace = ScheduleItem {
+            network_name: Some("   \t\n ".into()),
+            provider_name: "Apple TV+".into(),
+            ..Default::default()
+        };
+        assert_eq!(whitespace.channel_name(), None);
+        assert_eq!(whitespace.display_badge_name(), "Apple TV+");
+        assert!(!whitespace.is_linear_channel());
+    }
 }
