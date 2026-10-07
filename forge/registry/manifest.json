@@ -925,6 +925,7 @@
             {
               "id": "T03",
               "title": "Settings UI Tiering & Legal Attribution",
+              "status": "READY",
               "depends_on": [
                 "T01",
                 "T02"
