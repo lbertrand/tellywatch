@@ -106,25 +106,36 @@ impl ProviderNormalizer {
 
     fn strip_suffixes(name: &str) -> String {
         let channel_suffixes = [
-            " Amazon Channel",
             " Apple TV Channel",
+            " Amazon Channel",
+            " on Prime Video",
             " Roku Channel",
-            " on Amazon",
             " on Apple TV",
+            " on Amazon",
         ];
 
         let tier_suffixes = [
-            " Basic with Ads",
             " Standard with Ads",
-            " with Ads",
-            " With Ads",
+            " standard with ads",
+            " Basic with Ads",
+            " basic with ads",
+            " free with ads",
+            " Free with Ads",
+            " (free with ads)",
+            " (Free with Ads)",
             " (with Ads)",
             " (with ads)",
             " Ad-Supported",
             " ad-supported",
+            " with Ads",
+            " with ads",
+            " With Ads",
             " Premium",
+            " premium",
             " HD",
+            " hd",
             " 4K",
+            " 4k",
         ];
 
         let mut current = name.trim().to_string();
@@ -257,6 +268,22 @@ mod tests {
         let p4 = ProviderNormalizer::normalize("Starz Apple TV Channel").unwrap();
         assert_eq!(p4.slug, "starz");
         assert_eq!(p4.name, "Starz");
+
+        let p5 = ProviderNormalizer::normalize("Discovery+ free with ads").unwrap();
+        assert_eq!(p5.slug, "discovery_plus");
+        assert_eq!(p5.name, "Discovery+");
+
+        let p6 = ProviderNormalizer::normalize("BritBox on Prime Video").unwrap();
+        assert_eq!(p6.slug, "britbox");
+        assert_eq!(p6.name, "BritBox");
+
+        let p7 = ProviderNormalizer::normalize("Discovery+ Free with Ads").unwrap();
+        assert_eq!(p7.slug, "discovery_plus");
+        assert_eq!(p7.name, "Discovery+");
+
+        let p8 = ProviderNormalizer::normalize("Paramount+ Roku Channel").unwrap();
+        assert_eq!(p8.slug, "paramount_plus");
+        assert_eq!(p8.name, "Paramount+");
     }
 
     #[test]
