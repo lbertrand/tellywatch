@@ -1,10 +1,9 @@
 use leptos::prelude::*;
 use shared::models::ProviderInfo;
 
-use super::grid::{
-    default_uk_providers, handle_provider_toggle_optimistic, handle_provider_toggle_rollback,
-    ProviderToggleGrid,
-};
+#[allow(unused_imports)]
+use super::grid::handle_provider_toggle_rollback;
+use super::grid::{default_uk_providers, handle_provider_toggle_optimistic, ProviderToggleGrid};
 
 /// Settings view container displaying UK subscription grid and settings management.
 #[component]
