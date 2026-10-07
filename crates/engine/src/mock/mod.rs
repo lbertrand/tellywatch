@@ -219,6 +219,30 @@ impl SubscriptionStore for MockSubscriptionStore {
             }
         }
 
+        let canonical_opt = crate::pure::ProviderNormalizer::normalize(name);
+        let canonical_slug = canonical_opt.as_ref().map(|c| c.slug.as_str());
+        let canonical_name = canonical_opt.as_ref().map(|c| c.name.as_str());
+
+        let mut guard = self.providers.write().await;
+        if let Some(p) = guard.iter_mut().find(|p| {
+            canonical_slug.is_some_and(|s| p.id == s)
+                || p.id == name
+                || canonical_name.is_some_and(|n| p.name.eq_ignore_ascii_case(n))
+                || p.name.eq_ignore_ascii_case(name)
+        }) {
+            let id = p.id.clone();
+            let p_clone = p.clone();
+            drop(guard);
+
+            let mut ext_guard = self.external_ids.write().await;
+            ext_guard.insert(key, id.clone());
+
+            let mut reg_guard = self.provider_regions.write().await;
+            reg_guard.entry(region.to_string()).or_default().insert(id);
+
+            return Ok(p_clone);
+        }
+
         let new_id = uuid::Uuid::new_v4().to_string();
         let new_info = ProviderInfo {
             id: new_id.clone(),
@@ -228,7 +252,6 @@ impl SubscriptionStore for MockSubscriptionStore {
             icon_slug: icon_slug.map(|s| s.to_string()),
         };
 
-        let mut guard = self.providers.write().await;
         guard.push(new_info.clone());
 
         let mut ext_guard = self.external_ids.write().await;

@@ -16,7 +16,8 @@ pub use mock::{
 };
 
 pub use pure::{
-    merge_schedules, sanitize_fts_query, DailyExportParser, FtsQuerySanitizer, ScheduleMerger,
+    merge_schedules, sanitize_fts_query, CanonicalProvider, DailyExportParser, FtsQuerySanitizer,
+    ProviderNormalizer, ScheduleMerger,
 };
 pub use shell::{MockMetadataProvider, TmdbScheduleAdapter, TmdbWatchProvider};
 pub use sqlite::SqliteEngine;

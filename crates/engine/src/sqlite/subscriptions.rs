@@ -204,63 +204,127 @@ impl SubscriptionStore for SqliteEngine {
                 icon_slug: final_icon,
             }
         } else {
-            let new_id = uuid::Uuid::new_v4().to_string();
+            let canonical_opt = crate::pure::ProviderNormalizer::normalize(name);
+            let canonical_slug = canonical_opt.as_ref().map(|c| c.slug.as_str());
+            let canonical_name = canonical_opt.as_ref().map(|c| c.name.as_str());
 
-            sqlx::query(
-                r#"
-                INSERT INTO all_providers (id, name, provider_type, icon_slug)
-                VALUES (?, ?, 'dynamic', ?)
-                "#,
-            )
-            .bind(&new_id)
-            .bind(name)
-            .bind(icon_slug)
-            .execute(&mut *tx)
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+            let matching_provider: Option<(String, String, String, Option<String>, i64)> =
+                sqlx::query_as(
+                    r#"
+                    SELECT
+                        p.id,
+                        p.name,
+                        p.provider_type,
+                        p.icon_slug,
+                        COALESCE(s.is_enabled, CASE WHEN p.provider_type = 'dynamic' THEN 0 ELSE 1 END) as is_enabled
+                    FROM all_providers p
+                    LEFT JOIN user_subscriptions s ON p.id = s.provider_id
+                    WHERE p.id = ? OR p.id = ? OR lower(p.name) = lower(?) OR lower(p.name) = lower(?)
+                    LIMIT 1
+                    "#,
+                )
+                .bind(canonical_slug.unwrap_or(name))
+                .bind(name)
+                .bind(canonical_name.unwrap_or(name))
+                .bind(name)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
-            sqlx::query(
-                r#"
-                INSERT OR IGNORE INTO user_subscriptions (provider_id, is_enabled)
-                VALUES (?, 0)
-                "#,
-            )
-            .bind(&new_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+            if let Some((id, existing_name, ptype, existing_icon, is_enabled)) = matching_provider {
+                let final_icon = icon_slug.map(|s| s.to_string()).or(existing_icon);
 
-            sqlx::query(
-                r#"
-                INSERT OR IGNORE INTO provider_regions (provider_id, region)
-                VALUES (?, ?)
-                "#,
-            )
-            .bind(&new_id)
-            .bind(region)
-            .execute(&mut *tx)
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+                sqlx::query(
+                    r#"
+                    INSERT OR REPLACE INTO provider_external_ids (provider_id, source, external_id)
+                    VALUES (?, ?, ?)
+                    "#,
+                )
+                .bind(&id)
+                .bind(source_str)
+                .bind(external_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
-            sqlx::query(
-                r#"
-                INSERT OR REPLACE INTO provider_external_ids (provider_id, source, external_id)
-                VALUES (?, ?, ?)
-                "#,
-            )
-            .bind(&new_id)
-            .bind(source_str)
-            .bind(external_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+                sqlx::query(
+                    r#"
+                    INSERT OR IGNORE INTO provider_regions (provider_id, region)
+                    VALUES (?, ?)
+                    "#,
+                )
+                .bind(&id)
+                .bind(region)
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
-            ProviderInfo {
-                id: new_id,
-                name: name.to_string(),
-                provider_type: "dynamic".to_string(),
-                is_enabled: false,
-                icon_slug: icon_slug.map(|s| s.to_string()),
+                ProviderInfo {
+                    id,
+                    name: existing_name,
+                    provider_type: ptype,
+                    is_enabled: is_enabled == 1,
+                    icon_slug: final_icon,
+                }
+            } else {
+                let new_id = uuid::Uuid::new_v4().to_string();
+
+                sqlx::query(
+                    r#"
+                    INSERT INTO all_providers (id, name, provider_type, icon_slug)
+                    VALUES (?, ?, 'dynamic', ?)
+                    "#,
+                )
+                .bind(&new_id)
+                .bind(name)
+                .bind(icon_slug)
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+                sqlx::query(
+                    r#"
+                    INSERT OR IGNORE INTO user_subscriptions (provider_id, is_enabled)
+                    VALUES (?, 0)
+                    "#,
+                )
+                .bind(&new_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+                sqlx::query(
+                    r#"
+                    INSERT OR IGNORE INTO provider_regions (provider_id, region)
+                    VALUES (?, ?)
+                    "#,
+                )
+                .bind(&new_id)
+                .bind(region)
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+                sqlx::query(
+                    r#"
+                    INSERT OR REPLACE INTO provider_external_ids (provider_id, source, external_id)
+                    VALUES (?, ?, ?)
+                    "#,
+                )
+                .bind(&new_id)
+                .bind(source_str)
+                .bind(external_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+                ProviderInfo {
+                    id: new_id,
+                    name: name.to_string(),
+                    provider_type: "dynamic".to_string(),
+                    is_enabled: false,
+                    icon_slug: icon_slug.map(|s| s.to_string()),
+                }
             }
         };
 
