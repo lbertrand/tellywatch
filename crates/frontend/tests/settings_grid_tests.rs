@@ -336,10 +336,7 @@ mod when_evaluating_tmdb_integration_status {
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
-                let updated = RwSignal::new(false);
-                let on_update_tmdb_key = Callback::new(move |()| {
-                    updated.set(true);
-                });
+                let on_update_tmdb_key = Callback::new(|()| {});
 
                 let html = SettingsView(SettingsViewProps {
                     initial_providers: None,
@@ -354,9 +351,6 @@ mod when_evaluating_tmdb_integration_status {
                 assert!(html.contains("Status: Connected"));
                 assert!(html.contains("status-connected"));
                 assert!(html.contains("Update TMDB Key"));
-
-                on_update_tmdb_key.run(());
-                assert!(updated.get());
             })
             .await;
     }
@@ -391,7 +385,9 @@ mod when_evaluating_tmdb_integration_status {
 #[cfg(not(target_arch = "wasm32"))]
 mod when_tiering_settings_grid_providers {
     use super::*;
-    use frontend::components::settings::{ProviderGrid, ProviderGridProps};
+    use frontend::components::settings::{
+        handle_provider_toggle_optimistic, ProviderGrid, ProviderGridProps,
+    };
     use shared::models::ProviderInfo;
 
     #[tokio::test]
@@ -617,18 +613,30 @@ mod when_tiering_settings_grid_providers {
                     display_priority: 10,
                 }]);
 
-                let toggled_slug = RwSignal::new(String::new());
-                let on_toggle = Callback::new(move |id: String| toggled_slug.set(id));
+                let on_toggle = Callback::new(|_: String| {});
 
-                let _ = ProviderGrid(ProviderGridProps {
+                let html = ProviderGrid(ProviderGridProps {
                     providers: providers.into(),
                     on_toggle,
                     error_message: None,
-                });
+                })
+                .into_view()
+                .to_html();
 
-                // Dispatch toggle for canonical provider
-                on_toggle.run("paramount_plus".to_string());
-                assert_eq!(toggled_slug.get(), "paramount_plus");
+                // Verifies the switch button renders for the canonical provider with active state and aria label
+                assert!(html.contains("provider-switch active"));
+                assert!(html.contains("Toggle Paramount+"));
+                assert!(html.contains(r#"aria-checked="true""#));
+
+                // Pure state lifecycle verifies optimistic toggle mutates the canonical provider slug
+                let prev = handle_provider_toggle_optimistic("paramount_plus", providers);
+                assert!(prev
+                    .iter()
+                    .any(|p| p.id == "paramount_plus" && p.is_enabled));
+                let updated = providers.get();
+                assert!(updated
+                    .iter()
+                    .any(|p| p.id == "paramount_plus" && !p.is_enabled));
             })
             .await;
     }
