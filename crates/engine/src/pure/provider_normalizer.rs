@@ -38,7 +38,12 @@ impl RawProviderVariant {
         raw_name: impl Into<String>,
         display_priority: Option<u32>,
     ) -> Self {
-        Self::new(ExternalProviderSource::Tmdb, external_id, raw_name, display_priority)
+        Self::new(
+            ExternalProviderSource::Tmdb,
+            external_id,
+            raw_name,
+            display_priority,
+        )
     }
 
     pub fn tvmaze(
@@ -46,7 +51,12 @@ impl RawProviderVariant {
         raw_name: impl Into<String>,
         display_priority: Option<u32>,
     ) -> Self {
-        Self::new(ExternalProviderSource::TvMaze, external_id, raw_name, display_priority)
+        Self::new(
+            ExternalProviderSource::TvMaze,
+            external_id,
+            raw_name,
+            display_priority,
+        )
     }
 }
 
@@ -195,16 +205,36 @@ impl ProviderNormalizer {
 
     fn strip_suffixes(name: &str) -> String {
         const CHANNEL_SUFFIXES: &[&str] = &[
-            " Apple TV Channel", " Amazon Channel", " on Prime Video",
-            " Roku Channel", " on Apple TV", " on Amazon",
+            " Apple TV Channel",
+            " Amazon Channel",
+            " on Prime Video",
+            " Roku Channel",
+            " on Apple TV",
+            " on Amazon",
         ];
 
         const TIER_SUFFIXES: &[&str] = &[
-            " Standard with Ads", " standard with ads", " Basic with Ads", " basic with ads",
-            " free with ads", " Free with Ads", " (free with ads)", " (Free with Ads)",
-            " (with Ads)", " (with ads)", " Ad-Supported", " ad-supported",
-            " with Ads", " with ads", " With Ads", " Premium", " premium",
-            " HD", " hd", " 4K", " 4k",
+            " Standard with Ads",
+            " standard with ads",
+            " Basic with Ads",
+            " basic with ads",
+            " free with ads",
+            " Free with Ads",
+            " (free with ads)",
+            " (Free with Ads)",
+            " (with Ads)",
+            " (with ads)",
+            " Ad-Supported",
+            " ad-supported",
+            " with Ads",
+            " with ads",
+            " With Ads",
+            " Premium",
+            " premium",
+            " HD",
+            " hd",
+            " 4K",
+            " 4k",
         ];
 
         let mut current = name.trim().to_string();
@@ -441,9 +471,11 @@ mod tests {
         assert_eq!(custom.display_priority, 40);
         assert_eq!(custom.raw_variants.len(), 2);
 
-        let all_none = groups.iter().find(|g| g.slug == "all_none_channel").unwrap();
+        let all_none = groups
+            .iter()
+            .find(|g| g.slug == "all_none_channel")
+            .unwrap();
         assert_eq!(all_none.display_priority, 999);
         assert_eq!(all_none.raw_variants.len(), 1);
     }
 }
-
