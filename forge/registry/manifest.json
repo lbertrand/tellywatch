@@ -905,7 +905,7 @@
             {
               "id": "T01",
               "title": "Provider Database Cleanup & Normalization Engine",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "blocks": [
                 "T02",
                 "T03"
