@@ -699,3 +699,223 @@ async fn test_upsert_provider_tvmaze_webchannel_attaches_to_bbc_iplayer_without_
         .unwrap();
     assert_eq!(resolved, Some("bbc_iplayer".to_string()));
 }
+
+mod when_ingesting_raw_tmdb_providers {
+    use super::*;
+
+    mod given_raw_tmdb_provider_paramount_plus_variant {
+        use super::*;
+
+        #[tokio::test]
+        async fn then_persists_raw_variants_and_canonical_group() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_grouped_providers.db");
+            let engine = SqliteEngine::new(&db_path);
+            engine.initialize().await.unwrap();
+            let pool = engine.pool().await.unwrap();
+
+            let raw_variant = engine::pure::RawProviderVariant::tmdb(
+                "582",
+                "Paramount+ Amazon Channel",
+                Some(65),
+            );
+            let group = engine::pure::GroupedProvider {
+                slug: "paramount_plus".to_string(),
+                name: "Paramount+".to_string(),
+                display_priority: 65,
+                icon_slug: Some("paramount_plus".to_string()),
+                raw_variants: vec![raw_variant],
+            };
+
+            let count = engine
+                .upsert_grouped_providers(&[group], "GB")
+                .await
+                .unwrap();
+            assert_eq!(count, 1);
+
+            // Verify raw variant in provider_external_ids
+            let row: (String, String, Option<String>, Option<i64>) = sqlx::query_as(
+                "SELECT provider_id, external_id, raw_name, display_priority FROM provider_external_ids WHERE source = 'tmdb' AND external_id = '582'"
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+            assert_eq!(row.0, "paramount_plus");
+            assert_eq!(row.1, "582");
+            assert_eq!(row.2.as_deref(), Some("Paramount+ Amazon Channel"));
+            assert_eq!(row.3, Some(65));
+        }
+    }
+}
+
+mod when_ingesting_tvmaze_network_providers {
+    use super::*;
+
+    mod given_tvmaze_network_bbc_one {
+        use super::*;
+
+        #[tokio::test]
+        async fn then_persists_raw_details_linked_to_bbc_iplayer() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_tvmaze_bbc_one.db");
+            let engine = SqliteEngine::new(&db_path);
+            engine.initialize().await.unwrap();
+            let pool = engine.pool().await.unwrap();
+
+            // Ingest TVmaze variant "BBC One" with ID "12"
+            let variant = engine::pure::RawProviderVariant::tvmaze("12", "BBC One", Some(1));
+            let group = engine::pure::GroupedProvider {
+                slug: "bbc_iplayer".to_string(),
+                name: "BBC iPlayer".to_string(),
+                display_priority: 1,
+                icon_slug: Some("bbc_iplayer".to_string()),
+                raw_variants: vec![variant],
+            };
+
+            let count = engine
+                .upsert_grouped_providers(&[group], "GB")
+                .await
+                .unwrap();
+            assert_eq!(count, 1);
+
+            // Verify provider_external_ids has raw_name "BBC One" and links to bbc_iplayer
+            let row: (String, String, Option<String>, Option<i64>) = sqlx::query_as(
+                "SELECT provider_id, external_id, raw_name, display_priority FROM provider_external_ids WHERE source = 'tvmaze' AND external_id = '12'"
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+            assert_eq!(row.0, "bbc_iplayer");
+            assert_eq!(row.1, "12");
+            assert_eq!(row.2.as_deref(), Some("BBC One"));
+            assert_eq!(row.3, Some(1));
+
+            // Verify all_providers canonical name remained "BBC iPlayer"
+            let provider_row: (String, String) =
+                sqlx::query_as("SELECT id, name FROM all_providers WHERE id = 'bbc_iplayer'")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(provider_row.0, "bbc_iplayer");
+            assert_eq!(provider_row.1, "BBC iPlayer");
+        }
+    }
+}
+
+mod when_storing_multiple_raw_variants_for_family {
+    use super::*;
+
+    mod given_multiple_raw_variants_for_provider_family {
+        use super::*;
+
+        #[tokio::test]
+        async fn then_persists_single_canonical_row_with_min_priority() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_multiple_variants.db");
+            let engine = SqliteEngine::new(&db_path);
+            engine.initialize().await.unwrap();
+            let pool = engine.pool().await.unwrap();
+
+            let variants = vec![
+                engine::pure::RawProviderVariant::tmdb("10", "Acorn TV", Some(75)),
+                engine::pure::RawProviderVariant::tmdb("11", "Acorn TV Amazon Channel", Some(35)),
+                engine::pure::RawProviderVariant::tmdb("12", "Acorn TV on Apple TV", Some(50)),
+            ];
+            let groups = engine::pure::ProviderNormalizer::group_tmdb_providers(&variants);
+            assert_eq!(groups.len(), 1);
+            assert_eq!(groups[0].display_priority, 35);
+
+            let count = engine
+                .upsert_grouped_providers(&groups, "GB")
+                .await
+                .unwrap();
+            assert_eq!(count, 1);
+
+            // Exactly one row in all_providers for acorn_tv
+            let all_rows: Vec<(String, String, i64)> = sqlx::query_as(
+                "SELECT id, name, display_priority FROM all_providers WHERE id = 'acorn_tv'",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            assert_eq!(all_rows.len(), 1);
+            assert_eq!(all_rows[0].0, "acorn_tv");
+            assert_eq!(all_rows[0].1, "Acorn TV");
+            assert_eq!(all_rows[0].2, 35);
+
+            // All three raw variants preserved in provider_external_ids
+            let ext_rows: Vec<(String, String, Option<String>, Option<i64>)> = sqlx::query_as(
+                "SELECT provider_id, external_id, raw_name, display_priority FROM provider_external_ids WHERE provider_id = 'acorn_tv' ORDER BY external_id ASC"
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            assert_eq!(ext_rows.len(), 3);
+            assert_eq!(ext_rows[0].1, "10");
+            assert_eq!(ext_rows[0].2.as_deref(), Some("Acorn TV"));
+            assert_eq!(ext_rows[0].3, Some(75));
+
+            assert_eq!(ext_rows[1].1, "11");
+            assert_eq!(ext_rows[1].2.as_deref(), Some("Acorn TV Amazon Channel"));
+            assert_eq!(ext_rows[1].3, Some(35));
+
+            assert_eq!(ext_rows[2].1, "12");
+            assert_eq!(ext_rows[2].2.as_deref(), Some("Acorn TV on Apple TV"));
+            assert_eq!(ext_rows[2].3, Some(50));
+        }
+    }
+}
+
+mod when_unconfigured_tmdb_environment_initializes {
+    use super::*;
+
+    mod given_unconfigured_tmdb_environment {
+        use super::*;
+
+        #[tokio::test]
+        async fn then_retains_seeded_uk_broadcasters_under_50_priority() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("test_unconfigured_tmdb.db");
+            let engine = SqliteEngine::new(&db_path);
+            engine.initialize().await.unwrap();
+
+            let providers = engine.get_all_providers("GB").await.unwrap();
+            assert!(!providers.is_empty());
+
+            let bbc = providers
+                .iter()
+                .find(|p| p.id == "bbc_iplayer")
+                .expect("bbc_iplayer missing");
+            let itvx = providers
+                .iter()
+                .find(|p| p.id == "itvx")
+                .expect("itvx missing");
+            let channel4 = providers
+                .iter()
+                .find(|p| p.id == "channel4")
+                .expect("channel4 missing");
+
+            assert!(
+                bbc.display_priority < 50,
+                "BBC priority must be < 50, got {}",
+                bbc.display_priority
+            );
+            assert!(
+                itvx.display_priority < 50,
+                "ITVX priority must be < 50, got {}",
+                itvx.display_priority
+            );
+            assert!(
+                channel4.display_priority < 50,
+                "Channel 4 priority must be < 50, got {}",
+                channel4.display_priority
+            );
+
+            assert_eq!(bbc.display_priority, 1);
+            assert_eq!(itvx.display_priority, 2);
+            assert_eq!(channel4.display_priority, 3);
+        }
+    }
+}

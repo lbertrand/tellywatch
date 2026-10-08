@@ -1,3 +1,4 @@
+pub use crate::pure::{GroupedProvider, RawProviderVariant};
 use async_trait::async_trait;
 pub use shared::models::{
     ConfigError, ExternalProviderSource, PrefetchOutcome, SyncOutcome, ValidatorError,
@@ -94,6 +95,15 @@ pub trait SubscriptionStore: Send + Sync {
         provider_id: &str,
         network_id: &str,
     ) -> Result<(), EngineError>;
+
+    /// Upserts a slice of grouped provider families, preserving raw upstream variants in
+    /// `provider_external_ids` with their raw names and display priorities, and upserting
+    /// canonical provider rows in `all_providers` with aggregated display priority.
+    async fn upsert_grouped_providers(
+        &self,
+        providers: &[crate::pure::GroupedProvider],
+        region: &str,
+    ) -> Result<usize, EngineError>;
 }
 
 /// Schedule persistence interface for reading and storing schedule items.

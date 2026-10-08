@@ -33,23 +33,20 @@ pub async fn sync_tmdb_providers(
     let providers = tmdb_provider
         .fetch_available_providers(api_key, &region)
         .await?;
-    let mut synced_count = 0;
-    for provider in &providers {
-        if let Some(canonical) =
-            engine::pure::ProviderNormalizer::normalize(&provider.provider_name)
-        {
-            subscription_store
-                .upsert_provider_with_external_id(
-                    engine::traits::ExternalProviderSource::Tmdb,
-                    &provider.provider_id.to_string(),
-                    &provider.provider_name,
-                    canonical.icon_slug.as_deref(),
-                    &region,
-                )
-                .await?;
-            synced_count += 1;
-        }
-    }
+    let raw_variants: Vec<engine::pure::RawProviderVariant> = providers
+        .into_iter()
+        .map(|p| {
+            engine::pure::RawProviderVariant::tmdb(
+                p.provider_id.to_string(),
+                p.provider_name,
+                p.display_priority,
+            )
+        })
+        .collect();
+    let grouped = engine::pure::ProviderNormalizer::group_tmdb_providers(&raw_variants);
+    let synced_count = subscription_store
+        .upsert_grouped_providers(&grouped, &region)
+        .await?;
     Ok(synced_count)
 }
 
