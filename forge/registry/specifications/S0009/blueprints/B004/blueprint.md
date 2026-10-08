@@ -77,6 +77,8 @@
 - Curated Primary Tier Partitioning: GIVEN a provider list containing Netflix UK, Channel 5, and Sun NXT WHEN partitioned in the settings grid THEN Netflix UK and Channel 5 render in the primary grid and Sun NXT renders in the niche grid.
 - Flavour Filter Immunity For Canonical Providers: GIVEN a canonical provider whose existing title matches an ad-tier suffix WHEN filtering clean candidates in the settings grid THEN the provider is preserved and togglable.
 - Default Subscription State Invariant: GIVEN newly initialized providers without custom user toggles WHEN inspecting provider subscription status THEN free-to-air services have is_enabled = true and paid subscription services have is_enabled = false.
+- Alphabetical Grid Sorting (A–Z): GIVEN curated Primary UK providers and Additional/Niche providers WHEN rendered in the settings grid THEN both grids are rendered in alphabetical order (A–Z) by provider name.
+- Deprecation of display_priority Column: GIVEN the database schema after migration 0015 WHEN querying all_providers THEN display_priority is dropped from all_providers and ordering is performed alphabetically.
 
 ### 3.2 Provable Properties (Invariants)
 - P-1 (Zero Duplicate Families): No two rows in `all_providers` SHALL share the same canonical family root or derived slug.
@@ -84,6 +86,7 @@
 - P-3 (Full Raw Provenance): Every external provider fetched from TMDB or TVmaze MUST have an exact corresponding record in `provider_external_ids` preserving its `raw_name`.
 - P-4 (Curated Primary Invariant): Every canonical UK provider in the curated whitelist SHALL render in the primary settings grid regardless of TMDB numerical display priority.
 - P-5 (Default Subscription State Invariant): In the absence of an explicit user subscription override, is_enabled SHALL be true if and only if the provider is a free-to-air service.
+- P-6 (Alphabetical Ordering Invariant): Both the Primary UK grid and the Additional/Niche grid SHALL be presented in case-insensitive alphabetical order (A–Z).
 
 ## 4. SUCCESS CRITERIA
 - All raw TMDB and TVmaze entries are preserved in `provider_external_ids` with original names.
@@ -91,4 +94,6 @@
 - Core UK providers (Netflix UK, Disney+ UK, Prime Video UK, Apple TV+, Paramount+, Channel 5, BBC iPlayer, ITVX, Channel 4, Sky TV, NOW) render in the primary settings grid without flavour drop.
 - Dynamic niche platforms (e.g. Sun NXT, DOCSVILLE, Horse & Country TV) are cleanly placed into the collapsible niche grid.
 - Paid subscription providers default to disabled (is_enabled = false) and free-to-air providers default to enabled (is_enabled = true).
+- `display_priority` column dropped from `all_providers` via migration `0015_drop_display_priority.sql`.
+- Provider cards in both Primary UK and Additional/Niche tiers render in strict alphabetical order (A–Z).
 - Zero UUID rows generated during provider synchronization.

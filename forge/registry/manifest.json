@@ -980,6 +980,17 @@
               "status": "COMPLETED",
               "depends_on": [
                 "T04"
+              ],
+              "blocks": [
+                "T06"
+              ]
+            },
+            {
+              "id": "T06",
+              "title": "Drop display_priority Column & Alphabetical Sorting (A–Z) for Provider Grids",
+              "status": "READY",
+              "depends_on": [
+                "T05"
               ]
             }
           ]
