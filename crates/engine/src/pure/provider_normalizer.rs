@@ -177,27 +177,23 @@ impl ProviderNormalizer {
     fn is_digital_purchase_store(name: &str) -> bool {
         let lower = name.to_ascii_lowercase();
 
-        if lower.ends_with(" store")
+        lower.ends_with(" store")
             || lower.contains(" store ")
             || lower == "store"
             || lower.contains(" buy")
             || lower.contains(" rent")
-        {
-            return true;
-        }
-
-        matches!(
-            lower.as_str(),
-            "google play movies"
-                | "google play"
-                | "apple itunes"
-                | "itunes"
-                | "rakuten tv"
-                | "chili"
-                | "curzon home cinema"
-                | "microsoft store"
-                | "sky store"
-        )
+            || matches!(
+                lower.as_str(),
+                "google play movies"
+                    | "google play"
+                    | "apple itunes"
+                    | "itunes"
+                    | "rakuten tv"
+                    | "chili"
+                    | "curzon home cinema"
+                    | "microsoft store"
+                    | "sky store"
+            )
     }
 
     fn strip_suffixes(name: &str) -> String {
@@ -297,190 +293,206 @@ impl ProviderNormalizer {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_provider_normalizer_digital_purchase_stores_excluded() {
-        assert_eq!(ProviderNormalizer::normalize("Apple TV Store"), None);
-        assert_eq!(ProviderNormalizer::normalize("Sky Store"), None);
-        assert_eq!(ProviderNormalizer::normalize("Google Play Movies"), None);
-        assert_eq!(ProviderNormalizer::normalize("Google Play"), None);
-        assert_eq!(ProviderNormalizer::normalize("YouTube Buy"), None);
-        assert_eq!(ProviderNormalizer::normalize("Rakuten TV"), None);
-        assert_eq!(ProviderNormalizer::normalize("Microsoft Store"), None);
-        assert_eq!(ProviderNormalizer::normalize("   "), None);
-        assert_eq!(ProviderNormalizer::normalize(""), None);
-        assert_eq!(ProviderNormalizer::normalize("---"), None);
+    mod when_normalizing_provider_names {
+        use super::*;
+
+        mod given_digital_purchase_stores {
+            use super::*;
+
+            #[test]
+            fn then_stores_and_empty_names_are_excluded() {
+                let stores = [
+                    "Apple TV Store",
+                    "Sky Store",
+                    "Google Play Movies",
+                    "Google Play",
+                    "YouTube Buy",
+                    "Rakuten TV",
+                    "Microsoft Store",
+                    "   ",
+                    "",
+                    "---",
+                ];
+                for s in stores {
+                    assert_eq!(ProviderNormalizer::normalize(s), None);
+                }
+            }
+        }
+
+        mod given_channel_and_tier_suffixes {
+            use super::*;
+
+            #[test]
+            fn then_suffixes_are_stripped_cleanly() {
+                let cases = [
+                    ("Paramount+ Amazon Channel", "paramount_plus", "Paramount+"),
+                    ("Netflix Basic with Ads", "netflix_uk", "Netflix UK"),
+                    ("Disney+ Standard with Ads", "disney_plus_uk", "Disney+ UK"),
+                    ("Starz Apple TV Channel", "starz", "Starz"),
+                    ("Discovery+ free with ads", "discovery_plus", "Discovery+"),
+                    ("BritBox on Prime Video", "britbox", "BritBox"),
+                    ("Discovery+ Free with Ads", "discovery_plus", "Discovery+"),
+                    ("Paramount+ Roku Channel", "paramount_plus", "Paramount+"),
+                ];
+                for (raw, expected_slug, expected_name) in cases {
+                    let p = ProviderNormalizer::normalize(raw).unwrap();
+                    assert_eq!(p.slug, expected_slug);
+                    assert_eq!(p.name, expected_name);
+                }
+            }
+        }
+
+        mod given_canonical_uk_providers {
+            use super::*;
+
+            #[test]
+            fn then_canonical_slugs_and_names_are_mapped() {
+                let cases = [
+                    ("BBC iPlayer", "bbc_iplayer", "BBC iPlayer"),
+                    ("ITVX Premium", "itvx", "ITVX"),
+                    ("Channel 4", "channel4", "Channel 4"),
+                    ("Sky Go", "sky_tv", "Sky TV"),
+                    ("NOW", "now_tv", "NOW"),
+                    ("Amazon Prime Video", "prime_video_uk", "Prime Video UK"),
+                    ("Apple TV+", "apple_tv_plus", "Apple TV+"),
+                ];
+                for (raw, expected_slug, expected_name) in cases {
+                    let p = ProviderNormalizer::normalize(raw).unwrap();
+                    assert_eq!(p.slug, expected_slug);
+                    assert_eq!(p.name, expected_name);
+                }
+            }
+        }
+
+        mod given_unmapped_providers {
+            use super::*;
+
+            #[test]
+            fn then_slugs_are_derived_deterministically() {
+                let disc = ProviderNormalizer::normalize("Discovery+ Amazon Channel").unwrap();
+                assert_eq!(disc.slug, "discovery_plus");
+                assert_eq!(disc.name, "Discovery+");
+
+                let britbox = ProviderNormalizer::normalize("BritBox").unwrap();
+                assert_eq!(britbox.slug, "britbox");
+                assert_eq!(britbox.name, "BritBox");
+
+                let a_and_e = ProviderNormalizer::normalize("A & E").unwrap();
+                assert_eq!(a_and_e.slug, "a_and_e");
+            }
+        }
     }
 
-    #[test]
-    fn test_provider_normalizer_channel_suffixes_and_plan_tiers_stripped() {
-        let p1 = ProviderNormalizer::normalize("Paramount+ Amazon Channel").unwrap();
-        assert_eq!(p1.slug, "paramount_plus");
-        assert_eq!(p1.name, "Paramount+");
+    mod when_grouping_provider_variants {
+        use super::*;
 
-        let p2 = ProviderNormalizer::normalize("Netflix Basic with Ads").unwrap();
-        assert_eq!(p2.slug, "netflix_uk");
-        assert_eq!(p2.name, "Netflix UK");
+        mod given_variants_in_same_family {
+            use super::*;
 
-        let p3 = ProviderNormalizer::normalize("Disney+ Standard with Ads").unwrap();
-        assert_eq!(p3.slug, "disney_plus_uk");
-        assert_eq!(p3.name, "Disney+ UK");
+            #[test]
+            fn then_aggregates_into_single_group_with_minimum_priority() {
+                let variants = vec![
+                    RawProviderVariant::tmdb("1", "Paramount Plus", Some(13)),
+                    RawProviderVariant::tmdb("2", "Paramount+ Amazon Channel", Some(65)),
+                ];
 
-        let p4 = ProviderNormalizer::normalize("Starz Apple TV Channel").unwrap();
-        assert_eq!(p4.slug, "starz");
-        assert_eq!(p4.name, "Starz");
+                let groups = ProviderNormalizer::group_tmdb_providers(&variants);
+                assert_eq!(groups.len(), 1);
 
-        let p5 = ProviderNormalizer::normalize("Discovery+ free with ads").unwrap();
-        assert_eq!(p5.slug, "discovery_plus");
-        assert_eq!(p5.name, "Discovery+");
+                let group = &groups[0];
+                assert_eq!(group.slug, "paramount_plus");
+                assert_eq!(group.name, "Paramount+");
+                assert_eq!(group.display_priority, 13);
+                assert_eq!(group.icon_slug, Some("paramount_plus".to_string()));
+                assert_eq!(group.raw_variants.len(), 2);
+                assert_eq!(group.raw_variants[0].raw_name, "Paramount Plus");
+                assert_eq!(group.raw_variants[1].raw_name, "Paramount+ Amazon Channel");
+            }
 
-        let p6 = ProviderNormalizer::normalize("BritBox on Prime Video").unwrap();
-        assert_eq!(p6.slug, "britbox");
-        assert_eq!(p6.name, "BritBox");
+            #[test]
+            fn then_channel_variant_priority_qualifies_under_threshold() {
+                let variants = vec![
+                    RawProviderVariant::tmdb("10", "Acorn TV", Some(75)),
+                    RawProviderVariant::tmdb("11", "Acorn TV Amazon Channel", Some(35)),
+                ];
 
-        let p7 = ProviderNormalizer::normalize("Discovery+ Free with Ads").unwrap();
-        assert_eq!(p7.slug, "discovery_plus");
-        assert_eq!(p7.name, "Discovery+");
+                let groups = ProviderNormalizer::group_tmdb_providers(&variants);
+                assert_eq!(groups.len(), 1);
 
-        let p8 = ProviderNormalizer::normalize("Paramount+ Roku Channel").unwrap();
-        assert_eq!(p8.slug, "paramount_plus");
-        assert_eq!(p8.name, "Paramount+");
-    }
+                let group = &groups[0];
+                assert_eq!(group.display_priority, 35);
+                assert!(group.display_priority < 50);
+            }
+        }
 
-    #[test]
-    fn test_provider_normalizer_canonical_uk_slug_mappings() {
-        let bbc = ProviderNormalizer::normalize("BBC iPlayer").unwrap();
-        assert_eq!(bbc.slug, "bbc_iplayer");
-        assert_eq!(bbc.name, "BBC iPlayer");
+        mod given_digital_purchase_stores {
+            use super::*;
 
-        let itvx = ProviderNormalizer::normalize("ITVX Premium").unwrap();
-        assert_eq!(itvx.slug, "itvx");
-        assert_eq!(itvx.name, "ITVX");
+            #[test]
+            fn then_stores_are_excluded_from_grouped_output() {
+                let variants = vec![
+                    RawProviderVariant::tmdb("100", "Apple TV Store", Some(1)),
+                    RawProviderVariant::tmdb("101", "Sky Store", Some(2)),
+                    RawProviderVariant::tmdb("102", "Paramount+", Some(20)),
+                ];
 
-        let c4 = ProviderNormalizer::normalize("Channel 4").unwrap();
-        assert_eq!(c4.slug, "channel4");
-        assert_eq!(c4.name, "Channel 4");
+                let groups = ProviderNormalizer::group_tmdb_providers(&variants);
+                assert_eq!(groups.len(), 1);
+                assert_eq!(groups[0].slug, "paramount_plus");
+            }
+        }
 
-        let sky = ProviderNormalizer::normalize("Sky Go").unwrap();
-        assert_eq!(sky.slug, "sky_tv");
-        assert_eq!(sky.name, "Sky TV");
+        mod given_tier_variants_and_unmapped_providers {
+            use super::*;
 
-        let now = ProviderNormalizer::normalize("NOW").unwrap();
-        assert_eq!(now.slug, "now_tv");
-        assert_eq!(now.name, "NOW");
+            #[test]
+            fn then_normalizes_and_aggregates_correctly() {
+                let variants = vec![
+                    RawProviderVariant::tmdb("200", "Discovery+ free with ads", Some(60)),
+                    RawProviderVariant::tmdb("201", "Discovery+ Amazon Channel", Some(25)),
+                ];
 
-        let prime = ProviderNormalizer::normalize("Amazon Prime Video").unwrap();
-        assert_eq!(prime.slug, "prime_video_uk");
-        assert_eq!(prime.name, "Prime Video UK");
+                let groups = ProviderNormalizer::group_tmdb_providers(&variants);
+                assert_eq!(groups.len(), 1);
 
-        let apple = ProviderNormalizer::normalize("Apple TV+").unwrap();
-        assert_eq!(apple.slug, "apple_tv_plus");
-        assert_eq!(apple.name, "Apple TV+");
-    }
+                let group = &groups[0];
+                assert_eq!(group.slug, "discovery_plus");
+                assert_eq!(group.name, "Discovery+");
+                assert_eq!(group.display_priority, 25);
+            }
+        }
 
-    #[test]
-    fn test_provider_normalizer_deterministic_slug_derivation() {
-        let disc = ProviderNormalizer::normalize("Discovery+ Amazon Channel").unwrap();
-        assert_eq!(disc.slug, "discovery_plus");
-        assert_eq!(disc.name, "Discovery+");
+        mod given_empty_names_and_none_priorities {
+            use super::*;
 
-        let britbox = ProviderNormalizer::normalize("BritBox").unwrap();
-        assert_eq!(britbox.slug, "britbox");
-        assert_eq!(britbox.name, "BritBox");
+            #[test]
+            fn then_filters_empty_and_falls_back_to_default_priority() {
+                let variants = vec![
+                    RawProviderVariant::tmdb("300", "", Some(10)),
+                    RawProviderVariant::tmdb("301", "   ", Some(10)),
+                    RawProviderVariant::tmdb("302", "Custom Channel", None),
+                    RawProviderVariant::tmdb("303", "Custom Channel on Amazon", Some(40)),
+                    RawProviderVariant::tmdb("304", "All None Channel", None),
+                    RawProviderVariant::tvmaze("305", "BBC iPlayer", Some(5)),
+                ];
 
-        let a_and_e = ProviderNormalizer::normalize("A & E").unwrap();
-        assert_eq!(a_and_e.slug, "a_and_e");
-    }
+                let groups = ProviderNormalizer::group_tmdb_providers(&variants);
+                assert_eq!(groups.len(), 3);
 
-    #[test]
-    fn test_provider_grouping_aggregates_family_and_calculates_min_priority() {
-        let variants = vec![
-            RawProviderVariant::tmdb("1", "Paramount Plus", Some(13)),
-            RawProviderVariant::tmdb("2", "Paramount+ Amazon Channel", Some(65)),
-        ];
+                let bbc = groups.iter().find(|g| g.slug == "bbc_iplayer").unwrap();
+                assert_eq!(bbc.display_priority, 5);
 
-        let groups = ProviderNormalizer::group_tmdb_providers(&variants);
-        assert_eq!(groups.len(), 1);
+                let custom = groups.iter().find(|g| g.slug == "custom_channel").unwrap();
+                assert_eq!(custom.display_priority, 40);
+                assert_eq!(custom.raw_variants.len(), 2);
 
-        let group = &groups[0];
-        assert_eq!(group.slug, "paramount_plus");
-        assert_eq!(group.name, "Paramount+");
-        assert_eq!(group.display_priority, 13);
-        assert_eq!(group.icon_slug, Some("paramount_plus".to_string()));
-        assert_eq!(group.raw_variants.len(), 2);
-        assert_eq!(group.raw_variants[0].raw_name, "Paramount Plus");
-        assert_eq!(group.raw_variants[1].raw_name, "Paramount+ Amazon Channel");
-    }
-
-    #[test]
-    fn test_provider_grouping_qualifies_under_50_threshold() {
-        let variants = vec![
-            RawProviderVariant::tmdb("10", "Acorn TV", Some(75)),
-            RawProviderVariant::tmdb("11", "Acorn TV Amazon Channel", Some(35)),
-        ];
-
-        let groups = ProviderNormalizer::group_tmdb_providers(&variants);
-        assert_eq!(groups.len(), 1);
-
-        let group = &groups[0];
-        assert_eq!(group.display_priority, 35);
-        assert!(group.display_priority < 50);
-    }
-
-    #[test]
-    fn test_provider_grouping_excludes_digital_stores() {
-        let variants = vec![
-            RawProviderVariant::tmdb("100", "Apple TV Store", Some(1)),
-            RawProviderVariant::tmdb("101", "Sky Store", Some(2)),
-            RawProviderVariant::tmdb("102", "Paramount+", Some(20)),
-        ];
-
-        let groups = ProviderNormalizer::group_tmdb_providers(&variants);
-        assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].slug, "paramount_plus");
-    }
-
-    #[test]
-    fn test_provider_grouping_handles_unmapped_providers_and_tier_stripping() {
-        let variants = vec![
-            RawProviderVariant::tmdb("200", "Discovery+ free with ads", Some(60)),
-            RawProviderVariant::tmdb("201", "Discovery+ Amazon Channel", Some(25)),
-        ];
-
-        let groups = ProviderNormalizer::group_tmdb_providers(&variants);
-        assert_eq!(groups.len(), 1);
-
-        let group = &groups[0];
-        assert_eq!(group.slug, "discovery_plus");
-        assert_eq!(group.name, "Discovery+");
-        assert_eq!(group.display_priority, 25);
-    }
-
-    #[test]
-    fn test_provider_grouping_handles_none_priorities_and_empty_names() {
-        let variants = vec![
-            RawProviderVariant::tmdb("300", "", Some(10)),
-            RawProviderVariant::tmdb("301", "   ", Some(10)),
-            RawProviderVariant::tmdb("302", "Custom Channel", None),
-            RawProviderVariant::tmdb("303", "Custom Channel on Amazon", Some(40)),
-            RawProviderVariant::tmdb("304", "All None Channel", None),
-            RawProviderVariant::tvmaze("305", "BBC iPlayer", Some(5)),
-        ];
-
-        let groups = ProviderNormalizer::group_tmdb_providers(&variants);
-        assert_eq!(groups.len(), 3);
-
-        let bbc = groups.iter().find(|g| g.slug == "bbc_iplayer").unwrap();
-        assert_eq!(bbc.display_priority, 5);
-
-        let custom = groups.iter().find(|g| g.slug == "custom_channel").unwrap();
-        assert_eq!(custom.display_priority, 40);
-        assert_eq!(custom.raw_variants.len(), 2);
-
-        let all_none = groups
-            .iter()
-            .find(|g| g.slug == "all_none_channel")
-            .unwrap();
-        assert_eq!(all_none.display_priority, 999);
-        assert_eq!(all_none.raw_variants.len(), 1);
+                let all_none = groups
+                    .iter()
+                    .find(|g| g.slug == "all_none_channel")
+                    .unwrap();
+                assert_eq!(all_none.display_priority, 999);
+                assert_eq!(all_none.raw_variants.len(), 1);
+            }
+        }
     }
 }

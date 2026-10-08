@@ -71,192 +71,237 @@ async fn subscriptions(app: Router) -> Vec<ProviderInfo> {
     serde_json::from_slice(&body).unwrap()
 }
 
-#[tokio::test]
-async fn saving_tmdb_key_syncs_providers_for_configured_region() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = sqlite_engine(&dir).await;
-    let config = Arc::new(MockConfigStore::new().with_region("FR"));
-    let tmdb = Arc::new(MockMetadataProvider::with_available_providers(vec![
-        watch_provider(381, "Canal+"),
-    ]));
-    let app = router_for(engine, config.clone(), tmdb.clone());
+mod when_saving_tmdb_api_key {
+    use super::*;
 
-    let response = app
-        .clone()
-        .oneshot(post_tmdb_key("/api/v1/config/tmdb", "good_key"))
-        .await
-        .unwrap();
+    mod given_configured_region {
+        use super::*;
 
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(
-        config.get_tmdb_api_key().await.unwrap().as_deref(),
-        Some("good_key")
-    );
-    assert_eq!(tmdb.requested_regions().await, vec!["FR".to_string()]);
-    let providers = subscriptions(app).await;
-    let canal = providers
-        .iter()
-        .find(|p| p.name == "Canal+")
-        .expect("TMDB provider must be persisted and visible in subscriptions");
-    assert_eq!(canal.provider_type, "dynamic");
-    assert!(!canal.is_enabled);
-}
+        #[tokio::test]
+        async fn then_syncs_providers_for_configured_region() {
+            let dir = tempfile::tempdir().unwrap();
+            let engine = sqlite_engine(&dir).await;
+            let config = Arc::new(MockConfigStore::new().with_region("FR"));
+            let tmdb = Arc::new(MockMetadataProvider::with_available_providers(vec![
+                watch_provider(381, "Canal+"),
+            ]));
+            let app = router_for(engine, config.clone(), tmdb.clone());
 
-#[tokio::test]
-async fn saving_tmdb_key_succeeds_even_when_provider_sync_fails() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = sqlite_engine(&dir).await;
-    let config = Arc::new(MockConfigStore::new());
-    let tmdb = Arc::new(MockMetadataProvider::with_error(
-        EngineError::ConnectionFailed("offline".into()),
-    ));
-    let app = router_for(engine, config.clone(), tmdb);
+            let response = app
+                .clone()
+                .oneshot(post_tmdb_key("/api/v1/config/tmdb", "good_key"))
+                .await
+                .unwrap();
 
-    let response = app
-        .oneshot(post_tmdb_key("/api/v1/config/tmdb", "good_key"))
-        .await
-        .unwrap();
-
-    assert_eq!(response.status(), StatusCode::OK);
-    assert!(config.get_tmdb_api_key().await.unwrap().is_some());
-}
-
-#[tokio::test]
-async fn legacy_config_route_also_syncs_providers() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = sqlite_engine(&dir).await;
-    let tmdb = Arc::new(MockMetadataProvider::with_available_providers(vec![
-        watch_provider(8, "Netflix"),
-    ]));
-    let app = router_for(engine, Arc::new(MockConfigStore::new()), tmdb.clone());
-
-    let response = app
-        .oneshot(post_tmdb_key("/api/v1/config", "good_key"))
-        .await
-        .unwrap();
-
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(tmdb.requested_regions().await, vec!["GB".to_string()]);
-}
-
-#[tokio::test]
-async fn startup_worker_refreshes_providers_in_background_when_key_configured() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = sqlite_engine(&dir).await;
-    let config = Arc::new(MockConfigStore::with_key("stored_key").with_region("GB"));
-    let tmdb = Arc::new(MockMetadataProvider::with_available_providers(vec![
-        watch_provider(8, "Netflix"),
-    ]));
-
-    spawn_provider_sync_worker(config, tmdb.clone(), engine.clone())
-        .await
-        .unwrap();
-
-    assert_eq!(tmdb.requested_regions().await, vec!["GB".to_string()]);
-    let providers = engine.get_all_providers("GB").await.unwrap();
-    assert!(providers
-        .iter()
-        .any(|p| p.name == "Netflix UK" || p.name == "Netflix" || p.id == "netflix_uk"));
-}
-
-#[tokio::test]
-async fn startup_worker_does_nothing_without_a_configured_key() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = sqlite_engine(&dir).await;
-    let tmdb = Arc::new(MockMetadataProvider::new());
-
-    spawn_provider_sync_worker(Arc::new(MockConfigStore::new()), tmdb.clone(), engine)
-        .await
-        .unwrap();
-
-    assert!(tmdb.requested_regions().await.is_empty());
-}
-
-#[tokio::test]
-async fn tvmaze_sync_registers_unseen_network_and_persists_episode_without_fk_errors() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = sqlite_engine(&dir).await;
-    let payload = serde_json::json!([
-        {
-            "id": 1, "name": "Ep One", "season": 1, "number": 1,
-            "airdate": "2024-05-11", "airtime": "19:00",
-            "show": { "id": 10, "name": "Show A", "network": { "id": 12, "name": "BBC One" },
-                      "webChannel": null, "image": null, "url": null, "officialSite": null }
-        },
-        {
-            "id": 2, "name": "Ep Two", "season": 1, "number": 2,
-            "airdate": "2024-05-12", "airtime": "20:00",
-            "show": { "id": 11, "name": "Show B", "network": { "id": 9999, "name": "Brand New TV" },
-                      "webChannel": null, "image": null, "url": null, "officialSite": null }
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(
+                config.get_tmdb_api_key().await.unwrap().as_deref(),
+                Some("good_key")
+            );
+            assert_eq!(tmdb.requested_regions().await, vec!["FR".to_string()]);
+            let providers = subscriptions(app).await;
+            let canal = providers
+                .iter()
+                .find(|p| p.name == "Canal+")
+                .expect("TMDB provider must be persisted and visible in subscriptions");
+            assert_eq!(canal.provider_type, "dynamic");
+            assert!(!canal.is_enabled);
         }
-    ]);
-    let app = Router::new().route(
-        "/schedule",
-        get(move || {
-            let p = payload.clone();
-            async move { Json(p) }
-        }),
-    );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move {
-        axum::serve(listener, app).await.unwrap();
-    });
-    let client = TvMazeClient::new().with_base_url(format!("http://{addr}"));
+    }
 
-    let synced = sync_uk_schedule(&client, &*engine, &*engine, "GB")
-        .await
-        .expect("sync must not fail with FK errors");
-    server.abort();
+    mod given_provider_sync_failure {
+        use super::*;
 
-    assert_eq!(synced, 2);
-    let brand_new = engine
-        .get_all_providers("GB")
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|p| p.name == "Brand New TV")
-        .expect("unmapped network registered as provider");
-    assert!(!brand_new.is_enabled);
-    assert_eq!(engine.get_filtered_schedule().await.unwrap().len(), 1);
+        #[tokio::test]
+        async fn then_key_is_saved_despite_sync_failure() {
+            let dir = tempfile::tempdir().unwrap();
+            let engine = sqlite_engine(&dir).await;
+            let config = Arc::new(MockConfigStore::new());
+            let tmdb = Arc::new(MockMetadataProvider::with_error(
+                EngineError::ConnectionFailed("offline".into()),
+            ));
+            let app = router_for(engine, config.clone(), tmdb);
 
-    engine
-        .update_subscriptions(std::slice::from_ref(&brand_new.id))
-        .await
-        .unwrap();
-    let visible = engine.get_filtered_schedule().await.unwrap();
-    assert_eq!(visible.len(), 1);
-    assert_eq!(visible[0].provider_name, "Brand New TV");
+            let response = app
+                .oneshot(post_tmdb_key("/api/v1/config/tmdb", "good_key"))
+                .await
+                .unwrap();
+
+            assert_eq!(response.status(), StatusCode::OK);
+            assert!(config.get_tmdb_api_key().await.unwrap().is_some());
+        }
+    }
+
+    mod given_legacy_config_route {
+        use super::*;
+
+        #[tokio::test]
+        async fn then_also_syncs_providers() {
+            let dir = tempfile::tempdir().unwrap();
+            let engine = sqlite_engine(&dir).await;
+            let tmdb = Arc::new(MockMetadataProvider::with_available_providers(vec![
+                watch_provider(8, "Netflix"),
+            ]));
+            let app = router_for(engine, Arc::new(MockConfigStore::new()), tmdb.clone());
+
+            let response = app
+                .oneshot(post_tmdb_key("/api/v1/config", "good_key"))
+                .await
+                .unwrap();
+
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(tmdb.requested_regions().await, vec!["GB".to_string()]);
+        }
+    }
 }
 
-#[tokio::test]
-async fn test_sync_tmdb_providers_skips_apple_tv_store_and_normalizes_paramount_plus() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = sqlite_engine(&dir).await;
-    let config = Arc::new(MockConfigStore::new().with_region("GB"));
-    let tmdb = Arc::new(MockMetadataProvider::with_available_providers(vec![
-        watch_provider(2, "Apple TV Store"),
-        watch_provider(582, "Paramount+ Amazon Channel"),
-    ]));
+mod when_starting_provider_sync_worker {
+    use super::*;
 
-    let synced = backend::worker::sync_tmdb_providers(&*config, &*tmdb, &*engine, "good_key")
-        .await
-        .unwrap();
+    mod given_configured_key {
+        use super::*;
 
-    // Apple TV Store is skipped, only Paramount+ is synced
-    assert_eq!(synced, 1);
+        #[tokio::test]
+        async fn then_refreshes_providers_in_background() {
+            let dir = tempfile::tempdir().unwrap();
+            let engine = sqlite_engine(&dir).await;
+            let config = Arc::new(MockConfigStore::with_key("stored_key").with_region("GB"));
+            let tmdb = Arc::new(MockMetadataProvider::with_available_providers(vec![
+                watch_provider(8, "Netflix"),
+            ]));
 
-    // ID 582 is attached to paramount_plus
-    let resolved = engine
-        .find_provider_by_external_id(engine::traits::ExternalProviderSource::Tmdb, "582")
-        .await
-        .unwrap();
-    assert_eq!(resolved, Some("paramount_plus".to_string()));
+            spawn_provider_sync_worker(config, tmdb.clone(), engine.clone())
+                .await
+                .unwrap();
 
-    // Apple TV Store (ID 2) is NOT ingested
-    let resolved_store = engine
-        .find_provider_by_external_id(engine::traits::ExternalProviderSource::Tmdb, "2")
-        .await
-        .unwrap();
-    assert_eq!(resolved_store, None);
+            assert_eq!(tmdb.requested_regions().await, vec!["GB".to_string()]);
+            let providers = engine.get_all_providers("GB").await.unwrap();
+            assert!(providers
+                .iter()
+                .any(|p| p.name == "Netflix UK" || p.name == "Netflix" || p.id == "netflix_uk"));
+        }
+    }
+
+    mod given_unconfigured_key {
+        use super::*;
+
+        #[tokio::test]
+        async fn then_does_nothing() {
+            let dir = tempfile::tempdir().unwrap();
+            let engine = sqlite_engine(&dir).await;
+            let tmdb = Arc::new(MockMetadataProvider::new());
+
+            spawn_provider_sync_worker(Arc::new(MockConfigStore::new()), tmdb.clone(), engine)
+                .await
+                .unwrap();
+
+            assert!(tmdb.requested_regions().await.is_empty());
+        }
+    }
+}
+
+mod when_syncing_tvmaze_schedule {
+    use super::*;
+
+    mod given_unseen_network_in_feed {
+        use super::*;
+
+        #[tokio::test]
+        async fn then_registers_unseen_network_and_persists_episode_without_fk_errors() {
+            let dir = tempfile::tempdir().unwrap();
+            let engine = sqlite_engine(&dir).await;
+            let payload = serde_json::json!([
+                {
+                    "id": 1, "name": "Ep One", "season": 1, "number": 1,
+                    "airdate": "2024-05-11", "airtime": "19:00",
+                    "show": { "id": 10, "name": "Show A", "network": { "id": 12, "name": "BBC One" },
+                              "webChannel": null, "image": null, "url": null, "officialSite": null }
+                },
+                {
+                    "id": 2, "name": "Ep Two", "season": 1, "number": 2,
+                    "airdate": "2024-05-12", "airtime": "20:00",
+                    "show": { "id": 11, "name": "Show B", "network": { "id": 9999, "name": "Brand New TV" },
+                              "webChannel": null, "image": null, "url": null, "officialSite": null }
+                }
+            ]);
+            let app = Router::new().route(
+                "/schedule",
+                get(move || {
+                    let p = payload.clone();
+                    async move { Json(p) }
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+            let client = TvMazeClient::new().with_base_url(format!("http://{addr}"));
+
+            let synced = sync_uk_schedule(&client, &*engine, &*engine, "GB")
+                .await
+                .expect("sync must not fail with FK errors");
+            server.abort();
+
+            assert_eq!(synced, 2);
+            let brand_new = engine
+                .get_all_providers("GB")
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|p| p.name == "Brand New TV")
+                .expect("unmapped network registered as provider");
+            assert!(!brand_new.is_enabled);
+            assert_eq!(engine.get_filtered_schedule().await.unwrap().len(), 1);
+
+            engine
+                .update_subscriptions(std::slice::from_ref(&brand_new.id))
+                .await
+                .unwrap();
+            let visible = engine.get_filtered_schedule().await.unwrap();
+            assert_eq!(visible.len(), 1);
+            assert_eq!(visible[0].provider_name, "Brand New TV");
+        }
+    }
+}
+
+mod when_syncing_tmdb_providers {
+    use super::*;
+
+    mod given_store_and_family_channel_variants {
+        use super::*;
+
+        #[tokio::test]
+        async fn then_skips_apple_tv_store_and_normalizes_paramount_plus() {
+            let dir = tempfile::tempdir().unwrap();
+            let engine = sqlite_engine(&dir).await;
+            let config = Arc::new(MockConfigStore::new().with_region("GB"));
+            let tmdb = Arc::new(MockMetadataProvider::with_available_providers(vec![
+                watch_provider(2, "Apple TV Store"),
+                watch_provider(582, "Paramount+ Amazon Channel"),
+            ]));
+
+            let synced =
+                backend::worker::sync_tmdb_providers(&*config, &*tmdb, &*engine, "good_key")
+                    .await
+                    .unwrap();
+
+            // Apple TV Store is skipped, only Paramount+ is synced
+            assert_eq!(synced, 1);
+
+            // ID 582 is attached to paramount_plus
+            let resolved = engine
+                .find_provider_by_external_id(engine::traits::ExternalProviderSource::Tmdb, "582")
+                .await
+                .unwrap();
+            assert_eq!(resolved, Some("paramount_plus".to_string()));
+
+            // Apple TV Store (ID 2) is NOT ingested
+            let resolved_store = engine
+                .find_provider_by_external_id(engine::traits::ExternalProviderSource::Tmdb, "2")
+                .await
+                .unwrap();
+            assert_eq!(resolved_store, None);
+        }
+    }
 }
