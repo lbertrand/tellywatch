@@ -969,7 +969,18 @@
             {
               "id": "T04",
               "title": "Curated Primary UK Tier, Canonical Name Synchronization & Flavour Filter Fix",
-              "status": "COMPLETED"
+              "status": "COMPLETED",
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T05",
+              "title": "Default Subscription State in Storage & UI Pass-Through (FTA Enabled, Paid Subscriptions Disabled)",
+              "depends_on": [
+                "T04"
+              ],
+              "status": "READY"
             }
           ]
         }

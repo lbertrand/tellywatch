@@ -1,8 +1,8 @@
 # B004: Provider Family Grouping, Clean Suffix Normalization & Popularity Aggregation
 
 ## 1. OBJECTIVE
-- INTENT: Satisfy S0009 by eliminating provider flavour duplication, preserving raw TMDB and TVmaze provider metadata in provider_external_ids, ensuring canonical group titles in all_providers, and curating an explicit primary UK provider tier (BBC iPlayer, ITVX, Channel 4, Channel 5, Sky TV, NOW, Netflix UK, Disney+ UK, Prime Video UK, Apple TV+, Paramount+, Discovery+, UKTV Play, STV Player) decoupled from noisy TMDB numerical priority.
-- GOAL: Eliminate flavour false drops in Settings, synchronize canonical names across schedule and settings, and isolate dynamic niche providers into the collapsible secondary tier.
+- INTENT: Satisfy S0009 by eliminating provider flavour duplication, preserving raw TMDB and TVmaze provider metadata in provider_external_ids, ensuring canonical group titles in all_providers, curating an explicit primary UK provider tier decoupled from noisy TMDB numerical priority, and strictly enforcing that only free-to-air services are enabled by default while paid subscriptions remain disabled by default.
+- GOAL: Eliminate flavour false drops in Settings, synchronize canonical names across schedule and settings, isolate dynamic niche providers into the collapsible secondary tier, and guarantee that paid subscriptions start disabled in database defaults and UI pass-through until explicitly toggled on by the user.
 
 ## 2. TECHNICAL DESIGN (RE-28, RE-29)
 
@@ -11,6 +11,9 @@
   - Preserves all incoming raw provider variants in `provider_external_ids(provider_id, source, external_id, raw_name, display_priority)`.
   - Maintains canonical groups in `all_providers(id, name, provider_type, icon_slug, display_priority)`.
   - Database Repair & Synchronization: Updates `all_providers.name` for existing rows to clean canonical group titles (e.g. `"Netflix UK"`, `"Apple TV+"`, `"Prime Video UK"`, `"Paramount+"`, `"Channel 4"`, `"Channel 5"`), eliminating stale flavour suffixes in the primary table.
+- Default Subscription State Invariant & Pure UI Pass-Through:
+  - In `crates/engine/src/sqlite/subscriptions.rs`: Resolves default `is_enabled` status such that only free-to-air broadcasters (`bbc_iplayer`, `itvx`, `channel4`, `5`) evaluate to `is_enabled = 1` in the absence of explicit `user_subscriptions` rows, whereas paid subscription providers (`netflix_uk`, `prime_video_uk`, `disney_plus_uk`, `apple_tv_plus`, `sky_tv`, `now_tv`, `paramount_plus`) and dynamic providers evaluate to `is_enabled = 0`.
+  - In `crates/frontend/src/components/settings/grid.rs`: The UI takes zero enablement decisions and acts as a pure pass-through for the database-persisted or default states received from `/api/v1/config/subscriptions`.
 - `crates/shared/src/models.rs`:
   - Curated Primary Tier: Introduces `is_canonical_primary_uk_provider(id: &str) -> bool` and updates `ProviderInfo::is_canonical(&self) -> bool` to check against the explicit curated UK whitelist rather than relying solely on `display_priority < 50`.
   - Flavour Protection: Refines `is_flavour_or_channel_variant(&self) -> bool` so that canonical provider IDs (`netflix_uk`, `apple_tv_plus`, etc.) are exempt from false-positive suffix drops, and display titles are cleaned before partition.
@@ -73,16 +76,19 @@
 - Canonical Name Synchronization Invariant: GIVEN an existing provider record with name "Netflix Standard with Ads" WHEN provider groups are synchronized THEN the name in all_providers is updated to the canonical title "Netflix UK".
 - Curated Primary Tier Partitioning: GIVEN a provider list containing Netflix UK, Channel 5, and Sun NXT WHEN partitioned in the settings grid THEN Netflix UK and Channel 5 render in the primary grid and Sun NXT renders in the niche grid.
 - Flavour Filter Immunity For Canonical Providers: GIVEN a canonical provider whose existing title matches an ad-tier suffix WHEN filtering clean candidates in the settings grid THEN the provider is preserved and togglable.
+- Default Subscription State Invariant: GIVEN newly initialized providers without custom user toggles WHEN inspecting provider subscription status THEN free-to-air services have is_enabled = true and paid subscription services have is_enabled = false.
 
 ### 3.2 Provable Properties (Invariants)
 - P-1 (Zero Duplicate Families): No two rows in `all_providers` SHALL share the same canonical family root or derived slug.
 - P-2 (Minimum Priority Invariant): The `display_priority` of a grouped provider MUST equal the minimum `display_priority` among all its associated raw external variants.
 - P-3 (Full Raw Provenance): Every external provider fetched from TMDB or TVmaze MUST have an exact corresponding record in `provider_external_ids` preserving its `raw_name`.
 - P-4 (Curated Primary Invariant): Every canonical UK provider in the curated whitelist SHALL render in the primary settings grid regardless of TMDB numerical display priority.
+- P-5 (Default Subscription State Invariant): In the absence of an explicit user subscription override, is_enabled SHALL be true if and only if the provider is a free-to-air service.
 
 ## 4. SUCCESS CRITERIA
 - All raw TMDB and TVmaze entries are preserved in `provider_external_ids` with original names.
 - Duplicate flavours collapse into single canonical groups with shortened names in `all_providers`.
 - Core UK providers (Netflix UK, Disney+ UK, Prime Video UK, Apple TV+, Paramount+, Channel 5, BBC iPlayer, ITVX, Channel 4, Sky TV, NOW) render in the primary settings grid without flavour drop.
 - Dynamic niche platforms (e.g. Sun NXT, DOCSVILLE, Horse & Country TV) are cleanly placed into the collapsible niche grid.
+- Paid subscription providers default to disabled (is_enabled = false) and free-to-air providers default to enabled (is_enabled = true).
 - Zero UUID rows generated during provider synchronization.
