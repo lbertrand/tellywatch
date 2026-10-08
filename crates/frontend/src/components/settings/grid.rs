@@ -164,7 +164,7 @@ pub fn ProviderGrid(
 
                 let clean_candidates: Vec<ProviderInfo> = all_list
                     .into_iter()
-                    .filter(|p| !p.is_flavour_or_channel_variant())
+                    .filter(|p| p.is_curated_uk() || !p.is_flavour_or_channel_variant())
                     .collect();
 
                 let mut grouped: Vec<ProviderInfo> = Vec::new();
@@ -192,16 +192,21 @@ pub fn ProviderGrid(
                         </div>
                     }.into_any()
                 } else {
+                    let is_primary = |p: &ProviderInfo| {
+                        p.is_curated_uk()
+                            || (p.display_priority < 50 && p.provider_type != "dynamic")
+                    };
+
                     let primary: Vec<ProviderInfo> = grouped
                         .iter()
-                        .filter(|p| p.display_priority < 50)
+                        .filter(|p| is_primary(p))
                         .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
                         .cloned()
                         .collect();
 
                     let niche: Vec<ProviderInfo> = grouped
                         .iter()
-                        .filter(|p| p.display_priority >= 50)
+                        .filter(|p| !is_primary(p))
                         .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
                         .cloned()
                         .collect();

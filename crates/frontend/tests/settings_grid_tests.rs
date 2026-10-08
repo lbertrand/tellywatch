@@ -810,6 +810,152 @@ mod when_tiering_settings_grid_providers {
             })
             .await;
     }
+
+    #[tokio::test]
+    async fn test_partitioning_curated_primary_uk_tier_and_niche_tier() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![
+                    ProviderInfo {
+                        id: "netflix_uk".to_string(),
+                        name: "Netflix UK".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: true,
+                        icon_slug: None,
+                        display_priority: 5,
+                    },
+                    ProviderInfo {
+                        id: "channel5".to_string(),
+                        name: "Channel 5".to_string(),
+                        provider_type: "free_to_air".to_string(),
+                        is_enabled: true,
+                        icon_slug: None,
+                        display_priority: 11,
+                    },
+                    ProviderInfo {
+                        id: "sun_nxt".to_string(),
+                        name: "Sun NXT".to_string(),
+                        provider_type: "dynamic".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 25,
+                    },
+                ]);
+
+                let html = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle: Callback::new(|_| {}),
+                    error_message: None,
+                })
+                .into_view()
+                .to_html();
+
+                let parts: Vec<&str> = html.split("niche-providers-container").collect();
+                let primary_html = parts[0];
+                let niche_html = parts.get(1).copied().unwrap_or_default();
+
+                // Netflix UK and Channel 5 render in the primary grid
+                assert!(primary_html.contains("Netflix UK"));
+                assert!(primary_html.contains("Channel 5"));
+                assert!(!primary_html.contains("Sun NXT"));
+
+                // Sun NXT renders in the niche grid
+                assert!(niche_html.contains("Sun NXT"));
+                assert!(!niche_html.contains("Netflix UK"));
+                assert!(!niche_html.contains("Channel 5"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_canonical_provider_with_ad_tier_suffix_preserved_and_togglable() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![ProviderInfo {
+                    id: "netflix_uk".to_string(),
+                    name: "Netflix Standard with Ads".to_string(),
+                    provider_type: "subscription".to_string(),
+                    is_enabled: true,
+                    icon_slug: None,
+                    display_priority: 5,
+                }]);
+
+                let toggled = RwSignal::new(String::new());
+                let on_toggle = Callback::new(move |id: String| {
+                    toggled.set(id);
+                });
+
+                let html = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: None,
+                })
+                .into_view()
+                .to_html();
+
+                // Preserved and not discarded by flavour filter
+                assert!(html.contains("primary-provider-grid"));
+                assert!(html.contains("Netflix UK"));
+                assert!(html.contains("provider-switch active"));
+                assert!(html.contains("Toggle Netflix UK"));
+                assert!(html.contains(r#"aria-checked="true""#));
+
+                // Togglable
+                let prev = handle_provider_toggle_optimistic("netflix_uk", providers);
+                assert!(prev.iter().any(|p| p.id == "netflix_uk" && p.is_enabled));
+                let updated = providers.get();
+                assert!(updated
+                    .iter()
+                    .any(|p| p.id == "netflix_uk" && !p.is_enabled));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_dynamic_tmdb_provider_under_50_placed_in_niche_grid() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![ProviderInfo {
+                    id: "foreign_tmdb_service".to_string(),
+                    name: "Foreign Streamer".to_string(),
+                    provider_type: "dynamic".to_string(),
+                    is_enabled: false,
+                    icon_slug: None,
+                    display_priority: 20,
+                }]);
+
+                let html = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle: Callback::new(|_| {}),
+                    error_message: None,
+                })
+                .into_view()
+                .to_html();
+
+                let parts: Vec<&str> = html.split("niche-providers-container").collect();
+                let primary_html = parts[0];
+                let niche_html = parts.get(1).copied().unwrap_or_default();
+
+                assert!(!primary_html.contains("Foreign Streamer"));
+                assert!(niche_html.contains("Foreign Streamer"));
+            })
+            .await;
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
