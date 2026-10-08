@@ -278,7 +278,9 @@ impl ProviderInfo {
             if lower.ends_with(suffix) {
                 let stripped = lower[..lower.len() - suffix.len()].trim();
                 match stripped {
-                    "paramount plus" | "paramount+" | "paramount" => return "Paramount+".to_string(),
+                    "paramount plus" | "paramount+" | "paramount" => {
+                        return "Paramount+".to_string()
+                    }
                     "bbc iplayer" | "bbc iplayer hd" => return "BBC iPlayer".to_string(),
                     "itvx" | "itv hub" => return "ITVX".to_string(),
                     "channel 4" | "channel4" | "all 4" | "all4" => return "Channel 4".to_string(),
@@ -301,7 +303,8 @@ impl ProviderInfo {
 
     /// Returns true if this provider is a canonical UK provider (< 50 priority and no channel clutter).
     pub fn is_canonical(&self) -> bool {
-        !self.is_flavour_or_channel_variant() && (self.is_curated_uk() || self.display_priority < 50)
+        !self.is_flavour_or_channel_variant()
+            && (self.is_curated_uk() || self.display_priority < 50)
     }
 }
 

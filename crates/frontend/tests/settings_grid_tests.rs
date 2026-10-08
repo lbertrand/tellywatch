@@ -914,7 +914,9 @@ mod when_tiering_settings_grid_providers {
                 let prev = handle_provider_toggle_optimistic("netflix_uk", providers);
                 assert!(prev.iter().any(|p| p.id == "netflix_uk" && p.is_enabled));
                 let updated = providers.get();
-                assert!(updated.iter().any(|p| p.id == "netflix_uk" && !p.is_enabled));
+                assert!(updated
+                    .iter()
+                    .any(|p| p.id == "netflix_uk" && !p.is_enabled));
             })
             .await;
     }
