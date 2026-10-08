@@ -132,24 +132,23 @@ pub fn ProviderGrid(
                         </div>
                     }.into_any()
                 } else {
-                    let is_primary = |p: &ProviderInfo| {
-                        p.is_curated_uk()
-                            || (p.display_priority < 50 && p.provider_type != "dynamic")
-                    };
+                    let is_primary = |p: &ProviderInfo| p.is_curated_uk();
 
-                    let primary: Vec<ProviderInfo> = grouped
+                    let mut primary: Vec<ProviderInfo> = grouped
                         .iter()
                         .filter(|p| is_primary(p))
                         .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
                         .cloned()
                         .collect();
+                    primary.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
 
-                    let niche: Vec<ProviderInfo> = grouped
+                    let mut niche: Vec<ProviderInfo> = grouped
                         .iter()
                         .filter(|p| !is_primary(p))
                         .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
                         .cloned()
                         .collect();
+                    niche.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
 
                     view! {
                         <div class="provider-grid-sections">

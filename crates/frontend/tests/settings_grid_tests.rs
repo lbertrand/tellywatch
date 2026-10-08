@@ -717,8 +717,7 @@ mod when_tiering_settings_grid_providers {
     }
 
     #[tokio::test]
-    async fn test_provider_with_display_priority_35_appears_in_primary_grid_without_expanding_niche(
-    ) {
+    async fn test_non_curated_provider_with_priority_35_appears_in_niche_section() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
@@ -758,7 +757,9 @@ mod when_tiering_settings_grid_providers {
 
                 let parts: Vec<&str> = html.split("niche-providers-container").collect();
                 let primary_html = parts[0];
-                assert!(primary_html.contains("Curzon Home Cinema"));
+                let niche_html = parts[1];
+                assert!(!primary_html.contains("Curzon Home Cinema"));
+                assert!(niche_html.contains("Curzon Home Cinema"));
             })
             .await;
     }
@@ -1058,6 +1059,288 @@ mod when_rendering_unconfigured_provider_defaults {
                 assert!(html.contains(r#"aria-label="Toggle Netflix UK" class="provider-switch""#));
                 assert!(!html
                     .contains(r#"aria-label="Toggle Netflix UK" class="provider-switch active""#));
+            })
+            .await;
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod when_sorting_and_partitioning_provider_grid {
+    use super::*;
+    use frontend::components::settings::{ProviderGrid, ProviderGridProps};
+    use shared::models::ProviderInfo;
+
+    #[tokio::test]
+    async fn given_mixed_providers_with_legacy_priority_when_partitioned_then_split_strictly_by_curated_uk(
+    ) {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![
+                    ProviderInfo {
+                        id: "bbc_iplayer".to_string(),
+                        name: "BBC iPlayer".to_string(),
+                        provider_type: "free_to_air".to_string(),
+                        is_enabled: true,
+                        icon_slug: None,
+                        display_priority: 999,
+                    },
+                    ProviderInfo {
+                        id: "acorn_tv".to_string(),
+                        name: "Acorn TV".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                ]);
+
+                let on_toggle = Callback::new(|_: String| {});
+                let html = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: None,
+                })
+                .into_view()
+                .to_html();
+
+                let parts: Vec<&str> = html.split("niche-providers-container").collect();
+                let primary_html = parts[0];
+                let niche_html = parts[1];
+
+                assert!(
+                    primary_html.contains("BBC iPlayer"),
+                    "Curated UK provider must be in primary section"
+                );
+                assert!(
+                    !primary_html.contains("Acorn TV"),
+                    "Non-curated provider must NOT be in primary section"
+                );
+                assert!(
+                    niche_html.contains("Acorn TV"),
+                    "Non-curated provider must be in niche section"
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn given_curated_primary_uk_providers_when_rendered_then_cards_appear_in_alphabetical_order(
+    ) {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![
+                    ProviderInfo {
+                        id: "sky_tv".to_string(),
+                        name: "Sky TV".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                    ProviderInfo {
+                        id: "apple_tv_plus".to_string(),
+                        name: "Apple TV+".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 10,
+                    },
+                    ProviderInfo {
+                        id: "channel4".to_string(),
+                        name: "Channel 4".to_string(),
+                        provider_type: "free_to_air".to_string(),
+                        is_enabled: true,
+                        icon_slug: None,
+                        display_priority: 5,
+                    },
+                    ProviderInfo {
+                        id: "bbc_iplayer".to_string(),
+                        name: "BBC iPlayer".to_string(),
+                        provider_type: "free_to_air".to_string(),
+                        is_enabled: true,
+                        icon_slug: None,
+                        display_priority: 2,
+                    },
+                ]);
+
+                let on_toggle = Callback::new(|_: String| {});
+                let html = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: None,
+                })
+                .into_view()
+                .to_html();
+
+                let parts: Vec<&str> = html.split("niche-providers-container").collect();
+                let primary_html = parts[0];
+
+                let pos_apple = primary_html.find("Apple TV+").expect("Apple TV+ missing");
+                let pos_bbc = primary_html
+                    .find("BBC iPlayer")
+                    .expect("BBC iPlayer missing");
+                let pos_ch4 = primary_html.find("Channel 4").expect("Channel 4 missing");
+                let pos_sky = primary_html.find("Sky TV").expect("Sky TV missing");
+
+                assert!(pos_apple < pos_bbc, "Apple TV+ must precede BBC iPlayer");
+                assert!(pos_bbc < pos_ch4, "BBC iPlayer must precede Channel 4");
+                assert!(pos_ch4 < pos_sky, "Channel 4 must precede Sky TV");
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn given_dynamic_niche_providers_when_rendered_then_cards_appear_in_alphabetical_order() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![
+                    ProviderInfo {
+                        id: "zubox".to_string(),
+                        name: "Zubox".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                    ProviderInfo {
+                        id: "acorn_tv".to_string(),
+                        name: "Acorn TV".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                    ProviderInfo {
+                        id: "mubi".to_string(),
+                        name: "MUBI".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                    ProviderInfo {
+                        id: "bfi_player".to_string(),
+                        name: "BFI Player".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                ]);
+
+                let on_toggle = Callback::new(|_: String| {});
+                let html = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: None,
+                })
+                .into_view()
+                .to_html();
+
+                let parts: Vec<&str> = html.split("niche-providers-container").collect();
+                let niche_html = parts[1];
+
+                let pos_acorn = niche_html.find("Acorn TV").expect("Acorn TV missing");
+                let pos_bfi = niche_html.find("BFI Player").expect("BFI Player missing");
+                let pos_mubi = niche_html.find("MUBI").expect("MUBI missing");
+                let pos_zubox = niche_html.find("Zubox").expect("Zubox missing");
+
+                assert!(pos_acorn < pos_bfi, "Acorn TV must precede BFI Player");
+                assert!(pos_bfi < pos_mubi, "BFI Player must precede MUBI");
+                assert!(pos_mubi < pos_zubox, "MUBI must precede Zubox");
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn given_niche_providers_with_special_characters_or_leading_punctuation_when_rendered_then_sorted_predictably(
+    ) {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![
+                    ProviderInfo {
+                        id: "crunchyroll".to_string(),
+                        name: "Crunchyroll".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                    ProviderInfo {
+                        id: "at_tv".to_string(),
+                        name: "@TV".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                    ProviderInfo {
+                        id: "docsville".to_string(),
+                        name: "Docsville!".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                    ProviderInfo {
+                        id: "7plus".to_string(),
+                        name: "7plus".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                ]);
+
+                let on_toggle = Callback::new(|_: String| {});
+                let html = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: None,
+                })
+                .into_view()
+                .to_html();
+
+                let parts: Vec<&str> = html.split("niche-providers-container").collect();
+                let niche_html = parts[1];
+
+                // Ascii punctuation/digit order: '@' (64) precedes '7' (55)? In ASCII:
+                // '7' is ASCII 55
+                // '@' is ASCII 64
+                // 'c' is ASCII 99
+                // 'd' is ASCII 100
+                // String lowercase comparison: "7plus" < "@tv" < "crunchyroll" < "docsville!"
+                let pos_7plus = niche_html.find("7plus").expect("7plus missing");
+                let pos_at = niche_html.find("@TV").expect("@TV missing");
+                let pos_crunchy = niche_html.find("Crunchyroll").expect("Crunchyroll missing");
+                let pos_docs = niche_html.find("Docsville!").expect("Docsville! missing");
+
+                assert!(pos_7plus < pos_at, "7plus must precede @TV");
+                assert!(pos_at < pos_crunchy, "@TV must precede Crunchyroll");
+                assert!(
+                    pos_crunchy < pos_docs,
+                    "Crunchyroll must precede Docsville!"
+                );
             })
             .await;
     }

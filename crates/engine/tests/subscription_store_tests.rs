@@ -834,16 +834,14 @@ mod when_storing_multiple_raw_variants_for_family {
             assert_eq!(count, 1);
 
             // Exactly one row in all_providers for acorn_tv
-            let all_rows: Vec<(String, String, i64)> = sqlx::query_as(
-                "SELECT id, name, display_priority FROM all_providers WHERE id = 'acorn_tv'",
-            )
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+            let all_rows: Vec<(String, String)> =
+                sqlx::query_as("SELECT id, name FROM all_providers WHERE id = 'acorn_tv'")
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
             assert_eq!(all_rows.len(), 1);
             assert_eq!(all_rows[0].0, "acorn_tv");
             assert_eq!(all_rows[0].1, "Acorn TV");
-            assert_eq!(all_rows[0].2, 35);
 
             // All three raw variants preserved in provider_external_ids
             let ext_rows: Vec<(String, String, Option<String>, Option<i64>)> = sqlx::query_as(
@@ -1081,5 +1079,144 @@ mod when_inspecting_default_subscription_state {
                 "Unselected FTA service must remain disabled across restart"
             );
         }
+    }
+}
+
+mod when_migrating_database_schema_to_0015 {
+    use super::*;
+
+    #[tokio::test]
+    async fn given_schema_after_migration_0015_when_inspecting_all_providers_columns_then_display_priority_is_dropped(
+    ) {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_migration_0015.db");
+        let engine = SqliteEngine::new(&db_path);
+
+        engine
+            .initialize()
+            .await
+            .expect("Failed to initialize engine");
+
+        let pool = engine.pool().await.expect("Pool should be present");
+
+        let columns: Vec<(i64, String, String, i64, Option<String>, i64)> =
+            sqlx::query_as("PRAGMA table_info(all_providers)")
+                .fetch_all(&pool)
+                .await
+                .expect("Failed to query PRAGMA table_info");
+
+        let column_names: Vec<String> = columns
+            .into_iter()
+            .map(|(_, name, _, _, _, _)| name)
+            .collect();
+        assert!(
+            !column_names.contains(&"display_priority".to_string()),
+            "display_priority column should no longer exist in all_providers, found columns: {:?}",
+            column_names
+        );
+    }
+}
+
+mod when_querying_providers_ordered_alphabetically {
+    use super::*;
+
+    #[tokio::test]
+    async fn given_providers_with_mixed_casing_when_querying_all_providers_then_ordered_alphabetically_case_insensitive(
+    ) {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_order.db");
+        let engine = SqliteEngine::new(&db_path);
+        engine.initialize().await.expect("Initialize failed");
+        let pool = engine.pool().await.expect("Pool should be present");
+
+        sqlx::query("INSERT INTO all_providers (id, name, provider_type) VALUES ('zeta_tv', 'zeta TV', 'dynamic')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO provider_regions (provider_id, region) VALUES ('zeta_tv', 'GB')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        sqlx::query("INSERT INTO all_providers (id, name, provider_type) VALUES ('alpha_tv', 'Alpha TV', 'dynamic')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO provider_regions (provider_id, region) VALUES ('alpha_tv', 'GB')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        sqlx::query("INSERT INTO all_providers (id, name, provider_type) VALUES ('beta_tv', 'beta TV', 'dynamic')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO provider_regions (provider_id, region) VALUES ('beta_tv', 'GB')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let providers = engine.get_all_providers("GB").await.unwrap();
+        let names: Vec<String> = providers.into_iter().map(|p| p.name).collect();
+
+        assert!(!names.is_empty());
+        let mut sorted_names = names.clone();
+        sorted_names.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+        assert_eq!(names, sorted_names);
+    }
+
+    #[tokio::test]
+    async fn given_providers_with_special_characters_or_leading_punctuation_when_querying_all_providers_then_ordered_predictably(
+    ) {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_order_special.db");
+        let engine = SqliteEngine::new(&db_path);
+        engine.initialize().await.expect("Initialize failed");
+        let pool = engine.pool().await.expect("Pool should be present");
+
+        sqlx::query("INSERT INTO all_providers (id, name, provider_type) VALUES ('docsville', 'Docsville!', 'dynamic')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO provider_regions (provider_id, region) VALUES ('docsville', 'GB')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query("INSERT INTO all_providers (id, name, provider_type) VALUES ('at_tv', '@TV', 'dynamic')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO provider_regions (provider_id, region) VALUES ('at_tv', 'GB')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        sqlx::query("INSERT INTO all_providers (id, name, provider_type) VALUES ('7plus', '7plus', 'dynamic')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO provider_regions (provider_id, region) VALUES ('7plus', 'GB')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let providers = engine.get_all_providers("GB").await.unwrap();
+        let names: Vec<String> = providers
+            .into_iter()
+            .map(|p| p.name)
+            .filter(|n| n == "Docsville!" || n == "@TV" || n == "7plus")
+            .collect();
+
+        assert_eq!(
+            names,
+            vec![
+                "7plus".to_string(),
+                "@TV".to_string(),
+                "Docsville!".to_string()
+            ]
+        );
     }
 }
