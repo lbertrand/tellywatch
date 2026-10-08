@@ -3,88 +3,28 @@ use shared::models::ProviderInfo;
 
 /// Returns the 10 canonical UK providers with default enabled state and display priority < 50.
 pub fn default_uk_providers() -> Vec<ProviderInfo> {
-    vec![
-        ProviderInfo {
-            id: "bbc_iplayer".into(),
-            name: "BBC iPlayer".into(),
-            provider_type: "free_to_air".into(),
-            is_enabled: true,
-            icon_slug: Some("bbc_iplayer".into()),
-            display_priority: 1,
-        },
-        ProviderInfo {
-            id: "itvx".into(),
-            name: "ITVX".into(),
-            provider_type: "free_to_air".into(),
-            is_enabled: true,
-            icon_slug: Some("itvx".into()),
-            display_priority: 2,
-        },
-        ProviderInfo {
-            id: "channel4".into(),
-            name: "Channel 4".into(),
-            provider_type: "free_to_air".into(),
-            is_enabled: true,
-            icon_slug: Some("channel4".into()),
-            display_priority: 3,
-        },
-        ProviderInfo {
-            id: "sky_tv".into(),
-            name: "Sky TV".into(),
-            provider_type: "subscription".into(),
-            is_enabled: false,
-            icon_slug: Some("sky_tv".into()),
-            display_priority: 4,
-        },
-        ProviderInfo {
-            id: "netflix_uk".into(),
-            name: "Netflix UK".into(),
-            provider_type: "subscription".into(),
-            is_enabled: false,
-            icon_slug: Some("netflix_uk".into()),
-            display_priority: 5,
-        },
-        ProviderInfo {
-            id: "disney_plus_uk".into(),
-            name: "Disney+ UK".into(),
-            provider_type: "subscription".into(),
-            is_enabled: false,
-            icon_slug: Some("disney_plus_uk".into()),
-            display_priority: 6,
-        },
-        ProviderInfo {
-            id: "apple_tv_plus".into(),
-            name: "Apple TV+".into(),
-            provider_type: "subscription".into(),
-            is_enabled: false,
-            icon_slug: Some("apple_tv_plus".into()),
-            display_priority: 7,
-        },
-        ProviderInfo {
-            id: "prime_video_uk".into(),
-            name: "Prime Video UK".into(),
-            provider_type: "subscription".into(),
-            is_enabled: false,
-            icon_slug: Some("prime_video_uk".into()),
-            display_priority: 8,
-        },
-        ProviderInfo {
-            id: "now_tv".into(),
-            name: "NOW".into(),
-            provider_type: "subscription".into(),
-            is_enabled: false,
-            icon_slug: Some("now_tv".into()),
-            display_priority: 9,
-        },
-        ProviderInfo {
-            id: "paramount_plus".into(),
-            name: "Paramount+".into(),
-            provider_type: "subscription".into(),
-            is_enabled: false,
-            icon_slug: Some("paramount_plus".into()),
-            display_priority: 10,
-        },
+    [
+        ("bbc_iplayer", "BBC iPlayer", "free_to_air", true, 1),
+        ("itvx", "ITVX", "free_to_air", true, 2),
+        ("channel4", "Channel 4", "free_to_air", true, 3),
+        ("sky_tv", "Sky TV", "subscription", false, 4),
+        ("netflix_uk", "Netflix UK", "subscription", false, 5),
+        ("disney_plus_uk", "Disney+ UK", "subscription", false, 6),
+        ("apple_tv_plus", "Apple TV+", "subscription", false, 7),
+        ("prime_video_uk", "Prime Video UK", "subscription", false, 8),
+        ("now_tv", "NOW", "subscription", false, 9),
+        ("paramount_plus", "Paramount+", "subscription", false, 10),
     ]
+    .into_iter()
+    .map(|(id, name, ptype, enabled, prio)| ProviderInfo {
+        id: id.into(),
+        name: name.into(),
+        provider_type: ptype.into(),
+        is_enabled: enabled,
+        icon_slug: Some(id.into()),
+        display_priority: prio,
+    })
+    .collect()
 }
 
 /// Optimistically toggles a provider's active state in memory (<16ms) and returns previous snapshot.
@@ -326,3 +266,201 @@ pub fn ProviderToggleGrid(
 pub use super::attribution::AttributionFooter;
 
 pub use super::page::SettingsView;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn given_unconfigured_provider_list_when_rendered_in_settings_grid_then_fta_active_and_paid_inactive(
+    ) {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(default_uk_providers());
+                let toggled_id = RwSignal::new(String::new());
+                let on_toggle = Callback::new(move |id: String| {
+                    toggled_id.set(id);
+                });
+
+                let html = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: None,
+                })
+                .into_view()
+                .to_html();
+
+                // Free-to-air providers active
+                for id in ["Toggle BBC iPlayer", "Toggle ITVX", "Toggle Channel 4"] {
+                    assert!(html.contains(&format!(
+                        r#"aria-label="{}" class="provider-switch active""#,
+                        id
+                    )));
+                }
+
+                // Paid subscription providers inactive without client-side override
+                for id in [
+                    "Toggle Sky TV",
+                    "Toggle Netflix UK",
+                    "Toggle Disney+ UK",
+                    "Toggle Apple TV+",
+                    "Toggle Prime Video UK",
+                    "Toggle NOW",
+                    "Toggle Paramount+",
+                ] {
+                    assert!(
+                        html.contains(&format!(r#"aria-label="{}" class="provider-switch""#, id))
+                    );
+                    assert!(!html.contains(&format!(
+                        r#"aria-label="{}" class="provider-switch active""#,
+                        id
+                    )));
+                }
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn interactive_toggle_event_dispatching_updates_provider_state() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(default_uk_providers());
+                let on_toggle = Callback::new(move |id: String| {
+                    handle_provider_toggle_optimistic(&id, providers);
+                });
+
+                // Toggle BBC off
+                on_toggle.run("bbc_iplayer".to_string());
+                let bbc = providers
+                    .get()
+                    .into_iter()
+                    .find(|p| p.id == "bbc_iplayer")
+                    .unwrap();
+                assert!(!bbc.is_enabled);
+
+                // Toggle Netflix on
+                on_toggle.run("netflix_uk".to_string());
+                let netflix = providers
+                    .get()
+                    .into_iter()
+                    .find(|p| p.id == "netflix_uk")
+                    .unwrap();
+                assert!(netflix.is_enabled);
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn interactive_toggle_rollback_restores_state_and_sets_error() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(default_uk_providers());
+                let error_message = RwSignal::new(None::<String>);
+                let previous = handle_provider_toggle_optimistic("bbc_iplayer", providers);
+
+                assert!(
+                    !providers
+                        .get()
+                        .iter()
+                        .find(|p| p.id == "bbc_iplayer")
+                        .unwrap()
+                        .is_enabled
+                );
+
+                handle_provider_toggle_rollback(
+                    providers,
+                    error_message,
+                    previous,
+                    "Failed to save toggle",
+                );
+
+                assert!(
+                    providers
+                        .get()
+                        .iter()
+                        .find(|p| p.id == "bbc_iplayer")
+                        .unwrap()
+                        .is_enabled
+                );
+                assert_eq!(
+                    error_message.get().as_deref(),
+                    Some("Failed to save toggle")
+                );
+            })
+            .await;
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod wasm_tests {
+    use super::*;
+    use leptos::wasm_bindgen::JsCast;
+    use wasm_bindgen_test::*;
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    #[wasm_bindgen_test]
+    async fn given_unconfigured_provider_list_when_mounted_in_dom_then_fta_active_and_paid_inactive(
+    ) {
+        let window = leptos::web_sys::window().expect("Window");
+        let document = window.document().expect("Document");
+        let container = document.create_element("div").expect("div");
+        let html_element = container
+            .dyn_into::<leptos::web_sys::HtmlElement>()
+            .expect("HtmlElement");
+        document
+            .body()
+            .expect("Body")
+            .append_child(&html_element)
+            .expect("Append");
+
+        let providers = RwSignal::new(default_uk_providers());
+        let on_toggle = Callback::new(move |id: String| {
+            handle_provider_toggle_optimistic(&id, providers);
+        });
+
+        let handle = leptos::mount::mount_to(html_element.clone(), move || {
+            view! {
+                <ProviderGrid
+                    providers=providers.into()
+                    on_toggle=on_toggle
+                />
+            }
+        });
+        leptos::task::tick().await;
+
+        let bbc = html_element
+            .query_selector("button.provider-switch[aria-label=\"Toggle BBC iPlayer\"]")
+            .unwrap()
+            .unwrap();
+        assert!(bbc.class_list().contains("active"));
+        assert_eq!(bbc.get_attribute("aria-checked").as_deref(), Some("true"));
+
+        let netflix = html_element
+            .query_selector("button.provider-switch[aria-label=\"Toggle Netflix UK\"]")
+            .unwrap()
+            .unwrap();
+        assert!(!netflix.class_list().contains("active"));
+        assert_eq!(
+            netflix.get_attribute("aria-checked").as_deref(),
+            Some("false")
+        );
+
+        drop(handle);
+    }
+}
