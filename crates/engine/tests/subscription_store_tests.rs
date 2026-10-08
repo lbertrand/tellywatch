@@ -1080,9 +1080,14 @@ mod when_inspecting_default_subscription_state {
             );
         }
     }
+}
+
+mod when_migrating_database_schema_to_0015 {
+    use super::*;
 
     #[tokio::test]
-    async fn test_migration_0015_drops_display_priority_column_from_all_providers() {
+    async fn given_schema_after_migration_0015_when_inspecting_all_providers_columns_then_display_priority_is_dropped(
+    ) {
         let temp_dir = tempfile::tempdir().unwrap();
         let db_path = temp_dir.path().join("test_migration_0015.db");
         let engine = SqliteEngine::new(&db_path);
@@ -1110,9 +1115,14 @@ mod when_inspecting_default_subscription_state {
             column_names
         );
     }
+}
+
+mod when_querying_providers_ordered_alphabetically {
+    use super::*;
 
     #[tokio::test]
-    async fn test_sqlite_engine_get_all_providers_orders_alphabetically_case_insensitive() {
+    async fn given_providers_with_mixed_casing_when_querying_all_providers_then_ordered_alphabetically_case_insensitive(
+    ) {
         let temp_dir = tempfile::tempdir().unwrap();
         let db_path = temp_dir.path().join("test_order.db");
         let engine = SqliteEngine::new(&db_path);

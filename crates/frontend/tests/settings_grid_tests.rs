@@ -966,7 +966,6 @@ mod when_rendering_unconfigured_provider_defaults {
         default_uk_providers, ProviderGrid, ProviderGridProps, SettingsModalView,
         SettingsModalViewProps,
     };
-    use shared::models::ProviderInfo;
 
     #[tokio::test]
     async fn given_unconfigured_provider_list_when_rendered_then_fta_cards_active_and_paid_inactive(
@@ -1063,9 +1062,17 @@ mod when_rendering_unconfigured_provider_defaults {
             })
             .await;
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod when_sorting_and_partitioning_provider_grid {
+    use super::*;
+    use frontend::components::settings::{ProviderGrid, ProviderGridProps};
+    use shared::models::ProviderInfo;
 
     #[tokio::test]
-    async fn test_provider_grid_partitions_strictly_by_curated_uk_regardless_of_priority() {
+    async fn given_mixed_providers_with_legacy_priority_when_partitioned_then_split_strictly_by_curated_uk(
+    ) {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
@@ -1122,7 +1129,8 @@ mod when_rendering_unconfigured_provider_defaults {
     }
 
     #[tokio::test]
-    async fn test_primary_uk_grid_renders_alphabetically_a_to_z() {
+    async fn given_curated_primary_uk_providers_when_rendered_then_cards_appear_in_alphabetical_order(
+    ) {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
@@ -1192,7 +1200,7 @@ mod when_rendering_unconfigured_provider_defaults {
     }
 
     #[tokio::test]
-    async fn test_niche_grid_renders_alphabetically_a_to_z() {
+    async fn given_dynamic_niche_providers_when_rendered_then_cards_appear_in_alphabetical_order() {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
