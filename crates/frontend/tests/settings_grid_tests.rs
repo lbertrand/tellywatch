@@ -643,7 +643,8 @@ mod when_tiering_settings_grid_providers {
     }
 
     #[tokio::test]
-    async fn test_settings_grid_renders_single_paramount_plus_card_without_amazon_channel_duplicate() {
+    async fn test_settings_grid_renders_single_paramount_plus_card_without_amazon_channel_duplicate(
+    ) {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
@@ -699,13 +700,18 @@ mod when_tiering_settings_grid_providers {
                 assert!(!html.contains("Paramount Plus"));
                 // Check occurrences of provider card - exactly one card rendered
                 let card_count = html.matches("class=\"provider-card").count();
-                assert_eq!(card_count, 1, "Expected exactly one provider card, got {}", card_count);
+                assert_eq!(
+                    card_count, 1,
+                    "Expected exactly one provider card, got {}",
+                    card_count
+                );
             })
             .await;
     }
 
     #[tokio::test]
-    async fn test_provider_with_display_priority_35_appears_in_primary_grid_without_expanding_niche() {
+    async fn test_provider_with_display_priority_35_appears_in_primary_grid_without_expanding_niche(
+    ) {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
@@ -713,16 +719,14 @@ mod when_tiering_settings_grid_providers {
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
-                let providers = RwSignal::new(vec![
-                    ProviderInfo {
-                        id: "curzon_home_cinema".to_string(),
-                        name: "Curzon Home Cinema".to_string(),
-                        provider_type: "subscription".to_string(),
-                        is_enabled: true,
-                        icon_slug: None,
-                        display_priority: 35,
-                    },
-                ]);
+                let providers = RwSignal::new(vec![ProviderInfo {
+                    id: "curzon_home_cinema".to_string(),
+                    name: "Curzon Home Cinema".to_string(),
+                    provider_type: "subscription".to_string(),
+                    is_enabled: true,
+                    icon_slug: None,
+                    display_priority: 35,
+                }]);
 
                 let html = SettingsModalView(SettingsModalViewProps {
                     api_key: RwSignal::new("test_key".to_string()),
@@ -761,16 +765,14 @@ mod when_tiering_settings_grid_providers {
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
-                let providers = RwSignal::new(vec![
-                    ProviderInfo {
-                        id: "indie_niche".to_string(),
-                        name: "Indie Niche TV".to_string(),
-                        provider_type: "subscription".to_string(),
-                        is_enabled: false,
-                        icon_slug: None,
-                        display_priority: 80,
-                    },
-                ]);
+                let providers = RwSignal::new(vec![ProviderInfo {
+                    id: "indie_niche".to_string(),
+                    name: "Indie Niche TV".to_string(),
+                    provider_type: "subscription".to_string(),
+                    is_enabled: false,
+                    icon_slug: None,
+                    display_priority: 80,
+                }]);
 
                 let html = SettingsModalView(SettingsModalViewProps {
                     api_key: RwSignal::new("test_key".to_string()),

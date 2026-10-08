@@ -313,7 +313,8 @@ mod when_verifying_end_to_end_closed_loop_assembly {
         use super::*;
 
         #[tokio::test]
-        async fn then_all_displayed_provider_names_are_clean_shortened_titles_and_zero_uuid_duplicates_exist() {
+        async fn then_all_displayed_provider_names_are_clean_shortened_titles_and_zero_uuid_duplicates_exist(
+        ) {
             let dir = tempfile::tempdir().unwrap();
             let engine = sqlite_engine(&dir).await;
             let config = Arc::new(MockConfigStore::new().with_region("GB"));
@@ -384,4 +385,3 @@ mod when_verifying_end_to_end_closed_loop_assembly {
         }
     }
 }
-
