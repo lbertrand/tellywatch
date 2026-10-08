@@ -988,7 +988,7 @@
             {
               "id": "T06",
               "title": "Drop display_priority Column & Alphabetical Sorting (A–Z) for Provider Grids",
-              "status": "REVIEW",
+              "status": "PROPOSED",
               "depends_on": [
                 "T05"
               ]
