@@ -977,10 +977,10 @@
             {
               "id": "T05",
               "title": "Default Subscription State in Storage & UI Pass-Through (FTA Enabled, Paid Subscriptions Disabled)",
+              "status": "IN_PROGRESS",
               "depends_on": [
                 "T04"
-              ],
-              "status": "READY"
+              ]
             }
           ]
         }
