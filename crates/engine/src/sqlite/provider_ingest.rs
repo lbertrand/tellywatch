@@ -257,14 +257,12 @@ pub async fn upsert_grouped_providers_impl(
                 UPDATE all_providers
                 SET
                     name = ?,
-                    icon_slug = COALESCE(?, icon_slug),
-                    display_priority = MIN(display_priority, ?)
+                    icon_slug = COALESCE(?, icon_slug)
                 WHERE id = ?
                 "#,
             )
             .bind(&group.name)
             .bind(group.icon_slug.as_deref())
-            .bind(group.display_priority as i64)
             .bind(&id)
             .execute(&mut *tx)
             .await
@@ -272,14 +270,13 @@ pub async fn upsert_grouped_providers_impl(
         } else {
             sqlx::query(
                 r#"
-                INSERT INTO all_providers (id, name, provider_type, icon_slug, display_priority)
-                VALUES (?, ?, 'dynamic', ?, ?)
+                INSERT INTO all_providers (id, name, provider_type, icon_slug)
+                VALUES (?, ?, 'dynamic', ?)
                 "#,
             )
             .bind(&group.slug)
             .bind(&group.name)
             .bind(group.icon_slug.as_deref())
-            .bind(group.display_priority as i64)
             .execute(&mut *tx)
             .await
             .map_err(|error| EngineError::DatabaseError(error.to_string()))?;

@@ -12,22 +12,20 @@ impl SubscriptionStore for SqliteEngine {
             EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
         })?;
 
-        let rows: Vec<(String, String, String, Option<String>, i64, Option<i64>)> = sqlx::query_as(
+        let rows: Vec<(String, String, String, Option<String>, i64)> = sqlx::query_as(
             r#"
             SELECT
                 p.id,
                 p.name,
                 p.provider_type,
                 p.icon_slug,
-                COALESCE(s.is_enabled, CASE WHEN p.provider_type IN ('seeded', 'free_to_air') THEN 1 ELSE 0 END) as is_enabled,
-                p.display_priority
+                COALESCE(s.is_enabled, CASE WHEN p.provider_type IN ('seeded', 'free_to_air') THEN 1 ELSE 0 END) as is_enabled
             FROM all_providers p
             JOIN provider_regions r ON p.id = r.provider_id
             LEFT JOIN user_subscriptions s ON p.id = s.provider_id
             WHERE r.region = ?
             ORDER BY
-                p.display_priority ASC,
-                p.name ASC
+                p.name COLLATE NOCASE ASC
             "#,
         )
         .bind(region)
@@ -37,28 +35,17 @@ impl SubscriptionStore for SqliteEngine {
 
         Ok(rows
             .into_iter()
-            .map(
-                |(id, name, provider_type, icon_slug, is_enabled, row_priority)| {
-                    let display_priority = row_priority
-                        .map(|p| p as u32)
-                        .map(|p| {
-                            if p == 100 {
-                                shared::models::canonical_display_priority(&id)
-                            } else {
-                                p
-                            }
-                        })
-                        .unwrap_or_else(|| shared::models::canonical_display_priority(&id));
-                    ProviderInfo {
-                        id,
-                        name,
-                        provider_type,
-                        icon_slug,
-                        is_enabled: is_enabled == 1,
-                        display_priority,
-                    }
-                },
-            )
+            .map(|(id, name, provider_type, icon_slug, is_enabled)| {
+                let display_priority = shared::models::canonical_display_priority(&id);
+                ProviderInfo {
+                    id,
+                    name,
+                    provider_type,
+                    icon_slug,
+                    is_enabled: is_enabled == 1,
+                    display_priority,
+                }
+            })
             .collect())
     }
 
