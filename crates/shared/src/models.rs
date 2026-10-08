@@ -151,9 +151,54 @@ pub fn canonical_display_priority(id: &str) -> u32 {
 }
 
 impl ProviderInfo {
+    /// Returns true if this provider is a channel suffix or flavour duplicate.
+    pub fn is_flavour_or_channel_variant(&self) -> bool {
+        let lower = self.name.to_lowercase();
+        const SUFFIXES: &[&str] = &[
+            " amazon channel",
+            " apple tv channel",
+            " on prime video",
+            " roku channel",
+            " on apple tv",
+            " on amazon",
+            " standard with ads",
+            " basic with ads",
+            " free with ads",
+            " (free with ads)",
+            " (with ads)",
+            " ad-supported",
+            " with ads",
+        ];
+        SUFFIXES.iter().any(|s| lower.ends_with(s))
+            || self.id.ends_with("_amazon_channel")
+            || self.id.ends_with("_apple_channel")
+            || self.id.ends_with("_roku_channel")
+    }
+
+    /// Returns the cleaned display title for this provider (e.g. "Paramount Plus" -> "Paramount+").
+    pub fn clean_title(&self) -> String {
+        let name = self.name.trim();
+        let lower = name.to_ascii_lowercase();
+        match lower.as_str() {
+            "paramount plus" | "paramount+" | "paramount" => "Paramount+".to_string(),
+            "bbc iplayer" | "bbc iplayer hd" => "BBC iPlayer".to_string(),
+            "itvx" | "itv hub" => "ITVX".to_string(),
+            "channel 4" | "channel4" | "all 4" | "all4" => "Channel 4".to_string(),
+            "sky tv" | "sky go" | "sky" => "Sky TV".to_string(),
+            "now" | "now tv" => "NOW".to_string(),
+            "netflix" | "netflix uk" => "Netflix UK".to_string(),
+            "disney+" | "disney plus" | "disney+ uk" => "Disney+ UK".to_string(),
+            "apple tv+" | "apple tv plus" | "apple tv" => "Apple TV+".to_string(),
+            "amazon prime video" | "prime video" | "prime video uk" | "amazon prime" => {
+                "Prime Video UK".to_string()
+            }
+            _ => name.to_string(),
+        }
+    }
+
     /// Returns true if this provider is a canonical UK provider (< 50 priority and no channel clutter).
     pub fn is_canonical(&self) -> bool {
-        self.display_priority < 50 && !self.name.to_lowercase().contains("channel")
+        self.display_priority < 50 && !self.is_flavour_or_channel_variant()
     }
 }
 

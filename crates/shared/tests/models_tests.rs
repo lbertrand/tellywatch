@@ -429,6 +429,44 @@ mod when_testing_provider_info_and_subscriptions {
         assert!(debug_str.contains("Netflix UK"));
         assert!(debug_str.contains("subscription"));
     }
+
+    #[test]
+    fn tests_provider_info_clean_title_and_flavour_detection() {
+        let p_paramount = ProviderInfo {
+            id: "paramount_plus".into(),
+            name: "Paramount Plus".into(),
+            provider_type: "subscription".into(),
+            is_enabled: true,
+            icon_slug: None,
+            display_priority: 10,
+        };
+        assert_eq!(p_paramount.clean_title(), "Paramount+");
+        assert!(!p_paramount.is_flavour_or_channel_variant());
+        assert!(p_paramount.is_canonical());
+
+        let p_channel = ProviderInfo {
+            id: "paramount_plus_amazon_channel".into(),
+            name: "Paramount+ Amazon Channel".into(),
+            provider_type: "subscription".into(),
+            is_enabled: false,
+            icon_slug: None,
+            display_priority: 15,
+        };
+        assert!(p_channel.is_flavour_or_channel_variant());
+        assert!(!p_channel.is_canonical());
+
+        let p_niche = ProviderInfo {
+            id: "niche_indie".into(),
+            name: "Niche Indie".into(),
+            provider_type: "subscription".into(),
+            is_enabled: false,
+            icon_slug: None,
+            display_priority: 80,
+        };
+        assert_eq!(p_niche.clean_title(), "Niche Indie");
+        assert!(!p_niche.is_flavour_or_channel_variant());
+        assert!(!p_niche.is_canonical()); // Priority >= 50
+    }
 }
 
 mod when_testing_schedule_item {

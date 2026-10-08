@@ -305,3 +305,83 @@ mod when_syncing_tmdb_providers {
         }
     }
 }
+
+mod when_verifying_end_to_end_closed_loop_assembly {
+    use super::*;
+
+    mod given_cold_launch_through_tmdb_key_save_to_settings_inspection {
+        use super::*;
+
+        #[tokio::test]
+        async fn then_all_displayed_provider_names_are_clean_shortened_titles_and_zero_uuid_duplicates_exist() {
+            let dir = tempfile::tempdir().unwrap();
+            let engine = sqlite_engine(&dir).await;
+            let config = Arc::new(MockConfigStore::new().with_region("GB"));
+            let tmdb = Arc::new(MockMetadataProvider::with_available_providers(vec![
+                watch_provider(531, "Paramount Plus"),
+                watch_provider(582, "Paramount+ Amazon Channel"),
+                watch_provider(8, "Netflix"),
+                watch_provider(2, "Apple TV Store"),
+                watch_provider(103, "Channel 4"),
+            ]));
+            let app = router_for(engine.clone(), config.clone(), tmdb.clone());
+
+            // Step 1: Save TMDB API key via API
+            let response = app
+                .clone()
+                .oneshot(post_tmdb_key("/api/v1/config/tmdb", "test_tmdb_key"))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+
+            // Step 2: Verify zero UUID IDs in all_providers database table
+            let all_db_providers = engine.get_all_providers("GB").await.unwrap();
+            for provider in &all_db_providers {
+                // Ensure no random UUID identifiers exist in provider IDs (slugs use underscores or alphanumeric)
+                assert!(
+                    !provider.id.contains('-'),
+                    "Provider id '{}' should be a deterministic slug, not a UUID",
+                    provider.id
+                );
+                // Ensure provider names are clean shortened titles
+                assert!(
+                    !provider.name.ends_with(" Amazon Channel")
+                        && !provider.name.ends_with(" Apple TV Channel"),
+                    "Provider '{}' must not contain raw channel suffix",
+                    provider.name
+                );
+            }
+
+            // Exactly one Paramount provider in database
+            let paramount_db = all_db_providers
+                .iter()
+                .filter(|p| p.id == "paramount_plus")
+                .collect::<Vec<_>>();
+            assert_eq!(paramount_db.len(), 1);
+            assert_eq!(paramount_db[0].name, "Paramount+");
+
+            // Step 3: Fetch subscriptions via API for Settings Modal inspection
+            let subs = subscriptions(app).await;
+            for sub in &subs {
+                assert!(
+                    !sub.id.contains('-'),
+                    "Subscription id '{}' must not be a UUID",
+                    sub.id
+                );
+                assert!(
+                    !sub.name.contains("Amazon Channel"),
+                    "Subscription name '{}' must not contain channel clutter",
+                    sub.name
+                );
+            }
+
+            let paramount_subs = subs
+                .iter()
+                .filter(|s| s.id == "paramount_plus")
+                .collect::<Vec<_>>();
+            assert_eq!(paramount_subs.len(), 1);
+            assert_eq!(paramount_subs[0].name, "Paramount+");
+        }
+    }
+}
+

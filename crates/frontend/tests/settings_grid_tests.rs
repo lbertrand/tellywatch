@@ -386,7 +386,8 @@ mod when_evaluating_tmdb_integration_status {
 mod when_tiering_settings_grid_providers {
     use super::*;
     use frontend::components::settings::{
-        handle_provider_toggle_optimistic, ProviderGrid, ProviderGridProps,
+        handle_provider_toggle_optimistic, ProviderGrid, ProviderGridProps, SettingsModalView,
+        SettingsModalViewProps,
     };
     use shared::models::ProviderInfo;
 
@@ -637,6 +638,166 @@ mod when_tiering_settings_grid_providers {
                 assert!(updated
                     .iter()
                     .any(|p| p.id == "paramount_plus" && !p.is_enabled));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_settings_grid_renders_single_paramount_plus_card_without_amazon_channel_duplicate() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![
+                    ProviderInfo {
+                        id: "paramount_plus".to_string(),
+                        name: "Paramount Plus".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: true,
+                        icon_slug: Some("paramount_plus".to_string()),
+                        display_priority: 10,
+                    },
+                    ProviderInfo {
+                        id: "paramount_plus_amazon_channel".to_string(),
+                        name: "Paramount+ Amazon Channel".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 15,
+                    },
+                ]);
+
+                let html = SettingsModalView(SettingsModalViewProps {
+                    api_key: RwSignal::new("test_key".to_string()),
+                    is_submitting: RwSignal::new(false),
+                    error_message: RwSignal::new(None),
+                    on_submit: None,
+                    on_close: None,
+                    total_shows: None,
+                    detailed_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    cached_images: None,
+                    total_images: None,
+                    on_sync_now: None,
+                    providers: Some(providers),
+                    on_provider_toggle: None,
+                })
+                .into_view()
+                .to_html();
+
+                // Only ONE card titled "Paramount+" is rendered
+                assert!(html.contains("Paramount+"));
+                // Amazon channel duplicate must NOT be rendered anywhere in the modal (neither primary nor niche)
+                assert!(!html.contains("Paramount+ Amazon Channel"));
+                // The raw "Paramount Plus" unshortened title is normalized to "Paramount+"
+                assert!(!html.contains("Paramount Plus"));
+                // Check occurrences of provider card - exactly one card rendered
+                let card_count = html.matches("class=\"provider-card").count();
+                assert_eq!(card_count, 1, "Expected exactly one provider card, got {}", card_count);
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_provider_with_display_priority_35_appears_in_primary_grid_without_expanding_niche() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![
+                    ProviderInfo {
+                        id: "curzon_home_cinema".to_string(),
+                        name: "Curzon Home Cinema".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: true,
+                        icon_slug: None,
+                        display_priority: 35,
+                    },
+                ]);
+
+                let html = SettingsModalView(SettingsModalViewProps {
+                    api_key: RwSignal::new("test_key".to_string()),
+                    is_submitting: RwSignal::new(false),
+                    error_message: RwSignal::new(None),
+                    on_submit: None,
+                    on_close: None,
+                    total_shows: None,
+                    detailed_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    cached_images: None,
+                    total_images: None,
+                    on_sync_now: None,
+                    providers: Some(providers),
+                    on_provider_toggle: None,
+                })
+                .into_view()
+                .to_html();
+
+                let parts: Vec<&str> = html.split("niche-providers-container").collect();
+                let primary_html = parts[0];
+                assert!(primary_html.contains("Curzon Home Cinema"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_provider_with_display_priority_80_appears_in_niche_section() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![
+                    ProviderInfo {
+                        id: "indie_niche".to_string(),
+                        name: "Indie Niche TV".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 80,
+                    },
+                ]);
+
+                let html = SettingsModalView(SettingsModalViewProps {
+                    api_key: RwSignal::new("test_key".to_string()),
+                    is_submitting: RwSignal::new(false),
+                    error_message: RwSignal::new(None),
+                    on_submit: None,
+                    on_close: None,
+                    total_shows: None,
+                    detailed_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    cached_images: None,
+                    total_images: None,
+                    on_sync_now: None,
+                    providers: Some(providers),
+                    on_provider_toggle: None,
+                })
+                .into_view()
+                .to_html();
+
+                let parts: Vec<&str> = html.split("niche-providers-container").collect();
+                let primary_html = parts[0];
+                let niche_html = parts.get(1).copied().unwrap_or_default();
+                assert!(!primary_html.contains("Indie Niche TV"));
+                assert!(niche_html.contains("Indie Niche TV"));
             })
             .await;
     }
