@@ -258,6 +258,9 @@ impl ProviderNormalizer {
             "channel 4" | "channel4" | "all 4" | "all4" | "e4" | "more4" | "film4" | "4seven" => {
                 c("channel4", "Channel 4")
             }
+            "channel 5" | "channel5" | "my5" | "my 5" | "5star" | "5usa" | "5action" => {
+                c("channel5", "Channel 5")
+            }
             "sky tv" | "sky go" | "sky" | "sky atlantic" | "sky max" | "sky witness"
             | "sky comedy" | "sky documentaries" | "sky crime" | "sky arts" | "sky cinema"
             | "sky sports" => c("sky_tv", "Sky TV"),

@@ -146,13 +146,67 @@ pub fn canonical_display_priority(id: &str) -> u32 {
         "prime_video_uk" => 8,
         "now_tv" => 9,
         "paramount_plus" => 10,
+        "channel5" | "channel_5" => 11,
         _ => 100,
     }
 }
 
+/// Returns true if the given provider ID is an identifier for a curated UK provider.
+pub fn is_curated_uk_provider_id(id: &str) -> bool {
+    matches!(
+        id,
+        "bbc_iplayer"
+            | "itvx"
+            | "channel4"
+            | "channel_4"
+            | "channel5"
+            | "channel_5"
+            | "sky_tv"
+            | "sky"
+            | "netflix_uk"
+            | "netflix"
+            | "disney_plus_uk"
+            | "disney_plus"
+            | "apple_tv_plus"
+            | "apple_tv"
+            | "prime_video_uk"
+            | "prime_video"
+            | "now_tv"
+            | "now"
+            | "paramount_plus"
+            | "paramount"
+    )
+}
+
+/// Returns true if the given title corresponds to a curated primary UK service.
+pub fn is_curated_uk_title(title: &str) -> bool {
+    matches!(
+        title,
+        "BBC iPlayer"
+            | "ITVX"
+            | "Channel 4"
+            | "Channel 5"
+            | "Sky TV"
+            | "Netflix UK"
+            | "Disney+ UK"
+            | "Apple TV+"
+            | "Prime Video UK"
+            | "NOW"
+            | "Paramount+"
+    )
+}
+
 impl ProviderInfo {
+    /// Returns true if this provider is a curated primary UK provider.
+    pub fn is_curated_uk(&self) -> bool {
+        is_curated_uk_provider_id(&self.id) || is_curated_uk_title(&self.clean_title())
+    }
+
     /// Returns true if this provider is a channel suffix or flavour duplicate.
     pub fn is_flavour_or_channel_variant(&self) -> bool {
+        if is_curated_uk_provider_id(&self.id) {
+            return false;
+        }
         let lower = self.name.to_lowercase();
         const SUFFIXES: &[&str] = &[
             " amazon channel",
@@ -180,25 +234,74 @@ impl ProviderInfo {
         let name = self.name.trim();
         let lower = name.to_ascii_lowercase();
         match lower.as_str() {
-            "paramount plus" | "paramount+" | "paramount" => "Paramount+".to_string(),
-            "bbc iplayer" | "bbc iplayer hd" => "BBC iPlayer".to_string(),
-            "itvx" | "itv hub" => "ITVX".to_string(),
-            "channel 4" | "channel4" | "all 4" | "all4" => "Channel 4".to_string(),
-            "sky tv" | "sky go" | "sky" => "Sky TV".to_string(),
-            "now" | "now tv" => "NOW".to_string(),
-            "netflix" | "netflix uk" => "Netflix UK".to_string(),
-            "disney+" | "disney plus" | "disney+ uk" => "Disney+ UK".to_string(),
-            "apple tv+" | "apple tv plus" | "apple tv" => "Apple TV+".to_string(),
+            "paramount plus" | "paramount+" | "paramount" => return "Paramount+".to_string(),
+            "bbc iplayer" | "bbc iplayer hd" => return "BBC iPlayer".to_string(),
+            "itvx" | "itv hub" => return "ITVX".to_string(),
+            "channel 4" | "channel4" | "all 4" | "all4" => return "Channel 4".to_string(),
+            "channel 5" | "channel5" | "my5" | "my 5" => return "Channel 5".to_string(),
+            "sky tv" | "sky go" | "sky" => return "Sky TV".to_string(),
+            "now" | "now tv" => return "NOW".to_string(),
+            "netflix" | "netflix uk" => return "Netflix UK".to_string(),
+            "disney+" | "disney plus" | "disney+ uk" => return "Disney+ UK".to_string(),
+            "apple tv+" | "apple tv plus" | "apple tv" => return "Apple TV+".to_string(),
             "amazon prime video" | "prime video" | "prime video uk" | "amazon prime" => {
-                "Prime Video UK".to_string()
+                return "Prime Video UK".to_string();
             }
-            _ => name.to_string(),
+            _ => {}
         }
+
+        match self.id.as_str() {
+            "paramount_plus" | "paramount" => return "Paramount+".to_string(),
+            "bbc_iplayer" => return "BBC iPlayer".to_string(),
+            "itvx" => return "ITVX".to_string(),
+            "channel4" | "channel_4" => return "Channel 4".to_string(),
+            "channel5" | "channel_5" => return "Channel 5".to_string(),
+            "sky_tv" | "sky" => return "Sky TV".to_string(),
+            "now_tv" | "now" => return "NOW".to_string(),
+            "netflix_uk" | "netflix" => return "Netflix UK".to_string(),
+            "disney_plus_uk" | "disney_plus" => return "Disney+ UK".to_string(),
+            "apple_tv_plus" | "apple_tv" => return "Apple TV+".to_string(),
+            "prime_video_uk" | "prime_video" => return "Prime Video UK".to_string(),
+            _ => {}
+        }
+
+        const AD_SUFFIXES: &[&str] = &[
+            " standard with ads",
+            " basic with ads",
+            " free with ads",
+            " (free with ads)",
+            " (with ads)",
+            " ad-supported",
+            " with ads",
+        ];
+        for suffix in AD_SUFFIXES {
+            if lower.ends_with(suffix) {
+                let stripped = lower[..lower.len() - suffix.len()].trim();
+                match stripped {
+                    "paramount plus" | "paramount+" | "paramount" => return "Paramount+".to_string(),
+                    "bbc iplayer" | "bbc iplayer hd" => return "BBC iPlayer".to_string(),
+                    "itvx" | "itv hub" => return "ITVX".to_string(),
+                    "channel 4" | "channel4" | "all 4" | "all4" => return "Channel 4".to_string(),
+                    "channel 5" | "channel5" | "my5" | "my 5" => return "Channel 5".to_string(),
+                    "sky tv" | "sky go" | "sky" => return "Sky TV".to_string(),
+                    "now" | "now tv" => return "NOW".to_string(),
+                    "netflix" | "netflix uk" => return "Netflix UK".to_string(),
+                    "disney+" | "disney plus" | "disney+ uk" => return "Disney+ UK".to_string(),
+                    "apple tv+" | "apple tv plus" | "apple tv" => return "Apple TV+".to_string(),
+                    "amazon prime video" | "prime video" | "prime video uk" | "amazon prime" => {
+                        return "Prime Video UK".to_string();
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        name.to_string()
     }
 
     /// Returns true if this provider is a canonical UK provider (< 50 priority and no channel clutter).
     pub fn is_canonical(&self) -> bool {
-        self.display_priority < 50 && !self.is_flavour_or_channel_variant()
+        !self.is_flavour_or_channel_variant() && (self.is_curated_uk() || self.display_priority < 50)
     }
 }
 
