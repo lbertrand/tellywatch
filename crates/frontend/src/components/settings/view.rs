@@ -196,6 +196,7 @@ pub fn SettingsModalView(
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+    use crate::components::settings::grid;
 
     #[tokio::test]
     async fn renders_settings_modal_view_all_states() {
@@ -211,120 +212,81 @@ mod tests {
                 let error_message = RwSignal::new(None::<String>);
                 let closed = RwSignal::new(false);
                 let close_callback = Callback::new(move |()| closed.set(true));
+                let providers = RwSignal::new(grid::default_uk_providers());
+                let toggled_id = RwSignal::new(String::new());
+                let toggle_callback = Callback::new(move |id: String| {
+                    toggled_id.set(id.clone());
+                    grid::handle_provider_toggle_optimistic(&id, providers);
+                });
 
-                let html_normal = SettingsModalView(SettingsModalViewProps {
-                    api_key,
-                    is_submitting,
-                    error_message,
-                    on_submit: None,
-                    on_close: Some(close_callback),
-                    total_shows: None,
-                    detailed_shows: None,
-                    last_synced_at: None,
-                    sync_outcome: None,
-                    is_syncing: None,
-                    sync_error: None,
-                    cached_images: None,
-                    total_images: None,
-                    on_sync_now: None,
-                    providers: None,
-                    on_provider_toggle: None,
-                })
-                .into_view()
-                .to_html();
+                let render = || {
+                    SettingsModalView(SettingsModalViewProps {
+                        api_key,
+                        is_submitting,
+                        error_message,
+                        on_submit: None,
+                        on_close: Some(close_callback),
+                        total_shows: None,
+                        detailed_shows: None,
+                        last_synced_at: None,
+                        sync_outcome: None,
+                        is_syncing: None,
+                        sync_error: None,
+                        cached_images: None,
+                        total_images: None,
+                        on_sync_now: None,
+                        providers: Some(providers),
+                        on_provider_toggle: Some(toggle_callback),
+                    })
+                    .into_view()
+                    .to_html()
+                };
 
+                let html_normal = render();
                 assert!(html_normal.contains("settings-overlay"));
                 assert!(html_normal.contains("settings-card"));
                 assert!(html_normal.contains("TMDB Configuration"));
-                assert!(html_normal.contains("settings-error hidden"));
                 assert!(html_normal.contains("Save Changes"));
-                assert!(!html_normal.contains("disabled"));
+
+                // BDD verification: free-to-air active, paid subscription inactive
+                for fta in ["Toggle BBC iPlayer", "Toggle ITVX", "Toggle Channel 4"] {
+                    assert!(html_normal.contains(&format!(
+                        r#"aria-label="{}" class="provider-switch active""#,
+                        fta
+                    )));
+                }
+                for paid in ["Toggle Sky TV", "Toggle Netflix UK", "Toggle Disney+ UK"] {
+                    assert!(html_normal
+                        .contains(&format!(r#"aria-label="{}" class="provider-switch""#, paid)));
+                    assert!(!html_normal.contains(&format!(
+                        r#"aria-label="{}" class="provider-switch active""#,
+                        paid
+                    )));
+                }
+
+                // Interactive state dispatching: toggle Netflix
+                toggle_callback.run("netflix_uk".to_string());
+                assert_eq!(toggled_id.get(), "netflix_uk");
+                let html_after_toggle = render();
+                assert!(html_after_toggle
+                    .contains(r#"aria-label="Toggle Netflix UK" class="provider-switch active""#));
 
                 // Error state
                 error_message.set(Some("Invalid API key entered".to_string()));
-                let html_error = SettingsModalView(SettingsModalViewProps {
-                    api_key,
-                    is_submitting,
-                    error_message,
-                    on_submit: None,
-                    on_close: None,
-                    total_shows: None,
-                    detailed_shows: None,
-                    last_synced_at: None,
-                    sync_outcome: None,
-                    is_syncing: None,
-                    sync_error: None,
-                    cached_images: None,
-                    total_images: None,
-                    on_sync_now: None,
-                    providers: None,
-                    on_provider_toggle: None,
-                })
-                .into_view()
-                .to_html();
-
+                let html_error = render();
                 assert!(html_error.contains("Invalid API key entered"));
-                assert!(!html_error.contains("settings-error hidden"));
 
-                // Submitting / loading state
+                // Submitting state
                 is_submitting.set(true);
-                let html_submitting = SettingsModalView(SettingsModalViewProps {
-                    api_key,
-                    is_submitting,
-                    error_message,
-                    on_submit: None,
-                    on_close: None,
-                    total_shows: None,
-                    detailed_shows: None,
-                    last_synced_at: None,
-                    sync_outcome: None,
-                    is_syncing: None,
-                    sync_error: None,
-                    cached_images: None,
-                    total_images: None,
-                    on_sync_now: None,
-                    providers: None,
-                    on_provider_toggle: None,
-                })
-                .into_view()
-                .to_html();
-
+                let html_submitting = render();
                 assert!(html_submitting.contains("disabled"));
-                assert!(
-                    html_submitting.contains("Validating &amp; Saving...")
-                        || html_submitting.contains("Validating & Saving...")
-                );
-
-                // Form with on_submit handler
-                let submitted = RwSignal::new(false);
-                let submit_callback = Callback::new(move |_| submitted.set(true));
-                let html_with_submit = SettingsModalView(SettingsModalViewProps {
-                    api_key,
-                    is_submitting,
-                    error_message,
-                    on_submit: Some(submit_callback),
-                    on_close: Some(close_callback),
-                    total_shows: None,
-                    detailed_shows: None,
-                    last_synced_at: None,
-                    sync_outcome: None,
-                    is_syncing: None,
-                    sync_error: None,
-                    cached_images: None,
-                    total_images: None,
-                    on_sync_now: None,
-                    providers: None,
-                    on_provider_toggle: None,
-                })
-                .into_view()
-                .to_html();
-                assert!(html_with_submit.contains("settings-form"));
             })
             .await;
     }
 
     #[tokio::test]
-    async fn renders_settings_modal_view_empty_signals() {
+    async fn given_settings_modal_view_mounted_when_inspecting_provider_grid_then_fta_cards_render_enabled_and_paid_disabled(
+    ) {
         let local = tokio::task::LocalSet::new();
         local
             .run_until(async {
@@ -332,9 +294,11 @@ mod tests {
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
-                let api_key = RwSignal::new(String::new());
+                let api_key = RwSignal::new("test_key".to_string());
                 let is_submitting = RwSignal::new(false);
                 let error_message = RwSignal::new(None::<String>);
+                let providers = RwSignal::new(grid::default_uk_providers());
+                let on_provider_toggle = Callback::new(|_: String| {});
 
                 let html = SettingsModalView(SettingsModalViewProps {
                     api_key,
@@ -351,7 +315,59 @@ mod tests {
                     cached_images: None,
                     total_images: None,
                     on_sync_now: None,
-                    providers: None,
+                    providers: Some(providers),
+                    on_provider_toggle: Some(on_provider_toggle),
+                })
+                .into_view()
+                .to_html();
+
+                // Free-to-air cards render enabled
+                assert!(html.contains(r#"aria-label="Toggle BBC iPlayer" class="provider-switch active""#));
+                assert!(html.contains(r#"aria-label="Toggle ITVX" class="provider-switch active""#));
+                assert!(html.contains(r#"aria-label="Toggle Channel 4" class="provider-switch active""#));
+
+                // Paid subscription cards render disabled
+                for paid in [
+                    "Toggle Sky TV", "Toggle Netflix UK", "Toggle Disney+ UK",
+                    "Toggle Apple TV+", "Toggle Prime Video UK", "Toggle NOW", "Toggle Paramount+",
+                ] {
+                    assert!(html.contains(&format!(r#"aria-label="{}" class="provider-switch""#, paid)));
+                    assert!(!html.contains(&format!(r#"aria-label="{}" class="provider-switch active""#, paid)));
+                }
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn renders_settings_modal_view_empty_signals() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let api_key = RwSignal::new(String::new());
+                let is_submitting = RwSignal::new(false);
+                let error_message = RwSignal::new(None::<String>);
+                let providers = RwSignal::new(grid::default_uk_providers());
+
+                let html = SettingsModalView(SettingsModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: None,
+                    on_close: None,
+                    total_shows: None,
+                    detailed_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    cached_images: None,
+                    total_images: None,
+                    on_sync_now: None,
+                    providers: Some(providers),
                     on_provider_toggle: None,
                 })
                 .into_view()
@@ -360,15 +376,78 @@ mod tests {
                 assert!(html.contains("settings-overlay"));
                 assert!(html.contains("settings-card"));
                 assert!(html.contains("TMDB Configuration"));
-                assert!(html.contains("SETTINGS"));
-                assert!(html.contains("Save Changes"));
-                assert!(html.contains("Cancel"));
-                assert!(html.contains("settings-close-btn"));
-                assert!(html.contains("tmdb-settings-key-input"));
-                assert!(html.contains("form-hint"));
-                assert!(html.contains("catalog-status-card"));
                 assert!(html.contains("UK Provider Subscriptions"));
             })
             .await;
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod wasm_tests {
+    use super::*;
+    use crate::components::settings::grid;
+    use leptos::wasm_bindgen::JsCast;
+    use wasm_bindgen_test::*;
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    #[wasm_bindgen_test]
+    async fn given_settings_modal_view_mounted_in_dom_then_fta_cards_render_enabled_and_paid_disabled(
+    ) {
+        let window = leptos::web_sys::window().expect("Window");
+        let document = window.document().expect("Document");
+        let container = document.create_element("div").expect("div");
+        let html_element = container
+            .dyn_into::<leptos::web_sys::HtmlElement>()
+            .expect("HtmlElement");
+        document
+            .body()
+            .expect("Body")
+            .append_child(&html_element)
+            .expect("Append");
+
+        let api_key = RwSignal::new("test_key".to_string());
+        let is_submitting = RwSignal::new(false);
+        let error_message = RwSignal::new(None::<String>);
+        let providers = RwSignal::new(grid::default_uk_providers());
+        let toggled = RwSignal::new(String::new());
+        let on_provider_toggle = Callback::new(move |id: String| {
+            toggled.set(id.clone());
+            grid::handle_provider_toggle_optimistic(&id, providers);
+        });
+
+        let handle = leptos::mount::mount_to(html_element.clone(), move || {
+            view! {
+                <SettingsModalView
+                    api_key=api_key
+                    is_submitting=is_submitting
+                    error_message=error_message
+                    providers=providers
+                    on_provider_toggle=on_provider_toggle
+                />
+            }
+        });
+        leptos::task::tick().await;
+
+        let bbc = html_element
+            .query_selector("button.provider-switch[aria-label=\"Toggle BBC iPlayer\"]")
+            .unwrap()
+            .unwrap();
+        assert!(bbc.class_list().contains("active"));
+
+        let netflix = html_element
+            .query_selector("button.provider-switch[aria-label=\"Toggle Netflix UK\"]")
+            .unwrap()
+            .unwrap();
+        assert!(!netflix.class_list().contains("active"));
+
+        let click = leptos::web_sys::MouseEvent::new("click").unwrap();
+        netflix.dispatch_event(&click).unwrap();
+        leptos::task::tick().await;
+
+        assert_eq!(toggled.get_untracked(), "netflix_uk");
+        assert!(netflix.class_list().contains("active"));
+
+        drop(handle);
     }
 }

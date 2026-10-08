@@ -19,7 +19,7 @@ impl SubscriptionStore for SqliteEngine {
                 p.name,
                 p.provider_type,
                 p.icon_slug,
-                COALESCE(s.is_enabled, CASE WHEN p.provider_type = 'dynamic' THEN 0 ELSE 1 END) as is_enabled,
+                COALESCE(s.is_enabled, CASE WHEN p.provider_type IN ('seeded', 'free_to_air') THEN 1 ELSE 0 END) as is_enabled,
                 p.display_priority
             FROM all_providers p
             JOIN provider_regions r ON p.id = r.provider_id
@@ -89,6 +89,16 @@ impl SubscriptionStore for SqliteEngine {
             .await
             .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
+        sqlx::query(
+            r#"
+            INSERT OR IGNORE INTO user_subscriptions (provider_id, is_enabled, updated_at)
+            SELECT id, 0, CURRENT_TIMESTAMP FROM all_providers
+            "#,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
         sqlx::query("UPDATE user_subscriptions SET is_enabled = 0")
             .execute(&mut *tx)
             .await
@@ -123,7 +133,7 @@ impl SubscriptionStore for SqliteEngine {
 
         let row: Option<(i64,)> = sqlx::query_as(
             r#"
-            SELECT COALESCE(s.is_enabled, 1)
+            SELECT COALESCE(s.is_enabled, CASE WHEN p.provider_type IN ('seeded', 'free_to_air') THEN 1 ELSE 0 END)
             FROM all_providers p
             LEFT JOIN user_subscriptions s ON p.id = s.provider_id
             WHERE p.id = ?

@@ -893,6 +893,93 @@ mod native_interactive_wiring_tests {
                     })
                     .await;
             }
+
+            #[tokio::test]
+            async fn test_settings_modal_view_mounts_provider_grid_with_fta_active_and_paid_inactive_and_dispatches_toggle(
+            ) {
+                let local = tokio::task::LocalSet::new();
+                local
+                    .run_until(async {
+                        let _ = Executor::init_tokio();
+                        let _owner = leptos::reactive::owner::Owner::new();
+                        _owner.set();
+
+                        let providers =
+                            RwSignal::new(frontend::components::settings::default_uk_providers());
+                        let api_key = RwSignal::new("test_key".to_string());
+                        let is_submitting = RwSignal::new(false);
+                        let error_message = RwSignal::new(None::<String>);
+                        let toggled_id = RwSignal::new(String::new());
+                        let on_provider_toggle = Callback::new(move |id: String| {
+                            toggled_id.set(id.clone());
+                            frontend::components::settings::handle_provider_toggle_optimistic(
+                                &id, providers,
+                            );
+                        });
+
+                        let render = || {
+                            frontend::components::settings::SettingsModalView(
+                                frontend::components::settings::SettingsModalViewProps {
+                                    api_key,
+                                    is_submitting,
+                                    error_message,
+                                    on_submit: None,
+                                    on_close: None,
+                                    total_shows: None,
+                                    detailed_shows: None,
+                                    last_synced_at: None,
+                                    sync_outcome: None,
+                                    is_syncing: None,
+                                    sync_error: None,
+                                    cached_images: None,
+                                    total_images: None,
+                                    on_sync_now: None,
+                                    providers: Some(providers),
+                                    on_provider_toggle: Some(on_provider_toggle),
+                                },
+                            )
+                            .into_view()
+                            .to_html()
+                        };
+
+                        let html = render();
+                        // Free-to-air providers active
+                        for fta in ["Toggle BBC iPlayer", "Toggle ITVX", "Toggle Channel 4"] {
+                            assert!(html.contains(&format!(
+                                r#"aria-label="{}" class="provider-switch active""#,
+                                fta
+                            )));
+                        }
+                        // Paid subscription providers inactive without client-side override
+                        for paid in [
+                            "Toggle Sky TV",
+                            "Toggle Netflix UK",
+                            "Toggle Disney+ UK",
+                            "Toggle Apple TV+",
+                            "Toggle Prime Video UK",
+                            "Toggle NOW",
+                            "Toggle Paramount+",
+                        ] {
+                            assert!(html.contains(&format!(
+                                r#"aria-label="{}" class="provider-switch""#,
+                                paid
+                            )));
+                            assert!(!html.contains(&format!(
+                                r#"aria-label="{}" class="provider-switch active""#,
+                                paid
+                            )));
+                        }
+
+                        // State dispatching: toggle Netflix
+                        on_provider_toggle.run("netflix_uk".to_string());
+                        assert_eq!(toggled_id.get(), "netflix_uk");
+                        let html_toggled = render();
+                        assert!(html_toggled.contains(
+                            r#"aria-label="Toggle Netflix UK" class="provider-switch active""#
+                        ));
+                    })
+                    .await;
+            }
         }
     }
 
@@ -1401,26 +1488,88 @@ mod wasm32_interactive_wiring_tests {
                 });
                 leptos::task::tick().await;
 
-                // Find Netflix switch button in mounted SettingsModalView
-                let netflix_btn = container
-                    .query_selector("button.provider-switch[aria-label=\"Toggle Netflix UK\"]")
+                // Find BBC switch button in mounted SettingsModalView
+                let bbc_btn = container
+                    .query_selector("button.provider-switch[aria-label=\"Toggle BBC iPlayer\"]")
                     .expect("Query selector")
                     .expect(".provider-switch button must exist in mounted SettingsModalView");
 
-                assert!(netflix_btn.class_list().contains("active"));
+                assert!(bbc_btn.class_list().contains("active"));
 
                 // Dispatch real DOM click event (RE-81)
-                dispatch_click(&netflix_btn);
+                dispatch_click(&bbc_btn);
                 leptos::task::tick().await;
 
-                assert_eq!(toggled_id.get_untracked(), "netflix_uk");
-                let netflix = providers
+                assert_eq!(toggled_id.get_untracked(), "bbc_iplayer");
+                let bbc = providers
                     .get_untracked()
                     .into_iter()
-                    .find(|p| p.id == "netflix_uk")
+                    .find(|p| p.id == "bbc_iplayer")
                     .unwrap();
-                assert!(!netflix.is_enabled);
-                assert!(!netflix_btn.class_list().contains("active"));
+                assert!(!bbc.is_enabled);
+                assert!(!bbc_btn.class_list().contains("active"));
+
+                drop(handle);
+            }
+
+            #[wasm_bindgen_test]
+            async fn test_given_unconfigured_provider_list_when_inspecting_settings_modal_view_in_dom_then_fta_cards_active_and_paid_inactive(
+            ) {
+                let container = create_test_container();
+
+                let providers =
+                    RwSignal::new(frontend::components::settings::default_uk_providers());
+                let api_key = RwSignal::new("test_key".to_string());
+                let is_submitting = RwSignal::new(false);
+                let error_message = RwSignal::new(None::<String>);
+
+                let handle = leptos::mount::mount_to(container.clone(), move || {
+                    view! {
+                        <SettingsModalView
+                            api_key=api_key
+                            is_submitting=is_submitting
+                            error_message=error_message
+                            providers=providers
+                        />
+                    }
+                });
+                leptos::task::tick().await;
+
+                // Free-to-air providers active in DOM
+                for fta in ["Toggle BBC iPlayer", "Toggle ITVX", "Toggle Channel 4"] {
+                    let btn = container
+                        .query_selector(&format!("button.provider-switch[aria-label=\"{}\"]", fta))
+                        .unwrap()
+                        .expect("FTA button exists in DOM");
+                    assert!(
+                        btn.class_list().contains("active"),
+                        "FTA button {} must have active class in DOM",
+                        fta
+                    );
+                    assert_eq!(btn.get_attribute("aria-checked").as_deref(), Some("true"));
+                }
+
+                // Paid subscription providers inactive in DOM without client-side override
+                for paid in [
+                    "Toggle Sky TV",
+                    "Toggle Netflix UK",
+                    "Toggle Disney+ UK",
+                    "Toggle Apple TV+",
+                    "Toggle Prime Video UK",
+                    "Toggle NOW",
+                    "Toggle Paramount+",
+                ] {
+                    let btn = container
+                        .query_selector(&format!("button.provider-switch[aria-label=\"{}\"]", paid))
+                        .unwrap()
+                        .expect("Paid button exists in DOM");
+                    assert!(
+                        !btn.class_list().contains("active"),
+                        "Paid button {} must not have active class in DOM",
+                        paid
+                    );
+                    assert_eq!(btn.get_attribute("aria-checked").as_deref(), Some("false"));
+                }
 
                 drop(handle);
             }
