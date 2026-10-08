@@ -34,12 +34,12 @@ mod when_loading_default_providers {
         let netflix = providers.iter().find(|p| p.id == "netflix_uk").unwrap();
         assert_eq!(netflix.name, "Netflix UK");
         assert_eq!(netflix.provider_type, "subscription");
-        assert!(netflix.is_enabled);
+        assert!(!netflix.is_enabled);
 
         let paramount = providers.iter().find(|p| p.id == "paramount_plus").unwrap();
         assert_eq!(paramount.name, "Paramount+");
         assert_eq!(paramount.provider_type, "subscription");
-        assert!(paramount.is_enabled);
+        assert!(!paramount.is_enabled);
     }
 }
 
@@ -165,13 +165,13 @@ mod when_rendering_settings_grid_four_state_surface {
                 let providers = RwSignal::new(default_uk_providers());
                 let error_message = RwSignal::new(None::<String>);
 
-                // Initial state: netflix is enabled
-                let initial_netflix = providers
+                // Initial state: bbc_iplayer is enabled
+                let initial_bbc = providers
                     .get()
                     .into_iter()
-                    .find(|p| p.id == "netflix_uk")
+                    .find(|p| p.id == "bbc_iplayer")
                     .unwrap();
-                assert!(initial_netflix.is_enabled);
+                assert!(initial_bbc.is_enabled);
 
                 let toggled_id = RwSignal::new(String::new());
                 let on_toggle = Callback::new(move |id: String| {
@@ -181,14 +181,14 @@ mod when_rendering_settings_grid_four_state_surface {
 
                 // Step 1: Optimistic toggle (<16ms) via component callback
                 let previous_state = providers.get();
-                on_toggle.run("netflix_uk".to_string());
-                assert_eq!(toggled_id.get(), "netflix_uk");
-                let optimistic_netflix = providers
+                on_toggle.run("bbc_iplayer".to_string());
+                assert_eq!(toggled_id.get(), "bbc_iplayer");
+                let optimistic_bbc = providers
                     .get()
                     .into_iter()
-                    .find(|p| p.id == "netflix_uk")
+                    .find(|p| p.id == "bbc_iplayer")
                     .unwrap();
-                assert!(!optimistic_netflix.is_enabled);
+                assert!(!optimistic_bbc.is_enabled);
 
                 // Step 2: Simulate network failure -> Rollback!
                 handle_provider_toggle_rollback(
@@ -198,12 +198,12 @@ mod when_rendering_settings_grid_four_state_surface {
                     "Network connection failed: unable to sync subscriptions",
                 );
 
-                let rolled_back_netflix = providers
+                let rolled_back_bbc = providers
                     .get()
                     .into_iter()
-                    .find(|p| p.id == "netflix_uk")
+                    .find(|p| p.id == "bbc_iplayer")
                     .unwrap();
-                assert!(rolled_back_netflix.is_enabled);
+                assert!(rolled_back_bbc.is_enabled);
                 assert_eq!(
                     error_message.get(),
                     Some("Network connection failed: unable to sync subscriptions".to_string())
@@ -958,6 +958,111 @@ mod when_tiering_settings_grid_providers {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+mod when_rendering_unconfigured_provider_defaults {
+    use super::*;
+    use frontend::components::settings::{
+        default_uk_providers, ProviderGrid, ProviderGridProps, SettingsModalView,
+        SettingsModalViewProps,
+    };
+
+    #[tokio::test]
+    async fn given_unconfigured_provider_list_when_rendered_then_fta_cards_active_and_paid_inactive(
+    ) {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(default_uk_providers());
+                let on_toggle = Callback::new(|_: String| {});
+
+                let html = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: None,
+                })
+                .into_view()
+                .to_html();
+
+                // Free-to-air providers must be active
+                assert!(html.contains(r#"aria-label="Toggle BBC iPlayer" class="provider-switch active""#));
+                assert!(html.contains(r#"aria-label="Toggle ITVX" class="provider-switch active""#));
+                assert!(html.contains(r#"aria-label="Toggle Channel 4" class="provider-switch active""#));
+
+                // Paid subscription providers must be inactive (not active)
+                assert!(html.contains(r#"aria-label="Toggle Sky TV" class="provider-switch""#));
+                assert!(!html.contains(r#"aria-label="Toggle Sky TV" class="provider-switch active""#));
+                assert!(html.contains(r#"aria-label="Toggle Netflix UK" class="provider-switch""#));
+                assert!(!html.contains(r#"aria-label="Toggle Netflix UK" class="provider-switch active""#));
+                assert!(html.contains(r#"aria-label="Toggle Disney+ UK" class="provider-switch""#));
+                assert!(!html.contains(r#"aria-label="Toggle Disney+ UK" class="provider-switch active""#));
+                assert!(html.contains(r#"aria-label="Toggle Apple TV+" class="provider-switch""#));
+                assert!(!html.contains(r#"aria-label="Toggle Apple TV+" class="provider-switch active""#));
+                assert!(html.contains(r#"aria-label="Toggle Prime Video UK" class="provider-switch""#));
+                assert!(!html.contains(r#"aria-label="Toggle Prime Video UK" class="provider-switch active""#));
+                assert!(html.contains(r#"aria-label="Toggle NOW" class="provider-switch""#));
+                assert!(!html.contains(r#"aria-label="Toggle NOW" class="provider-switch active""#));
+                assert!(html.contains(r#"aria-label="Toggle Paramount+" class="provider-switch""#));
+                assert!(!html.contains(r#"aria-label="Toggle Paramount+" class="provider-switch active""#));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn given_settings_modal_view_mounted_when_inspecting_then_renders_provider_grid_pass_through(
+    ) {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let api_key = RwSignal::new("test_key".to_string());
+                let is_submitting = RwSignal::new(false);
+                let error_message = RwSignal::new(None::<String>);
+                let providers = RwSignal::new(default_uk_providers());
+
+                let html = SettingsModalView(SettingsModalViewProps {
+                    api_key,
+                    is_submitting,
+                    error_message,
+                    on_submit: None,
+                    on_close: None,
+                    total_shows: None,
+                    detailed_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    cached_images: None,
+                    total_images: None,
+                    on_sync_now: None,
+                    providers: Some(providers),
+                    on_provider_toggle: None,
+                })
+                .into_view()
+                .to_html();
+
+                // Settings modal mounts ProviderGrid under subscriptions tab
+                assert!(html.contains("settings-subscriptions-section"));
+                assert!(html.contains("UK Provider Subscriptions"));
+                assert!(html.contains("provider-toggle-grid"));
+
+                // FTA cards active, paid cards inactive in mounted modal
+                assert!(html
+                    .contains(r#"aria-label="Toggle BBC iPlayer" class="provider-switch active""#));
+                assert!(html.contains(r#"aria-label="Toggle Netflix UK" class="provider-switch""#));
+                assert!(!html
+                    .contains(r#"aria-label="Toggle Netflix UK" class="provider-switch active""#));
+            })
+            .await;
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm32_settings_grid_interactive_wiring_tests {
     use super::*;
@@ -1024,47 +1129,47 @@ mod wasm32_settings_grid_interactive_wiring_tests {
         });
         leptos::task::tick().await;
 
-        // Verify initial state: netflix is enabled
-        let initial_netflix = providers
+        // Verify initial state: bbc_iplayer is enabled
+        let initial_bbc = providers
             .get_untracked()
             .into_iter()
-            .find(|p| p.id == "netflix_uk")
+            .find(|p| p.id == "bbc_iplayer")
             .unwrap();
-        assert!(initial_netflix.is_enabled);
+        assert!(initial_bbc.is_enabled);
 
-        // Find .provider-switch for netflix_uk in DOM
-        let netflix_btn = container
-            .query_selector("button.provider-switch[aria-label=\"Toggle Netflix UK\"]")
+        // Find .provider-switch for bbc_iplayer in DOM
+        let bbc_btn = container
+            .query_selector("button.provider-switch[aria-label=\"Toggle BBC iPlayer\"]")
             .expect("Query selector")
-            .expect("Netflix switch button (.provider-switch) must exist in DOM");
+            .expect("BBC switch button (.provider-switch) must exist in DOM");
 
         // Initial DOM verification: active class and aria-checked="true"
-        assert!(netflix_btn.class_list().contains("active"));
+        assert!(bbc_btn.class_list().contains("active"));
         assert_eq!(
-            netflix_btn.get_attribute("aria-checked"),
+            bbc_btn.get_attribute("aria-checked"),
             Some("true".to_string())
         );
 
         // Step 1: Dispatch REAL DOM click event to .provider-switch button (RE-81)
-        dispatch_click(&netflix_btn);
+        dispatch_click(&bbc_btn);
         leptos::task::tick().await;
 
-        // Verify callback fired with "netflix_uk" and state optimistically flipped (<16ms)
-        assert_eq!(toggled_id.get_untracked(), "netflix_uk");
-        let optimistic_netflix = providers
+        // Verify callback fired with "bbc_iplayer" and state optimistically flipped (<16ms)
+        assert_eq!(toggled_id.get_untracked(), "bbc_iplayer");
+        let optimistic_bbc = providers
             .get_untracked()
             .into_iter()
-            .find(|p| p.id == "netflix_uk")
+            .find(|p| p.id == "bbc_iplayer")
             .unwrap();
         assert!(
-            !optimistic_netflix.is_enabled,
-            "Netflix must be optimistically disabled"
+            !optimistic_bbc.is_enabled,
+            "BBC iPlayer must be optimistically disabled"
         );
 
         // Verify DOM updated reactively
-        assert!(!netflix_btn.class_list().contains("active"));
+        assert!(!bbc_btn.class_list().contains("active"));
         assert_eq!(
-            netflix_btn.get_attribute("aria-checked"),
+            bbc_btn.get_attribute("aria-checked"),
             Some("false".to_string())
         );
 
@@ -1078,18 +1183,18 @@ mod wasm32_settings_grid_interactive_wiring_tests {
         leptos::task::tick().await;
 
         // Verify rollback state
-        let rolled_back_netflix = providers
+        let rolled_back_bbc = providers
             .get_untracked()
             .into_iter()
-            .find(|p| p.id == "netflix_uk")
+            .find(|p| p.id == "bbc_iplayer")
             .unwrap();
         assert!(
-            rolled_back_netflix.is_enabled,
-            "Netflix must be rolled back to enabled"
+            rolled_back_bbc.is_enabled,
+            "BBC iPlayer must be rolled back to enabled"
         );
-        assert!(netflix_btn.class_list().contains("active"));
+        assert!(bbc_btn.class_list().contains("active"));
         assert_eq!(
-            netflix_btn.get_attribute("aria-checked"),
+            bbc_btn.get_attribute("aria-checked"),
             Some("true".to_string())
         );
 

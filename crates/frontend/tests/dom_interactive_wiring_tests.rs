@@ -1401,26 +1401,26 @@ mod wasm32_interactive_wiring_tests {
                 });
                 leptos::task::tick().await;
 
-                // Find Netflix switch button in mounted SettingsModalView
-                let netflix_btn = container
-                    .query_selector("button.provider-switch[aria-label=\"Toggle Netflix UK\"]")
+                // Find BBC switch button in mounted SettingsModalView
+                let bbc_btn = container
+                    .query_selector("button.provider-switch[aria-label=\"Toggle BBC iPlayer\"]")
                     .expect("Query selector")
                     .expect(".provider-switch button must exist in mounted SettingsModalView");
 
-                assert!(netflix_btn.class_list().contains("active"));
+                assert!(bbc_btn.class_list().contains("active"));
 
                 // Dispatch real DOM click event (RE-81)
-                dispatch_click(&netflix_btn);
+                dispatch_click(&bbc_btn);
                 leptos::task::tick().await;
 
-                assert_eq!(toggled_id.get_untracked(), "netflix_uk");
-                let netflix = providers
+                assert_eq!(toggled_id.get_untracked(), "bbc_iplayer");
+                let bbc = providers
                     .get_untracked()
                     .into_iter()
-                    .find(|p| p.id == "netflix_uk")
+                    .find(|p| p.id == "bbc_iplayer")
                     .unwrap();
-                assert!(!netflix.is_enabled);
-                assert!(!netflix_btn.class_list().contains("active"));
+                assert!(!bbc.is_enabled);
+                assert!(!bbc_btn.class_list().contains("active"));
 
                 drop(handle);
             }

@@ -971,3 +971,115 @@ mod when_synchronizing_canonical_provider_names {
         assert_eq!(row.1, "Netflix UK");
     }
 }
+
+mod when_inspecting_default_subscription_state {
+    use super::*;
+
+    #[tokio::test]
+    async fn given_unconfigured_providers_then_fta_enabled_and_paid_disabled() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_defaults.db");
+        let engine = SqliteEngine::new(&db_path);
+        engine.initialize().await.unwrap();
+
+        let pool = engine.pool().await.unwrap();
+        for id in [
+            "sky_tv",
+            "netflix_uk",
+            "disney_plus_uk",
+            "apple_tv_plus",
+            "prime_video_uk",
+            "now_tv",
+            "paramount_plus",
+        ] {
+            sqlx::query(
+                "INSERT OR IGNORE INTO provider_regions (provider_id, region) VALUES (?, 'GB')",
+            )
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let providers = engine.get_all_providers("GB").await.unwrap();
+
+        // Free-to-air providers MUST have is_enabled = true
+        let fta_ids = ["bbc_iplayer", "itvx", "channel4"];
+        for fta_id in fta_ids {
+            let p = providers.iter().find(|p| p.id == fta_id).unwrap();
+            assert!(
+                p.is_enabled,
+                "FTA provider {fta_id} should be enabled by default"
+            );
+            assert!(engine.is_provider_enabled(fta_id).await.unwrap());
+        }
+
+        // Paid subscription providers MUST have is_enabled = false
+        let paid_ids = [
+            "sky_tv",
+            "netflix_uk",
+            "disney_plus_uk",
+            "apple_tv_plus",
+            "prime_video_uk",
+            "now_tv",
+            "paramount_plus",
+        ];
+        for paid_id in paid_ids {
+            let p = providers.iter().find(|p| p.id == paid_id).unwrap();
+            assert!(
+                !p.is_enabled,
+                "Paid subscription {paid_id} should be disabled by default"
+            );
+            assert!(!engine.is_provider_enabled(paid_id).await.unwrap());
+        }
+    }
+
+    #[tokio::test]
+    async fn given_user_explicitly_toggles_paid_service_then_choice_persists_across_restart() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_persist.db");
+
+        // Session 1: initialize and toggle netflix_uk on
+        {
+            let engine = SqliteEngine::new(&db_path);
+            engine.initialize().await.unwrap();
+            let pool = engine.pool().await.unwrap();
+            sqlx::query(
+                "INSERT OR IGNORE INTO provider_regions (provider_id, region) VALUES ('netflix_uk', 'GB')",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            assert!(!engine.is_provider_enabled("netflix_uk").await.unwrap());
+
+            // User enables bbc_iplayer and netflix_uk
+            engine
+                .update_subscriptions(&["bbc_iplayer".to_string(), "netflix_uk".to_string()])
+                .await
+                .unwrap();
+
+            assert!(engine.is_provider_enabled("netflix_uk").await.unwrap());
+            assert!(engine.is_provider_enabled("bbc_iplayer").await.unwrap());
+        }
+
+        // Session 2: restart application with new engine instance pointing to same db
+        {
+            let engine = SqliteEngine::new(&db_path);
+            engine.initialize().await.unwrap();
+
+            assert!(
+                engine.is_provider_enabled("netflix_uk").await.unwrap(),
+                "Explicitly enabled paid service must persist across restart"
+            );
+            assert!(
+                engine.is_provider_enabled("bbc_iplayer").await.unwrap(),
+                "Explicitly enabled FTA service must persist across restart"
+            );
+            assert!(
+                !engine.is_provider_enabled("itvx").await.unwrap(),
+                "Unselected FTA service must remain disabled across restart"
+            );
+        }
+    }
+}

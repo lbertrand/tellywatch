@@ -24,7 +24,7 @@ pub async fn upsert_provider_with_external_id_impl(
             p.name,
             p.provider_type,
             p.icon_slug,
-            COALESCE(s.is_enabled, CASE WHEN p.provider_type = 'dynamic' THEN 0 ELSE 1 END) as is_enabled
+            COALESCE(s.is_enabled, CASE WHEN p.provider_type IN ('seeded', 'free_to_air') THEN 1 ELSE 0 END) as is_enabled
         FROM provider_external_ids pe
         JOIN all_providers p ON pe.provider_id = p.id
         LEFT JOIN user_subscriptions s ON p.id = s.provider_id
@@ -102,7 +102,7 @@ pub async fn upsert_provider_with_external_id_impl(
                     p.name,
                     p.provider_type,
                     p.icon_slug,
-                    COALESCE(s.is_enabled, CASE WHEN p.provider_type = 'dynamic' THEN 0 ELSE 1 END) as is_enabled
+                    COALESCE(s.is_enabled, CASE WHEN p.provider_type IN ('seeded', 'free_to_air') THEN 1 ELSE 0 END) as is_enabled
                 FROM all_providers p
                 LEFT JOIN user_subscriptions s ON p.id = s.provider_id
                 WHERE p.id = ? OR p.id = ? OR lower(p.name) = lower(?) OR lower(p.name) = lower(?)
