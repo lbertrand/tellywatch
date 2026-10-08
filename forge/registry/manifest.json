@@ -964,6 +964,16 @@
               "depends_on": [
                 "T01",
                 "T02"
+              ],
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Curated Primary UK Tier, Canonical Name Synchronization & Flavour Filter Fix",
+              "depends_on": [
+                "T03"
               ]
             }
           ]
