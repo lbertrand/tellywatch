@@ -122,9 +122,6 @@ impl ProviderNormalizer {
         }
 
         let cleaned = Self::strip_suffixes(trimmed);
-        if cleaned.is_empty() {
-            return None;
-        }
 
         if let Some(canonical) = Self::canonical_uk_mapping(&cleaned) {
             return Some(canonical);
@@ -311,6 +308,7 @@ mod tests {
         assert_eq!(ProviderNormalizer::normalize("Microsoft Store"), None);
         assert_eq!(ProviderNormalizer::normalize("   "), None);
         assert_eq!(ProviderNormalizer::normalize(""), None);
+        assert_eq!(ProviderNormalizer::normalize("---"), None);
     }
 
     #[test]
@@ -388,6 +386,9 @@ mod tests {
         let britbox = ProviderNormalizer::normalize("BritBox").unwrap();
         assert_eq!(britbox.slug, "britbox");
         assert_eq!(britbox.name, "BritBox");
+
+        let a_and_e = ProviderNormalizer::normalize("A & E").unwrap();
+        assert_eq!(a_and_e.slug, "a_and_e");
     }
 
     #[test]
@@ -462,10 +463,14 @@ mod tests {
             RawProviderVariant::tmdb("302", "Custom Channel", None),
             RawProviderVariant::tmdb("303", "Custom Channel on Amazon", Some(40)),
             RawProviderVariant::tmdb("304", "All None Channel", None),
+            RawProviderVariant::tvmaze("305", "BBC iPlayer", Some(5)),
         ];
 
         let groups = ProviderNormalizer::group_tmdb_providers(&variants);
-        assert_eq!(groups.len(), 2);
+        assert_eq!(groups.len(), 3);
+
+        let bbc = groups.iter().find(|g| g.slug == "bbc_iplayer").unwrap();
+        assert_eq!(bbc.display_priority, 5);
 
         let custom = groups.iter().find(|g| g.slug == "custom_channel").unwrap();
         assert_eq!(custom.display_priority, 40);
