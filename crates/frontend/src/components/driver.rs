@@ -1,10 +1,11 @@
 use leptos::prelude::*;
 use shared::models::ShowSearchResult;
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::router::set_simulated_url_hash;
 use super::router::{
     get_current_url_hash, handle_app_configured, handle_app_hash_change, handle_app_search,
     handle_app_select_show, handle_app_settings_close, handle_app_tab_select,
-    set_simulated_url_hash,
 };
 use super::{App, AppProps};
 

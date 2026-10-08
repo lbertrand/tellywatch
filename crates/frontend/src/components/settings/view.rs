@@ -168,7 +168,7 @@ pub fn SettingsModalView(
                     </div>
                 </form>
 
-                <div class="settings-subscriptions-section">
+                <div class="settings-subscriptions-section" data-tab="subscriptions" role="region" aria-label="Subscriptions">
                     <div class="settings-section-header">
                         <h3 class="settings-section-title">"UK Provider Subscriptions"</h3>
                         <p class="settings-section-subtitle">

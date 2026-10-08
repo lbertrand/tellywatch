@@ -429,6 +429,154 @@ mod when_testing_provider_info_and_subscriptions {
         assert!(debug_str.contains("Netflix UK"));
         assert!(debug_str.contains("subscription"));
     }
+
+    #[test]
+    fn tests_canonical_display_priority_and_default() {
+        assert_eq!(default_display_priority(), 100);
+        assert_eq!(canonical_display_priority("bbc_iplayer"), 1);
+        assert_eq!(canonical_display_priority("itvx"), 2);
+        assert_eq!(canonical_display_priority("channel4"), 3);
+        assert_eq!(canonical_display_priority("sky_tv"), 4);
+        assert_eq!(canonical_display_priority("netflix_uk"), 5);
+        assert_eq!(canonical_display_priority("disney_plus_uk"), 6);
+        assert_eq!(canonical_display_priority("apple_tv_plus"), 7);
+        assert_eq!(canonical_display_priority("prime_video_uk"), 8);
+        assert_eq!(canonical_display_priority("now_tv"), 9);
+        assert_eq!(canonical_display_priority("paramount_plus"), 10);
+        assert_eq!(canonical_display_priority("unknown_custom"), 100);
+    }
+
+    #[test]
+    fn tests_provider_info_clean_title_and_flavour_detection() {
+        let p_paramount = ProviderInfo {
+            id: "paramount_plus".into(),
+            name: "Paramount Plus".into(),
+            provider_type: "subscription".into(),
+            is_enabled: true,
+            icon_slug: None,
+            display_priority: 10,
+        };
+        assert_eq!(p_paramount.clean_title(), "Paramount+");
+        assert!(!p_paramount.is_flavour_or_channel_variant());
+        assert!(p_paramount.is_canonical());
+
+        let p_channel = ProviderInfo {
+            id: "paramount_plus_amazon_channel".into(),
+            name: "Paramount+ Amazon Channel".into(),
+            provider_type: "subscription".into(),
+            is_enabled: false,
+            icon_slug: None,
+            display_priority: 15,
+        };
+        assert!(p_channel.is_flavour_or_channel_variant());
+        assert!(!p_channel.is_canonical());
+
+        let p_niche = ProviderInfo {
+            id: "niche_indie".into(),
+            name: "Niche Indie".into(),
+            provider_type: "subscription".into(),
+            is_enabled: false,
+            icon_slug: None,
+            display_priority: 80,
+        };
+        assert_eq!(p_niche.clean_title(), "Niche Indie");
+        assert!(!p_niche.is_flavour_or_channel_variant());
+        assert!(!p_niche.is_canonical()); // Priority >= 50
+
+        // Test all other clean title mappings
+        let titles = vec![
+            ("BBC iPlayer", "BBC iPlayer"),
+            ("bbc iplayer hd", "BBC iPlayer"),
+            ("ITVX", "ITVX"),
+            ("itv hub", "ITVX"),
+            ("Channel 4", "Channel 4"),
+            ("channel4", "Channel 4"),
+            ("all 4", "Channel 4"),
+            ("all4", "Channel 4"),
+            ("Sky TV", "Sky TV"),
+            ("sky go", "Sky TV"),
+            ("sky", "Sky TV"),
+            ("NOW", "NOW"),
+            ("now tv", "NOW"),
+            ("Netflix", "Netflix UK"),
+            ("netflix uk", "Netflix UK"),
+            ("Disney+", "Disney+ UK"),
+            ("disney plus", "Disney+ UK"),
+            ("disney+ uk", "Disney+ UK"),
+            ("Apple TV+", "Apple TV+"),
+            ("apple tv plus", "Apple TV+"),
+            ("apple tv", "Apple TV+"),
+            ("Amazon Prime Video", "Prime Video UK"),
+            ("prime video", "Prime Video UK"),
+            ("prime video uk", "Prime Video UK"),
+            ("amazon prime", "Prime Video UK"),
+            ("Custom Service", "Custom Service"),
+        ];
+
+        for (raw, expected) in titles {
+            let p = ProviderInfo {
+                id: "test".into(),
+                name: raw.into(),
+                provider_type: "subscription".into(),
+                is_enabled: true,
+                icon_slug: None,
+                display_priority: 10,
+            };
+            assert_eq!(p.clean_title(), expected);
+        }
+
+        // Test channel variant suffixes
+        let variants = vec![
+            "Shudder Apple TV Channel",
+            "BritBox on Prime Video",
+            "MUBI Roku Channel",
+            "Discovery on Apple TV",
+            "Hayu on Amazon",
+            "Netflix Standard with Ads",
+            "Max Basic with Ads",
+            "Pluto Free with Ads",
+            "Freevee (free with ads)",
+            "Tubi (with ads)",
+            "ITVX Ad-Supported",
+            "Peacock with ads",
+        ];
+
+        for name in variants {
+            let p = ProviderInfo {
+                id: "variant".into(),
+                name: name.into(),
+                provider_type: "subscription".into(),
+                is_enabled: true,
+                icon_slug: None,
+                display_priority: 10,
+            };
+            assert!(
+                p.is_flavour_or_channel_variant(),
+                "Expected {name} to be variant"
+            );
+            assert!(!p.is_canonical());
+        }
+
+        let apple_channel_id = ProviderInfo {
+            id: "paramount_apple_channel".into(),
+            name: "Paramount".into(),
+            provider_type: "subscription".into(),
+            is_enabled: true,
+            icon_slug: None,
+            display_priority: 10,
+        };
+        assert!(apple_channel_id.is_flavour_or_channel_variant());
+
+        let roku_channel_id = ProviderInfo {
+            id: "paramount_roku_channel".into(),
+            name: "Paramount".into(),
+            provider_type: "subscription".into(),
+            is_enabled: true,
+            icon_slug: None,
+            display_priority: 10,
+        };
+        assert!(roku_channel_id.is_flavour_or_channel_variant());
+    }
 }
 
 mod when_testing_schedule_item {

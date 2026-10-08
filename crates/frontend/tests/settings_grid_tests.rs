@@ -173,8 +173,16 @@ mod when_rendering_settings_grid_four_state_surface {
                     .unwrap();
                 assert!(initial_netflix.is_enabled);
 
-                // Step 1: Optimistic toggle (<16ms)
-                let previous_state = handle_provider_toggle_optimistic("netflix_uk", providers);
+                let toggled_id = RwSignal::new(String::new());
+                let on_toggle = Callback::new(move |id: String| {
+                    toggled_id.set(id.clone());
+                    handle_provider_toggle_optimistic(&id, providers);
+                });
+
+                // Step 1: Optimistic toggle (<16ms) via component callback
+                let previous_state = providers.get();
+                on_toggle.run("netflix_uk".to_string());
+                assert_eq!(toggled_id.get(), "netflix_uk");
                 let optimistic_netflix = providers
                     .get()
                     .into_iter()
@@ -202,7 +210,6 @@ mod when_rendering_settings_grid_four_state_surface {
                 );
 
                 // Four-State Visual Verification: HTML must now render the error toast
-                let on_toggle = Callback::new(|_| {});
                 let html = ProviderToggleGrid(ProviderToggleGridProps {
                     providers: providers.into(),
                     on_toggle,
@@ -386,7 +393,8 @@ mod when_evaluating_tmdb_integration_status {
 mod when_tiering_settings_grid_providers {
     use super::*;
     use frontend::components::settings::{
-        handle_provider_toggle_optimistic, ProviderGrid, ProviderGridProps,
+        handle_provider_toggle_optimistic, ProviderGrid, ProviderGridProps, SettingsModalView,
+        SettingsModalViewProps,
     };
     use shared::models::ProviderInfo;
 
@@ -639,5 +647,319 @@ mod when_tiering_settings_grid_providers {
                     .any(|p| p.id == "paramount_plus" && !p.is_enabled));
             })
             .await;
+    }
+
+    #[tokio::test]
+    async fn test_settings_grid_renders_single_paramount_plus_card_without_amazon_channel_duplicate(
+    ) {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![
+                    ProviderInfo {
+                        id: "paramount_plus".to_string(),
+                        name: "Paramount Plus".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: true,
+                        icon_slug: Some("paramount_plus".to_string()),
+                        display_priority: 10,
+                    },
+                    ProviderInfo {
+                        id: "paramount_plus_amazon_channel".to_string(),
+                        name: "Paramount+ Amazon Channel".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 15,
+                    },
+                ]);
+
+                let html = SettingsModalView(SettingsModalViewProps {
+                    api_key: RwSignal::new("test_key".to_string()),
+                    is_submitting: RwSignal::new(false),
+                    error_message: RwSignal::new(None),
+                    on_submit: None,
+                    on_close: None,
+                    total_shows: None,
+                    detailed_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    cached_images: None,
+                    total_images: None,
+                    on_sync_now: None,
+                    providers: Some(providers),
+                    on_provider_toggle: None,
+                })
+                .into_view()
+                .to_html();
+
+                // Only ONE card titled "Paramount+" is rendered
+                assert!(html.contains("Paramount+"));
+                // Amazon channel duplicate must NOT be rendered anywhere in the modal (neither primary nor niche)
+                assert!(!html.contains("Paramount+ Amazon Channel"));
+                // The raw "Paramount Plus" unshortened title is normalized to "Paramount+"
+                assert!(!html.contains("Paramount Plus"));
+                // Check occurrences of provider card - exactly one card rendered
+                let card_count = html.matches("class=\"provider-card").count();
+                assert_eq!(
+                    card_count, 1,
+                    "Expected exactly one provider card, got {}",
+                    card_count
+                );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_provider_with_display_priority_35_appears_in_primary_grid_without_expanding_niche(
+    ) {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![ProviderInfo {
+                    id: "curzon_home_cinema".to_string(),
+                    name: "Curzon Home Cinema".to_string(),
+                    provider_type: "subscription".to_string(),
+                    is_enabled: true,
+                    icon_slug: None,
+                    display_priority: 35,
+                }]);
+
+                let html = SettingsModalView(SettingsModalViewProps {
+                    api_key: RwSignal::new("test_key".to_string()),
+                    is_submitting: RwSignal::new(false),
+                    error_message: RwSignal::new(None),
+                    on_submit: None,
+                    on_close: None,
+                    total_shows: None,
+                    detailed_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    cached_images: None,
+                    total_images: None,
+                    on_sync_now: None,
+                    providers: Some(providers),
+                    on_provider_toggle: None,
+                })
+                .into_view()
+                .to_html();
+
+                let parts: Vec<&str> = html.split("niche-providers-container").collect();
+                let primary_html = parts[0];
+                assert!(primary_html.contains("Curzon Home Cinema"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn test_provider_with_display_priority_80_appears_in_niche_section() {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![ProviderInfo {
+                    id: "indie_niche".to_string(),
+                    name: "Indie Niche TV".to_string(),
+                    provider_type: "subscription".to_string(),
+                    is_enabled: false,
+                    icon_slug: None,
+                    display_priority: 80,
+                }]);
+
+                let html = SettingsModalView(SettingsModalViewProps {
+                    api_key: RwSignal::new("test_key".to_string()),
+                    is_submitting: RwSignal::new(false),
+                    error_message: RwSignal::new(None),
+                    on_submit: None,
+                    on_close: None,
+                    total_shows: None,
+                    detailed_shows: None,
+                    last_synced_at: None,
+                    sync_outcome: None,
+                    is_syncing: None,
+                    sync_error: None,
+                    cached_images: None,
+                    total_images: None,
+                    on_sync_now: None,
+                    providers: Some(providers),
+                    on_provider_toggle: None,
+                })
+                .into_view()
+                .to_html();
+
+                let parts: Vec<&str> = html.split("niche-providers-container").collect();
+                let primary_html = parts[0];
+                let niche_html = parts.get(1).copied().unwrap_or_default();
+                assert!(!primary_html.contains("Indie Niche TV"));
+                assert!(niche_html.contains("Indie Niche TV"));
+            })
+            .await;
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod wasm32_settings_grid_interactive_wiring_tests {
+    use super::*;
+    use frontend::components::settings::{
+        default_uk_providers, handle_provider_toggle_optimistic, handle_provider_toggle_rollback,
+        ProviderGrid,
+    };
+    use leptos::wasm_bindgen::JsCast;
+    use wasm_bindgen_test::*;
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    pub(crate) fn create_test_container() -> leptos::web_sys::HtmlElement {
+        let window = leptos::web_sys::window().expect("Window must exist in browser test");
+        let document = window
+            .document()
+            .expect("Document must exist in browser test");
+        let body = document.body().expect("Body must exist in browser test");
+        let container = document.create_element("div").expect("Create div");
+        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let count = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        container
+            .set_attribute("id", &format!("test-container-settings-grid-{}", count))
+            .expect("Set attribute");
+        let html_element = container
+            .dyn_into::<leptos::web_sys::HtmlElement>()
+            .expect("Must be HtmlElement");
+        body.append_child(&html_element).expect("Append child");
+        html_element
+    }
+
+    pub(crate) fn dispatch_click(element: &leptos::web_sys::Element) {
+        let init = leptos::web_sys::MouseEventInit::new();
+        init.set_bubbles(true);
+        init.set_cancelable(true);
+        let event = leptos::web_sys::MouseEvent::new_with_mouse_event_init_dict("click", &init)
+            .expect("Create MouseEvent");
+        element
+            .dispatch_event(&event)
+            .expect("Dispatch click event on DOM element");
+    }
+
+    #[wasm_bindgen_test]
+    async fn test_optimistic_toggle_and_error_rollback_lifecycle() {
+        let container = create_test_container();
+
+        let providers = RwSignal::new(default_uk_providers());
+        let error_message = RwSignal::new(None::<String>);
+        let toggled_id = RwSignal::new(String::new());
+
+        let on_toggle = Callback::new(move |id: String| {
+            toggled_id.set(id.clone());
+            handle_provider_toggle_optimistic(&id, providers);
+        });
+
+        let handle = leptos::mount::mount_to(container.clone(), move || {
+            view! {
+                <ProviderGrid
+                    providers=providers
+                    on_toggle=on_toggle
+                    error_message=error_message
+                />
+            }
+        });
+        leptos::task::tick().await;
+
+        // Verify initial state: netflix is enabled
+        let initial_netflix = providers
+            .get_untracked()
+            .into_iter()
+            .find(|p| p.id == "netflix_uk")
+            .unwrap();
+        assert!(initial_netflix.is_enabled);
+
+        // Find .provider-switch for netflix_uk in DOM
+        let netflix_btn = container
+            .query_selector("button.provider-switch[aria-label=\"Toggle Netflix UK\"]")
+            .expect("Query selector")
+            .expect("Netflix switch button (.provider-switch) must exist in DOM");
+
+        // Initial DOM verification: active class and aria-checked="true"
+        assert!(netflix_btn.class_list().contains("active"));
+        assert_eq!(
+            netflix_btn.get_attribute("aria-checked"),
+            Some("true".to_string())
+        );
+
+        // Step 1: Dispatch REAL DOM click event to .provider-switch button (RE-81)
+        dispatch_click(&netflix_btn);
+        leptos::task::tick().await;
+
+        // Verify callback fired with "netflix_uk" and state optimistically flipped (<16ms)
+        assert_eq!(toggled_id.get_untracked(), "netflix_uk");
+        let optimistic_netflix = providers
+            .get_untracked()
+            .into_iter()
+            .find(|p| p.id == "netflix_uk")
+            .unwrap();
+        assert!(
+            !optimistic_netflix.is_enabled,
+            "Netflix must be optimistically disabled"
+        );
+
+        // Verify DOM updated reactively
+        assert!(!netflix_btn.class_list().contains("active"));
+        assert_eq!(
+            netflix_btn.get_attribute("aria-checked"),
+            Some("false".to_string())
+        );
+
+        // Step 2: Simulate network failure -> Rollback
+        handle_provider_toggle_rollback(
+            providers,
+            error_message,
+            default_uk_providers(),
+            "Network connection failed: unable to sync subscriptions",
+        );
+        leptos::task::tick().await;
+
+        // Verify rollback state
+        let rolled_back_netflix = providers
+            .get_untracked()
+            .into_iter()
+            .find(|p| p.id == "netflix_uk")
+            .unwrap();
+        assert!(
+            rolled_back_netflix.is_enabled,
+            "Netflix must be rolled back to enabled"
+        );
+        assert!(netflix_btn.class_list().contains("active"));
+        assert_eq!(
+            netflix_btn.get_attribute("aria-checked"),
+            Some("true".to_string())
+        );
+
+        // Verify error toast in DOM
+        let toast = container
+            .query_selector(".settings-error-toast")
+            .expect("Query selector")
+            .expect(".settings-error-toast must be rendered in DOM upon rollback");
+        assert!(
+            toast
+                .text_content()
+                .unwrap_or_default()
+                .contains("Network connection failed"),
+            "DOM error toast must contain rollback error message"
+        );
+
+        drop(handle);
     }
 }

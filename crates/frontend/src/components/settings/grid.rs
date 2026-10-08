@@ -160,7 +160,29 @@ pub fn ProviderGrid(
 
             {move || {
                 let all_list = providers.get();
-                if all_list.is_empty() {
+                let query = search_query.get().trim().to_lowercase();
+
+                let clean_candidates: Vec<ProviderInfo> = all_list
+                    .into_iter()
+                    .filter(|p| !p.is_flavour_or_channel_variant())
+                    .collect();
+
+                let mut grouped: Vec<ProviderInfo> = Vec::new();
+                for mut provider in clean_candidates {
+                    provider.name = provider.clean_title();
+                    if let Some(existing) = grouped
+                        .iter_mut()
+                        .find(|p| p.name == provider.name || p.id == provider.id)
+                    {
+                        existing.is_enabled = existing.is_enabled || provider.is_enabled;
+                        existing.display_priority =
+                            existing.display_priority.min(provider.display_priority);
+                    } else {
+                        grouped.push(provider);
+                    }
+                }
+
+                if grouped.is_empty() {
                     view! {
                         <div class="provider-toggle-grid provider-empty-grid" aria-label="UK Provider Subscriptions">
                             <div class="provider-empty-state">
@@ -170,18 +192,16 @@ pub fn ProviderGrid(
                         </div>
                     }.into_any()
                 } else {
-                    let query = search_query.get().trim().to_lowercase();
-
-                    let primary: Vec<ProviderInfo> = all_list
+                    let primary: Vec<ProviderInfo> = grouped
                         .iter()
-                        .filter(|p| p.is_canonical())
+                        .filter(|p| p.display_priority < 50)
                         .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
                         .cloned()
                         .collect();
 
-                    let niche: Vec<ProviderInfo> = all_list
+                    let niche: Vec<ProviderInfo> = grouped
                         .iter()
-                        .filter(|p| !p.is_canonical())
+                        .filter(|p| p.display_priority >= 50)
                         .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
                         .cloned()
                         .collect();

@@ -1369,6 +1369,61 @@ mod wasm32_interactive_wiring_tests {
 
                 drop(handle);
             }
+
+            #[wasm_bindgen_test]
+            async fn test_provider_switch_click_in_dom_toggles_subscription_state_optimistically() {
+                let container = create_test_container();
+
+                let providers =
+                    RwSignal::new(frontend::components::settings::default_uk_providers());
+                let toggled_id = RwSignal::new(String::new());
+                let on_provider_toggle = Callback::new(move |id: String| {
+                    toggled_id.set(id.clone());
+                    frontend::components::settings::handle_provider_toggle_optimistic(
+                        &id, providers,
+                    );
+                });
+
+                let api_key = RwSignal::new("test_key".to_string());
+                let is_submitting = RwSignal::new(false);
+                let error_message = RwSignal::new(None::<String>);
+
+                let handle = leptos::mount::mount_to(container.clone(), move || {
+                    view! {
+                        <SettingsModalView
+                            api_key=api_key
+                            is_submitting=is_submitting
+                            error_message=error_message
+                            providers=providers
+                            on_provider_toggle=on_provider_toggle
+                        />
+                    }
+                });
+                leptos::task::tick().await;
+
+                // Find Netflix switch button in mounted SettingsModalView
+                let netflix_btn = container
+                    .query_selector("button.provider-switch[aria-label=\"Toggle Netflix UK\"]")
+                    .expect("Query selector")
+                    .expect(".provider-switch button must exist in mounted SettingsModalView");
+
+                assert!(netflix_btn.class_list().contains("active"));
+
+                // Dispatch real DOM click event (RE-81)
+                dispatch_click(&netflix_btn);
+                leptos::task::tick().await;
+
+                assert_eq!(toggled_id.get_untracked(), "netflix_uk");
+                let netflix = providers
+                    .get_untracked()
+                    .into_iter()
+                    .find(|p| p.id == "netflix_uk")
+                    .unwrap();
+                assert!(!netflix.is_enabled);
+                assert!(!netflix_btn.class_list().contains("active"));
+
+                drop(handle);
+            }
         }
 
         mod given_app_shell_with_settings_gear_button {
@@ -1631,7 +1686,7 @@ mod wasm32_interactive_wiring_tests {
 
         mod when_interacting_with_search_dropdown {
             use super::*;
-            use frontend::components::header::dropdown::{SearchItemCard, SearchItemCardProps};
+            use frontend::components::header::dropdown::SearchItemCard;
             use shared::models::ShowSearchResult;
 
             #[wasm_bindgen_test]
@@ -1660,7 +1715,7 @@ mod wasm32_interactive_wiring_tests {
                         view! {
                             <SearchItemCard
                                 show=show.clone()
-                                on_select=Some(on_select)
+                                on_select=on_select
                             />
                         }
                     }
