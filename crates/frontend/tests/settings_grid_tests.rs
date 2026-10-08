@@ -173,8 +173,16 @@ mod when_rendering_settings_grid_four_state_surface {
                     .unwrap();
                 assert!(initial_netflix.is_enabled);
 
-                // Step 1: Optimistic toggle (<16ms)
-                let previous_state = handle_provider_toggle_optimistic("netflix_uk", providers);
+                let toggled_id = RwSignal::new(String::new());
+                let on_toggle = Callback::new(move |id: String| {
+                    toggled_id.set(id.clone());
+                    handle_provider_toggle_optimistic(&id, providers);
+                });
+
+                // Step 1: Optimistic toggle (<16ms) via component callback
+                let previous_state = providers.get();
+                on_toggle.run("netflix_uk".to_string());
+                assert_eq!(toggled_id.get(), "netflix_uk");
                 let optimistic_netflix = providers
                     .get()
                     .into_iter()
@@ -202,7 +210,6 @@ mod when_rendering_settings_grid_four_state_surface {
                 );
 
                 // Four-State Visual Verification: HTML must now render the error toast
-                let on_toggle = Callback::new(|_| {});
                 let html = ProviderToggleGrid(ProviderToggleGridProps {
                     providers: providers.into(),
                     on_toggle,
@@ -802,5 +809,157 @@ mod when_tiering_settings_grid_providers {
                 assert!(niche_html.contains("Indie Niche TV"));
             })
             .await;
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod wasm32_settings_grid_interactive_wiring_tests {
+    use super::*;
+    use frontend::components::settings::{
+        default_uk_providers, handle_provider_toggle_optimistic, handle_provider_toggle_rollback,
+        ProviderGrid,
+    };
+    use leptos::wasm_bindgen::JsCast;
+    use wasm_bindgen_test::*;
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    pub(crate) fn create_test_container() -> leptos::web_sys::HtmlElement {
+        let window = leptos::web_sys::window().expect("Window must exist in browser test");
+        let document = window
+            .document()
+            .expect("Document must exist in browser test");
+        let body = document.body().expect("Body must exist in browser test");
+        let container = document.create_element("div").expect("Create div");
+        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let count = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        container
+            .set_attribute("id", &format!("test-container-settings-grid-{}", count))
+            .expect("Set attribute");
+        let html_element = container
+            .dyn_into::<leptos::web_sys::HtmlElement>()
+            .expect("Must be HtmlElement");
+        body.append_child(&html_element).expect("Append child");
+        html_element
+    }
+
+    pub(crate) fn dispatch_click(element: &leptos::web_sys::Element) {
+        let init = leptos::web_sys::MouseEventInit::new();
+        init.set_bubbles(true);
+        init.set_cancelable(true);
+        let event = leptos::web_sys::MouseEvent::new_with_mouse_event_init_dict("click", &init)
+            .expect("Create MouseEvent");
+        element
+            .dispatch_event(&event)
+            .expect("Dispatch click event on DOM element");
+    }
+
+    #[wasm_bindgen_test]
+    async fn test_optimistic_toggle_and_error_rollback_lifecycle() {
+        let container = create_test_container();
+
+        let providers = RwSignal::new(default_uk_providers());
+        let error_message = RwSignal::new(None::<String>);
+        let toggled_id = RwSignal::new(String::new());
+
+        let on_toggle = Callback::new(move |id: String| {
+            toggled_id.set(id.clone());
+            handle_provider_toggle_optimistic(&id, providers);
+        });
+
+        let handle = leptos::mount::mount_to(container.clone(), move || {
+            view! {
+                <ProviderGrid
+                    providers=providers
+                    on_toggle=on_toggle
+                    error_message=error_message
+                />
+            }
+        });
+        leptos::task::tick().await;
+
+        // Verify initial state: netflix is enabled
+        let initial_netflix = providers
+            .get_untracked()
+            .into_iter()
+            .find(|p| p.id == "netflix_uk")
+            .unwrap();
+        assert!(initial_netflix.is_enabled);
+
+        // Find .provider-switch for netflix_uk in DOM
+        let netflix_btn = container
+            .query_selector("button.provider-switch[aria-label=\"Toggle Netflix UK\"]")
+            .expect("Query selector")
+            .expect("Netflix switch button (.provider-switch) must exist in DOM");
+
+        // Initial DOM verification: active class and aria-checked="true"
+        assert!(netflix_btn.class_list().contains("active"));
+        assert_eq!(
+            netflix_btn.get_attribute("aria-checked"),
+            Some("true".to_string())
+        );
+
+        // Step 1: Dispatch REAL DOM click event to .provider-switch button (RE-81)
+        dispatch_click(&netflix_btn);
+        leptos::task::tick().await;
+
+        // Verify callback fired with "netflix_uk" and state optimistically flipped (<16ms)
+        assert_eq!(toggled_id.get_untracked(), "netflix_uk");
+        let optimistic_netflix = providers
+            .get_untracked()
+            .into_iter()
+            .find(|p| p.id == "netflix_uk")
+            .unwrap();
+        assert!(
+            !optimistic_netflix.is_enabled,
+            "Netflix must be optimistically disabled"
+        );
+
+        // Verify DOM updated reactively
+        assert!(!netflix_btn.class_list().contains("active"));
+        assert_eq!(
+            netflix_btn.get_attribute("aria-checked"),
+            Some("false".to_string())
+        );
+
+        // Step 2: Simulate network failure -> Rollback
+        handle_provider_toggle_rollback(
+            providers,
+            error_message,
+            default_uk_providers(),
+            "Network connection failed: unable to sync subscriptions",
+        );
+        leptos::task::tick().await;
+
+        // Verify rollback state
+        let rolled_back_netflix = providers
+            .get_untracked()
+            .into_iter()
+            .find(|p| p.id == "netflix_uk")
+            .unwrap();
+        assert!(
+            rolled_back_netflix.is_enabled,
+            "Netflix must be rolled back to enabled"
+        );
+        assert!(netflix_btn.class_list().contains("active"));
+        assert_eq!(
+            netflix_btn.get_attribute("aria-checked"),
+            Some("true".to_string())
+        );
+
+        // Verify error toast in DOM
+        let toast = container
+            .query_selector(".settings-error-toast")
+            .expect("Query selector")
+            .expect(".settings-error-toast must be rendered in DOM upon rollback");
+        assert!(
+            toast
+                .text_content()
+                .unwrap_or_default()
+                .contains("Network connection failed"),
+            "DOM error toast must contain rollback error message"
+        );
+
+        drop(handle);
     }
 }
