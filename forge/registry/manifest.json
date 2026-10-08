@@ -949,7 +949,7 @@
             {
               "id": "T02",
               "title": "Schema Migration 0014 & Dual-Layer Storage Ingestion Engine",
-              "status": "REVIEW",
+              "status": "PROPOSED",
               "depends_on": [
                 "T01"
               ],
