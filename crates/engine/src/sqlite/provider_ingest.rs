@@ -251,24 +251,18 @@ pub async fn upsert_grouped_providers_impl(
                 .await
                 .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
-        if let Some((id, ptype)) = existing {
-            let final_name = if ptype == "seeded" || ptype == "subscription" {
-                None
-            } else {
-                Some(&group.name)
-            };
-
+        if let Some((id, _ptype)) = existing {
             sqlx::query(
                 r#"
                 UPDATE all_providers
                 SET
-                    name = COALESCE(?, name),
+                    name = ?,
                     icon_slug = COALESCE(?, icon_slug),
                     display_priority = MIN(display_priority, ?)
                 WHERE id = ?
                 "#,
             )
-            .bind(final_name)
+            .bind(&group.name)
             .bind(group.icon_slug.as_deref())
             .bind(group.display_priority as i64)
             .bind(&id)

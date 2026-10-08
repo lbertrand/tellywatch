@@ -919,3 +919,55 @@ mod when_unconfigured_tmdb_environment_initializes {
         }
     }
 }
+
+mod when_synchronizing_canonical_provider_names {
+    use super::*;
+
+    #[tokio::test]
+    async fn given_existing_provider_record_with_ad_suffix_then_updates_canonical_title() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_canonical_sync.db");
+        let engine = SqliteEngine::new(&db_path);
+        engine.initialize().await.unwrap();
+        let pool = engine.pool().await.unwrap();
+
+        // Simulate an existing provider in all_providers with an ad-suffix name (e.g. from prior ingestion)
+        sqlx::query(
+            "UPDATE all_providers SET name = 'Netflix Standard with Ads' WHERE id = 'netflix_uk'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Ingest grouped provider with canonical title "Netflix UK"
+        let group = engine::pure::GroupedProvider {
+            slug: "netflix_uk".to_string(),
+            name: "Netflix UK".to_string(),
+            display_priority: 5,
+            icon_slug: Some("netflix_uk".to_string()),
+            raw_variants: vec![
+                engine::pure::RawProviderVariant::tmdb("8", "Netflix", Some(5)),
+                engine::pure::RawProviderVariant::tmdb(
+                    "1796",
+                    "Netflix Standard with Ads",
+                    Some(10),
+                ),
+            ],
+        };
+
+        engine
+            .upsert_grouped_providers(&[group], "GB")
+            .await
+            .unwrap();
+
+        // Verify the title in all_providers is synchronized to canonical "Netflix UK"
+        let row: (String, String) =
+            sqlx::query_as("SELECT id, name FROM all_providers WHERE id = 'netflix_uk'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        assert_eq!(row.0, "netflix_uk");
+        assert_eq!(row.1, "Netflix UK");
+    }
+}

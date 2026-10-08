@@ -302,9 +302,7 @@ impl SubscriptionStore for MockSubscriptionStore {
 
         for group in providers {
             if let Some(existing) = p_guard.iter_mut().find(|p| p.id == group.slug) {
-                if existing.provider_type != "seeded" && existing.provider_type != "subscription" {
-                    existing.name = group.name.clone();
-                }
+                existing.name = group.name.clone();
                 if let Some(ref icon) = group.icon_slug {
                     existing.icon_slug = Some(icon.clone());
                 }
