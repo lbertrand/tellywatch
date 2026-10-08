@@ -290,6 +290,52 @@ impl SubscriptionStore for MockSubscriptionStore {
         ext_guard.insert(key, provider_id.to_string());
         Ok(())
     }
+
+    async fn upsert_grouped_providers(
+        &self,
+        providers: &[crate::pure::GroupedProvider],
+        region: &str,
+    ) -> Result<usize, EngineError> {
+        let mut p_guard = self.providers.write().await;
+        let mut ext_guard = self.external_ids.write().await;
+        let mut reg_guard = self.provider_regions.write().await;
+
+        for group in providers {
+            if let Some(existing) = p_guard.iter_mut().find(|p| p.id == group.slug) {
+                if existing.provider_type != "seeded" && existing.provider_type != "subscription" {
+                    existing.name = group.name.clone();
+                }
+                if let Some(ref icon) = group.icon_slug {
+                    existing.icon_slug = Some(icon.clone());
+                }
+                existing.display_priority = existing.display_priority.min(group.display_priority);
+            } else {
+                p_guard.push(ProviderInfo {
+                    id: group.slug.clone(),
+                    name: group.name.clone(),
+                    provider_type: "dynamic".to_string(),
+                    is_enabled: false,
+                    icon_slug: group.icon_slug.clone(),
+                    display_priority: group.display_priority,
+                });
+            }
+
+            reg_guard
+                .entry(region.to_string())
+                .or_default()
+                .insert(group.slug.clone());
+
+            for variant in &group.raw_variants {
+                let key = (
+                    variant.source.as_str().to_string(),
+                    variant.external_id.clone(),
+                );
+                ext_guard.insert(key, group.slug.clone());
+            }
+        }
+
+        Ok(providers.len())
+    }
 }
 
 /// Mock implementation of `ScheduleStore` for unit and integration testing.

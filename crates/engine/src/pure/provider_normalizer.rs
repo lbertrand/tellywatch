@@ -198,35 +198,24 @@ impl ProviderNormalizer {
 
     fn strip_suffixes(name: &str) -> String {
         const CHANNEL_SUFFIXES: &[&str] = &[
-            " Apple TV Channel",
-            " Amazon Channel",
-            " on Prime Video",
-            " Roku Channel",
-            " on Apple TV",
-            " on Amazon",
+            " apple tv channel",
+            " amazon channel",
+            " on prime video",
+            " roku channel",
+            " on apple tv",
+            " on amazon",
         ];
 
         const TIER_SUFFIXES: &[&str] = &[
-            " Standard with Ads",
             " standard with ads",
-            " Basic with Ads",
             " basic with ads",
             " free with ads",
-            " Free with Ads",
             " (free with ads)",
-            " (Free with Ads)",
-            " (with Ads)",
             " (with ads)",
-            " Ad-Supported",
             " ad-supported",
-            " with Ads",
             " with ads",
-            " With Ads",
-            " Premium",
             " premium",
-            " HD",
             " hd",
-            " 4K",
             " 4k",
         ];
 
@@ -235,22 +224,9 @@ impl ProviderNormalizer {
 
         while stripped {
             stripped = false;
-
-            for suffix in CHANNEL_SUFFIXES {
-                if current.ends_with(suffix) {
-                    current.truncate(current.len() - suffix.len());
-                    current = current.trim().to_string();
-                    stripped = true;
-                    break;
-                }
-            }
-
-            if stripped {
-                continue;
-            }
-
-            for suffix in TIER_SUFFIXES {
-                if current.ends_with(suffix) {
+            let lower = current.to_ascii_lowercase();
+            for suffix in CHANNEL_SUFFIXES.iter().chain(TIER_SUFFIXES.iter()) {
+                if lower.ends_with(suffix) {
                     current.truncate(current.len() - suffix.len());
                     current = current.trim().to_string();
                     stripped = true;
@@ -273,10 +249,18 @@ impl ProviderNormalizer {
         };
         match lower.as_str() {
             "paramount+" | "paramount plus" | "paramount" => c("paramount_plus", "Paramount+"),
-            "bbc iplayer" | "bbc iplayer hd" => c("bbc_iplayer", "BBC iPlayer"),
-            "itvx" | "itv hub" | "itv" => c("itvx", "ITVX"),
-            "channel 4" | "channel4" | "all 4" | "all4" => c("channel4", "Channel 4"),
-            "sky tv" | "sky go" | "sky" => c("sky_tv", "Sky TV"),
+            "bbc iplayer" | "bbc iplayer hd" | "bbc one" | "bbc two" | "bbc three" | "bbc four"
+            | "cbbc" | "cbeebies" | "bbc news" | "bbc parliament" => {
+                c("bbc_iplayer", "BBC iPlayer")
+            }
+            "itvx" | "itv hub" | "itv" | "itv1" | "itv2" | "itv3" | "itv4" | "itvbe" | "citv"
+            | "stv" => c("itvx", "ITVX"),
+            "channel 4" | "channel4" | "all 4" | "all4" | "e4" | "more4" | "film4" | "4seven" => {
+                c("channel4", "Channel 4")
+            }
+            "sky tv" | "sky go" | "sky" | "sky atlantic" | "sky max" | "sky witness"
+            | "sky comedy" | "sky documentaries" | "sky crime" | "sky arts" | "sky cinema"
+            | "sky sports" => c("sky_tv", "Sky TV"),
             "now" | "now tv" | "now tv cinema" | "now tv entertainment" => c("now_tv", "NOW"),
             "netflix" | "netflix uk" => c("netflix_uk", "Netflix UK"),
             "disney+" | "disney plus" | "disney+ uk" => c("disney_plus_uk", "Disney+ UK"),
