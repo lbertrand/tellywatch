@@ -1266,6 +1266,84 @@ mod when_sorting_and_partitioning_provider_grid {
             })
             .await;
     }
+
+    #[tokio::test]
+    async fn given_niche_providers_with_special_characters_or_leading_punctuation_when_rendered_then_sorted_predictably(
+    ) {
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = any_spawner::Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let providers = RwSignal::new(vec![
+                    ProviderInfo {
+                        id: "crunchyroll".to_string(),
+                        name: "Crunchyroll".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                    ProviderInfo {
+                        id: "at_tv".to_string(),
+                        name: "@TV".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                    ProviderInfo {
+                        id: "docsville".to_string(),
+                        name: "Docsville!".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                    ProviderInfo {
+                        id: "7plus".to_string(),
+                        name: "7plus".to_string(),
+                        provider_type: "subscription".to_string(),
+                        is_enabled: false,
+                        icon_slug: None,
+                        display_priority: 1,
+                    },
+                ]);
+
+                let on_toggle = Callback::new(|_: String| {});
+                let html = ProviderGrid(ProviderGridProps {
+                    providers: providers.into(),
+                    on_toggle,
+                    error_message: None,
+                })
+                .into_view()
+                .to_html();
+
+                let parts: Vec<&str> = html.split("niche-providers-container").collect();
+                let niche_html = parts[1];
+
+                // Ascii punctuation/digit order: '@' (64) precedes '7' (55)? In ASCII:
+                // '7' is ASCII 55
+                // '@' is ASCII 64
+                // 'c' is ASCII 99
+                // 'd' is ASCII 100
+                // String lowercase comparison: "7plus" < "@tv" < "crunchyroll" < "docsville!"
+                let pos_7plus = niche_html.find("7plus").expect("7plus missing");
+                let pos_at = niche_html.find("@TV").expect("@TV missing");
+                let pos_crunchy = niche_html.find("Crunchyroll").expect("Crunchyroll missing");
+                let pos_docs = niche_html.find("Docsville!").expect("Docsville! missing");
+
+                assert!(pos_7plus < pos_at, "7plus must precede @TV");
+                assert!(pos_at < pos_crunchy, "@TV must precede Crunchyroll");
+                assert!(
+                    pos_crunchy < pos_docs,
+                    "Crunchyroll must precede Docsville!"
+                );
+            })
+            .await;
+    }
 }
 
 #[cfg(target_arch = "wasm32")]

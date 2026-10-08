@@ -1164,4 +1164,59 @@ mod when_querying_providers_ordered_alphabetically {
         sorted_names.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
         assert_eq!(names, sorted_names);
     }
+
+    #[tokio::test]
+    async fn given_providers_with_special_characters_or_leading_punctuation_when_querying_all_providers_then_ordered_predictably(
+    ) {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test_order_special.db");
+        let engine = SqliteEngine::new(&db_path);
+        engine.initialize().await.expect("Initialize failed");
+        let pool = engine.pool().await.expect("Pool should be present");
+
+        sqlx::query("INSERT INTO all_providers (id, name, provider_type) VALUES ('docsville', 'Docsville!', 'dynamic')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO provider_regions (provider_id, region) VALUES ('docsville', 'GB')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query("INSERT INTO all_providers (id, name, provider_type) VALUES ('at_tv', '@TV', 'dynamic')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO provider_regions (provider_id, region) VALUES ('at_tv', 'GB')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        sqlx::query("INSERT INTO all_providers (id, name, provider_type) VALUES ('7plus', '7plus', 'dynamic')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO provider_regions (provider_id, region) VALUES ('7plus', 'GB')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let providers = engine.get_all_providers("GB").await.unwrap();
+        let names: Vec<String> = providers
+            .into_iter()
+            .map(|p| p.name)
+            .filter(|n| n == "Docsville!" || n == "@TV" || n == "7plus")
+            .collect();
+
+        assert_eq!(
+            names,
+            vec![
+                "7plus".to_string(),
+                "@TV".to_string(),
+                "Docsville!".to_string()
+            ]
+        );
+    }
 }
