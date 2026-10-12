@@ -11,10 +11,26 @@ use tokio::net::TcpListener;
 #[allow(unused_imports)]
 use tracing::{error, info};
 
+const DEFAULT_BIND_ADDR: &str = "127.0.0.1:9090";
+
+pub fn db_path_from_override(override_path: Option<std::ffi::OsString>) -> std::path::PathBuf {
+    match override_path {
+        Some(path) if !path.is_empty() => std::path::PathBuf::from(path),
+        _ => dirs::home_dir()
+            .map(|home_dir| home_dir.join(".tellywatch").join("tellywatch.db"))
+            .unwrap_or_else(|| std::path::PathBuf::from("tellywatch.db")),
+    }
+}
+
 pub fn resolve_db_path() -> std::path::PathBuf {
-    dirs::home_dir()
-        .map(|home_dir| home_dir.join(".tellywatch").join("tellywatch.db"))
-        .unwrap_or_else(|| std::path::PathBuf::from("tellywatch.db"))
+    db_path_from_override(std::env::var_os("TELLYWATCH_DB_PATH"))
+}
+
+pub fn resolve_bind_addr(port: Option<&str>) -> String {
+    match port.map(str::trim) {
+        Some(port) if !port.is_empty() => format!("127.0.0.1:{port}"),
+        _ => DEFAULT_BIND_ADDR.to_string(),
+    }
 }
 
 pub fn format_startup_status(db_path: &std::path::Path) -> String {
@@ -185,13 +201,51 @@ pub async fn run_main_app(bind_addr: &str) -> Result<(), Box<dyn std::error::Err
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     init_tracing();
-    run_main_app("127.0.0.1:9090").await
+    run_main_app(&resolve_bind_addr(std::env::var("PORT").ok().as_deref())).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use backend::NoopBrowserLauncher;
+
+    mod when_resolving_bind_addr {
+        use super::*;
+
+        #[test]
+        fn defaults_to_loopback_9090_without_port() {
+            assert_eq!(resolve_bind_addr(None), "127.0.0.1:9090");
+        }
+
+        #[test]
+        fn uses_port_override_on_loopback() {
+            assert_eq!(resolve_bind_addr(Some("3000")), "127.0.0.1:3000");
+        }
+
+        #[test]
+        fn ignores_blank_port_override() {
+            assert_eq!(resolve_bind_addr(Some("  ")), "127.0.0.1:9090");
+        }
+    }
+
+    mod when_resolving_db_path_override {
+        use super::*;
+
+        #[test]
+        fn uses_override_path_verbatim() {
+            let path = db_path_from_override(Some("/tmp/e2e/test.db".into()));
+            assert_eq!(path, std::path::PathBuf::from("/tmp/e2e/test.db"));
+        }
+
+        #[test]
+        fn falls_back_to_home_default_when_override_absent_or_empty() {
+            for value in [None, Some(std::ffi::OsString::new())] {
+                let path = db_path_from_override(value);
+                assert!(path.to_string_lossy().contains(".tellywatch"));
+                assert!(path.to_string_lossy().contains("tellywatch.db"));
+            }
+        }
+    }
 
     mod when_resolving_db_path {
         use super::*;

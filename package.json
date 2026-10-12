@@ -1,0 +1,14 @@
+{
+  "name": "tellywatch-e2e",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Playwright end-to-end harness for tellywatch",
+  "scripts": {
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

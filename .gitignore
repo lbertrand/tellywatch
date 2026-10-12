@@ -31,3 +31,8 @@ Thumbs.db
 forge/_runtime/
 # --- END FORGE BLOCK ---
 
+
+# Playwright
+node_modules/
+test-results/
+playwright-report/
