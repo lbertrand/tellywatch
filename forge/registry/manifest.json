@@ -1008,7 +1008,7 @@
             {
               "id": "T01",
               "title": "Playwright Harness Scaffolding & Server Lifecycle",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "blocks": [
                 "T02",
                 "T03"
