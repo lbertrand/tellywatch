@@ -32,6 +32,27 @@ impl BrowserLauncher for NoopBrowserLauncher {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LauncherMode {
+    System,
+    Headless,
+}
+
+pub fn resolve_launcher_mode<I, S>(args: I) -> LauncherMode
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut mode = LauncherMode::System;
+    for arg in args {
+        let s = arg.as_ref();
+        if s == "--no-browser" || s == "--headless" {
+            mode = LauncherMode::Headless;
+        }
+    }
+    mode
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,6 +133,55 @@ mod tests {
             assert!(launcher.open_url("http://127.0.0.1:9090").is_ok());
             let static_dispatch = NoopBrowserLauncher;
             assert!(static_dispatch.open_url("http://localhost:8080").is_ok());
+        }
+
+        #[test]
+        fn defaults_to_system_launcher_when_no_flags() {
+            let args: Vec<String> = vec!["tellywatch".into()];
+            assert_eq!(
+                resolve_launcher_mode(args.into_iter()),
+                LauncherMode::System
+            );
+        }
+
+        #[test]
+        fn selects_headless_when_no_browser_flag_present() {
+            let args: Vec<String> = vec!["tellywatch".into(), "--no-browser".into()];
+            assert_eq!(
+                resolve_launcher_mode(args.into_iter()),
+                LauncherMode::Headless
+            );
+        }
+
+        #[test]
+        fn selects_headless_when_headless_flag_present() {
+            let args: Vec<String> = vec!["tellywatch".into(), "--headless".into()];
+            assert_eq!(
+                resolve_launcher_mode(args.into_iter()),
+                LauncherMode::Headless
+            );
+        }
+
+        #[test]
+        fn selects_headless_when_both_flags_present() {
+            let args: Vec<String> = vec![
+                "tellywatch".into(),
+                "--no-browser".into(),
+                "--headless".into(),
+            ];
+            assert_eq!(
+                resolve_launcher_mode(args.into_iter()),
+                LauncherMode::Headless
+            );
+        }
+
+        #[test]
+        fn ignores_unrelated_flags() {
+            let args: Vec<String> = vec!["tellywatch".into(), "--verbose".into(), "-v".into()];
+            assert_eq!(
+                resolve_launcher_mode(args.into_iter()),
+                LauncherMode::System
+            );
         }
     }
 }

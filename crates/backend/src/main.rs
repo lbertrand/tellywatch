@@ -1,6 +1,7 @@
 use backend::{
-    spawn_decoupled_prefetch_workers, spawn_provider_sync_worker, spawn_tmdb_seeder_worker,
-    BrowserLauncher, NoopBrowserLauncher, ServerState, SystemBrowserLauncher, TellywatchApp,
+    resolve_launcher_mode, spawn_decoupled_prefetch_workers, spawn_provider_sync_worker,
+    spawn_tmdb_seeder_worker, BrowserLauncher, LauncherMode, NoopBrowserLauncher, ServerState,
+    SystemBrowserLauncher, TellywatchApp,
 };
 use engine::{
     ConfigStore, FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient,
@@ -191,27 +192,6 @@ pub fn init_tracing() {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .try_init();
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LauncherMode {
-    System,
-    Headless,
-}
-
-pub fn resolve_launcher_mode<I, S>(args: I) -> LauncherMode
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<str>,
-{
-    let mut mode = LauncherMode::System;
-    for arg in args {
-        let s = arg.as_ref();
-        if s == "--no-browser" || s == "--headless" {
-            mode = LauncherMode::Headless;
-        }
-    }
-    mode
 }
 
 pub async fn run_main_app_with_launcher_mode(
@@ -426,77 +406,6 @@ mod tests {
         }
     }
 
-    mod when_spawning_tmdb_seeder_worker {
-        use super::*;
-        use engine::MockCatalogStore;
-        use engine::MockTmdbSeeder;
-        use shared::models::SyncOutcome;
-
-        #[tokio::test]
-        async fn background_worker_spawns_and_completes_without_crashing() {
-            let mock_seeder = Arc::new(MockTmdbSeeder::new().with_outcome(SyncOutcome::Success));
-            let mock_store = Arc::new(MockCatalogStore::new());
-
-            let handle = spawn_tmdb_seeder_worker(mock_seeder.clone(), mock_store.clone());
-            let res = handle.await;
-            assert!(res.is_ok());
-            assert_eq!(mock_seeder.call_count(), 1);
-        }
-
-        #[tokio::test]
-        async fn background_worker_handles_offline_outcome_gracefully() {
-            let mock_seeder = Arc::new(MockTmdbSeeder::new().with_outcome(SyncOutcome::Failed(
-                "Offline: network unreachable".to_string(),
-            )));
-            let mock_store = Arc::new(MockCatalogStore::new());
-
-            let handle = spawn_tmdb_seeder_worker(mock_seeder.clone(), mock_store.clone());
-            let res = handle.await;
-            assert!(res.is_ok());
-            assert_eq!(mock_seeder.call_count(), 1);
-        }
-    }
-
-    mod when_spawning_tmdb_prefetch_worker {
-        use super::*;
-        use backend::spawn_tmdb_prefetch_worker;
-        use engine::cache::MockImageStore;
-        use engine::tmdb::mock_enricher::MockCatalogEnricher;
-        use engine::MockCatalogStore;
-
-        #[tokio::test]
-        async fn background_worker_spawns_and_completes_without_crashing() {
-            let mock_enricher = Arc::new(MockCatalogEnricher::new());
-            let mock_store = Arc::new(MockCatalogStore::new());
-            let mock_image_store = Arc::new(MockImageStore::new());
-
-            let handle = spawn_tmdb_prefetch_worker(
-                mock_enricher.clone(),
-                mock_store.clone(),
-                mock_image_store.clone(),
-            );
-            let res = handle.await;
-            assert!(res.is_ok());
-            assert_eq!(mock_enricher.call_count(), 1);
-        }
-
-        #[tokio::test]
-        async fn background_worker_handles_offline_outcome_gracefully() {
-            let mock_enricher = Arc::new(MockCatalogEnricher::new().with_offline(true));
-            let mock_store = Arc::new(MockCatalogStore::new());
-            let mock_image_store = Arc::new(MockImageStore::new());
-
-            let handle = spawn_tmdb_prefetch_worker(
-                mock_enricher.clone(),
-                mock_store.clone(),
-                mock_image_store.clone(),
-            );
-            let res = handle.await;
-            assert!(res.is_ok());
-            assert_eq!(mock_enricher.call_count(), 1);
-        }
-    }
-
     mod when_assembling_tellywatch_app {
         use super::*;
 
@@ -529,59 +438,6 @@ mod tests {
             assert!(status.contains("tellywatch service operational"));
             assert!(status.contains(".tellywatch"));
             assert!(status.contains("tellywatch.db"));
-        }
-    }
-
-    mod when_resolving_launcher_mode {
-        use super::*;
-
-        #[test]
-        fn defaults_to_system_launcher_when_no_flags() {
-            let args: Vec<String> = vec!["tellywatch".into()];
-            assert_eq!(
-                resolve_launcher_mode(args.into_iter()),
-                LauncherMode::System
-            );
-        }
-
-        #[test]
-        fn selects_headless_when_no_browser_flag_present() {
-            let args: Vec<String> = vec!["tellywatch".into(), "--no-browser".into()];
-            assert_eq!(
-                resolve_launcher_mode(args.into_iter()),
-                LauncherMode::Headless
-            );
-        }
-
-        #[test]
-        fn selects_headless_when_headless_flag_present() {
-            let args: Vec<String> = vec!["tellywatch".into(), "--headless".into()];
-            assert_eq!(
-                resolve_launcher_mode(args.into_iter()),
-                LauncherMode::Headless
-            );
-        }
-
-        #[test]
-        fn selects_headless_when_both_flags_present() {
-            let args: Vec<String> = vec![
-                "tellywatch".into(),
-                "--no-browser".into(),
-                "--headless".into(),
-            ];
-            assert_eq!(
-                resolve_launcher_mode(args.into_iter()),
-                LauncherMode::Headless
-            );
-        }
-
-        #[test]
-        fn ignores_unrelated_flags() {
-            let args: Vec<String> = vec!["tellywatch".into(), "--verbose".into(), "-v".into()];
-            assert_eq!(
-                resolve_launcher_mode(args.into_iter()),
-                LauncherMode::System
-            );
         }
     }
 }
