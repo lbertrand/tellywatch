@@ -1,6 +1,6 @@
 use engine::sqlite::SqliteEngine;
 use engine::traits::{StorageEngine, WatchlistStore};
-use shared::models::{EpisodeRecord, EpisodeSyncStatus, SeasonSummary};
+use shared::models::{EngineError, EpisodeRecord, EpisodeSyncStatus, SeasonSummary};
 use tempfile::tempdir;
 
 async fn create_test_engine() -> (tempfile::TempDir, SqliteEngine) {
@@ -394,4 +394,114 @@ async fn test_get_watchlist_entries() {
     assert!(watchlist[0].in_watchlist);
     assert_eq!(watchlist[0].progress.total_episodes, 1);
     assert_eq!(watchlist[0].progress.watched_episodes, 0);
+}
+
+#[tokio::test]
+async fn test_mark_episodes_status() {
+    let (_dir, engine) = create_test_engine().await;
+    let pool = engine.pool().await.unwrap();
+
+    sqlx::query("INSERT INTO shows (id, title, episodes_status) VALUES ('show-50', 'Luther', 0)")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Verify initial status is Pending
+    let missing = engine.get_shows_missing_episodes(10).await.unwrap();
+    assert!(missing.contains(&"show-50".to_string()));
+
+    // Mark status as InProgress
+    engine
+        .mark_episodes_status("show-50", EpisodeSyncStatus::InProgress)
+        .await
+        .unwrap();
+    let row: (i64,) = sqlx::query_as("SELECT episodes_status FROM shows WHERE id = 'show-50'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(row.0, EpisodeSyncStatus::InProgress.as_db_value());
+
+    // Mark status as Completed
+    engine
+        .mark_episodes_status("show-50", EpisodeSyncStatus::Completed)
+        .await
+        .unwrap();
+    let row_completed: (i64,) =
+        sqlx::query_as("SELECT episodes_status FROM shows WHERE id = 'show-50'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(row_completed.0, EpisodeSyncStatus::Completed.as_db_value());
+
+    // Mark status as Unavailable
+    engine
+        .mark_episodes_status("show-50", EpisodeSyncStatus::Unavailable)
+        .await
+        .unwrap();
+    let row_unavail: (i64,) =
+        sqlx::query_as("SELECT episodes_status FROM shows WHERE id = 'show-50'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(row_unavail.0, EpisodeSyncStatus::Unavailable.as_db_value());
+
+    // Now it should no longer be missing
+    let missing_after = engine.get_shows_missing_episodes(10).await.unwrap();
+    assert!(!missing_after.contains(&"show-50".to_string()));
+}
+
+#[tokio::test]
+async fn test_watchlist_store_uninitialized_pool_returns_connection_failed() {
+    let uninit_engine = SqliteEngine::new("uninitialized.db");
+
+    assert!(matches!(
+        uninit_engine.get_watchlist().await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+    assert!(matches!(
+        uninit_engine.add_to_watchlist("show-1").await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+    assert!(matches!(
+        uninit_engine.remove_from_watchlist("show-1").await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+    assert!(matches!(
+        uninit_engine.is_in_watchlist("show-1").await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+    assert!(matches!(
+        uninit_engine.get_show_progress("show-1").await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+    assert!(matches!(
+        uninit_engine
+            .set_episode_watched("show-1", 1, 1, true)
+            .await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+    assert!(matches!(
+        uninit_engine.set_season_watched("show-1", 1, true).await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+    assert!(matches!(
+        uninit_engine.reset_show_progress("show-1").await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+    assert!(matches!(
+        uninit_engine.get_shows_missing_episodes(10).await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+    assert!(matches!(
+        uninit_engine
+            .upsert_seasons_and_episodes_bulk("show-1", &[], &[])
+            .await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+    assert!(matches!(
+        uninit_engine
+            .mark_episodes_status("show-1", EpisodeSyncStatus::Completed)
+            .await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
 }

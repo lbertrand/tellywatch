@@ -129,12 +129,15 @@ impl WatchlistStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let up_next = up_next_row.map(|(s_num, e_num, title, air_date)| UpNextEpisode {
-            season_number: s_num as u32,
-            episode_number: e_num as u32,
-            title,
-            air_date,
-        });
+        let up_next =
+            up_next_row.map(
+                |(season_number, episode_number, title, air_date)| UpNextEpisode {
+                    season_number: season_number as u32,
+                    episode_number: episode_number as u32,
+                    title,
+                    air_date,
+                },
+            );
 
         Ok(Some(ShowProgress {
             total_episodes,
@@ -148,8 +151,8 @@ impl WatchlistStore for SqliteEngine {
     async fn set_episode_watched(
         &self,
         show_id: &str,
-        season_num: u32,
-        ep_num: u32,
+        season_number: u32,
+        episode_number: u32,
         watched: bool,
     ) -> Result<(), EngineError> {
         let pool = self.acquire_watchlist_pool().await?;
@@ -162,8 +165,8 @@ impl WatchlistStore for SqliteEngine {
                 "#,
             )
             .bind(show_id)
-            .bind(season_num as i64)
-            .bind(ep_num as i64)
+            .bind(season_number as i64)
+            .bind(episode_number as i64)
             .execute(&pool)
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
@@ -175,8 +178,8 @@ impl WatchlistStore for SqliteEngine {
                 "#,
             )
             .bind(show_id)
-            .bind(season_num as i64)
-            .bind(ep_num as i64)
+            .bind(season_number as i64)
+            .bind(episode_number as i64)
             .execute(&pool)
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
@@ -187,7 +190,7 @@ impl WatchlistStore for SqliteEngine {
     async fn set_season_watched(
         &self,
         show_id: &str,
-        season_num: u32,
+        season_number: u32,
         watched: bool,
     ) -> Result<(), EngineError> {
         let pool = self.acquire_watchlist_pool().await?;
@@ -207,7 +210,7 @@ impl WatchlistStore for SqliteEngine {
                 "#,
             )
             .bind(show_id)
-            .bind(season_num as i64)
+            .bind(season_number as i64)
             .execute(&mut *tx)
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
@@ -219,7 +222,7 @@ impl WatchlistStore for SqliteEngine {
                 "#,
             )
             .bind(show_id)
-            .bind(season_num as i64)
+            .bind(season_number as i64)
             .execute(&mut *tx)
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
