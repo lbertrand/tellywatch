@@ -26,7 +26,7 @@ function isPortBound(port: number): Promise<boolean> {
 }
 
 function startServer(port: number): ChildProcess {
-  return spawn(SERVER_BIN, [], {
+  return spawn(SERVER_BIN, ['--no-browser'], {
     env: {
       ...process.env,
       PORT: String(port),

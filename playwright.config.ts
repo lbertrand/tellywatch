@@ -54,7 +54,7 @@ export default defineConfig({
   webServer: {
     // Fresh ephemeral database per run; `exec` keeps the server in the managed process tree
     // (built first, then exec'd directly: no cargo wrapper to orphan the binary) so Playwright terminates it when the suite concludes.
-    command: `cargo build -p backend --bin tellywatch && rm -rf "${E2E_DB_DIR}" && mkdir -p "${E2E_DB_DIR}" && exec target/debug/tellywatch`,
+    command: `cargo build -p backend --bin tellywatch && rm -rf "${E2E_DB_DIR}" && mkdir -p "${E2E_DB_DIR}" && exec target/debug/tellywatch --no-browser`,
     url: `${BASE_URL}/api/v1/health`,
     env: {
       PORT: String(PORT),

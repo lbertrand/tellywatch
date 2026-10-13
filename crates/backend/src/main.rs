@@ -1,6 +1,6 @@
 use backend::{
     spawn_decoupled_prefetch_workers, spawn_provider_sync_worker, spawn_tmdb_seeder_worker,
-    BrowserLauncher, ServerState, SystemBrowserLauncher, TellywatchApp,
+    BrowserLauncher, NoopBrowserLauncher, ServerState, SystemBrowserLauncher, TellywatchApp,
 };
 use engine::{
     ConfigStore, FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient,
@@ -193,8 +193,40 @@ pub fn init_tracing() {
         .try_init();
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LauncherMode {
+    System,
+    Headless,
+}
+
+pub fn resolve_launcher_mode<I, S>(args: I) -> LauncherMode
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut mode = LauncherMode::System;
+    for arg in args {
+        let s = arg.as_ref();
+        if s == "--no-browser" || s == "--headless" {
+            mode = LauncherMode::Headless;
+        }
+    }
+    mode
+}
+
+pub async fn run_main_app_with_launcher_mode(
+    bind_addr: &str,
+    mode: LauncherMode,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    match mode {
+        LauncherMode::System => run_app_with_launcher(bind_addr, SystemBrowserLauncher).await,
+        LauncherMode::Headless => run_app_with_launcher(bind_addr, NoopBrowserLauncher).await,
+    }
+}
+
 pub async fn run_main_app(bind_addr: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    run_app_with_launcher(bind_addr, SystemBrowserLauncher).await
+    let mode = resolve_launcher_mode(std::env::args());
+    run_main_app_with_launcher_mode(bind_addr, mode).await
 }
 
 #[cfg(not(test))]
@@ -374,6 +406,24 @@ mod tests {
             let error_message = result.unwrap_err().to_string();
             assert!(error_message.contains("Port collision error"));
         }
+
+        #[tokio::test]
+        async fn runs_with_headless_mode_on_invalid_addr_returning_error() {
+            let result =
+                run_main_app_with_launcher_mode("invalid_addr", LauncherMode::Headless).await;
+            assert!(result.is_err());
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
+        }
+
+        #[tokio::test]
+        async fn runs_with_system_mode_on_invalid_addr_returning_error() {
+            let result =
+                run_main_app_with_launcher_mode("invalid_addr", LauncherMode::System).await;
+            assert!(result.is_err());
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
+        }
     }
 
     mod when_spawning_tmdb_seeder_worker {
@@ -479,6 +529,44 @@ mod tests {
             assert!(status.contains("tellywatch service operational"));
             assert!(status.contains(".tellywatch"));
             assert!(status.contains("tellywatch.db"));
+        }
+    }
+
+    mod when_resolving_launcher_mode {
+        use super::*;
+
+        #[test]
+        fn defaults_to_system_launcher_when_no_flags() {
+            let args: Vec<String> = vec!["tellywatch".into()];
+            assert_eq!(resolve_launcher_mode(args.into_iter()), LauncherMode::System);
+        }
+
+        #[test]
+        fn selects_headless_when_no_browser_flag_present() {
+            let args: Vec<String> = vec!["tellywatch".into(), "--no-browser".into()];
+            assert_eq!(resolve_launcher_mode(args.into_iter()), LauncherMode::Headless);
+        }
+
+        #[test]
+        fn selects_headless_when_headless_flag_present() {
+            let args: Vec<String> = vec!["tellywatch".into(), "--headless".into()];
+            assert_eq!(resolve_launcher_mode(args.into_iter()), LauncherMode::Headless);
+        }
+
+        #[test]
+        fn selects_headless_when_both_flags_present() {
+            let args: Vec<String> = vec![
+                "tellywatch".into(),
+                "--no-browser".into(),
+                "--headless".into(),
+            ];
+            assert_eq!(resolve_launcher_mode(args.into_iter()), LauncherMode::Headless);
+        }
+
+        #[test]
+        fn ignores_unrelated_flags() {
+            let args: Vec<String> = vec!["tellywatch".into(), "--verbose".into(), "-v".into()];
+            assert_eq!(resolve_launcher_mode(args.into_iter()), LauncherMode::System);
         }
     }
 }
