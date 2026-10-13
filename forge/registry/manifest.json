@@ -1031,7 +1031,7 @@
             {
               "id": "T03",
               "title": "Interactive User Journey & Closed-Loop Assembly",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "depends_on": [
                 "T01",
                 "T02"
