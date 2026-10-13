@@ -502,7 +502,10 @@ mod tests {
                 let custom_wl_store: Arc<dyn WatchlistStore> =
                     Arc::new(engine::MockWatchlistStore::new());
                 let state_with_wl = state.with_watchlist_store(custom_wl_store.clone());
-                assert!(Arc::ptr_eq(&state_with_wl.watchlist_store, &custom_wl_store));
+                assert!(Arc::ptr_eq(
+                    &state_with_wl.watchlist_store,
+                    &custom_wl_store
+                ));
             }
         }
     }

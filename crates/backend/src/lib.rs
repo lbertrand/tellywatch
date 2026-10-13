@@ -63,10 +63,12 @@ pub fn create_router(state: ServerState) -> Router {
         .route("/api/v1/watchlist", get(get_watchlist_handler))
         .route(
             "/api/v1/watchlist/{id}",
-            axum::routing::post(add_to_watchlist_handler)
-                .delete(remove_from_watchlist_handler),
+            axum::routing::post(add_to_watchlist_handler).delete(remove_from_watchlist_handler),
         )
-        .route("/api/v1/shows/{id}/progress", get(get_show_progress_handler))
+        .route(
+            "/api/v1/shows/{id}/progress",
+            get(get_show_progress_handler),
+        )
         .route(
             "/api/v1/watch/episode",
             axum::routing::post(toggle_episode_watch_handler),

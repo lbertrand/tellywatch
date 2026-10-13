@@ -50,7 +50,10 @@ pub async fn add_to_watchlist_handler(
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, String)> {
     if id.trim().is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Show ID cannot be empty".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Show ID cannot be empty".to_string(),
+        ));
     }
     match state.watchlist_store.add_to_watchlist(&id).await {
         Ok(()) => Ok(StatusCode::OK),
@@ -68,7 +71,10 @@ pub async fn remove_from_watchlist_handler(
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, String)> {
     if id.trim().is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Show ID cannot be empty".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Show ID cannot be empty".to_string(),
+        ));
     }
     match state.watchlist_store.remove_from_watchlist(&id).await {
         Ok(()) => Ok(StatusCode::OK),
@@ -86,7 +92,10 @@ pub async fn get_show_progress_handler(
     Path(id): Path<String>,
 ) -> Result<Json<ShowProgress>, (StatusCode, String)> {
     if id.trim().is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Show ID cannot be empty".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Show ID cannot be empty".to_string(),
+        ));
     }
     match state.watchlist_store.get_show_progress(&id).await {
         Ok(Some(progress)) => Ok(Json(progress)),
@@ -105,7 +114,10 @@ pub async fn toggle_episode_watch_handler(
     Json(payload): Json<EpisodeWatchPayload>,
 ) -> Result<Json<ShowProgress>, (StatusCode, String)> {
     if payload.show_id.trim().is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Show ID cannot be empty".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Show ID cannot be empty".to_string(),
+        ));
     }
 
     state
@@ -146,16 +158,15 @@ pub async fn toggle_season_watch_handler(
     Json(payload): Json<SeasonWatchPayload>,
 ) -> Result<Json<ShowProgress>, (StatusCode, String)> {
     if payload.show_id.trim().is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Show ID cannot be empty".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Show ID cannot be empty".to_string(),
+        ));
     }
 
     state
         .watchlist_store
-        .set_season_watched(
-            &payload.show_id,
-            payload.season_number,
-            payload.watched,
-        )
+        .set_season_watched(&payload.show_id, payload.season_number, payload.watched)
         .await
         .map_err(|e| {
             (
@@ -186,7 +197,10 @@ pub async fn reset_watch_handler(
     Json(payload): Json<ResetWatchPayload>,
 ) -> Result<Json<ShowProgress>, (StatusCode, String)> {
     if payload.show_id.trim().is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Show ID cannot be empty".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Show ID cannot be empty".to_string(),
+        ));
     }
 
     state
