@@ -1017,7 +1017,7 @@
             {
               "id": "T02",
               "title": "Visual Regression Baseline Suite",
-              "status": "REVIEW",
+              "status": "PROPOSED",
               "depends_on": [
                 "T01"
               ],
