@@ -1043,7 +1043,7 @@
             {
               "id": "T04",
               "title": "Headless CLI Flag & Playwright Test Server Decoupling",
-              "status": "PROPOSED",
+              "status": "APPROVED",
               "depends_on": [
                 "T03"
               ]
