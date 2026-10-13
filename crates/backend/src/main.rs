@@ -1,12 +1,13 @@
 use backend::{
-    resolve_launcher_mode, spawn_decoupled_prefetch_workers, spawn_provider_sync_worker,
-    spawn_tmdb_seeder_worker, BrowserLauncher, LauncherMode, NoopBrowserLauncher, ServerState,
-    SystemBrowserLauncher, TellywatchApp,
+    resolve_launcher_mode, spawn_decoupled_prefetch_workers, spawn_episode_prefetch_worker,
+    spawn_provider_sync_worker, spawn_tmdb_seeder_worker, BrowserLauncher, LauncherMode,
+    NoopBrowserLauncher, ServerState, SystemBrowserLauncher, TellywatchApp,
 };
 use engine::{
-    ConfigStore, FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient,
-    TmdbExportSeeder, TmdbPrefetcher, TmdbScheduleAdapter, TvMazeClient,
+    ConfigStore, EpisodePrefetcher, FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine,
+    TmdbClient, TmdbExportSeeder, TmdbPrefetcher, TmdbScheduleAdapter, TvMazeClient,
 };
+
 use std::sync::Arc;
 use tokio::net::TcpListener;
 #[allow(unused_imports)]
@@ -143,19 +144,28 @@ where
         "TMDB prefetchers configured: metadata_concurrency={prefetch_concurrency}, image_concurrency={image_concurrency}"
     );
 
+    let episode_prefetcher = Arc::new(
+        EpisodePrefetcher::new()
+            .with_config_store(config_store.clone())
+            .with_concurrency(prefetch_concurrency.clamp(1, 4))
+            .with_rate_limit_delay(std::time::Duration::from_millis(50)),
+    );
+
     let seeder_clone = seeder.clone();
     let engine_clone = engine.clone();
     let image_store_clone = image_store.clone();
     let meta_prefetcher_clone = meta_prefetcher.clone();
+    let episode_prefetcher_clone = episode_prefetcher.clone();
     tokio::spawn(async move {
         let _ = spawn_tmdb_seeder_worker(seeder_clone, engine_clone.clone()).await;
         let _ = spawn_decoupled_prefetch_workers(
             meta_prefetcher_clone,
             image_prefetcher,
-            engine_clone,
+            engine_clone.clone(),
             image_store_clone,
         )
         .await;
+        let _ = spawn_episode_prefetch_worker(episode_prefetcher_clone, engine_clone).await;
     });
 
     let state = ServerState::with_catalog(

@@ -186,6 +186,40 @@ pub fn spawn_tmdb_prefetch_worker<
     spawn_decoupled_prefetch_workers(prefetcher.clone(), prefetcher, store, image_store)
 }
 
+/// Spawns background Episode prefetch worker with bounded batch cycle loop.
+pub fn spawn_episode_prefetch_worker<W: engine::traits::WatchlistStore + 'static>(
+    prefetcher: Arc<engine::tmdb::episodes::EpisodePrefetcher>,
+    store: Arc<W>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            match prefetcher.run_batch_cycle(&*store, 50).await {
+                Ok(outcome) => {
+                    if outcome.shows_processed > 0 {
+                        info!(
+                            "Background TMDB episode prefetch worker: processed={}, stored={}, unavailable={}, skipped={}",
+                            outcome.shows_processed,
+                            outcome.episodes_stored,
+                            outcome.unavailable,
+                            outcome.skipped
+                        );
+                    }
+                    if outcome.shows_processed == 0 && outcome.skipped == 0 {
+                        // All catalog shows up-to-date; idle for 10 seconds before polling
+                        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                    } else {
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!("Background TMDB episode prefetch worker error: {error}");
+                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                }
+            }
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,5 +344,14 @@ mod tests {
         let handle =
             spawn_decoupled_prefetch_workers(meta_enricher, img_enricher, store, image_store);
         assert!(handle.await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn episode_prefetch_worker_spawns_and_executes() {
+        let prefetcher = Arc::new(engine::tmdb::episodes::EpisodePrefetcher::new());
+        let store = Arc::new(engine::MockWatchlistStore::new());
+        let handle = spawn_episode_prefetch_worker(prefetcher, store);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        handle.abort();
     }
 }
