@@ -21,6 +21,9 @@
       "dependency_audit": {
         "command": "cargo outdated --workspace --exit-code 1"
       },
+      "e2e": {
+        "command": "npx playwright test"
+      },
       "formal_verification": {
         "command": "NOT MANDATED"
       },
