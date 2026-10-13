@@ -586,4 +586,348 @@ mod when_configuring_prefetcher {
             );
         }
     }
+
+    mod given_builder_customizations {
+        use super::*;
+
+        #[tokio::test]
+        async fn it_configures_client_api_key_and_rate_limit_delay() {
+            let custom_client = reqwest::Client::builder()
+                .timeout(Duration::from_secs(5))
+                .build()
+                .unwrap();
+
+            let prefetcher = EpisodePrefetcher::default()
+                .with_client(custom_client)
+                .with_api_key("direct-api-key")
+                .with_rate_limit_delay(Duration::from_millis(50));
+
+            assert_eq!(prefetcher.rate_limit_delay(), Duration::from_millis(50));
+            assert_eq!(
+                prefetcher.resolve_api_key().await,
+                Some("direct-api-key".to_string())
+            );
+        }
+    }
+}
+
+mod when_prefetching_with_http_statuses {
+    use super::*;
+
+    mod given_rate_limited_or_server_error_status {
+        use super::*;
+
+        #[tokio::test]
+        async fn it_returns_offline_queued_on_429_too_many_requests() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("episodes_429_test.db");
+            let engine = Arc::new(SqliteEngine::new(&db_path));
+            engine.initialize().await.unwrap();
+
+            let app = Router::new().route(
+                "/3/tv/{id}",
+                get(|| async { StatusCode::TOO_MANY_REQUESTS }),
+            );
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr: SocketAddr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+
+            let prefetcher = EpisodePrefetcher::new()
+                .with_base_url(format!("http://{addr}/3"))
+                .with_rate_limit_delay(Duration::from_millis(0));
+
+            let outcome = prefetcher
+                .prefetch_show_episodes(&*engine, "429-show")
+                .await
+                .unwrap();
+            server.abort();
+
+            assert_eq!(outcome, EpisodePrefetchOutcome::OfflineQueued);
+        }
+
+        #[tokio::test]
+        async fn it_returns_offline_queued_on_500_server_error() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("episodes_500_test.db");
+            let engine = Arc::new(SqliteEngine::new(&db_path));
+            engine.initialize().await.unwrap();
+
+            let app = Router::new().route(
+                "/3/tv/{id}",
+                get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+            );
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr: SocketAddr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+
+            let prefetcher = EpisodePrefetcher::new()
+                .with_base_url(format!("http://{addr}/3"))
+                .with_rate_limit_delay(Duration::from_millis(0));
+
+            let outcome = prefetcher
+                .prefetch_show_episodes(&*engine, "500-show")
+                .await
+                .unwrap();
+            server.abort();
+
+            assert_eq!(outcome, EpisodePrefetchOutcome::OfflineQueued);
+        }
+
+        #[tokio::test]
+        async fn it_marks_unavailable_on_other_client_error_400() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("episodes_400_test.db");
+            let engine = Arc::new(SqliteEngine::new(&db_path));
+            engine.initialize().await.unwrap();
+
+            let pool = engine.pool().await.unwrap();
+            sqlx::query(
+                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('400-show', 'Client Error Show', 10.0, 0)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            let app = Router::new().route("/3/tv/{id}", get(|| async { StatusCode::BAD_REQUEST }));
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr: SocketAddr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+
+            let prefetcher = EpisodePrefetcher::new()
+                .with_base_url(format!("http://{addr}/3"))
+                .with_rate_limit_delay(Duration::from_millis(0));
+
+            let outcome = prefetcher
+                .prefetch_show_episodes(&*engine, "400-show")
+                .await
+                .unwrap();
+            server.abort();
+
+            assert_eq!(outcome, EpisodePrefetchOutcome::Unavailable);
+
+            let row: (i64,) =
+                sqlx::query_as("SELECT episodes_status FROM shows WHERE id = '400-show'")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(row.0, EpisodeSyncStatus::Unavailable.as_db_value());
+        }
+    }
+}
+
+mod when_handling_batch_queue_permutations {
+    use super::*;
+
+    mod given_priority_queue_diverse_outcomes {
+        use super::*;
+
+        #[tokio::test]
+        async fn it_handles_priority_unavailable_offline_and_error_branches() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("episodes_priority_diverse_test.db");
+            let engine = Arc::new(SqliteEngine::new(&db_path));
+            engine.initialize().await.unwrap();
+
+            let pool = engine.pool().await.unwrap();
+            sqlx::query(
+                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('p-unavail', 'Unavail', 10.0, 0)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            let app = Router::new().route(
+                "/3/tv/{id}",
+                get(|AxumPath(id): AxumPath<String>| async move {
+                    if id == "p-unavail" {
+                        StatusCode::NOT_FOUND
+                    } else if id == "p-offline" {
+                        StatusCode::TOO_MANY_REQUESTS
+                    } else {
+                        // Return invalid JSON or broken structure
+                        StatusCode::OK
+                    }
+                }),
+            );
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr: SocketAddr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+
+            let prefetcher = EpisodePrefetcher::new()
+                .with_base_url(format!("http://{addr}/3"))
+                .with_rate_limit_delay(Duration::from_millis(0));
+
+            prefetcher
+                .priority_sender()
+                .send("p-unavail".to_string())
+                .await
+                .unwrap();
+            prefetcher
+                .priority_sender()
+                .send("p-offline".to_string())
+                .await
+                .unwrap();
+
+            let outcome = prefetcher.run_batch_cycle(&*engine, 5).await.unwrap();
+            server.abort();
+
+            assert_eq!(outcome.shows_processed, 1);
+            assert_eq!(outcome.unavailable, 1);
+            assert_eq!(outcome.skipped, 1);
+        }
+    }
+
+    mod given_catalog_sweep_diverse_outcomes {
+        use super::*;
+
+        #[tokio::test]
+        async fn it_handles_catalog_sweep_unavailable_and_error_branches() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("episodes_catalog_diverse_test.db");
+            let engine = Arc::new(SqliteEngine::new(&db_path));
+            engine.initialize().await.unwrap();
+
+            let pool = engine.pool().await.unwrap();
+            sqlx::query(
+                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('c-unavail', 'Catalog Unavail', 100.0, 0)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('c-offline', 'Catalog Offline', 90.0, 0)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            let app = Router::new().route(
+                "/3/tv/{id}",
+                get(|AxumPath(id): AxumPath<String>| async move {
+                    if id == "c-unavail" {
+                        StatusCode::NOT_FOUND
+                    } else {
+                        StatusCode::TOO_MANY_REQUESTS
+                    }
+                }),
+            );
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr: SocketAddr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+
+            let prefetcher = EpisodePrefetcher::new()
+                .with_base_url(format!("http://{addr}/3"))
+                .with_rate_limit_delay(Duration::from_millis(0));
+
+            let outcome = prefetcher.run_batch_cycle(&*engine, 5).await.unwrap();
+            server.abort();
+
+            assert_eq!(outcome.shows_processed, 1);
+            assert_eq!(outcome.unavailable, 1);
+            assert_eq!(outcome.skipped, 1);
+        }
+
+        #[tokio::test]
+        async fn it_handles_catalog_sweep_invalid_json_payload_error() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir
+                .path()
+                .join("episodes_catalog_invalid_json_test.db");
+            let engine = Arc::new(SqliteEngine::new(&db_path));
+            engine.initialize().await.unwrap();
+
+            let pool = engine.pool().await.unwrap();
+            sqlx::query(
+                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('c-invalid-json', 'Invalid JSON Show', 100.0, 0)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            // Return invalid JSON payload
+            let app = Router::new().route(
+                "/3/tv/{id}",
+                get(|| async {
+                    (
+                        [(axum::http::header::CONTENT_TYPE, "application/json")],
+                        "not valid json at all",
+                    )
+                }),
+            );
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr: SocketAddr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+
+            let prefetcher = EpisodePrefetcher::new()
+                .with_base_url(format!("http://{addr}/3"))
+                .with_rate_limit_delay(Duration::from_millis(0));
+
+            let outcome = prefetcher.run_batch_cycle(&*engine, 5).await.unwrap();
+            server.abort();
+
+            assert_eq!(outcome.shows_processed, 0);
+            assert_eq!(outcome.skipped, 1);
+        }
+
+        #[tokio::test]
+        async fn it_handles_priority_queue_invalid_json_payload_error() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir
+                .path()
+                .join("episodes_priority_invalid_json_test.db");
+            let engine = Arc::new(SqliteEngine::new(&db_path));
+            engine.initialize().await.unwrap();
+
+            // Return invalid JSON payload
+            let app = Router::new().route(
+                "/3/tv/{id}",
+                get(|| async {
+                    (
+                        [(axum::http::header::CONTENT_TYPE, "application/json")],
+                        "not valid json at all",
+                    )
+                }),
+            );
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr: SocketAddr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+
+            let prefetcher = EpisodePrefetcher::new()
+                .with_base_url(format!("http://{addr}/3"))
+                .with_rate_limit_delay(Duration::from_millis(0));
+
+            prefetcher
+                .priority_sender()
+                .send("p-invalid-json".to_string())
+                .await
+                .unwrap();
+
+            let outcome = prefetcher.run_batch_cycle(&*engine, 5).await.unwrap();
+            server.abort();
+
+            assert_eq!(outcome.shows_processed, 0);
+            assert_eq!(outcome.skipped, 1);
+        }
+    }
 }

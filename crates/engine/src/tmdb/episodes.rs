@@ -137,8 +137,8 @@ impl EpisodePrefetcher {
             show_url.push_str(&format!("?api_key={key}"));
         }
 
-        let resp = match self.client.get(&show_url).send().await {
-            Ok(r) => r,
+        let show_response = match self.client.get(&show_url).send().await {
+            Ok(response) => response,
             Err(e) => {
                 if e.is_timeout() || e.is_connect() {
                     warn!("Episode prefetch network connection error for show {show_id}: {e}");
@@ -148,7 +148,7 @@ impl EpisodePrefetcher {
             }
         };
 
-        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        if show_response.status() == reqwest::StatusCode::NOT_FOUND {
             info!("TMDB show {show_id} returned 404 Not Found, marking unavailable");
             store
                 .mark_episodes_status(show_id, EpisodeSyncStatus::Unavailable)
@@ -156,15 +156,18 @@ impl EpisodePrefetcher {
             return Ok(EpisodePrefetchOutcome::Unavailable);
         }
 
-        if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
-            || resp.status().is_server_error()
+        if show_response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
+            || show_response.status().is_server_error()
         {
-            warn!("TMDB returned throttled status code: {}", resp.status());
+            warn!(
+                "TMDB returned throttled status code: {}",
+                show_response.status()
+            );
             return Ok(EpisodePrefetchOutcome::OfflineQueued);
         }
 
-        if !resp.status().is_success() {
-            if resp.status().is_client_error() {
+        if !show_response.status().is_success() {
+            if show_response.status().is_client_error() {
                 store
                     .mark_episodes_status(show_id, EpisodeSyncStatus::Unavailable)
                     .await?;
@@ -172,12 +175,12 @@ impl EpisodePrefetcher {
             }
             return Err(EngineError::ConnectionFailed(format!(
                 "HTTP {}",
-                resp.status()
+                show_response.status()
             )));
         }
 
-        let show_json: serde_json::Value = match resp.json().await {
-            Ok(j) => j,
+        let show_json: serde_json::Value = match show_response.json().await {
+            Ok(json_value) => json_value,
             Err(e) => return Err(EngineError::DatabaseError(e.to_string())),
         };
 
@@ -190,10 +193,16 @@ impl EpisodePrefetcher {
         let mut seasons: Vec<SeasonSummary> = Vec::new();
         let mut season_numbers: Vec<u32> = Vec::new();
 
-        for s in &seasons_raw {
-            let season_number = s.get("season_number").and_then(|n| n.as_u64()).unwrap_or(0) as u32;
-            let episode_count = s.get("episode_count").and_then(|n| n.as_u64()).unwrap_or(0) as u32;
-            let name = s
+        for season_value in &seasons_raw {
+            let season_number = season_value
+                .get("season_number")
+                .and_then(|n| n.as_u64())
+                .unwrap_or(0) as u32;
+            let episode_count = season_value
+                .get("episode_count")
+                .and_then(|n| n.as_u64())
+                .unwrap_or(0) as u32;
+            let name = season_value
                 .get("name")
                 .and_then(|n| n.as_str())
                 .unwrap_or("Season")
@@ -227,48 +236,49 @@ impl EpisodePrefetcher {
                 if let Some(key) = api_key {
                     url.push_str(&format!("?api_key={key}"));
                 }
-                let s_resp = match client.get(&url).send().await {
-                    Ok(r) => r,
+                let season_response = match client.get(&url).send().await {
+                    Ok(response) => response,
                     Err(e) => {
                         warn!("Failed season {season_num} fetch for show {show_id}: {e}");
                         return (season_num, None);
                     }
                 };
-                if !s_resp.status().is_success() {
+                if !season_response.status().is_success() {
                     warn!(
                         "Season {season_num} returned non-success HTTP {}: show {show_id}",
-                        s_resp.status()
+                        season_response.status()
                     );
                     return (season_num, None);
                 }
-                let s_json: serde_json::Value = match s_resp.json().await {
-                    Ok(j) => j,
+                let season_json: serde_json::Value = match season_response.json().await {
+                    Ok(json_value) => json_value,
                     Err(_) => return (season_num, None),
                 };
-                (season_num, Some(s_json))
+                (season_num, Some(season_json))
             })
             .buffer_unordered(self.concurrency);
 
         let mut all_episodes: Vec<EpisodeRecord> = Vec::new();
 
         while let Some((season_num, maybe_json)) = season_stream.next().await {
-            if let Some(s_json) = maybe_json {
-                if let Some(episodes_array) = s_json.get("episodes").and_then(|v| v.as_array()) {
-                    for ep in episodes_array {
-                        let episode_number = ep
+            if let Some(season_json) = maybe_json {
+                if let Some(episodes_array) = season_json.get("episodes").and_then(|v| v.as_array())
+                {
+                    for episode_value in episodes_array {
+                        let episode_number = episode_value
                             .get("episode_number")
                             .and_then(|n| n.as_u64())
                             .unwrap_or(0) as u32;
-                        let name = ep
+                        let name = episode_value
                             .get("name")
                             .and_then(|n| n.as_str())
                             .unwrap_or("Episode")
                             .to_string();
-                        let air_date = ep
+                        let air_date = episode_value
                             .get("air_date")
                             .and_then(|d| d.as_str())
                             .map(|s| s.to_string());
-                        let overview = ep
+                        let overview = episode_value
                             .get("overview")
                             .and_then(|o| o.as_str())
                             .map(|s| s.to_string());
