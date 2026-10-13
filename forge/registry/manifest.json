@@ -631,7 +631,7 @@
             },
             {
               "id": "T02",
-              "title": "TMDB Season/Episode JIT Hydrator & Offline Auto-Sync Queue (Shell)",
+              "title": "Controlled Batch Episode Prefetcher & Ingestion Engine (Shell)",
               "depends_on": [
                 "T01"
               ],
