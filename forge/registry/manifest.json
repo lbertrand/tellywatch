@@ -632,7 +632,7 @@
             {
               "id": "T02",
               "title": "Controlled Batch Episode Prefetcher & Ingestion Engine (Shell)",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "depends_on": [
                 "T01"
               ],
