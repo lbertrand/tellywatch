@@ -643,6 +643,7 @@
             {
               "id": "T03",
               "title": "Pure \"Up Next\" Engine & REST Routing (Core & Shell)",
+              "status": "READY",
               "depends_on": [
                 "T01"
               ],
