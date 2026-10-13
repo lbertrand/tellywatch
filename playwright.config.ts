@@ -1,8 +1,35 @@
+import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { execSync } from 'node:child_process';
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = Number(process.env.E2E_PORT ?? 3000);
+// Ensure local project browsers are used when available in node_modules
+const LOCAL_BROWSERS = path.resolve(__dirname, 'node_modules/playwright-core/.local-browsers');
+if (!process.env.PLAYWRIGHT_BROWSERS_PATH && fs.existsSync(LOCAL_BROWSERS)) {
+  process.env.PLAYWRIGHT_BROWSERS_PATH = LOCAL_BROWSERS;
+}
+
+function resolveAvailablePort(preferredPort = 3000): number {
+  if (process.env.E2E_PORT) {
+    return Number(process.env.E2E_PORT);
+  }
+  for (let p = preferredPort; p < preferredPort + 100; p++) {
+    try {
+      execSync(
+        `node -e "const net = require('net'); const s = net.createServer(); s.once('error', () => process.exit(1)); s.listen(${p}, '127.0.0.1', () => { s.close(); process.exit(0); });"`,
+        { stdio: 'pipe' },
+      );
+      return p;
+    } catch {
+      // Port is already occupied, try next port
+    }
+  }
+  return preferredPort;
+}
+
+const PORT = resolveAvailablePort(3000);
+process.env.E2E_PORT = String(PORT);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const E2E_DB_DIR = path.join(os.tmpdir(), 'tellywatch-e2e');
 const E2E_DB_PATH = path.join(E2E_DB_DIR, 'tellywatch-test.db');
