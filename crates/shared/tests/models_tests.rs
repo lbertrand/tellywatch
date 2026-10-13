@@ -831,3 +831,130 @@ mod when_using_external_provider_source {
         assert!(uuid::Uuid::parse_str(&id).is_ok());
     }
 }
+
+mod when_testing_watchlist_models {
+    use super::*;
+
+    #[test]
+    fn serializes_and_deserializes_episode_sync_status() {
+        for (status, expected_json, expected_db) in [
+            (EpisodeSyncStatus::Pending, r#""pending""#, 0),
+            (EpisodeSyncStatus::InProgress, r#""in_progress""#, 1),
+            (EpisodeSyncStatus::Completed, r#""completed""#, 2),
+            (EpisodeSyncStatus::Unavailable, r#""unavailable""#, 3),
+        ] {
+            let json = serde_json::to_string(&status).unwrap();
+            assert_eq!(json, expected_json);
+            let parsed: EpisodeSyncStatus = serde_json::from_str(&json).unwrap();
+            assert_eq!(parsed, status);
+            assert_eq!(status.as_db_value(), expected_db);
+            assert_eq!(EpisodeSyncStatus::from_db_value(expected_db), status);
+        }
+        assert_eq!(
+            EpisodeSyncStatus::from_db_value(999),
+            EpisodeSyncStatus::Pending
+        );
+    }
+
+    #[test]
+    fn serializes_and_deserializes_show_progress_and_up_next() {
+        let up_next = UpNextEpisode {
+            season_number: 2,
+            episode_number: 1,
+            title: "A Scandal in Belgravia".into(),
+            air_date: Some("2012-01-01".into()),
+        };
+        let progress = ShowProgress {
+            total_episodes: 6,
+            watched_episodes: 3,
+            percentage: 50.0,
+            up_next: Some(up_next.clone()),
+            is_completed: false,
+        };
+
+        let json = serde_json::to_string(&progress).unwrap();
+        let parsed: ShowProgress = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, progress);
+
+        let default_progress = ShowProgress::default();
+        assert_eq!(default_progress.total_episodes, 0);
+        assert_eq!(default_progress.watched_episodes, 0);
+        assert_eq!(default_progress.percentage, 0.0);
+        assert!(!default_progress.is_completed);
+        assert!(default_progress.up_next.is_none());
+    }
+
+    #[test]
+    fn serializes_and_deserializes_watchlist_entry() {
+        let entry = WatchlistEntry {
+            show_id: "show-123".into(),
+            title: "Doctor Who".into(),
+            poster_url: Some("https://image.tmdb.org/t/p/w500/dw.jpg".into()),
+            progress: ShowProgress {
+                total_episodes: 10,
+                watched_episodes: 10,
+                percentage: 100.0,
+                up_next: None,
+                is_completed: true,
+            },
+            in_watchlist: true,
+        };
+
+        let json = serde_json::to_string(&entry).unwrap();
+        let parsed: WatchlistEntry = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, entry);
+    }
+
+    #[test]
+    fn serializes_and_deserializes_season_summary_and_episode_record() {
+        let season = SeasonSummary {
+            season_number: 1,
+            episode_count: 6,
+            name: "Series 1".into(),
+        };
+        let s_json = serde_json::to_string(&season).unwrap();
+        let s_parsed: SeasonSummary = serde_json::from_str(&s_json).unwrap();
+        assert_eq!(s_parsed, season);
+
+        let ep = EpisodeRecord {
+            show_id: "show-123".into(),
+            season_number: 1,
+            episode_number: 1,
+            name: "Rose".into(),
+            air_date: Some("2005-03-26".into()),
+            overview: Some("When ordinary shop girl Rose Tyler...".into()),
+        };
+        let ep_json = serde_json::to_string(&ep).unwrap();
+        let ep_parsed: EpisodeRecord = serde_json::from_str(&ep_json).unwrap();
+        assert_eq!(ep_parsed, ep);
+
+        let watched = WatchedEpisode {
+            season_number: 1,
+            episode_number: 1,
+            watched_at: 1700000000,
+        };
+        let w_json = serde_json::to_string(&watched).unwrap();
+        let w_parsed: WatchedEpisode = serde_json::from_str(&w_json).unwrap();
+        assert_eq!(w_parsed, watched);
+    }
+
+    #[test]
+    fn serializes_and_deserializes_episode_outcomes() {
+        let outcome = EpisodePrefetchOutcome::Success {
+            episodes_stored: 12,
+        };
+        let json = serde_json::to_string(&outcome).unwrap();
+        let parsed: EpisodePrefetchOutcome = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, outcome);
+
+        let batch_outcome = EpisodeBatchOutcome {
+            shows_processed: 5,
+            episodes_stored: 25,
+            skipped: 1,
+            unavailable: 0,
+        };
+        let b_json = serde_json::to_string(&batch_outcome).unwrap();
+        let b_parsed: EpisodeBatchOutcome = serde_json::from_str(&b_json).unwrap();
+        assert_eq!(b_parsed, batch_outcome);
+    }
+}
