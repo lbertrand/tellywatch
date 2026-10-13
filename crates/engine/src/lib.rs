@@ -23,10 +23,12 @@ pub use pure::{
 pub use shell::{MockMetadataProvider, TmdbScheduleAdapter, TmdbWatchProvider};
 pub use sqlite::SqliteEngine;
 pub use tmdb::client::TmdbClient;
+pub use tmdb::episodes::EpisodePrefetcher;
 pub use tmdb::mock::MockTmdbValidator;
 pub use tmdb::mock_enricher::MockCatalogEnricher;
 pub use tmdb::prefetch::TmdbPrefetcher;
 pub use tmdb::seeder::TmdbExportSeeder;
+
 pub use traits::{
     CatalogEnricher, CatalogStore, ConfigStore, ExternalProviderSource, MetadataProvider,
     PosterStatus, ScheduleProvider, ScheduleStore, ShowMetadataUpdate, ShowSyncStatus,
