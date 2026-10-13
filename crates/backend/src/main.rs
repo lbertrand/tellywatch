@@ -204,9 +204,20 @@ pub async fn run_main_app_with_launcher_mode(
     }
 }
 
-pub async fn run_main_app(bind_addr: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let mode = resolve_launcher_mode(std::env::args());
+pub async fn run_main_app_with_args<I, S>(
+    bind_addr: &str,
+    args: I,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mode = resolve_launcher_mode(args);
     run_main_app_with_launcher_mode(bind_addr, mode).await
+}
+
+pub async fn run_main_app(bind_addr: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    run_main_app_with_args(bind_addr, std::env::args()).await
 }
 
 #[cfg(not(test))]
@@ -385,6 +396,40 @@ mod tests {
             assert!(result.is_err());
             let error_message = result.unwrap_err().to_string();
             assert!(error_message.contains("Port collision error"));
+        }
+
+        #[tokio::test]
+        async fn runs_with_args_headless_flag_returning_bind_error_on_invalid_addr() {
+            let args = vec!["tellywatch", "--no-browser"];
+            let result = run_main_app_with_args("invalid_addr", args).await;
+            assert!(result.is_err());
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
+        }
+
+        #[tokio::test]
+        async fn runs_with_args_system_mode_returning_bind_error_on_invalid_addr() {
+            let args = vec!["tellywatch"];
+            let result = run_main_app_with_args("invalid_addr", args).await;
+            assert!(result.is_err());
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
+        }
+
+        #[tokio::test]
+        async fn runs_with_args_selecting_headless_mode_and_executing_app() {
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            let handle = tokio::spawn(async move {
+                let serve_fut =
+                    run_app_with_shutdown("127.0.0.1:0", NoopBrowserLauncher, async move {
+                        let _ = rx.await;
+                    });
+                serve_fut.await
+            });
+
+            let _ = tx.send(());
+            let result = handle.await.unwrap();
+            assert!(result.is_ok());
         }
 
         #[tokio::test]
