@@ -10,7 +10,10 @@ use axum::{routing::get, Router};
 
 pub use app::TellywatchApp;
 pub use assets::{static_asset_handler, EmbeddedAssets};
-pub use launcher::{BrowserLauncher, LauncherError, NoopBrowserLauncher, SystemBrowserLauncher};
+pub use launcher::{
+    resolve_launcher_mode, BrowserLauncher, LauncherError, LauncherMode, NoopBrowserLauncher,
+    SystemBrowserLauncher,
+};
 pub use routes::{
     catalog_status_handler, get_catalog_status_handler, get_config_handler, get_poster_handler,
     get_schedule_handler, get_show_handler, get_subscriptions_handler, health_handler,

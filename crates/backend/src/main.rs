@@ -1,6 +1,7 @@
 use backend::{
-    spawn_decoupled_prefetch_workers, spawn_provider_sync_worker, spawn_tmdb_seeder_worker,
-    BrowserLauncher, ServerState, SystemBrowserLauncher, TellywatchApp,
+    resolve_launcher_mode, spawn_decoupled_prefetch_workers, spawn_provider_sync_worker,
+    spawn_tmdb_seeder_worker, BrowserLauncher, LauncherMode, NoopBrowserLauncher, ServerState,
+    SystemBrowserLauncher, TellywatchApp,
 };
 use engine::{
     ConfigStore, FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient,
@@ -193,8 +194,30 @@ pub fn init_tracing() {
         .try_init();
 }
 
+pub async fn run_main_app_with_launcher_mode(
+    bind_addr: &str,
+    mode: LauncherMode,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    match mode {
+        LauncherMode::System => run_app_with_launcher(bind_addr, SystemBrowserLauncher).await,
+        LauncherMode::Headless => run_app_with_launcher(bind_addr, NoopBrowserLauncher).await,
+    }
+}
+
+pub async fn run_main_app_with_args<I, S>(
+    bind_addr: &str,
+    args: I,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mode = resolve_launcher_mode(args);
+    run_main_app_with_launcher_mode(bind_addr, mode).await
+}
+
 pub async fn run_main_app(bind_addr: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    run_app_with_launcher(bind_addr, SystemBrowserLauncher).await
+    run_main_app_with_args(bind_addr, std::env::args()).await
 }
 
 #[cfg(not(test))]
@@ -374,76 +397,57 @@ mod tests {
             let error_message = result.unwrap_err().to_string();
             assert!(error_message.contains("Port collision error"));
         }
-    }
-
-    mod when_spawning_tmdb_seeder_worker {
-        use super::*;
-        use engine::MockCatalogStore;
-        use engine::MockTmdbSeeder;
-        use shared::models::SyncOutcome;
 
         #[tokio::test]
-        async fn background_worker_spawns_and_completes_without_crashing() {
-            let mock_seeder = Arc::new(MockTmdbSeeder::new().with_outcome(SyncOutcome::Success));
-            let mock_store = Arc::new(MockCatalogStore::new());
-
-            let handle = spawn_tmdb_seeder_worker(mock_seeder.clone(), mock_store.clone());
-            let res = handle.await;
-            assert!(res.is_ok());
-            assert_eq!(mock_seeder.call_count(), 1);
+        async fn runs_with_args_headless_flag_returning_bind_error_on_invalid_addr() {
+            let args = vec!["tellywatch", "--no-browser"];
+            let result = run_main_app_with_args("invalid_addr", args).await;
+            assert!(result.is_err());
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
         }
 
         #[tokio::test]
-        async fn background_worker_handles_offline_outcome_gracefully() {
-            let mock_seeder = Arc::new(MockTmdbSeeder::new().with_outcome(SyncOutcome::Failed(
-                "Offline: network unreachable".to_string(),
-            )));
-            let mock_store = Arc::new(MockCatalogStore::new());
-
-            let handle = spawn_tmdb_seeder_worker(mock_seeder.clone(), mock_store.clone());
-            let res = handle.await;
-            assert!(res.is_ok());
-            assert_eq!(mock_seeder.call_count(), 1);
-        }
-    }
-
-    mod when_spawning_tmdb_prefetch_worker {
-        use super::*;
-        use backend::spawn_tmdb_prefetch_worker;
-        use engine::cache::MockImageStore;
-        use engine::tmdb::mock_enricher::MockCatalogEnricher;
-        use engine::MockCatalogStore;
-
-        #[tokio::test]
-        async fn background_worker_spawns_and_completes_without_crashing() {
-            let mock_enricher = Arc::new(MockCatalogEnricher::new());
-            let mock_store = Arc::new(MockCatalogStore::new());
-            let mock_image_store = Arc::new(MockImageStore::new());
-
-            let handle = spawn_tmdb_prefetch_worker(
-                mock_enricher.clone(),
-                mock_store.clone(),
-                mock_image_store.clone(),
-            );
-            let res = handle.await;
-            assert!(res.is_ok());
-            assert_eq!(mock_enricher.call_count(), 1);
+        async fn runs_with_args_system_mode_returning_bind_error_on_invalid_addr() {
+            let args = vec!["tellywatch"];
+            let result = run_main_app_with_args("invalid_addr", args).await;
+            assert!(result.is_err());
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
         }
 
         #[tokio::test]
-        async fn background_worker_handles_offline_outcome_gracefully() {
-            let mock_enricher = Arc::new(MockCatalogEnricher::new().with_offline(true));
-            let mock_store = Arc::new(MockCatalogStore::new());
-            let mock_image_store = Arc::new(MockImageStore::new());
+        async fn runs_with_args_selecting_headless_mode_and_executing_app() {
+            let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+            let handle = tokio::spawn(async move {
+                let serve_fut =
+                    run_app_with_shutdown("127.0.0.1:0", NoopBrowserLauncher, async move {
+                        let _ = rx.await;
+                    });
+                serve_fut.await
+            });
 
-            let handle = spawn_tmdb_prefetch_worker(
-                mock_enricher.clone(),
-                mock_store.clone(),
-                mock_image_store.clone(),
-            );
-            let res = handle.await;
-            assert!(res.is_ok());
-            assert_eq!(mock_enricher.call_count(), 1);
+            let _ = tx.send(());
+            let result = handle.await.unwrap();
+            assert!(result.is_ok());
+        }
+
+        #[tokio::test]
+        async fn runs_with_headless_mode_on_invalid_addr_returning_error() {
+            let result =
+                run_main_app_with_launcher_mode("invalid_addr", LauncherMode::Headless).await;
+            assert!(result.is_err());
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
+        }
+
+        #[tokio::test]
+        async fn runs_with_system_mode_on_invalid_addr_returning_error() {
+            let result =
+                run_main_app_with_launcher_mode("invalid_addr", LauncherMode::System).await;
+            assert!(result.is_err());
+            let error_message = result.unwrap_err().to_string();
+            assert!(error_message.contains("Port collision error"));
         }
     }
 

@@ -4,10 +4,15 @@ import * as path from 'node:path';
 import { execSync } from 'node:child_process';
 import { defineConfig, devices } from '@playwright/test';
 
-// Ensure local project browsers are used when available in node_modules
+// Ensure local project browsers are used when available in node_modules or .browsers
 const LOCAL_BROWSERS = path.resolve(__dirname, 'node_modules/playwright-core/.local-browsers');
-if (!process.env.PLAYWRIGHT_BROWSERS_PATH && fs.existsSync(LOCAL_BROWSERS)) {
-  process.env.PLAYWRIGHT_BROWSERS_PATH = LOCAL_BROWSERS;
+const WORKSPACE_BROWSERS = path.resolve(__dirname, '.browsers');
+if (!process.env.PLAYWRIGHT_BROWSERS_PATH) {
+  if (fs.existsSync(LOCAL_BROWSERS)) {
+    process.env.PLAYWRIGHT_BROWSERS_PATH = LOCAL_BROWSERS;
+  } else if (fs.existsSync(WORKSPACE_BROWSERS)) {
+    process.env.PLAYWRIGHT_BROWSERS_PATH = WORKSPACE_BROWSERS;
+  }
 }
 
 function resolveAvailablePort(preferredPort = 3000): number {
@@ -54,7 +59,7 @@ export default defineConfig({
   webServer: {
     // Fresh ephemeral database per run; `exec` keeps the server in the managed process tree
     // (built first, then exec'd directly: no cargo wrapper to orphan the binary) so Playwright terminates it when the suite concludes.
-    command: `cargo build -p backend --bin tellywatch && rm -rf "${E2E_DB_DIR}" && mkdir -p "${E2E_DB_DIR}" && exec target/debug/tellywatch`,
+    command: `cargo build -p backend --bin tellywatch && rm -rf "${E2E_DB_DIR}" && mkdir -p "${E2E_DB_DIR}" && exec target/debug/tellywatch --no-browser`,
     url: `${BASE_URL}/api/v1/health`,
     env: {
       PORT: String(PORT),
