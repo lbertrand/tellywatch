@@ -10,7 +10,6 @@ const E2E_DB_PATH = path.join(E2E_DB_DIR, 'tellywatch-test.db');
 export default defineConfig({
   testDir: './tests/e2e',
   snapshotPathTemplate: '{testDir}/snapshots/{testFileName}/{arg}-{projectName}-{platform}{ext}',
-  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.05 } },
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,

@@ -17,7 +17,9 @@ test.describe('visual regression: settings modal (desktop 1280x720)', () => {
     expect(cardBox.x).toBeGreaterThanOrEqual(0);
     expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(DESKTOP_VIEWPORT.width);
     expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(DESKTOP_VIEWPORT.height);
-    const horizontallyClipped = await card.evaluate((el) => el.scrollWidth > el.clientWidth);
+    const horizontallyClipped = await card.evaluate(
+      (cardElement) => cardElement.scrollWidth > cardElement.clientWidth,
+    );
     expect(horizontallyClipped).toBe(false);
 
     // Catalog status shows sync timestamps/state that depend on network access: mask it.
@@ -31,7 +33,10 @@ test.describe('visual regression: settings modal (desktop 1280x720)', () => {
     await grid.scrollIntoViewIfNeeded();
     const clippedToggles = await appPage
       .locator('.provider-toggle-grid > *')
-      .evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).length);
+      .evaluateAll(
+        (toggleElements) =>
+          toggleElements.filter((toggle) => toggle.scrollWidth > toggle.clientWidth).length,
+      );
     expect(clippedToggles).toBe(0);
     await expect(grid).toHaveScreenshot('settings-provider-grid-desktop.png', SNAPSHOT_OPTIONS);
   });

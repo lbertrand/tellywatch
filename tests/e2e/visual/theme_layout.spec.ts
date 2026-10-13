@@ -3,6 +3,8 @@ import { DESKTOP_VIEWPORT, SNAPSHOT_OPTIONS, volatileRegions } from './snapshot-
 
 test.use({ viewport: DESKTOP_VIEWPORT });
 
+const VERTICAL_CENTER_TOLERANCE_PX = 8;
+
 test.describe('visual regression: midnight theme layout (desktop 1280x720)', () => {
   test('dashboard layout matches midnight theme baseline', async ({ appPage }) => {
     await expect(appPage).toHaveScreenshot('dashboard-desktop.png', {
@@ -22,11 +24,22 @@ test.describe('visual regression: midnight theme layout (desktop 1280x720)', () 
     const nav = await appPage.locator('.nav-tabs').boundingBox();
     expect(brand && search && gear && nav).toBeTruthy();
 
-    const centers = [brand!, nav!, search!, gear!].map((b) => b.y + b.height / 2);
     const headerBox = (await header.boundingBox())!;
-    for (const c of centers) {
-      expect(Math.abs(c - centers[0])).toBeLessThanOrEqual(headerBox.height / 2);
+    const childBoxes = [brand!, nav!, search!, gear!];
+    // Single row: every child must start above the bottom edge of the shortest child.
+    const firstRowBottom = Math.min(...childBoxes.map((box) => box.y + box.height));
+    for (const box of childBoxes) {
+      expect(box.y).toBeLessThan(firstRowBottom);
     }
+    // Vertical centers stay within a small fixed pixel tolerance of the brand center.
+    const brandCenter = brand!.y + brand!.height / 2;
+    for (const box of childBoxes) {
+      const verticalCenter = box.y + box.height / 2;
+      expect(Math.abs(verticalCenter - brandCenter)).toBeLessThanOrEqual(VERTICAL_CENTER_TOLERANCE_PX);
+    }
+    // A wrapped second row would make the header at least twice as tall as its tallest child.
+    const tallestChildHeight = Math.max(...childBoxes.map((box) => box.height));
+    expect(headerBox.height).toBeLessThan(tallestChildHeight * 2);
     // Left-to-right ordering: brand, search, then gear action.
     expect(brand!.x).toBeLessThan(search!.x);
     expect(search!.x).toBeLessThan(gear!.x);
