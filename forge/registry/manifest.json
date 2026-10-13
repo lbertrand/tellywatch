@@ -623,7 +623,7 @@
             {
               "id": "T01",
               "title": "Watchlist & Episode Storage Schema (Pure Core & SQLite)",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "blocks": [
                 "T02",
                 "T03"
