@@ -538,19 +538,28 @@ mod tests {
         #[test]
         fn defaults_to_system_launcher_when_no_flags() {
             let args: Vec<String> = vec!["tellywatch".into()];
-            assert_eq!(resolve_launcher_mode(args.into_iter()), LauncherMode::System);
+            assert_eq!(
+                resolve_launcher_mode(args.into_iter()),
+                LauncherMode::System
+            );
         }
 
         #[test]
         fn selects_headless_when_no_browser_flag_present() {
             let args: Vec<String> = vec!["tellywatch".into(), "--no-browser".into()];
-            assert_eq!(resolve_launcher_mode(args.into_iter()), LauncherMode::Headless);
+            assert_eq!(
+                resolve_launcher_mode(args.into_iter()),
+                LauncherMode::Headless
+            );
         }
 
         #[test]
         fn selects_headless_when_headless_flag_present() {
             let args: Vec<String> = vec!["tellywatch".into(), "--headless".into()];
-            assert_eq!(resolve_launcher_mode(args.into_iter()), LauncherMode::Headless);
+            assert_eq!(
+                resolve_launcher_mode(args.into_iter()),
+                LauncherMode::Headless
+            );
         }
 
         #[test]
@@ -560,13 +569,19 @@ mod tests {
                 "--no-browser".into(),
                 "--headless".into(),
             ];
-            assert_eq!(resolve_launcher_mode(args.into_iter()), LauncherMode::Headless);
+            assert_eq!(
+                resolve_launcher_mode(args.into_iter()),
+                LauncherMode::Headless
+            );
         }
 
         #[test]
         fn ignores_unrelated_flags() {
             let args: Vec<String> = vec!["tellywatch".into(), "--verbose".into(), "-v".into()];
-            assert_eq!(resolve_launcher_mode(args.into_iter()), LauncherMode::System);
+            assert_eq!(
+                resolve_launcher_mode(args.into_iter()),
+                LauncherMode::System
+            );
         }
     }
 }
