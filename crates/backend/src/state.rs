@@ -4,6 +4,7 @@ use std::time::Instant;
 use engine::{
     CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore, MetadataProvider,
     ScheduleProvider, ScheduleStore, StorageEngine, SubscriptionStore, TmdbSeeder, TmdbValidator,
+    WatchlistStore,
 };
 
 /// Application state shared across Axum routes.
@@ -13,6 +14,7 @@ pub struct ServerState {
     pub subscription_store: Arc<dyn SubscriptionStore>,
     pub schedule_store: Arc<dyn ScheduleStore>,
     pub catalog_store: Arc<dyn CatalogStore>,
+    pub watchlist_store: Arc<dyn WatchlistStore>,
     pub config_store: Arc<dyn ConfigStore>,
     pub tmdb_validator: Arc<dyn TmdbValidator>,
     pub schedule_provider: Arc<dyn ScheduleProvider>,
@@ -38,6 +40,7 @@ impl ServerState {
             subscription_store,
             schedule_store,
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
+            watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
             config_store,
             tmdb_validator,
             schedule_provider,
@@ -66,6 +69,7 @@ impl ServerState {
             subscription_store,
             schedule_store,
             catalog_store,
+            watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
             config_store,
             tmdb_validator,
             schedule_provider,
@@ -83,6 +87,7 @@ impl ServerState {
             subscription_store: Arc::new(engine::MockSubscriptionStore::new()),
             schedule_store: Arc::new(engine::MockScheduleStore::new()),
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
+            watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
             config_store: Arc::new(engine::MockConfigStore::new()),
             tmdb_validator: Arc::new(engine::MockTmdbValidator::new(true)),
             schedule_provider: Arc::new(engine::MockScheduleProvider::new()),
@@ -103,6 +108,7 @@ impl ServerState {
             subscription_store,
             schedule_store: Arc::new(engine::MockScheduleStore::new()),
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
+            watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
             config_store: Arc::new(engine::MockConfigStore::new()),
             tmdb_validator: Arc::new(engine::MockTmdbValidator::new(true)),
             schedule_provider: Arc::new(engine::MockScheduleProvider::new()),
@@ -116,6 +122,11 @@ impl ServerState {
 
     pub fn with_catalog_store(mut self, catalog_store: Arc<dyn CatalogStore>) -> Self {
         self.catalog_store = catalog_store;
+        self
+    }
+
+    pub fn with_watchlist_store(mut self, watchlist_store: Arc<dyn WatchlistStore>) -> Self {
+        self.watchlist_store = watchlist_store;
         self
     }
 
@@ -233,6 +244,20 @@ impl axum::extract::FromRef<ServerState> for ImageState {
     }
 }
 
+/// Extractor state for watchlist and progress tracking endpoints.
+#[derive(Clone)]
+pub struct WatchlistState {
+    pub watchlist_store: Arc<dyn WatchlistStore>,
+}
+
+impl axum::extract::FromRef<ServerState> for WatchlistState {
+    fn from_ref(state: &ServerState) -> Self {
+        Self {
+            watchlist_store: state.watchlist_store.clone(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,6 +357,12 @@ mod tests {
 
                 let img_state = ImageState::from_ref(&state);
                 assert!(Arc::ptr_eq(&state.image_store, &img_state.image_store));
+
+                let wl_state = WatchlistState::from_ref(&state);
+                assert!(Arc::ptr_eq(
+                    &state.watchlist_store,
+                    &wl_state.watchlist_store
+                ));
             }
         }
 
@@ -418,6 +449,13 @@ mod tests {
                     &img_state.image_store,
                     &cloned_img_state.image_store
                 ));
+
+                let wl_state = WatchlistState::from_ref(&cloned_state);
+                let cloned_wl_state = wl_state.clone();
+                assert!(Arc::ptr_eq(
+                    &wl_state.watchlist_store,
+                    &cloned_wl_state.watchlist_store
+                ));
             }
 
             #[test]
@@ -458,8 +496,13 @@ mod tests {
 
                 let custom_img_store: Arc<dyn ImageCacheStore> =
                     Arc::new(engine::MockImageStore::new());
-                let state_with_img = state.with_image_store(custom_img_store.clone());
+                let state_with_img = state.clone().with_image_store(custom_img_store.clone());
                 assert!(Arc::ptr_eq(&state_with_img.image_store, &custom_img_store));
+
+                let custom_wl_store: Arc<dyn WatchlistStore> =
+                    Arc::new(engine::MockWatchlistStore::new());
+                let state_with_wl = state.with_watchlist_store(custom_wl_store.clone());
+                assert!(Arc::ptr_eq(&state_with_wl.watchlist_store, &custom_wl_store));
             }
         }
     }
