@@ -13,6 +13,7 @@ pub use config::fs::FsConfigStore;
 pub use config::mock::MockConfigStore;
 pub use mock::{
     MockCatalogStore, MockScheduleStore, MockStorageEngine, MockSubscriptionStore, MockTmdbSeeder,
+    MockWatchlistStore,
 };
 
 pub use pure::{
@@ -29,7 +30,7 @@ pub use tmdb::seeder::TmdbExportSeeder;
 pub use traits::{
     CatalogEnricher, CatalogStore, ConfigStore, ExternalProviderSource, MetadataProvider,
     PosterStatus, ScheduleProvider, ScheduleStore, ShowMetadataUpdate, ShowSyncStatus,
-    StorageEngine, SubscriptionStore, TmdbSeeder, TmdbValidator, ValidatorError,
+    StorageEngine, SubscriptionStore, TmdbSeeder, TmdbValidator, ValidatorError, WatchlistStore,
 };
 
 pub use tvmaze::{MockScheduleProvider, TvMazeClient};

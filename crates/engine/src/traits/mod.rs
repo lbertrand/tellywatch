@@ -445,3 +445,5 @@ pub trait CatalogEnricher: Send + Sync {
         image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError>;
 }
+pub mod watchlist;
+pub use watchlist::WatchlistStore;

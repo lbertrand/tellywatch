@@ -14,6 +14,7 @@ pub mod catalog_mapping;
 pub mod provider_ingest;
 pub mod schedule;
 pub mod subscriptions;
+pub mod watchlist;
 
 /// SQLite database storage engine implementation with WAL mode and embedded migrations.
 #[derive(Debug, Clone)]

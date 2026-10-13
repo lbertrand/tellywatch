@@ -385,3 +385,5 @@ impl ScheduleStore for MockScheduleStore {
         Ok(())
     }
 }
+pub mod watchlist;
+pub use watchlist::MockWatchlistStore;
