@@ -454,6 +454,110 @@ mod when_encountering_errors {
                     .unwrap();
             assert_eq!(row.0, EpisodeSyncStatus::Unavailable.as_db_value());
         }
+        #[tokio::test]
+        async fn it_handles_season_404_gracefully_and_stores_available_seasons() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("episodes_season_404_test.db");
+            let engine = Arc::new(SqliteEngine::new(&db_path));
+            engine.initialize().await.unwrap();
+
+            let pool = engine.pool().await.unwrap();
+            sqlx::query(
+                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('partial-show', 'Partial Show', 50.0, 0)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            let app = Router::new()
+                .route(
+                    "/3/tv/{id}",
+                    get(|AxumPath(id): AxumPath<String>| async move {
+                        Json(serde_json::json!({
+                            "id": id,
+                            "name": "Partial Show",
+                            "seasons": [
+                                { "season_number": 1, "name": "Season 1", "episode_count": 1 },
+                                { "season_number": 2, "name": "Season 2", "episode_count": 1 }
+                            ]
+                        }))
+                    }),
+                )
+                .route(
+                    "/3/tv/{id}/season/{season_number}",
+                    get(
+                        |AxumPath((_id, season_num)): AxumPath<(String, u32)>| async move {
+                            if season_num == 1 {
+                                (
+                                    StatusCode::OK,
+                                    Json(serde_json::json!({
+                                        "id": 111,
+                                        "season_number": 1,
+                                        "name": "Season 1",
+                                        "episodes": [
+                                            {
+                                                "id": 1001,
+                                                "episode_number": 1,
+                                                "name": "Ep 1",
+                                                "air_date": "2023-01-01",
+                                                "overview": "First"
+                                            }
+                                        ]
+                                    })),
+                                )
+                            } else {
+                                (
+                                    StatusCode::NOT_FOUND,
+                                    Json(serde_json::json!({ "status_message": "Not found" })),
+                                )
+                            }
+                        },
+                    ),
+                );
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr: SocketAddr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+
+            let prefetcher = EpisodePrefetcher::new()
+                .with_base_url(format!("http://{addr}/3"))
+                .with_rate_limit_delay(Duration::from_millis(0));
+
+            let outcome = prefetcher
+                .prefetch_show_episodes(&*engine, "partial-show")
+                .await
+                .unwrap();
+            server.abort();
+
+            assert_eq!(
+                outcome,
+                EpisodePrefetchOutcome::Success { episodes_stored: 1 }
+            );
+            let progress = engine
+                .get_show_progress("partial-show")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(progress.total_episodes, 1);
+        }
+
+        #[tokio::test]
+        async fn it_handles_empty_or_zero_limit_in_batch_cycle_cleanly() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let db_path = temp_dir.path().join("episodes_zero_limit_test.db");
+            let engine = Arc::new(SqliteEngine::new(&db_path));
+            engine.initialize().await.unwrap();
+
+            let prefetcher = EpisodePrefetcher::new()
+                .with_base_url("http://127.0.0.1:54321/3")
+                .with_rate_limit_delay(Duration::from_millis(0));
+
+            let outcome = prefetcher.run_batch_cycle(&*engine, 0).await.unwrap();
+            assert_eq!(outcome.shows_processed, 0);
+            assert_eq!(outcome.episodes_stored, 0);
+        }
     }
 }
 
