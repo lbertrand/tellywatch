@@ -710,7 +710,7 @@
             },
             {
               "id": "T03",
-              "title": "REST Endpoint GET /api/v1/shows/:id & Stale-While-Revalidate Engine (Backend)",
+              "title": "REST Endpoint GET /api/v1/shows/:id & Local Detail Store (Backend)",
               "depends_on": [
                 "T01",
                 "T02"
