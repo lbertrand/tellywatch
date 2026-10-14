@@ -77,6 +77,34 @@ pub fn handle_watchlist_toggle(
     action
 }
 
+/// Dispatches the card click callback with the show ID when the card is clicked.
+/// Returns true if a callback was present and invoked, false otherwise.
+pub fn handle_card_click(show_id: &str, on_click: Option<&Callback<String>>) -> bool {
+    if let Some(cb) = on_click {
+        cb.run(show_id.to_string());
+        true
+    } else {
+        false
+    }
+}
+
+/// Dispatches the watchlist toggle action and isolates click propagation from triggering the card click callback.
+/// When `stop_propagation` is true (as executed by `on:click=handle_toggle` on the button),
+/// the card's `on_click` callback is NOT invoked.
+pub fn handle_watchlist_toggle_click(
+    in_watchlist_signal: RwSignal<bool>,
+    show_id: &str,
+    on_watchlist_toggle: Option<&Callback<WatchlistAction>>,
+    on_card_click: Option<&Callback<String>>,
+    stop_propagation: bool,
+) -> WatchlistAction {
+    let action = handle_watchlist_toggle(in_watchlist_signal, show_id, on_watchlist_toggle);
+    if !stop_propagation {
+        handle_card_click(show_id, on_card_click);
+    }
+    action
+}
+
 /// Universal show card component for all views.
 #[component]
 pub fn PureShowCard(
@@ -112,10 +140,8 @@ pub fn PureShowCard(
         handle_watchlist_toggle(in_watchlist_signal, &show_id, on_watchlist_toggle.as_ref());
     };
 
-    let handle_card_click = move |_| {
-        if let Some(cb) = on_click {
-            cb.run(show_id_click.clone());
-        }
+    let handle_card_action = move |_| {
+        handle_card_click(&show_id_click, on_click.as_ref());
     };
 
     let clean_provider = provider_name
@@ -134,7 +160,7 @@ pub fn PureShowCard(
             class="pure-show-card aspect-[2/3]"
             data-id=id.clone()
             data-provider=provider_slug
-            on:click=handle_card_click
+            on:click=handle_card_action
         >
             <div class="poster-wrapper">
                 {if has_poster {
