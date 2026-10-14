@@ -654,7 +654,7 @@
             {
               "id": "T04",
               "title": "Universal PureShowCard Component & Optimistic State (UI)",
-              "status": "READY",
+              "status": "IN_PROGRESS",
               "blocks": [
                 "T06"
               ]
