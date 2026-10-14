@@ -82,6 +82,17 @@ Because TellyWatch is built on **SQLite, FTS5 search, sub-10ms queries, and stat
 5. **Private Access Control (Cloudflare Zero Trust):**
    - Put Cloudflare Access in front of the domain for free (up to 50 users), providing one-time email PIN login to keep personal tracking private on the open web.
 
+**Automated Infrastructure-as-Code & Zero Trust Provisioning:**
+- **Zero-Manual-Click Setup (`scripts/setup-cloudflare.sh` or Terraform/OpenTofu):**
+  - Automates 100% of edge resource creation via Cloudflare API / Wrangler CLI:
+    1. Authenticates using a Cloudflare API token (`CLOUDFLARE_API_TOKEN` & `CLOUDFLARE_ACCOUNT_ID`).
+    2. Creates the D1 database (`tellywatch-db`) and R2 bucket (`tellywatch-posters`).
+    3. Generates the project `wrangler.toml` with the dynamically generated D1 database UUID and bucket bindings.
+    4. Automatically applies the full sequence of SQLite migrations (`0001` through `0016`) to D1.
+    5. Calls the Cloudflare Zero Trust Access API (`/accounts/{id}/access/apps` and `/policies`) to create the application and attach an email one-time PIN (OTP) policy for the owner's email address.
+    6. Builds the Leptos WASM frontend (`trunk build --release`) and publishes both Pages and Worker API.
+  - Guarantees completely reproducible, single-command deployment with zero manual clicking in the Cloudflare web dashboard.
+
 **Implementation Considerations (Deferred to Post-Core Milestones):**
 - Keep pure business logic (`shared` models, up-next math, BBFC parsing) independent of the runtime host so it can compile to both native desktop binaries and Cloudflare WASM Workers (`worker-rs`).
 - Enables multi-device continuity (phone, tablet, laptop) while preserving the exact same SQLite data model.
