@@ -4,6 +4,7 @@ pub mod health;
 pub mod images;
 pub mod schedule;
 pub mod subscriptions;
+pub mod watchlist;
 
 pub use catalog::{
     catalog_status_handler, get_catalog_status_handler, get_show_handler, search_handler,
@@ -16,4 +17,10 @@ pub use images::{get_poster_handler, ImageState};
 pub use schedule::{get_schedule_handler, sync_schedule_handler, sync_uk_schedule, ScheduleState};
 pub use subscriptions::{
     get_subscriptions_handler, update_subscriptions_handler, SubscriptionState,
+};
+pub use watchlist::{
+    add_to_watchlist_handler, get_show_progress_handler, get_watchlist_handler,
+    remove_from_watchlist_handler, reset_watch_handler, toggle_episode_watch_handler,
+    toggle_season_watch_handler, EpisodeWatchPayload, ResetWatchPayload, SeasonWatchPayload,
+    WatchlistState,
 };

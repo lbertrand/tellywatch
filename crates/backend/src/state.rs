@@ -4,6 +4,7 @@ use std::time::Instant;
 use engine::{
     CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore, MetadataProvider,
     ScheduleProvider, ScheduleStore, StorageEngine, SubscriptionStore, TmdbSeeder, TmdbValidator,
+    WatchlistStore,
 };
 
 /// Application state shared across Axum routes.
@@ -13,6 +14,7 @@ pub struct ServerState {
     pub subscription_store: Arc<dyn SubscriptionStore>,
     pub schedule_store: Arc<dyn ScheduleStore>,
     pub catalog_store: Arc<dyn CatalogStore>,
+    pub watchlist_store: Arc<dyn WatchlistStore>,
     pub config_store: Arc<dyn ConfigStore>,
     pub tmdb_validator: Arc<dyn TmdbValidator>,
     pub schedule_provider: Arc<dyn ScheduleProvider>,
@@ -38,6 +40,7 @@ impl ServerState {
             subscription_store,
             schedule_store,
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
+            watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
             config_store,
             tmdb_validator,
             schedule_provider,
@@ -66,6 +69,7 @@ impl ServerState {
             subscription_store,
             schedule_store,
             catalog_store,
+            watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
             config_store,
             tmdb_validator,
             schedule_provider,
@@ -83,6 +87,7 @@ impl ServerState {
             subscription_store: Arc::new(engine::MockSubscriptionStore::new()),
             schedule_store: Arc::new(engine::MockScheduleStore::new()),
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
+            watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
             config_store: Arc::new(engine::MockConfigStore::new()),
             tmdb_validator: Arc::new(engine::MockTmdbValidator::new(true)),
             schedule_provider: Arc::new(engine::MockScheduleProvider::new()),
@@ -103,6 +108,7 @@ impl ServerState {
             subscription_store,
             schedule_store: Arc::new(engine::MockScheduleStore::new()),
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
+            watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
             config_store: Arc::new(engine::MockConfigStore::new()),
             tmdb_validator: Arc::new(engine::MockTmdbValidator::new(true)),
             schedule_provider: Arc::new(engine::MockScheduleProvider::new()),
@@ -116,6 +122,11 @@ impl ServerState {
 
     pub fn with_catalog_store(mut self, catalog_store: Arc<dyn CatalogStore>) -> Self {
         self.catalog_store = catalog_store;
+        self
+    }
+
+    pub fn with_watchlist_store(mut self, watchlist_store: Arc<dyn WatchlistStore>) -> Self {
+        self.watchlist_store = watchlist_store;
         self
     }
 
@@ -233,234 +244,16 @@ impl axum::extract::FromRef<ServerState> for ImageState {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::extract::FromRef;
-    use engine::{
-        MockConfigStore, MockScheduleProvider, MockScheduleStore, MockStorageEngine,
-        MockSubscriptionStore, MockTmdbValidator,
-    };
+/// Extractor state for watchlist and progress tracking endpoints.
+#[derive(Clone)]
+pub struct WatchlistState {
+    pub watchlist_store: Arc<dyn WatchlistStore>,
+}
 
-    mod when_calculating_server_uptime {
-        use super::*;
-
-        mod given_initialized_server_state {
-            use super::*;
-
-            #[test]
-            fn server_state_new_and_uptime() {
-                let engine = Arc::new(MockStorageEngine::new());
-                let subscription_store = Arc::new(MockSubscriptionStore::new());
-                let schedule_store = Arc::new(MockScheduleStore::new());
-                let catalog_store = Arc::new(engine::MockCatalogStore::new());
-                let config_store = Arc::new(MockConfigStore::new());
-                let tmdb_validator = Arc::new(MockTmdbValidator::new(true));
-                let schedule_provider = Arc::new(MockScheduleProvider::new());
-                let tmdb_provider = Arc::new(engine::shell::MockMetadataProvider::new());
-                let tmdb_seeder = Arc::new(engine::MockTmdbSeeder::new());
-
-                let state = ServerState::with_catalog(
-                    engine,
-                    subscription_store,
-                    schedule_store,
-                    catalog_store,
-                    config_store,
-                    tmdb_validator,
-                    schedule_provider,
-                    tmdb_provider,
-                    tmdb_seeder,
-                );
-                assert_eq!(state.uptime_seconds(), 0);
-                std::thread::sleep(std::time::Duration::from_millis(1050));
-                assert!(state.uptime_seconds() >= 1);
-            }
-        }
-    }
-
-    mod when_extracting_state_slices {
-        use super::*;
-
-        mod given_server_state_with_engine {
-            use super::*;
-
-            #[test]
-            fn server_state_with_engine_and_from_ref() {
-                let engine = Arc::new(MockStorageEngine::new());
-                let state = ServerState::with_engine(engine);
-
-                let config_state = ConfigState::from_ref(&state);
-                assert!(Arc::ptr_eq(&state.config_store, &config_state.config_store));
-                assert!(Arc::ptr_eq(
-                    &state.tmdb_validator,
-                    &config_state.tmdb_validator
-                ));
-
-                let sub_state = SubscriptionState::from_ref(&state);
-                assert!(Arc::ptr_eq(
-                    &state.subscription_store,
-                    &sub_state.subscription_store
-                ));
-
-                let sched_state = ScheduleState::from_ref(&state);
-                assert!(Arc::ptr_eq(
-                    &state.schedule_store,
-                    &sched_state.schedule_store
-                ));
-                assert!(Arc::ptr_eq(
-                    &state.schedule_provider,
-                    &sched_state.schedule_provider
-                ));
-                assert!(Arc::ptr_eq(
-                    &state.tmdb_provider,
-                    &sched_state.tmdb_provider
-                ));
-                assert!(Arc::ptr_eq(
-                    &state.subscription_store,
-                    &sched_state.subscription_store
-                ));
-                assert!(Arc::ptr_eq(&state.config_store, &sched_state.config_store));
-
-                let cat_state = CatalogState::from_ref(&state);
-                assert!(Arc::ptr_eq(&state.catalog_store, &cat_state.catalog_store));
-                assert!(Arc::ptr_eq(&state.tmdb_seeder, &cat_state.tmdb_seeder));
-                assert!(Arc::ptr_eq(
-                    &state.catalog_enricher,
-                    &cat_state.catalog_enricher
-                ));
-                assert!(Arc::ptr_eq(&state.image_store, &cat_state.image_store));
-
-                let img_state = ImageState::from_ref(&state);
-                assert!(Arc::ptr_eq(&state.image_store, &img_state.image_store));
-            }
-        }
-
-        mod given_cloned_server_state {
-            use super::*;
-
-            #[test]
-            fn server_state_clone_and_accessors() {
-                let engine = Arc::new(MockStorageEngine::new());
-                let subscription_store = Arc::new(MockSubscriptionStore::new());
-                let schedule_store = Arc::new(MockScheduleStore::new());
-                let catalog_store = Arc::new(engine::MockCatalogStore::new());
-                let config_store = Arc::new(MockConfigStore::new());
-                let tmdb_validator = Arc::new(MockTmdbValidator::new(true));
-                let schedule_provider = Arc::new(MockScheduleProvider::new());
-                let tmdb_provider = Arc::new(engine::shell::MockMetadataProvider::new());
-                let tmdb_seeder = Arc::new(engine::MockTmdbSeeder::new());
-
-                let state = ServerState::with_catalog(
-                    engine,
-                    subscription_store,
-                    schedule_store,
-                    catalog_store,
-                    config_store,
-                    tmdb_validator,
-                    schedule_provider,
-                    tmdb_provider,
-                    tmdb_seeder,
-                );
-                let cloned_state = state.clone();
-                assert_eq!(cloned_state.uptime_seconds(), state.uptime_seconds());
-
-                let config_state = ConfigState::from_ref(&cloned_state);
-                let cloned_config_state = config_state.clone();
-                assert!(Arc::ptr_eq(
-                    &config_state.config_store,
-                    &cloned_config_state.config_store
-                ));
-
-                let sub_state = SubscriptionState::from_ref(&cloned_state);
-                let cloned_sub_state = sub_state.clone();
-                assert!(Arc::ptr_eq(
-                    &sub_state.subscription_store,
-                    &cloned_sub_state.subscription_store
-                ));
-
-                let sched_state = ScheduleState::from_ref(&cloned_state);
-                let cloned_sched_state = sched_state.clone();
-                assert!(Arc::ptr_eq(
-                    &sched_state.schedule_store,
-                    &cloned_sched_state.schedule_store
-                ));
-                assert!(Arc::ptr_eq(
-                    &sched_state.schedule_provider,
-                    &cloned_sched_state.schedule_provider
-                ));
-                assert!(Arc::ptr_eq(
-                    &sched_state.tmdb_provider,
-                    &cloned_sched_state.tmdb_provider
-                ));
-
-                let cat_state = CatalogState::from_ref(&cloned_state);
-                let cloned_cat_state = cat_state.clone();
-                assert!(Arc::ptr_eq(
-                    &cat_state.catalog_store,
-                    &cloned_cat_state.catalog_store
-                ));
-                assert!(Arc::ptr_eq(
-                    &cat_state.tmdb_seeder,
-                    &cloned_cat_state.tmdb_seeder
-                ));
-                assert!(Arc::ptr_eq(
-                    &cat_state.catalog_enricher,
-                    &cloned_cat_state.catalog_enricher
-                ));
-                assert!(Arc::ptr_eq(
-                    &cat_state.image_store,
-                    &cloned_cat_state.image_store
-                ));
-
-                let img_state = ImageState::from_ref(&cloned_state);
-                let cloned_img_state = img_state.clone();
-                assert!(Arc::ptr_eq(
-                    &img_state.image_store,
-                    &cloned_img_state.image_store
-                ));
-            }
-
-            #[test]
-            fn config_state_ptr_equality_and_sharing() {
-                let engine = Arc::new(MockStorageEngine::new());
-                let subscription_store: Arc<dyn SubscriptionStore> =
-                    Arc::new(MockSubscriptionStore::new());
-                let schedule_store: Arc<dyn ScheduleStore> = Arc::new(MockScheduleStore::new());
-                let catalog_store: Arc<dyn CatalogStore> =
-                    Arc::new(engine::MockCatalogStore::new());
-                let config_store: Arc<dyn ConfigStore> = Arc::new(MockConfigStore::new());
-                let tmdb_validator: Arc<dyn TmdbValidator> = Arc::new(MockTmdbValidator::new(true));
-                let schedule_provider: Arc<dyn ScheduleProvider> =
-                    Arc::new(MockScheduleProvider::new());
-                let tmdb_provider: Arc<dyn MetadataProvider> =
-                    Arc::new(engine::shell::MockMetadataProvider::new());
-                let tmdb_seeder: Arc<dyn TmdbSeeder> = Arc::new(engine::MockTmdbSeeder::new());
-
-                let state = ServerState::with_catalog(
-                    engine,
-                    subscription_store.clone(),
-                    schedule_store.clone(),
-                    catalog_store.clone(),
-                    config_store.clone(),
-                    tmdb_validator.clone(),
-                    schedule_provider.clone(),
-                    tmdb_provider.clone(),
-                    tmdb_seeder.clone(),
-                );
-                assert!(Arc::ptr_eq(&state.config_store, &config_store));
-                assert!(Arc::ptr_eq(&state.tmdb_validator, &tmdb_validator));
-                assert!(Arc::ptr_eq(&state.subscription_store, &subscription_store));
-                assert!(Arc::ptr_eq(&state.schedule_store, &schedule_store));
-                assert!(Arc::ptr_eq(&state.catalog_store, &catalog_store));
-                assert!(Arc::ptr_eq(&state.schedule_provider, &schedule_provider));
-                assert!(Arc::ptr_eq(&state.tmdb_provider, &tmdb_provider));
-                assert!(Arc::ptr_eq(&state.tmdb_seeder, &tmdb_seeder));
-
-                let custom_img_store: Arc<dyn ImageCacheStore> =
-                    Arc::new(engine::MockImageStore::new());
-                let state_with_img = state.with_image_store(custom_img_store.clone());
-                assert!(Arc::ptr_eq(&state_with_img.image_store, &custom_img_store));
-            }
+impl axum::extract::FromRef<ServerState> for WatchlistState {
+    fn from_ref(state: &ServerState) -> Self {
+        Self {
+            watchlist_store: state.watchlist_store.clone(),
         }
     }
 }

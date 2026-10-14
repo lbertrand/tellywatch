@@ -179,6 +179,7 @@ where
         tmdb_adapter,
         seeder,
     )
+    .with_watchlist_store(engine.clone())
     .with_image_store(image_store)
     .with_catalog_enricher(meta_prefetcher);
 

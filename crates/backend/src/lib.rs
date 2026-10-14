@@ -15,11 +15,15 @@ pub use launcher::{
     SystemBrowserLauncher,
 };
 pub use routes::{
-    catalog_status_handler, get_catalog_status_handler, get_config_handler, get_poster_handler,
-    get_schedule_handler, get_show_handler, get_subscriptions_handler, health_handler,
-    search_handler, search_shows_handler, set_config_handler, sync_catalog_handler,
-    sync_schedule_handler, sync_uk_schedule, update_subscriptions_handler, CatalogState,
-    CatalogStatusResponse, ConfigState, ImageState, ScheduleState, SubscriptionState, SyncResponse,
+    add_to_watchlist_handler, catalog_status_handler, get_catalog_status_handler,
+    get_config_handler, get_poster_handler, get_schedule_handler, get_show_handler,
+    get_show_progress_handler, get_subscriptions_handler, get_watchlist_handler, health_handler,
+    remove_from_watchlist_handler, reset_watch_handler, search_handler, search_shows_handler,
+    set_config_handler, sync_catalog_handler, sync_schedule_handler, sync_uk_schedule,
+    toggle_episode_watch_handler, toggle_season_watch_handler, update_subscriptions_handler,
+    CatalogState, CatalogStatusResponse, ConfigState, EpisodeWatchPayload, ImageState,
+    ResetWatchPayload, ScheduleState, SeasonWatchPayload, SubscriptionState, SyncResponse,
+    WatchlistState,
 };
 pub use state::ServerState;
 pub use worker::{
@@ -27,7 +31,7 @@ pub use worker::{
     spawn_tmdb_prefetch_worker, spawn_tmdb_seeder_worker, sync_tmdb_providers,
 };
 
-/// Constructs the Axum application router with health endpoint, config endpoints, schedule endpoint, catalog endpoints, image endpoint, and static asset fallback.
+/// Constructs the Axum application router with health endpoint, config endpoints, schedule endpoint, catalog endpoints, image endpoint, watchlist endpoints, and static asset fallback.
 pub fn create_router(state: ServerState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health_handler))
@@ -56,6 +60,27 @@ pub fn create_router(state: ServerState) -> Router {
             axum::routing::post(sync_catalog_handler),
         )
         .route("/api/v1/images/posters/{filename}", get(get_poster_handler))
+        .route("/api/v1/watchlist", get(get_watchlist_handler))
+        .route(
+            "/api/v1/watchlist/{id}",
+            axum::routing::post(add_to_watchlist_handler).delete(remove_from_watchlist_handler),
+        )
+        .route(
+            "/api/v1/shows/{id}/progress",
+            get(get_show_progress_handler),
+        )
+        .route(
+            "/api/v1/watch/episode",
+            axum::routing::post(toggle_episode_watch_handler),
+        )
+        .route(
+            "/api/v1/watch/season",
+            axum::routing::post(toggle_season_watch_handler),
+        )
+        .route(
+            "/api/v1/watch/reset",
+            axum::routing::post(reset_watch_handler),
+        )
         .fallback(static_asset_handler)
         .with_state(state)
 }
