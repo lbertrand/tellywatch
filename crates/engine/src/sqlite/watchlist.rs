@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use shared::models::{
-    EngineError, EpisodeRecord, EpisodeSyncStatus, SeasonSummary, ShowProgress, UpNextEpisode,
+    EngineError, EpisodeRecord, EpisodeSyncStatus, SeasonSummary, ShowProgress, WatchedEpisode,
     WatchlistEntry,
 };
 use sqlx::{Pool, Sqlite};
@@ -86,66 +86,60 @@ impl WatchlistStore for SqliteEngine {
     async fn get_show_progress(&self, show_id: &str) -> Result<Option<ShowProgress>, EngineError> {
         let pool = self.acquire_watchlist_pool().await?;
 
-        // 1. Total episodes count for the show
-        let total_row: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM episodes WHERE show_id = ?")
-            .bind(show_id)
-            .fetch_one(&pool)
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-        let total_episodes = total_row.0 as u32;
-
-        // 2. Watched episodes count for the show
-        let watched_row: (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM user_watch_history WHERE show_id = ?")
-                .bind(show_id)
-                .fetch_one(&pool)
-                .await
-                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-        let watched_episodes = watched_row.0 as u32;
-
-        let percentage = if total_episodes > 0 {
-            (watched_episodes as f32 / total_episodes as f32) * 100.0
-        } else {
-            0.0
-        };
-        let is_completed = total_episodes > 0 && watched_episodes >= total_episodes;
-
-        // 3. Find up next episode (first episode in order season ASC, episode ASC not in watch history)
-        let up_next_row: Option<(i64, i64, String, Option<String>)> = sqlx::query_as(
+        // 1. Fetch episodes for the show ordered by season_number ASC, episode_number ASC
+        let episode_rows: Vec<(i64, i64, String, Option<String>)> = sqlx::query_as(
             r#"
-            SELECT e.season_number, e.episode_number, e.name, e.air_date
-            FROM episodes e
-            LEFT JOIN user_watch_history w
-                ON e.show_id = w.show_id
-                AND e.season_number = w.season_number
-                AND e.episode_number = w.episode_number
-            WHERE e.show_id = ? AND w.show_id IS NULL
-            ORDER BY e.season_number ASC, e.episode_number ASC
-            LIMIT 1
+            SELECT season_number, episode_number, name, air_date
+            FROM episodes
+            WHERE show_id = ?
+            ORDER BY season_number ASC, episode_number ASC
             "#,
         )
         .bind(show_id)
-        .fetch_optional(&pool)
+        .fetch_all(&pool)
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let up_next =
-            up_next_row.map(
-                |(season_number, episode_number, title, air_date)| UpNextEpisode {
+        // 2. Fetch watched episodes for the show
+        let watched_rows: Vec<(i64, i64, Option<i64>)> = sqlx::query_as(
+            r#"
+            SELECT season_number, episode_number, CAST(strftime('%s', watched_at) AS INTEGER)
+            FROM user_watch_history
+            WHERE show_id = ?
+            "#,
+        )
+        .bind(show_id)
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        let episodes: Vec<EpisodeRecord> = episode_rows
+            .into_iter()
+            .map(
+                |(season_number, episode_number, name, air_date)| EpisodeRecord {
+                    show_id: show_id.to_string(),
                     season_number: season_number as u32,
                     episode_number: episode_number as u32,
-                    title,
+                    name,
                     air_date,
+                    overview: None,
                 },
-            );
+            )
+            .collect();
 
-        Ok(Some(ShowProgress {
-            total_episodes,
-            watched_episodes,
-            percentage,
-            up_next,
-            is_completed,
-        }))
+        let watched: Vec<WatchedEpisode> = watched_rows
+            .into_iter()
+            .map(
+                |(season_number, episode_number, watched_at)| WatchedEpisode {
+                    season_number: season_number as u32,
+                    episode_number: episode_number as u32,
+                    watched_at: watched_at.unwrap_or(0) as u64,
+                },
+            )
+            .collect();
+
+        let progress = crate::pure::UpNextEngine::calculate_progress(&episodes, &watched);
+        Ok(Some(progress))
     }
 
     async fn set_episode_watched(

@@ -61,44 +61,21 @@ impl crate::traits::WatchlistStore for MockWatchlistStore {
     ) -> Result<Option<shared::models::ShowProgress>, EngineError> {
         let episodes_guard = self.episodes.read().await;
         let show_episodes = episodes_guard.get(show_id).cloned().unwrap_or_default();
-        let total_episodes = show_episodes.len() as u32;
 
         let watched_guard = self.watched.read().await;
-        let watched_episodes = show_episodes
+        let watched_episodes: Vec<shared::models::WatchedEpisode> = watched_guard
             .iter()
-            .filter(|e| {
-                watched_guard.contains(&(show_id.to_string(), e.season_number, e.episode_number))
+            .filter(|(s, _, _)| s == show_id)
+            .map(|(_, season, episode)| shared::models::WatchedEpisode {
+                season_number: *season,
+                episode_number: *episode,
+                watched_at: 0,
             })
-            .count() as u32;
+            .collect();
 
-        let percentage = if total_episodes > 0 {
-            (watched_episodes as f32 / total_episodes as f32) * 100.0
-        } else {
-            0.0
-        };
-        let is_completed = total_episodes > 0 && watched_episodes >= total_episodes;
-
-        let mut sorted_episodes = show_episodes.clone();
-        sorted_episodes.sort_by_key(|e| (e.season_number, e.episode_number));
-        let up_next = sorted_episodes
-            .into_iter()
-            .find(|e| {
-                !watched_guard.contains(&(show_id.to_string(), e.season_number, e.episode_number))
-            })
-            .map(|e| shared::models::UpNextEpisode {
-                season_number: e.season_number,
-                episode_number: e.episode_number,
-                title: e.name,
-                air_date: e.air_date,
-            });
-
-        Ok(Some(shared::models::ShowProgress {
-            total_episodes,
-            watched_episodes,
-            percentage,
-            up_next,
-            is_completed,
-        }))
+        let progress =
+            crate::pure::UpNextEngine::calculate_progress(&show_episodes, &watched_episodes);
+        Ok(Some(progress))
     }
 
     async fn set_episode_watched(
