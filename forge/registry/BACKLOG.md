@@ -42,3 +42,18 @@ Establish a tiered continuous lifecycle synchronization strategy to detect and i
 - Connects S0005 storage schemas directly into S0006 (Show Detail SWR) and S0007 (Upcoming Drops & Delta Sweeper).
 - Preserves battery and bandwidth by filtering TMDB `/tv/changes` locally rather than sending outbound requests per show.
 - Respects show status (`Ended` vs `Returning Series`) to eliminate unnecessary network traffic on completed series.
+
+## 3. Native `next_episode_to_air` Caching & Upcoming Release Surfacing (S0006 & S0007)
+*Suggested by the Director during the S0005 architectural review.*
+
+**The Opportunity:**
+When fetching show details from TMDB (`GET /3/tv/{id}`), TMDB natively provides a top-level `next_episode_to_air` object containing the upcoming `air_date`, `season_number`, `episode_number`, and `name`.
+
+**The Proposal:**
+Formalize `next_episode_to_air` as a first-class citizen in the local database schema and UI presentation:
+- **Database Schema:** Add `next_episode_air_date TEXT`, `next_episode_season INTEGER`, `next_episode_number INTEGER`, `next_episode_name TEXT` to the SQLite schema (`show_details` or `shows`).
+- **DTOs (`crates/shared`):** Add `NextEpisodeAirInfo { pub air_date: String, pub season_number: u32, pub episode_number: u32, pub name: String }` to `RichShowDetail` and `ShowProgress`.
+- **UI Impact Across the System:**
+  - **"Up Next" on Pure Cards:** If a user has completed all currently aired episodes, but a new season/episode is scheduled, the card renders a clear subtitle: `"S3 Drops 15 Nov"` instead of a blank or completed state.
+  - **Show Detail Hub (S0006):** Displays a prominent "Next Episode Airing" banner in the hero with countdown/air date.
+  - **Upcoming Drops (S0007):** Enables zero-cost local aggregation of upcoming drop dates for tracked shows without needing external network calls.
