@@ -3,15 +3,15 @@
 ## 1. STATEMENT OF INTENT
 - INTENT: Implement local-first watchlist management, season/episode progress tracking with an "Up Next" calculation engine, and establish the universal minimalist Pure Card Design across the entire application.
 - SCOPE: `seasons`, `episodes`, `watchlist`, and `user_watch_history` SQLite tables, TMDB season/episode count hydration, `/api/v1/watchlist` and `/api/v1/watch/*` REST endpoints, Leptos `/watchlist` grid, "Up Next" progress calculation, and the universal `PureShowCard` component.
-- GOAL: Allow users to track series, record episode progress, view their next unwatched episodes, and view clean visual poster cards free of colored badge clutter, operating 100% offline.
+- GOAL: Allow users to track series, record episode progress, view their next unwatched episodes, and view clean visual poster cards with subtle provider micro-badges, free of button clutter, operating 100% offline.
 - CLOSED LOOP (RE-79): User clicks a subtle watchlist toggle on a show -> Persist to `watchlist` in SQLite -> Calculate completion percentage and next unwatched episode -> Render updated pure poster card with sleek accent progress bar in <16ms.
 
 ## 2. FUNCTIONAL REQUIREMENTS (EARS) (RE-19)
 
 ### 2.1 Core Capabilities
 - Ubiquitous: The engine SHALL maintain `seasons`, `episodes`, `watchlist`, and `user_watch_history` tables in the local SQLite database.
-- Ubiquitous: The system SHALL render show poster cards across all views using a standardized `PureShowCard` layout displaying exclusively: 2:3 poster artwork, title, an optional single subtle hover action (`+` / `✓`), and an ultra-thin bottom progress bar for in-progress series.
-- Ubiquitous: The `PureShowCard` component SHALL strictly omit colored provider pills, free-to-air tags, broadcast air times, and explicit text button links from the card surface.
+- Ubiquitous: The system SHALL render show poster cards across all views using a standardized `PureShowCard` layout displaying: 2:3 poster artwork, a subtle top-left provider micro-badge, an optional single subtle hover action (`+` / `✓`), an ultra-thin bottom progress bar for in-progress series, show title, and dynamic episode context subtitle (`S{s}:E{e} • {title}` or season count).
+- Ubiquitous: The `PureShowCard` component SHALL strictly omit broadcast air times, redundant free-to-air tags, and text button links ("Stream on...") from the card surface.
 - Event-driven: WHEN an episode watch status is toggled, the engine SHALL recompute the next unwatched episode ("Up Next") and update completion percentage in local SQLite.
 - Optional: WHERE a user marks an entire season watched, the engine SHALL update all child episode records in a single atomic transaction.
 - State-driven: WHILE the application is offline, watch status toggling and "Up Next" recalculation SHALL execute 100% locally from SQLite in under 16ms without network dependency.
@@ -36,13 +36,13 @@
   |  Your Watchlist (3 Shows)                                   |
   |                                                             |
   |  +------------+   +------------+   +------------+           |
-  |  |            |   |            |   |            |           |
+  |  |[Apple TV+] |   |[iPlayer]   |   |[Netflix]   |           |
   |  |   POSTER   |   |   POSTER   |   |   POSTER   |           |
   |  |            |   |            |   |            |           |
   |  | [======  ] |   | [========] |   |            |           |
   |  +------------+   +------------+   +------------+           |
   |  Slow Horses      Sherlock         Broadchurch              |
-  |  S3 E2 Next       Completed        Not Started              |
+  |  S3:E2 • Games    Completed        3 Seasons                |
   +-------------------------------------------------------------+
   ```
 
@@ -51,12 +51,12 @@
 2. Step 2 (Navigation): User observes the initial empty watchlist state.
 3. Step 3 (Initial Observation): User searches for "Slow Horses" via the header search and adds it.
 4. Step 4 (Execution): User marks Season 1 watched on the show.
-5. Step 5 (Final Observation): User navigates back to `[Watchlist]` and observes the pure card displaying "S2 E1 Next" with an accurate progress bar, free of badge or button clutter.
+5. Step 5 (Final Observation): User navigates back to `[Watchlist]` and observes the pure card displaying provider micro-badge, "S2:E1 • ...", and accurate progress bar, free of button clutter.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 
 ### 3.1 Edge Case Catalog
-- [Pure Card Clutter Elimination]: GIVEN any show rendered via `PureShowCard`, WHEN inspecting DOM, THEN zero provider badges, broadcast times, or "Stream on..." text buttons SHALL exist on the card.
+- [Pure Card Layout & Provider Micro-Badge]: GIVEN any show rendered via `PureShowCard`, WHEN inspecting DOM, THEN a discrete top-left provider micro-badge SHALL be present and zero broadcast times or "Stream on..." text buttons SHALL exist on the card.
 - [Atomic Season Mark]: GIVEN a season with 12 episodes, WHEN marked watched, THEN all 12 episodes SHALL update in SQLite atomically and progress bar reflect 100%.
 - [Up Next Computation]: GIVEN S01E01 watched on an 8-episode season, WHEN computing progress, THEN "Up Next" SHALL recommend S01E02.
 - [Offline Progress Mutation]: GIVEN network disconnected, WHEN user toggles episode watch state, THEN SQLite updates and progress bar recalculates locally in <16ms.
@@ -78,15 +78,15 @@
 - Leptos reactive signals for optimistic progress bar updates.
 
 ### 4.3 Architectural Rationale
-- Selected Approach: Local SQLite progress tracking paired with pure, un-cluttered poster cards to establish a clean media visual standard.
-- Alternatives Considered: Retaining provider badges on cards (discarded due to visual fatigue and user rejection).
-- Expected Consequences: Provider and schedule metadata moves exclusively to the Show Detail page.
+- Selected Approach: Local SQLite progress tracking paired with pure, un-cluttered poster cards featuring subtle provider micro-badges and dynamic episode titles.
+- Alternatives Considered: Retaining heavy multi-badge pills and button links on cards (discarded due to visual clutter and user fatigue).
+- Expected Consequences: Full provider catalog and trailer playback move to the Show Detail page.
 
 ## 5. TECHNICAL DEVIATIONS
 - N/A
 
 ## 6. SUCCESS CRITERIA
 - Clicking watch status updates progress bar in <16ms optimistically.
-- Watchlist cards display pure artwork and progress without badge clutter.
+- Watchlist cards display pure artwork, subtle provider micro-badge, and dynamic episode title without button clutter.
 - Episode tracking and Up Next math function completely offline.
 - All quality gates pass cleanly.
