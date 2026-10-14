@@ -60,3 +60,28 @@ Formalize `next_episode_to_air` as a first-class citizen in the local database s
   - **"Up Next" on Pure Cards:** If a user has completed all currently aired episodes, but a new season/episode is scheduled, the card renders a clear subtitle: `"S3 Drops 15 Nov"` instead of a blank or completed state.
   - **Show Detail Hub (S0006):** Displays a prominent "Next Episode Airing" banner in the hero with countdown/air date.
   - **Upcoming Drops (S0007):** Enables zero-cost local aggregation of upcoming drop dates for tracked shows without needing external network calls.
+
+## 4. Cloudflare Edge Deployment & Queue-Driven Background Ingestion (Experiment Seed)
+*Suggested by the Director during the S0005 architectural review.*
+
+**The Opportunity:**
+Because TellyWatch is built on **SQLite, FTS5 search, sub-10ms queries, and static Leptos WASM**, its architecture maps directly to Cloudflare's serverless edge ecosystem. Deploying to Cloudflare enables an always-on, multi-device personal tracker without requiring a home server, VPS, or Docker host, operating 100% within Cloudflare's generous Free Tier ($0/month).
+
+**The Proposed Edge Architecture:**
+1. **Frontend (Cloudflare Pages):**
+   - Host the compiled Leptos CSR WASM bundle (`.wasm`, `.js`, `.css`) globally on 300+ edge data centers with zero cold start.
+2. **Database (Cloudflare D1):**
+   - Use Cloudflare D1 (native serverless SQLite at the edge) with FTS5 virtual tables.
+   - Executes the identical SQLite schema migrations (`0001` to `0016`). Total database footprint (~50–100MB) fits well under D1's 5 GB free limit.
+3. **Poster Artwork Vault (Cloudflare R2):**
+   - Store cached poster and backdrop images in Cloudflare R2 (zero egress fees, 10 GB free tier).
+4. **Queue-Driven Background Ingestion (Cloudflare Queues or D1 Queue Table):**
+   - **Producer (Cron Trigger):** A daily scheduled worker (03:00 UTC) queries TMDB `/tv/changes` and enqueues modified show IDs in `<20ms`, eliminating serverless CPU timeout risks.
+   - **Consumer Worker (Rate-Limit Defense):** Consumes queue items in controlled batches (e.g. 5 shows). Automatically handles TMDB `429 Too Many Requests` using native exponential backoff retries (`message.retry({ delaySeconds: 15 })`).
+   - **Free Plan Queue Fallback:** On the purely free plan without Workers Paid ($5/mo), a simple SQLite table in D1 (`ingestion_queue`) acts as the priority queue polled by the Cron trigger.
+5. **Private Access Control (Cloudflare Zero Trust):**
+   - Put Cloudflare Access in front of the domain for free (up to 50 users), providing one-time email PIN login to keep personal tracking private on the open web.
+
+**Implementation Considerations (Deferred to Post-Core Milestones):**
+- Keep pure business logic (`shared` models, up-next math, BBFC parsing) independent of the runtime host so it can compile to both native desktop binaries and Cloudflare WASM Workers (`worker-rs`).
+- Enables multi-device continuity (phone, tablet, laptop) while preserving the exact same SQLite data model.
