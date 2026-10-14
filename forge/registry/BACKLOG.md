@@ -82,23 +82,26 @@ Because TellyWatch is built on **SQLite, FTS5 search, sub-10ms queries, and stat
 5. **Private Access Control (Cloudflare Zero Trust):**
    - Put Cloudflare Access in front of the domain for free (up to 50 users), providing one-time email PIN login to keep personal tracking private on the open web.
 
-**Automated Declarative CI/CD Reconciliation (OpenTofu / Terraform):**
-- **Idempotent Continuous Convergence in CI/CD:**
-  - Instead of imperative scripts that risk failure when resources already exist, integrate **OpenTofu** into the GitHub Actions CI/CD pipeline (`.github/workflows/deploy.yml`):
-    1. **State Management:** OpenTofu remote state stored securely in an encrypted Cloudflare R2 bucket (`s3` backend, zero egress cost).
-    2. **Idempotent Infrastructure Check & Provisioning (`tofu apply -auto-approve`):**
-       - Evaluates Cloudflare resources declaratively:
-         * `cloudflare_d1_database`: Verifies `tellywatch-db` exists; provisions if missing.
-         * `cloudflare_r2_bucket`: Verifies `tellywatch-posters` exists; provisions if missing.
-         * `cloudflare_pages_project`: Ensures `tellywatch` Pages project is registered.
-         * `cloudflare_zero_trust_access_application` & `cloudflare_zero_trust_access_policy`: Configures email OTP pin access control automatically, preventing unauthorized access.
-       - Guarantees zero drift: if resources exist, OpenTofu leaves them untouched; if modified or absent, it converges to the declared state.
-    3. **Schema Convergence:**
-       - Runs `npx wrangler d1 migrations apply tellywatch-db --remote` to execute any newly added SQLite migrations incrementally and safely.
-    4. **Application Build & Release:**
-       - Compiles Leptos WASM (`trunk build --release`) and deploys to Cloudflare Pages.
-       - Deploys the Rust/WASM edge Worker API and Cron triggers via `wrangler deploy`.
-  - Result: Fully automated, zero-touch deployment. Pushing code to `main` provisions missing infrastructure, migrates the database, syncs Zero Trust security, and deploys the app across the globe without ever touching the Cloudflare web console.
+**Lean Native Wrangler Pipeline (Zero-Overhead & YAGNI-Compliant):**
+- **Simplicity Over Heavy IaC Tooling (RE-33 YAGNI):**
+  - OpenTofu/Terraform is massive overkill for a personal project with 1 database and 1 bucket. It adds external state management (`.tfstate`), S3 backend configuration, and a separate binary toolchain.
+  - **Wrangler already provides native, idempotent deployment out-of-the-box:**
+    1. **Idempotent Resource Provisioning:**
+       A simple 4-line bootstrap check ensures edge resources exist without crashing if they already do:
+       ```bash
+       npx wrangler r2 bucket create tellywatch-posters 2>/dev/null || true
+       npx wrangler d1 create tellywatch-db 2>/dev/null || true
+       ```
+    2. **Native Idempotent Schema Migrations:**
+       `npx wrangler d1 migrations apply tellywatch-db --remote`
+       (Wrangler maintains a native `d1_migrations` table inside D1 and only executes newly added SQL migration scripts, exactly like local `sqlx migrate`).
+    3. **Auto-Provisioned Deployments:**
+       - `npx wrangler pages deploy dist --project-name=tellywatch` automatically provisions the Pages project on first run and deploys the Leptos WASM bundle globally.
+       - `npx wrangler deploy` publishes the Worker API, automatically binds the D1 database, R2 bucket, and registers the 03:00 UTC Cron triggers specified in `wrangler.toml`.
+    4. **Zero Trust Access:**
+       Configured once in 60 seconds via the Cloudflare web console (or a single curl to the `/access/apps` REST API), locking the app behind a personal email-OTP prompt forever.
+  - **CI/CD Integration (`.github/workflows/deploy.yml`):**
+    On `git push origin main`, GitHub Actions only needs Node.js, Rust/WASM toolchain, and `wrangler`. No Terraform state, no cloud locking issues, and zero maintenance overhead.
 
 **Implementation Considerations (Deferred to Post-Core Milestones):**
 - Keep pure business logic (`shared` models, up-next math, BBFC parsing) independent of the runtime host so it can compile to both native desktop binaries and Cloudflare WASM Workers (`worker-rs`).
