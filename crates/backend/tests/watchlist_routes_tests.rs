@@ -377,3 +377,110 @@ async fn test_watchlist_routes_bad_requests() {
     let res = app.clone().oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn test_watchlist_routes_internal_server_error() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("uninit_watchlist_routes.db");
+    // Do NOT initialize sqlite_engine so operations return error
+    let uninit_engine = Arc::new(SqliteEngine::new(&db_path));
+
+    let state = ServerState::new(
+        uninit_engine.clone(),
+        uninit_engine.clone(),
+        uninit_engine.clone(),
+        Arc::new(engine::MockConfigStore::new()),
+        Arc::new(engine::MockTmdbValidator::new(true)),
+        Arc::new(engine::MockScheduleProvider::new()),
+        Arc::new(engine::shell::MockMetadataProvider::new()),
+    )
+    .with_watchlist_store(uninit_engine.clone());
+
+    let app = create_router(state);
+
+    // 1. GET /api/v1/watchlist -> 500
+    let req = Request::builder()
+        .uri("/api/v1/watchlist")
+        .method("GET")
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    // 2. POST /api/v1/watchlist/show-1 -> 500
+    let req = Request::builder()
+        .uri("/api/v1/watchlist/show-1")
+        .method("POST")
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    // 3. DELETE /api/v1/watchlist/show-1 -> 500
+    let req = Request::builder()
+        .uri("/api/v1/watchlist/show-1")
+        .method("DELETE")
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    // 4. GET /api/v1/shows/show-1/progress -> 500
+    let req = Request::builder()
+        .uri("/api/v1/shows/show-1/progress")
+        .method("GET")
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    // 5. POST /api/v1/watch/episode -> 500
+    let req = Request::builder()
+        .uri("/api/v1/watch/episode")
+        .method("POST")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&serde_json::json!({
+                "show_id": "show-1",
+                "season_number": 1,
+                "episode_number": 1,
+                "watched": true
+            }))
+            .unwrap(),
+        ))
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    // 6. POST /api/v1/watch/season -> 500
+    let req = Request::builder()
+        .uri("/api/v1/watch/season")
+        .method("POST")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&serde_json::json!({
+                "show_id": "show-1",
+                "season_number": 1,
+                "watched": true
+            }))
+            .unwrap(),
+        ))
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+    // 7. POST /api/v1/watch/reset -> 500
+    let req = Request::builder()
+        .uri("/api/v1/watch/reset")
+        .method("POST")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::to_vec(&serde_json::json!({
+                "show_id": "show-1"
+            }))
+            .unwrap(),
+        ))
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+}
