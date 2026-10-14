@@ -648,7 +648,7 @@
                 "T01"
               ],
               "blocks": [
-                "T05"
+                "T06"
               ]
             },
             {
@@ -656,16 +656,27 @@
               "title": "Universal PureShowCard Component & Optimistic State (UI)",
               "status": "READY",
               "blocks": [
-                "T05"
+                "T06"
               ]
             },
             {
               "id": "T05",
+              "title": "Episode Prefetch Telemetry in CatalogStats & Settings UI (Vertical Slice)",
+              "status": "READY",
+              "depends_on": [
+                "T02"
+              ],
+              "blocks": [
+                "T06"
+              ]
+            },
+            {
+              "id": "T06",
               "title": "Watchlist View, Shell Mounting & Capstone Walkthrough (Closed Loop)",
               "depends_on": [
-                "T02",
                 "T03",
-                "T04"
+                "T04",
+                "T05"
               ]
             }
           ]
