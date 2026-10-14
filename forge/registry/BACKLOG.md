@@ -101,7 +101,12 @@ Because TellyWatch is built on **SQLite, FTS5 search, sub-10ms queries, and stat
     4. **Zero Trust Access:**
        Configured once in 60 seconds via the Cloudflare web console (or a single curl to the `/access/apps` REST API), locking the app behind a personal email-OTP prompt forever.
   - **CI/CD Integration (`.github/workflows/deploy.yml`):**
-    On `git push origin main`, GitHub Actions only needs Node.js, Rust/WASM toolchain, and `wrangler`. No Terraform state, no cloud locking issues, and zero maintenance overhead.
+    - **Specification-Gated Deployments (No Micro-Deploys):**
+      Instead of deploying on every individual task commit (which creates churn, partial feature states, and wastes CI minutes), deployment triggers strictly when a complete specification is finished and tagged (e.g. `git tag v0.5.0` or `push: tags: ['v*']`):
+      * Intermediate task commits to `main` remain lightweight (local verification or test-only checks).
+      * Tagging a finished specification triggers the end-to-end edge pipeline: builds Leptos WASM, applies D1 migrations, updates the Worker API, and publishes globally.
+      * Keeps monthly CI compute under 10 minutes total while guaranteeing production only ever runs complete, verified milestone releases.
+    - **Minimal Runner Stack:** On release tag, GitHub Actions only needs Node.js, Rust/WASM toolchain, and `wrangler`. Zero Terraform state, zero cloud locking issues, and zero maintenance overhead.
 
 **Implementation Considerations (Deferred to Post-Core Milestones):**
 - Keep pure business logic (`shared` models, up-next math, BBFC parsing) independent of the runtime host so it can compile to both native desktop binaries and Cloudflare WASM Workers (`worker-rs`).
