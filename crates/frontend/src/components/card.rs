@@ -1,0 +1,214 @@
+//! Universal PureShowCard component rendering 2:3 artwork, subtle provider micro-badge,
+//! hover watchlist action, dynamic subtitle, and ultra-thin progress bar.
+
+use leptos::prelude::*;
+use shared::models::UpNextEpisode;
+
+/// Action dispatched when toggling a show's watchlist state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchlistAction {
+    Add(String),
+    Remove(String),
+}
+
+impl WatchlistAction {
+    pub fn add(show_id: impl Into<String>) -> Self {
+        Self::Add(show_id.into())
+    }
+
+    pub fn remove(show_id: impl Into<String>) -> Self {
+        Self::Remove(show_id.into())
+    }
+
+    pub fn show_id(&self) -> &str {
+        match self {
+            Self::Add(id) | Self::Remove(id) => id,
+        }
+    }
+
+    pub fn is_add(&self) -> bool {
+        matches!(self, Self::Add(_))
+    }
+
+    pub fn is_remove(&self) -> bool {
+        matches!(self, Self::Remove(_))
+    }
+}
+
+/// Formats the dynamic context subtitle for a show.
+/// In-progress: "S{s}:E{e} • {title}"
+/// Unstarted with seasons: "1 Season" or "{n} Seasons"
+pub fn format_card_subtitle(
+    up_next: Option<&UpNextEpisode>,
+    season_count: Option<u32>,
+) -> Option<String> {
+    if let Some(ep) = up_next {
+        Some(format!(
+            "S{}:E{} • {}",
+            ep.season_number, ep.episode_number, ep.title
+        ))
+    } else if let Some(count) = season_count {
+        if count == 1 {
+            Some("1 Season".to_string())
+        } else {
+            Some(format!("{count} Seasons"))
+        }
+    } else {
+        None
+    }
+}
+
+/// Optimistically toggles the local watchlist state and dispatches the corresponding action.
+pub fn handle_watchlist_toggle(
+    in_watchlist_signal: RwSignal<bool>,
+    show_id: &str,
+    on_watchlist_toggle: Option<&Callback<WatchlistAction>>,
+) -> WatchlistAction {
+    in_watchlist_signal.update(|w| *w = !*w);
+    let current = in_watchlist_signal.get();
+    let action = if current {
+        WatchlistAction::Add(show_id.to_string())
+    } else {
+        WatchlistAction::Remove(show_id.to_string())
+    };
+    if let Some(cb) = on_watchlist_toggle {
+        cb.run(action.clone());
+    }
+    action
+}
+
+/// Universal show card component for all views.
+#[component]
+pub fn PureShowCard(
+    #[prop(into)] id: String,
+    #[prop(into)] title: String,
+    #[prop(into, optional)] poster_url: Option<String>,
+    #[prop(into, optional)] provider_name: Option<String>,
+    #[prop(into, optional)] provider_id: Option<String>,
+    #[prop(optional)] season_count: Option<u32>,
+    #[prop(optional)] up_next: Option<UpNextEpisode>,
+    #[prop(optional)] progress_percentage: Option<f32>,
+    #[prop(optional)] in_watchlist: Option<bool>,
+    #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
+    #[prop(optional)] on_click: Option<Callback<String>>,
+) -> impl IntoView {
+    let has_poster = poster_url
+        .as_ref()
+        .map(|u| !u.trim().is_empty() && u.trim() != "none")
+        .unwrap_or(false);
+    let poster_src = poster_url.unwrap_or_default();
+
+    let in_watchlist_signal = RwSignal::new(in_watchlist.unwrap_or(false));
+    let show_id = id.clone();
+    let show_id_click = id.clone();
+
+    let subtitle = format_card_subtitle(up_next.as_ref(), season_count);
+
+    let effective_progress = progress_percentage.filter(|&pct| pct > 0.0);
+    let progress_width = effective_progress.map(|p| format!("{:.1}%", p.clamp(0.0, 100.0)));
+
+    let handle_toggle = move |ev: leptos::web_sys::MouseEvent| {
+        ev.stop_propagation();
+        handle_watchlist_toggle(in_watchlist_signal, &show_id, on_watchlist_toggle.as_ref());
+    };
+
+    let handle_card_click = move |_| {
+        if let Some(cb) = on_click {
+            cb.run(show_id_click.clone());
+        }
+    };
+
+    let clean_provider = provider_name
+        .as_ref()
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+        .map(|p| p.to_string());
+
+    let provider_slug = provider_id.unwrap_or_else(|| "default".to_string());
+
+    let title_aria = title.clone();
+    let title_fallback = title.clone();
+
+    view! {
+        <article
+            class="pure-show-card aspect-[2/3]"
+            data-id=id.clone()
+            data-provider=provider_slug
+            on:click=handle_card_click
+        >
+            <div class="poster-wrapper">
+                {if has_poster {
+                    view! {
+                        <img
+                            class="poster-image"
+                            src=poster_src
+                            alt=title.clone()
+                            loading="lazy"
+                        />
+                    }.into_any()
+                } else {
+                    view! {
+                        <div class="poster-fallback">
+                            <span class="fallback-title">{title_fallback}</span>
+                        </div>
+                    }.into_any()
+                }}
+
+                {if let Some(provider) = clean_provider {
+                    view! {
+                        <div class="provider-micro-badge">
+                            <span class="badge-label">{provider}</span>
+                        </div>
+                    }.into_any()
+                } else {
+                    view! { <span class="badge-none" /> }.into_any()
+                }}
+
+                <button
+                    type="button"
+                    class=move || {
+                        if in_watchlist_signal.get() {
+                            "watchlist-toggle-btn in-watchlist"
+                        } else {
+                            "watchlist-toggle-btn"
+                        }
+                    }
+                    aria-label={
+                        let title_for_label = title_aria.clone();
+                        move || {
+                            if in_watchlist_signal.get() {
+                                format!("Remove {} from watchlist", title_for_label)
+                            } else {
+                                format!("Add {} to watchlist", title_for_label)
+                            }
+                        }
+                    }
+                    on:click=handle_toggle
+                >
+                    {move || if in_watchlist_signal.get() { "✓" } else { "+" }}
+                </button>
+
+                {if let Some(width_str) = progress_width {
+                    view! {
+                        <div class="card-progress-bar" role="progressbar" aria-valuenow=effective_progress.unwrap_or(0.0)>
+                            <div class="progress-fill" style=format!("width: {};", width_str) />
+                        </div>
+                    }.into_any()
+                } else {
+                    view! { <span class="no-progress" /> }.into_any()
+                }}
+            </div>
+
+            <div class="card-info">
+                <h3 class="card-title">{title}</h3>
+                {if let Some(sub) = subtitle {
+                    view! {
+                        <p class="card-subtitle">{sub}</p>
+                    }.into_any()
+                } else {
+                    view! { <span class="no-subtitle" /> }.into_any()
+                }}
+            </div>
+        </article>
+    }
+}

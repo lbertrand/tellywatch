@@ -1,3 +1,4 @@
+pub mod card;
 pub mod driver;
 pub mod header;
 pub mod health_indicator;
@@ -9,6 +10,7 @@ pub mod settings;
 pub mod skeleton;
 pub mod sync_footer;
 
+pub use card::*;
 pub use driver::*;
 pub use router::*;
 
