@@ -18,3 +18,27 @@ Create a dedicated `show_sync_state` table to hold all internal flags and metada
 - Requires updating the `get_unhydrated_*` SQLite queries in `CatalogStore` to `JOIN` the `show_sync_state` table.
 - Requires verifying that the SQLite FTS5 search index triggers continue to function correctly when the domain table is updated independently of the sync state table.
 - Ensures the core domain entity remains pristine and decoupled from ingestion state machines.
+
+## 2. Continuous Ingestion & New Release Delta Sweeping (Connecting S0005, S0006, and S0007)
+*Suggested by the Director during the S0005 architectural review.*
+
+**The Problem:**
+Initial catalog ingestion (S0004) and episode prefetching (S0005) operate on a "first-fill" model. Once a series is marked `episodes_status = Completed (2)`, the background worker considers it hydrated and does not automatically re-check for newly released seasons or episodes aired after initial ingestion.
+
+**The Proposal:**
+Establish a tiered continuous lifecycle synchronization strategy to detect and ingest new releases without brute-force polling all 10,000+ catalog shows:
+1. **Global Delta Sweeper via TMDB Changes API (`/3/tv/changes`):**
+   - TMDB publishes a daily changelog of TV series IDs modified in the previous 24 hours.
+   - A daily background worker queries `GET /3/tv/changes?start_date={yesterday}&end_date={today}`.
+   - Cross-references returned IDs with local SQLite: `SELECT id FROM shows WHERE id IN (...)`.
+   - For matches where the show status is not `Ended`/`Canceled`, resets `episodes_status = Pending (0)` so `EpisodePrefetcher` automatically re-hydrates new seasons and episodes.
+2. **Watchlist Priority Sweeper (S0007 - T02):**
+   - High-frequency priority check specifically for series in the user's `watchlist` marked as `Returning Series`.
+   - Cross-references upcoming UK release drops from TVMaze and TMDB against active watchlist entries to flag imminent premieres and trigger proactive season ingestion.
+3. **Show Detail Stale-While-Revalidate (SWR) (S0006 - T03):**
+   - On-demand validation: when a user opens a show's detail page, if the cached season/episode data is older than a TTL (e.g. 7 days), serve cached local data instantly (<16ms) and fire an async background check against TMDB to catch any mid-cycle updates.
+
+**Implementation Considerations:**
+- Connects S0005 storage schemas directly into S0006 (Show Detail SWR) and S0007 (Upcoming Drops & Delta Sweeper).
+- Preserves battery and bandwidth by filtering TMDB `/tv/changes` locally rather than sending outbound requests per show.
+- Respects show status (`Ended` vs `Returning Series`) to eliminate unnecessary network traffic on completed series.
