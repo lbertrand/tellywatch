@@ -662,7 +662,7 @@
             {
               "id": "T05",
               "title": "Episode Prefetch Telemetry in CatalogStats & Settings UI (Vertical Slice)",
-              "status": "READY",
+              "status": "IN_PROGRESS",
               "depends_on": [
                 "T02"
               ],
