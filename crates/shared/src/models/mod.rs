@@ -274,6 +274,8 @@ pub struct CatalogStats {
     pub cached_images: u64,
     #[serde(default)]
     pub total_images: u64,
+    #[serde(default)]
+    pub shows_with_episodes: u64,
 }
 
 /// Outcome of a catalog synchronization run.

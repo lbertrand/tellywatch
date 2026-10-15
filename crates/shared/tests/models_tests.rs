@@ -677,6 +677,7 @@ mod when_testing_catalog_models {
             last_synced_at: Some("2026-09-16T12:00:00Z".into()),
             cached_images: 40,
             total_images: 45,
+            shows_with_episodes: 0,
         };
         let json = serde_json::to_string(&stats).expect("Failed to serialize CatalogStats");
         let deserialized: CatalogStats =
@@ -686,6 +687,30 @@ mod when_testing_catalog_models {
         assert_eq!(cloned, stats);
         let debug_str = format!("{stats:?}");
         assert!(debug_str.contains("100"));
+    }
+
+    #[test]
+    fn serializes_and_deserializes_catalog_stats_with_shows_with_episodes() {
+        let stats = CatalogStats {
+            total_shows: 100,
+            detailed_shows: 45,
+            last_synced_at: Some("2026-09-16T12:00:00Z".into()),
+            cached_images: 40,
+            total_images: 45,
+            shows_with_episodes: 28,
+        };
+        let json = serde_json::to_string(&stats).expect("Failed to serialize CatalogStats");
+        assert!(json.contains("\"shows_with_episodes\":28"));
+        let deserialized: CatalogStats =
+            serde_json::from_str(&json).expect("Failed to deserialize CatalogStats");
+        assert_eq!(deserialized.shows_with_episodes, 28);
+        assert_eq!(deserialized, stats);
+
+        // Verify default deserialization when shows_with_episodes is absent from JSON
+        let legacy_json = r#"{"total_shows":50,"last_synced_at":null}"#;
+        let legacy_stats: CatalogStats =
+            serde_json::from_str(legacy_json).expect("Failed to deserialize legacy CatalogStats");
+        assert_eq!(legacy_stats.shows_with_episodes, 0);
     }
 
     #[test]
@@ -729,6 +754,7 @@ mod when_testing_catalog_models {
                 last_synced_at: Some("2026-09-19T20:00:00Z".into()),
                 cached_images: 120,
                 total_images: 180,
+                shows_with_episodes: 95,
             },
             is_syncing: false,
         };

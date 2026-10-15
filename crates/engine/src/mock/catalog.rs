@@ -90,6 +90,7 @@ impl CatalogStore for MockCatalogStore {
             last_synced_at: meta_guard.as_ref().map(|m| m.last_synced_at.clone()),
             cached_images: cached_count,
             total_images,
+            shows_with_episodes: 0,
         })
     }
 
