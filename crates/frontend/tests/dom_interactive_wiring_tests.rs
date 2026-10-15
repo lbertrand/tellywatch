@@ -933,6 +933,7 @@ mod native_interactive_wiring_tests {
                                     sync_error: None,
                                     cached_images: None,
                                     total_images: None,
+                                    shows_with_episodes: None,
                                     on_sync_now: None,
                                     providers: Some(providers),
                                     on_provider_toggle: Some(on_provider_toggle),

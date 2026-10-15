@@ -145,6 +145,7 @@ pub async fn poll_catalog_status_tick_full<F, Fut>(
     sync_outcome: RwSignal<Option<String>>,
     cached_images: RwSignal<u64>,
     total_images: RwSignal<u64>,
+    shows_with_episodes: RwSignal<u64>,
     fetch_status: F,
 ) -> bool
 where
@@ -161,6 +162,7 @@ where
             is_syncing,
             cached_images,
             total_images,
+            shows_with_episodes,
         );
         !status.is_syncing
     } else {
@@ -179,6 +181,7 @@ pub fn start_catalog_polling_full(
     sync_outcome: RwSignal<Option<String>>,
     cached_images: RwSignal<u64>,
     total_images: RwSignal<u64>,
+    shows_with_episodes: RwSignal<u64>,
     _sync_error: RwSignal<Option<String>>,
 ) {
     if !is_syncing.get_untracked() {
@@ -198,6 +201,7 @@ pub fn start_catalog_polling_full(
                     sync_outcome,
                     cached_images,
                     total_images,
+                    shows_with_episodes,
                     fetch_catalog_status,
                 )
                 .await;
@@ -221,6 +225,7 @@ pub fn start_catalog_polling_full(
     _sync_outcome: RwSignal<Option<String>>,
     _cached_images: RwSignal<u64>,
     _total_images: RwSignal<u64>,
+    _shows_with_episodes: RwSignal<u64>,
     _sync_error: RwSignal<Option<String>>,
 ) {
 }

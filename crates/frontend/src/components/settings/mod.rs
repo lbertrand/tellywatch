@@ -31,6 +31,7 @@ pub fn SettingsModal(
     #[prop(optional)] sync_error: Option<RwSignal<Option<String>>>,
     #[prop(optional)] cached_images: Option<RwSignal<u64>>,
     #[prop(optional)] total_images: Option<RwSignal<u64>>,
+    #[prop(optional)] shows_with_episodes: Option<RwSignal<u64>>,
     #[prop(optional)] on_sync_now: Option<Callback<()>>,
 ) -> impl IntoView {
     let api_key = RwSignal::new(String::new());
@@ -45,6 +46,7 @@ pub fn SettingsModal(
     let sync_error = sync_error.unwrap_or_else(|| RwSignal::new(None::<String>));
     let cached_images = cached_images.unwrap_or_else(|| RwSignal::new(0));
     let total_images = total_images.unwrap_or_else(|| RwSignal::new(0));
+    let shows_with_episodes = shows_with_episodes.unwrap_or_else(|| RwSignal::new(0));
 
     // Lock body scrolling while mounted
     lock_body_scroll();
@@ -83,6 +85,7 @@ pub fn SettingsModal(
                             is_syncing,
                             cached_images,
                             total_images,
+                            shows_with_episodes,
                         );
                         if status.is_syncing {
                             catalog_status::start_catalog_polling_full(
@@ -93,6 +96,7 @@ pub fn SettingsModal(
                                 sync_outcome,
                                 cached_images,
                                 total_images,
+                                shows_with_episodes,
                                 sync_error,
                             );
                         }
@@ -175,6 +179,7 @@ pub fn SettingsModal(
                         sync_outcome,
                         cached_images,
                         total_images,
+                        shows_with_episodes,
                         sync_error,
                     );
                 }
@@ -214,6 +219,7 @@ pub fn SettingsModal(
             sync_error=sync_error
             cached_images=cached_images
             total_images=total_images
+            shows_with_episodes=shows_with_episodes
             on_sync_now=handle_sync_now
             providers=providers
             on_provider_toggle=on_provider_toggle
@@ -253,6 +259,7 @@ mod tests {
                     sync_error: None,
                     cached_images: None,
                     total_images: None,
+                    shows_with_episodes: None,
                     on_sync_now: None,
                     providers: None,
                     on_provider_toggle: None,
@@ -294,6 +301,7 @@ mod tests {
                     sync_error: None,
                     cached_images: None,
                     total_images: None,
+                    shows_with_episodes: None,
                     on_sync_now: None,
                 })
                 .into_view()
@@ -360,6 +368,7 @@ mod tests {
                     sync_error: None,
                     cached_images: None,
                     total_images: None,
+                    shows_with_episodes: None,
                     on_sync_now: None,
                 })
                 .into_view()

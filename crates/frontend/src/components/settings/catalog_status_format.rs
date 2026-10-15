@@ -78,3 +78,9 @@ pub fn format_images_cached(cached: u64, total: u64) -> String {
 pub fn format_metadata_progress(detailed: u64, total: u64) -> String {
     format_progress_ratio(detailed, total, "enriched")
 }
+
+/// Formats the shows with episodes count and total available into ratio and percentage.
+pub fn format_episodes_progress(episodes: u64, total: u64) -> String {
+    format_progress_ratio(episodes, total, "fetched")
+}
+

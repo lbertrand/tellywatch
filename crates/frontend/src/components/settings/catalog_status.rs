@@ -25,7 +25,7 @@ pub fn update_catalog_signals_from_status(
     is_syncing.set(status.is_syncing);
 }
 
-/// Updates reactive catalog signals including metadata and image cache counters from a `CatalogStatusResponse`.
+/// Updates reactive catalog signals including metadata, image cache, and episode counters from a `CatalogStatusResponse`.
 #[allow(clippy::too_many_arguments)]
 pub fn update_catalog_signals_full(
     status: &CatalogStatusResponse,
@@ -36,6 +36,7 @@ pub fn update_catalog_signals_full(
     is_syncing: RwSignal<bool>,
     cached_images: RwSignal<u64>,
     total_images: RwSignal<u64>,
+    shows_with_episodes: RwSignal<u64>,
 ) {
     update_catalog_signals_from_status(
         status,
@@ -53,6 +54,9 @@ pub fn update_catalog_signals_full(
     if status.stats.total_images > 0 || total_images.get_untracked() == 0 {
         total_images.set(status.stats.total_images);
     }
+    if status.stats.shows_with_episodes > 0 || shows_with_episodes.get_untracked() == 0 {
+        shows_with_episodes.set(status.stats.shows_with_episodes);
+    }
 }
 
 /// Catalog status and manual sync trigger card component.
@@ -64,6 +68,7 @@ pub fn CatalogStatusCard(
     #[prop(optional)] initial_outcome: Option<String>,
     #[prop(optional)] initial_cached_images: Option<u64>,
     #[prop(optional)] initial_total_images: Option<u64>,
+    #[prop(optional)] initial_shows_with_episodes: Option<u64>,
     #[prop(optional)] is_syncing: Option<RwSignal<bool>>,
     #[prop(optional)] total_shows: Option<RwSignal<u64>>,
     #[prop(optional)] detailed_shows: Option<RwSignal<u64>>,
@@ -72,6 +77,7 @@ pub fn CatalogStatusCard(
     #[prop(optional)] sync_error: Option<RwSignal<Option<String>>>,
     #[prop(optional)] cached_images: Option<RwSignal<u64>>,
     #[prop(optional)] total_images: Option<RwSignal<u64>>,
+    #[prop(optional)] shows_with_episodes: Option<RwSignal<u64>>,
     #[prop(optional)] on_sync_now: Option<Callback<()>>,
 ) -> impl IntoView {
     let is_syncing = is_syncing.unwrap_or_else(|| RwSignal::new(false));
@@ -86,6 +92,8 @@ pub fn CatalogStatusCard(
         cached_images.unwrap_or_else(|| RwSignal::new(initial_cached_images.unwrap_or(0)));
     let total_images =
         total_images.unwrap_or_else(|| RwSignal::new(initial_total_images.unwrap_or(0)));
+    let shows_with_episodes =
+        shows_with_episodes.unwrap_or_else(|| RwSignal::new(initial_shows_with_episodes.unwrap_or(0)));
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -101,6 +109,7 @@ pub fn CatalogStatusCard(
                         is_syncing,
                         cached_images,
                         total_images,
+                        shows_with_episodes,
                     );
                 }
             });
@@ -172,6 +181,12 @@ pub fn CatalogStatusCard(
                     <span class="stat-label">"Images Cached"</span>
                     <span class="stat-value catalog-stat-cached-images">
                         {move || format_images_cached(cached_images.get(), total_images.get())}
+                    </span>
+                </div>
+                <div class="catalog-stat-item">
+                    <span class="stat-label">"Episodes & Seasons"</span>
+                    <span class="stat-value catalog-stat-episodes">
+                        {move || format_episodes_progress(shows_with_episodes.get(), total_shows.get())}
                     </span>
                 </div>
                 <div class="catalog-stat-item">
