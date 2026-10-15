@@ -79,6 +79,7 @@ pub struct SettingsModalInteractiveDriver {
     pub sync_error: RwSignal<Option<String>>,
     pub cached_images: RwSignal<u64>,
     pub total_images: RwSignal<u64>,
+    pub shows_with_episodes: RwSignal<u64>,
     pub sync_now_count: RwSignal<usize>,
     pub on_sync_now: Callback<()>,
 }
@@ -110,6 +111,7 @@ impl SettingsModalInteractiveDriver {
         let sync_error = RwSignal::new(None::<String>);
         let cached_images = RwSignal::new(0);
         let total_images = RwSignal::new(0);
+        let shows_with_episodes = RwSignal::new(0);
         let sync_now_count = RwSignal::new(0);
         let on_sync_now = Callback::new(move |()| {
             sync_now_count.update(|c| *c += 1);
@@ -130,6 +132,7 @@ impl SettingsModalInteractiveDriver {
             sync_error,
             cached_images,
             total_images,
+            shows_with_episodes,
             sync_now_count,
             on_sync_now,
         }
@@ -150,6 +153,7 @@ impl SettingsModalInteractiveDriver {
             sync_error: Some(self.sync_error),
             cached_images: Some(self.cached_images),
             total_images: Some(self.total_images),
+            shows_with_episodes: Some(self.shows_with_episodes),
             on_sync_now: Some(self.on_sync_now),
             providers: None,
             on_provider_toggle: None,
@@ -171,6 +175,7 @@ impl SettingsModalInteractiveDriver {
             sync_error: Some(self.sync_error),
             cached_images: Some(self.cached_images),
             total_images: Some(self.total_images),
+            shows_with_episodes: Some(self.shows_with_episodes),
             on_sync_now: Some(self.on_sync_now),
         })
         .into_view()
@@ -739,6 +744,7 @@ mod when_rendering_settings_modal {
                     sync_error: None,
                     cached_images: None,
                     total_images: None,
+                    shows_with_episodes: None,
                     on_sync_now: None,
                 })
                 .into_view()
@@ -1269,6 +1275,7 @@ mod when_verifying_unified_settings_hub {
                     sync_error: None,
                     cached_images: None,
                     total_images: None,
+                    shows_with_episodes: None,
                     on_sync_now: None,
                 })
                 .into_view()
@@ -1432,6 +1439,7 @@ mod when_verifying_unified_settings_hub {
                 let last_synced_at = RwSignal::new(Some("2026-09-20T10:00:00Z".into()));
                 let sync_outcome = RwSignal::new(Some("success".into()));
                 let total_images = RwSignal::new(2000);
+                let shows_with_episodes = RwSignal::new(1000);
 
                 let html_before = SettingsModal(SettingsModalProps {
                     on_close: None,
@@ -1445,6 +1453,7 @@ mod when_verifying_unified_settings_hub {
                     sync_error: None,
                     cached_images: Some(cached_images),
                     total_images: Some(total_images),
+                    shows_with_episodes: Some(shows_with_episodes),
                     on_sync_now: None,
                 })
                 .into_view()
@@ -1458,6 +1467,10 @@ mod when_verifying_unified_settings_hub {
                     html_before.contains("950 / 2,000 (48%)"),
                     "Cached images must render bound signal in modal view"
                 );
+                assert!(
+                    html_before.contains("1,000 / 2,000 (50%)"),
+                    "Shows with episodes must render bound signal in modal view"
+                );
 
                 // Execute a polling tick with empty stats during active sync
                 let tick_done = poll_catalog_status_tick_full(
@@ -1468,6 +1481,7 @@ mod when_verifying_unified_settings_hub {
                     sync_outcome,
                     cached_images,
                     total_images,
+                    shows_with_episodes,
                     || async {
                         Ok(CatalogStatusResponse {
                             total_shows: 2000,

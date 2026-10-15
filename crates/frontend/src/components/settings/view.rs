@@ -19,6 +19,7 @@ pub fn SettingsModalView(
     #[prop(optional)] sync_error: Option<RwSignal<Option<String>>>,
     #[prop(optional)] cached_images: Option<RwSignal<u64>>,
     #[prop(optional)] total_images: Option<RwSignal<u64>>,
+    #[prop(optional)] shows_with_episodes: Option<RwSignal<u64>>,
     #[prop(optional)] on_sync_now: Option<Callback<()>>,
     #[prop(optional)] providers: Option<RwSignal<Vec<ProviderInfo>>>,
     #[prop(optional)] on_provider_toggle: Option<Callback<String>>,
@@ -31,6 +32,7 @@ pub fn SettingsModalView(
     let sync_error = sync_error.unwrap_or_else(|| RwSignal::new(None::<String>));
     let cached_images = cached_images.unwrap_or_else(|| RwSignal::new(0));
     let total_images = total_images.unwrap_or_else(|| RwSignal::new(0));
+    let shows_with_episodes = shows_with_episodes.unwrap_or_else(|| RwSignal::new(0));
     let providers_signal =
         providers.unwrap_or_else(|| RwSignal::new(super::grid::default_uk_providers()));
 
@@ -84,6 +86,7 @@ pub fn SettingsModalView(
                     initial_outcome: None,
                     initial_cached_images: None,
                     initial_total_images: None,
+                    initial_shows_with_episodes: None,
                     is_syncing: Some(is_syncing_signal),
                     total_shows: Some(total_shows),
                     detailed_shows: Some(detailed_shows),
@@ -92,6 +95,7 @@ pub fn SettingsModalView(
                     sync_error: Some(sync_error),
                     cached_images: Some(cached_images),
                     total_images: Some(total_images),
+                    shows_with_episodes: Some(shows_with_episodes),
                     on_sync_now,
                 })}
 
@@ -234,6 +238,7 @@ mod tests {
                         sync_error: None,
                         cached_images: None,
                         total_images: None,
+                        shows_with_episodes: None,
                         on_sync_now: None,
                         providers: Some(providers),
                         on_provider_toggle: Some(toggle_callback),
@@ -314,6 +319,7 @@ mod tests {
                     sync_error: None,
                     cached_images: None,
                     total_images: None,
+                    shows_with_episodes: None,
                     on_sync_now: None,
                     providers: Some(providers),
                     on_provider_toggle: Some(on_provider_toggle),
@@ -366,6 +372,7 @@ mod tests {
                     sync_error: None,
                     cached_images: None,
                     total_images: None,
+                    shows_with_episodes: None,
                     on_sync_now: None,
                     providers: Some(providers),
                     on_provider_toggle: None,

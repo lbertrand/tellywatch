@@ -2,10 +2,11 @@
 
 use any_spawner::Executor;
 use frontend::components::settings::catalog_status::{
-    execute_catalog_sync, format_catalog_count, format_images_cached, format_last_synced,
-    format_metadata_progress, format_sync_outcome_badge, handle_sync_click_action,
-    poll_catalog_status_tick, start_catalog_polling, update_catalog_signals_from_status,
-    update_catalog_signals_full, CatalogStatusCard, CatalogStatusCardProps, CatalogSyncResult,
+    execute_catalog_sync, format_catalog_count, format_episodes_progress, format_images_cached,
+    format_last_synced, format_metadata_progress, format_sync_outcome_badge,
+    handle_sync_click_action, poll_catalog_status_tick, start_catalog_polling,
+    update_catalog_signals_from_status, update_catalog_signals_full, CatalogStatusCard,
+    CatalogStatusCardProps, CatalogSyncResult,
 };
 use leptos::prelude::*;
 use shared::models::{CatalogStatusResponse, CatalogSyncMetadata, SyncOutcome, SyncResponse};
@@ -20,6 +21,7 @@ pub struct CatalogStatusInteractiveDriver {
     pub sync_error: RwSignal<Option<String>>,
     pub cached_images: RwSignal<u64>,
     pub total_images: RwSignal<u64>,
+    pub shows_with_episodes: RwSignal<u64>,
     pub sync_click_count: RwSignal<usize>,
     pub on_sync_now: Callback<()>,
 }
@@ -44,6 +46,7 @@ impl CatalogStatusInteractiveDriver {
         let sync_error = RwSignal::new(None::<String>);
         let cached_images = RwSignal::new(0);
         let total_images = RwSignal::new(0);
+        let shows_with_episodes = RwSignal::new(0);
         let sync_click_count = RwSignal::new(0);
         let on_sync_now = Callback::new(move |()| {
             sync_click_count.update(|c| *c += 1);
@@ -58,6 +61,7 @@ impl CatalogStatusInteractiveDriver {
             sync_error,
             cached_images,
             total_images,
+            shows_with_episodes,
             sync_click_count,
             on_sync_now,
         }
@@ -71,6 +75,7 @@ impl CatalogStatusInteractiveDriver {
             initial_outcome: None,
             initial_cached_images: None,
             initial_total_images: None,
+            initial_shows_with_episodes: None,
             is_syncing: Some(self.is_syncing),
             total_shows: Some(self.total_shows),
             detailed_shows: Some(self.detailed_shows),
@@ -79,6 +84,7 @@ impl CatalogStatusInteractiveDriver {
             sync_error: Some(self.sync_error),
             cached_images: Some(self.cached_images),
             total_images: Some(self.total_images),
+            shows_with_episodes: Some(self.shows_with_episodes),
             on_sync_now: Some(self.on_sync_now),
         })
         .into_view()
@@ -210,6 +216,8 @@ async fn renders_catalog_status_card_with_defaults() {
                 sync_error: None,
                 cached_images: None,
                 total_images: None,
+                initial_shows_with_episodes: None,
+                shows_with_episodes: None,
                 on_sync_now: None,
             })
             .into_view()
@@ -222,6 +230,8 @@ async fn renders_catalog_status_card_with_defaults() {
             assert!(html.contains("0 enriched"));
             assert!(html.contains("Images Cached"));
             assert!(html.contains("0 cached"));
+            assert!(html.contains("Episodes &amp; Seasons"));
+            assert!(html.contains("0 fetched"));
             assert!(html.contains("Never synced"));
             assert!(html.contains("Sync Now"));
             assert!(html.contains("btn-sync-now"));
@@ -246,6 +256,7 @@ async fn renders_catalog_status_card_with_populated_signals() {
             let sync_error = RwSignal::new(None::<String>);
             let cached_images = RwSignal::new(1886);
             let total_images = RwSignal::new(3964);
+            let shows_with_episodes = RwSignal::new(625);
 
             let html = CatalogStatusCard(CatalogStatusCardProps {
                 initial_total_shows: Some(1250),
@@ -254,6 +265,7 @@ async fn renders_catalog_status_card_with_populated_signals() {
                 initial_outcome: Some("success".to_string()),
                 initial_cached_images: Some(1886),
                 initial_total_images: Some(3964),
+                initial_shows_with_episodes: Some(625),
                 is_syncing: Some(is_syncing),
                 total_shows: Some(total_shows),
                 detailed_shows: Some(detailed_shows),
@@ -262,6 +274,7 @@ async fn renders_catalog_status_card_with_populated_signals() {
                 sync_error: Some(sync_error),
                 cached_images: Some(cached_images),
                 total_images: Some(total_images),
+                shows_with_episodes: Some(shows_with_episodes),
                 on_sync_now: None,
             })
             .into_view()
@@ -272,9 +285,54 @@ async fn renders_catalog_status_card_with_populated_signals() {
             assert!(html.contains("800 / 1,250 (64%)"));
             assert!(html.contains("Images Cached"));
             assert!(html.contains("1,886 / 3,964 (48%)"));
+            assert!(html.contains("Episodes &amp; Seasons"));
+            assert!(html.contains("625 / 1,250 (50%)"));
             assert!(html.contains("2026-09-19 20:00:00 UTC"));
             assert!(html.contains("status-success"));
             assert!(html.contains("Synced"));
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn renders_catalog_status_card_episodes_progress_50_percent_bdd_scenario() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            // GIVEN the Settings modal is opened WHEN catalog status loads with 50 out of 100 shows having episodes
+            let total_shows = RwSignal::new(100);
+            let shows_with_episodes = RwSignal::new(50);
+
+            let html = CatalogStatusCard(CatalogStatusCardProps {
+                initial_total_shows: Some(100),
+                initial_detailed_shows: None,
+                initial_last_synced_at: None,
+                initial_outcome: None,
+                initial_cached_images: None,
+                initial_total_images: None,
+                initial_shows_with_episodes: Some(50),
+                is_syncing: None,
+                total_shows: Some(total_shows),
+                detailed_shows: None,
+                last_synced_at: None,
+                sync_outcome: None,
+                sync_error: None,
+                cached_images: None,
+                total_images: None,
+                shows_with_episodes: Some(shows_with_episodes),
+                on_sync_now: None,
+            })
+            .into_view()
+            .to_html();
+
+            // THEN the "Episodes & Seasons" progress bar SHALL display 50% completion
+            assert!(html.contains("Episodes &amp; Seasons"));
+            assert!(html.contains("catalog-stat-episodes"));
+            assert!(html.contains("50 / 100 (50%)"));
         })
         .await;
 }
@@ -297,6 +355,7 @@ async fn renders_catalog_status_card_syncing_state() {
                 initial_outcome: None,
                 initial_cached_images: None,
                 initial_total_images: None,
+                initial_shows_with_episodes: None,
                 is_syncing: Some(is_syncing),
                 total_shows: None,
                 detailed_shows: None,
@@ -305,6 +364,7 @@ async fn renders_catalog_status_card_syncing_state() {
                 sync_error: None,
                 cached_images: None,
                 total_images: None,
+                shows_with_episodes: None,
                 on_sync_now: None,
             })
             .into_view()
@@ -334,6 +394,7 @@ async fn renders_catalog_status_card_error_state() {
                 initial_outcome: None,
                 initial_cached_images: None,
                 initial_total_images: None,
+                initial_shows_with_episodes: None,
                 is_syncing: None,
                 total_shows: None,
                 detailed_shows: None,
@@ -342,6 +403,7 @@ async fn renders_catalog_status_card_error_state() {
                 sync_error: Some(sync_error),
                 cached_images: None,
                 total_images: None,
+                shows_with_episodes: None,
                 on_sync_now: None,
             })
             .into_view()
@@ -1015,6 +1077,16 @@ fn test_format_metadata_progress() {
 }
 
 #[test]
+fn test_format_episodes_progress() {
+    assert_eq!(format_episodes_progress(0, 0), "0 fetched");
+    assert_eq!(format_episodes_progress(50, 100), "50 / 100 (50%)");
+    assert_eq!(
+        format_episodes_progress(232755, 232755),
+        "232,755 / 232,755 (100%)"
+    );
+}
+
+#[test]
 fn test_update_catalog_signals_full() {
     let _owner = leptos::reactive::owner::Owner::new();
     _owner.set();
@@ -1026,6 +1098,7 @@ fn test_update_catalog_signals_full() {
     let is_syncing = RwSignal::new(false);
     let cached_images = RwSignal::new(0);
     let total_images = RwSignal::new(0);
+    let shows_with_episodes = RwSignal::new(0);
 
     let status = CatalogStatusResponse {
         total_shows: 232755,
@@ -1041,6 +1114,7 @@ fn test_update_catalog_signals_full() {
             last_synced_at: Some("2026-09-30T20:00:00Z".to_string()),
             cached_images: 1886,
             total_images: 232755,
+            shows_with_episodes: 9540,
         },
         is_syncing: true,
     };
@@ -1054,6 +1128,7 @@ fn test_update_catalog_signals_full() {
         is_syncing,
         cached_images,
         total_images,
+        shows_with_episodes,
     );
 
     assert_eq!(total_shows.get(), 232755);
@@ -1066,4 +1141,5 @@ fn test_update_catalog_signals_full() {
     assert!(is_syncing.get());
     assert_eq!(cached_images.get(), 1886);
     assert_eq!(total_images.get(), 232755);
+    assert_eq!(shows_with_episodes.get(), 9540);
 }

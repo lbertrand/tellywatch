@@ -51,6 +51,7 @@ impl CatalogStore for MinimalCatalogStore {
             detailed_shows: 0,
             cached_images: 0,
             total_images: 0,
+            shows_with_episodes: 0,
         })
     }
 

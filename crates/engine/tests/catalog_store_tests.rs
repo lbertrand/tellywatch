@@ -778,3 +778,48 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
     assert_eq!(search_chef.len(), 1);
     assert_eq!(search_chef[0].id, "show_r2");
 }
+
+#[tokio::test]
+async fn test_get_catalog_stats_episodes_telemetry() {
+    let temp_dir = tempfile::tempdir().expect("Failed to create temp dir");
+    let db_path = temp_dir.path().join("test_catalog_episodes.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine
+        .initialize()
+        .await
+        .expect("Failed to initialize engine");
+
+    // GIVEN a zero-show catalog database WHEN get_catalog_stats is requested THEN shows_with_episodes SHALL equal 0 without throwing an error
+    let empty_stats = engine
+        .get_catalog_stats()
+        .await
+        .expect("Failed to get empty stats");
+    assert_eq!(empty_stats.total_shows, 0);
+    assert_eq!(empty_stats.shows_with_episodes, 0);
+
+    // GIVEN a SQLite database with 10 shows where 4 have episodes_status = 2
+    let pool = engine.pool().await.expect("Failed to acquire pool");
+    for i in 1..=10 {
+        let ep_status = if i <= 4 { 2 } else { 0 };
+        sqlx::query(
+            "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(format!("show-{i}"))
+        .bind(format!("Show {i}"))
+        .bind(10.0 * i as f64)
+        .bind(ep_status)
+        .execute(&pool)
+        .await
+        .expect("Failed to insert show");
+    }
+
+    // WHEN get_catalog_stats is executed
+    let stats = engine
+        .get_catalog_stats()
+        .await
+        .expect("Failed to get stats");
+
+    // THEN shows_with_episodes SHALL equal 4
+    assert_eq!(stats.total_shows, 10);
+    assert_eq!(stats.shows_with_episodes, 4);
+}
