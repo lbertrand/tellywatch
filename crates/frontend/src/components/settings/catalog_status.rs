@@ -92,8 +92,8 @@ pub fn CatalogStatusCard(
         cached_images.unwrap_or_else(|| RwSignal::new(initial_cached_images.unwrap_or(0)));
     let total_images =
         total_images.unwrap_or_else(|| RwSignal::new(initial_total_images.unwrap_or(0)));
-    let shows_with_episodes =
-        shows_with_episodes.unwrap_or_else(|| RwSignal::new(initial_shows_with_episodes.unwrap_or(0)));
+    let shows_with_episodes = shows_with_episodes
+        .unwrap_or_else(|| RwSignal::new(initial_shows_with_episodes.unwrap_or(0)));
 
     #[cfg(target_arch = "wasm32")]
     {

@@ -1079,10 +1079,7 @@ fn test_format_metadata_progress() {
 #[test]
 fn test_format_episodes_progress() {
     assert_eq!(format_episodes_progress(0, 0), "0 fetched");
-    assert_eq!(
-        format_episodes_progress(50, 100),
-        "50 / 100 (50%)"
-    );
+    assert_eq!(format_episodes_progress(50, 100), "50 / 100 (50%)");
     assert_eq!(
         format_episodes_progress(232755, 232755),
         "232,755 / 232,755 (100%)"

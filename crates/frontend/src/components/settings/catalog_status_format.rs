@@ -83,4 +83,3 @@ pub fn format_metadata_progress(detailed: u64, total: u64) -> String {
 pub fn format_episodes_progress(episodes: u64, total: u64) -> String {
     format_progress_ratio(episodes, total, "fetched")
 }
-
