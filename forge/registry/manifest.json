@@ -673,7 +673,7 @@
             {
               "id": "T06",
               "title": "Watchlist View, Shell Mounting & Capstone Walkthrough (Closed Loop)",
-              "status": "READY",
+              "status": "IN_PROGRESS",
               "depends_on": [
                 "T03",
                 "T04",
