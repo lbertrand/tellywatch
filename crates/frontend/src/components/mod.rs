@@ -9,10 +9,12 @@ pub mod schedule;
 pub mod settings;
 pub mod skeleton;
 pub mod sync_footer;
+pub mod watchlist;
 
 pub use card::*;
 pub use driver::*;
 pub use router::*;
+pub use watchlist::*;
 
 use gloo_net::http::Request;
 use header::Header;
@@ -47,25 +49,12 @@ pub fn render_app_tab_content_with_actions(
     match tab.to_lowercase().as_str() {
         "schedule" => view! {
             <schedule::ScheduleView />
-        }.into_any(),
+        }
+        .into_any(),
         "watchlist" => view! {
-            <main class="midnight-main watchlist-container">
-                <section class="watchlist-hero">
-                    <div class="watchlist-hero-content">
-                        <h1 class="hero-title">"Your Watchlist"</h1>
-                        <p class="hero-subtitle">
-                            "Tracked shows, upcoming season premieres, and customized broadcast alerts."
-                        </p>
-                    </div>
-                    <div class="watchlist-content">
-                        <div class="watchlist-empty-state">
-                            <p class="empty-title">"No Shows in Watchlist"</p>
-                            <p class="empty-desc">"Discover UK shows and add them to your watchlist to track upcoming episodes."</p>
-                        </div>
-                    </div>
-                </section>
-            </main>
-        }.into_any(),
+            <watchlist::WatchlistView />
+        }
+        .into_any(),
         "settings" => settings::SettingsView(settings::SettingsViewProps {
             initial_providers: None,
             initial_tmdb_configured: None,
@@ -75,7 +64,8 @@ pub fn render_app_tab_content_with_actions(
         .into_any(),
         _ => view! {
             <MainContainer />
-        }.into_any(),
+        }
+        .into_any(),
     }
 }
 

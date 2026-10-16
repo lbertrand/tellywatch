@@ -1,4 +1,74 @@
+import { execFileSync } from 'node:child_process';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { test, expect } from '../fixtures/app';
+
+const E2E_DB_PATH = path.join(os.tmpdir(), 'tellywatch-e2e', 'tellywatch-test.db');
+
+function executeSql(sql: string) {
+  execFileSync('sqlite3', [E2E_DB_PATH, sql], { stdio: 'pipe' });
+}
+
+function cleanCatalog() {
+  executeSql(`
+    DELETE FROM user_watch_history;
+    DELETE FROM watchlist;
+    DELETE FROM episodes;
+    DELETE FROM seasons;
+    DELETE FROM shows;
+  `);
+}
+
+function seedCatalog() {
+  cleanCatalog();
+  executeSql(`
+    INSERT INTO shows (id, title, release_year, overview, provider_ids, episodes_status, popularity)
+    VALUES
+    ('slow-horses', 'Slow Horses', 2022, 'British espionage drama series.', '["apple-tv-plus"]', 2, 95.0),
+    ('broadchurch', 'Broadchurch', 2013, 'British crime drama television series.', '["itvx"]', 2, 85.0);
+
+    INSERT INTO seasons (show_id, season_number, episode_count, name)
+    VALUES
+    ('slow-horses', 1, 6, 'Season 1'),
+    ('slow-horses', 2, 6, 'Season 2'),
+    ('broadchurch', 1, 8, 'Season 1');
+
+    INSERT INTO episodes (show_id, season_number, episode_number, name)
+    VALUES
+    ('slow-horses', 1, 1, 'Episode 1'),
+    ('slow-horses', 1, 2, 'Episode 2'),
+    ('slow-horses', 1, 3, 'Episode 3'),
+    ('slow-horses', 1, 4, 'Episode 4'),
+    ('slow-horses', 1, 5, 'Episode 5'),
+    ('slow-horses', 1, 6, 'Episode 6'),
+    ('slow-horses', 2, 1, 'Episode 1'),
+    ('slow-horses', 2, 2, 'Episode 2'),
+    ('slow-horses', 2, 3, 'Episode 3'),
+    ('slow-horses', 2, 4, 'Episode 4'),
+    ('slow-horses', 2, 5, 'Episode 5'),
+    ('slow-horses', 2, 6, 'Episode 6'),
+    ('broadchurch', 1, 1, 'Episode 1'),
+    ('broadchurch', 1, 2, 'Episode 2'),
+    ('broadchurch', 1, 3, 'Episode 3'),
+    ('broadchurch', 1, 4, 'Episode 4'),
+    ('broadchurch', 1, 5, 'Episode 5'),
+    ('broadchurch', 1, 6, 'Episode 6'),
+    ('broadchurch', 1, 7, 'Episode 7'),
+    ('broadchurch', 1, 8, 'Episode 8');
+  `);
+}
+
+function seedWatchlist(showIds: string[]) {
+  const values = showIds.map((id) => `('${id}')`).join(', ');
+  executeSql(`INSERT INTO watchlist (show_id) VALUES ${values};`);
+}
+
+function seedWatchHistory(showId: string, seasonNumber: number, episodeNumbers: number[]) {
+  const values = episodeNumbers
+    .map((ep) => `('${showId}', ${seasonNumber}, ${ep})`)
+    .join(', ');
+  executeSql(`INSERT INTO user_watch_history (show_id, season_number, episode_number) VALUES ${values};`);
+}
 
 test.describe('interactive user journeys & closed-loop assembly', () => {
   test('GIVEN a user on the main dashboard WHEN clicking Settings THEN modal opens and displays configuration surfaces', async ({ appPage }) => {
@@ -107,6 +177,11 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     const netflixSwitchAfterReload = appPage.locator('.settings-card button.provider-switch[aria-label="Toggle Netflix UK"]');
     await expect(netflixSwitchAfterReload).toBeVisible();
     await expect(netflixSwitchAfterReload).toHaveClass(/active/);
+
+    // Clean up: toggle Netflix UK back off so subsequent tests start with default subscription state
+    await netflixSwitchAfterReload.click();
+    await expect(netflixSwitchAfterReload).not.toHaveClass(/active/);
+    await appPage.waitForResponse((resp) => resp.url().includes('/api/v1/config/subscriptions') && resp.status() === 200);
   });
 
   test('GIVEN user navigates between views using hash routing THEN view containers and URL hash transition cleanly', async ({ appPage }) => {
@@ -127,5 +202,116 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     // URL hash transitions to #/home or #home
     await expect(appPage).toHaveURL(/.*#\/?home/);
     await expect(appPage.locator('.welcome-hero, .midnight-main, .main-container').first()).toBeVisible();
+  });
+
+  test('GIVEN an empty watchlist WHEN user navigates to #watchlist THEN a calm "Your Watchlist is Empty" screen SHALL be visible with class .watchlist-container', async ({ appPage }) => {
+    cleanCatalog();
+    const watchlistTab = appPage.locator('a.nav-tab[href="#watchlist"]');
+    await expect(watchlistTab).toBeVisible();
+    await watchlistTab.click();
+
+    await expect(appPage).toHaveURL(/.*#\/?watchlist/);
+    await expect(appPage.locator('.watchlist-container')).toBeVisible();
+    const emptyState = appPage.locator('.watchlist-empty-state');
+    await expect(emptyState).toBeVisible();
+    await expect(emptyState).toContainText(/Your Watchlist is Empty/i);
+  });
+
+  test('GIVEN shows in the watchlist WHEN the page loads THEN in-progress shows SHALL appear first, displaying their next unwatched episode', async ({ appPage }) => {
+    seedCatalog();
+    seedWatchlist(['broadchurch', 'slow-horses']);
+    seedWatchHistory('slow-horses', 1, [1, 2, 3, 4, 5, 6]);
+
+    try {
+      await appPage.goto('/#watchlist');
+      await expect(appPage.locator('.watchlist-container')).toBeVisible();
+      await expect(appPage.locator('.watchlist-grid')).toBeVisible();
+
+      const cards = appPage.locator('.watchlist-card-wrapper');
+      await expect(cards).toHaveCount(2);
+
+      // In-progress show ("Slow Horses") appears first, displaying S2 E1 Next
+      const firstCard = cards.nth(0);
+      await expect(firstCard).toHaveAttribute('data-show-id', 'slow-horses');
+      await expect(firstCard.locator('.card-up-next-badge')).toContainText('S2 E1 Next');
+
+      // Unstarted show ("Broadchurch") appears second, displaying S1 E1 Next
+      const secondCard = cards.nth(1);
+      await expect(secondCard).toHaveAttribute('data-show-id', 'broadchurch');
+      await expect(secondCard.locator('.card-up-next-badge')).toContainText('S1 E1 Next');
+    } finally {
+      cleanCatalog();
+    }
+  });
+
+  test('GIVEN a show on the watchlist WHEN the user clicks "Reset Progress" THEN all episodes return to unwatched and the card updates immediately', async ({ appPage }) => {
+    seedCatalog();
+    seedWatchlist(['slow-horses']);
+    seedWatchHistory('slow-horses', 1, [1, 2, 3, 4, 5, 6]);
+
+    try {
+      await appPage.goto('/#watchlist');
+      await expect(appPage.locator('.watchlist-container')).toBeVisible();
+
+      const card = appPage.locator('.watchlist-card-wrapper[data-show-id="slow-horses"]');
+      await expect(card).toBeVisible();
+      await expect(card.locator('.card-up-next-badge')).toContainText('S2 E1 Next');
+
+      // Click Reset Progress
+      const resetBtn = card.locator('.watchlist-reset-btn.btn-reset-progress');
+      await expect(resetBtn).toBeVisible();
+      await resetBtn.click();
+
+      // Card updates immediately: progress resets and up next returns to S1 E1
+      await expect(card.locator('.card-up-next-badge')).toContainText('S1 E1 Next');
+      await expect(card.locator('.card-progress-bar')).toHaveCount(0);
+      await expect(card.locator('.watchlist-season-btn', { hasText: 'Mark S1 Watched' })).toBeVisible();
+    } finally {
+      cleanCatalog();
+    }
+  });
+
+  test('GIVEN the end-to-end user walkthrough WHEN a user searches for a show, adds it to watchlist, and marks Season 1 watched THEN the card SHALL update to display "S2 E1 Next" with an updated progress bar', async ({ appPage, request }) => {
+    seedCatalog();
+
+    try {
+      // 1. Search for a show: user types query in header search input
+      const searchInput = appPage.locator('input.search-input');
+      await expect(searchInput).toBeVisible();
+      await searchInput.fill('');
+      await searchInput.type('Slow Horses');
+
+      // Dropdown appears displaying the matching show
+      const searchItem = appPage.locator('.search-result-card[data-id="slow-horses"]');
+      await expect(searchItem).toBeVisible();
+      await expect(searchItem.locator('.search-result-title')).toContainText('Slow Horses');
+
+      // 2. Add show to watchlist
+      const addResp = await request.post('/api/v1/watchlist/slow-horses');
+      expect(addResp.ok()).toBe(true);
+
+      // 3. Navigate to Watchlist view
+      const watchlistTab = appPage.locator('a.nav-tab[href="#watchlist"]');
+      await watchlistTab.click();
+      await expect(appPage).toHaveURL(/.*#\/?watchlist/);
+      await expect(appPage.locator('.watchlist-container')).toBeVisible();
+
+      // Card renders with initial unstarted state
+      const card = appPage.locator('.watchlist-card-wrapper[data-show-id="slow-horses"]');
+      await expect(card).toBeVisible();
+      await expect(card.locator('.card-up-next-badge')).toContainText('S1 E1 Next');
+
+      // 4. Mark Season 1 watched
+      const markSeason1Btn = card.locator('.watchlist-season-btn', { hasText: 'Mark S1 Watched' });
+      await expect(markSeason1Btn).toBeVisible();
+      await markSeason1Btn.click();
+
+      // 5. THEN card updates to display "S2 E1 Next" with updated progress bar
+      await expect(card.locator('.card-up-next-badge')).toContainText('S2 E1 Next');
+      const progressFill = card.locator('.card-progress-bar-fill');
+      await expect(progressFill).toHaveAttribute('style', /width:\s*50(\.0+)?%/);
+    } finally {
+      cleanCatalog();
+    }
   });
 });

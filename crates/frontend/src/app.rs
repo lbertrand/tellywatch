@@ -9,4 +9,5 @@ pub use crate::components::settings::{
     default_uk_providers, handle_provider_toggle_optimistic, handle_provider_toggle_rollback,
     ProviderToggleGrid, SettingsView,
 };
+pub use crate::components::watchlist::WatchlistView;
 pub use crate::components::App;

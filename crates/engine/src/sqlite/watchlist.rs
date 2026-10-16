@@ -22,9 +22,9 @@ impl WatchlistStore for SqliteEngine {
         let pool = self.acquire_watchlist_pool().await?;
         let show_rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
             r#"
-            SELECT s.id, s.title, s.poster_url
+            SELECT w.show_id, COALESCE(s.title, w.show_id), s.poster_url
             FROM watchlist w
-            JOIN shows s ON w.show_id = s.id
+            LEFT JOIN shows s ON w.show_id = s.id
             ORDER BY w.created_at DESC
             "#,
         )
