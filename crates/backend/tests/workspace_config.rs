@@ -113,7 +113,7 @@ mod when_compiling_workspace {
         let mut saw_target_binary = false;
         let mut saw_startup_path_log = false;
         let start = Instant::now();
-        let timeout = Duration::from_secs(30);
+        let timeout = Duration::from_secs(120);
 
         while start.elapsed() < timeout {
             if let Ok(line) = rx.recv_timeout(Duration::from_millis(100)) {

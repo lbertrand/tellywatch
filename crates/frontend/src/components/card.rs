@@ -217,7 +217,7 @@ pub fn PureShowCard(
                 {if let Some(width_str) = progress_width {
                     view! {
                         <div class="card-progress-bar" role="progressbar" aria-valuenow=effective_progress.unwrap_or(0.0)>
-                            <div class="progress-fill" style=format!("width: {};", width_str) />
+                            <div class="card-progress-bar-fill progress-fill" style=format!("width: {};", width_str) />
                         </div>
                     }.into_any()
                 } else {
@@ -233,6 +233,15 @@ pub fn PureShowCard(
                     }.into_any()
                 } else {
                     view! { <span class="no-subtitle" /> }.into_any()
+                }}
+                {if let Some(ep) = up_next.as_ref() {
+                    view! {
+                        <span class="card-up-next-badge" aria-label="Up next episode">
+                            {format!("S{} E{} Next", ep.season_number, ep.episode_number)}
+                        </span>
+                    }.into_any()
+                } else {
+                    view! { <span class="no-up-next" /> }.into_any()
                 }}
             </div>
         </article>
