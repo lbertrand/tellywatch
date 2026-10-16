@@ -694,46 +694,116 @@
           "tasks": [
             {
               "id": "T01",
-              "title": "Unified TMDB Show Hydrator, Pure BBFC Parser & 24h Changes Delta Engine (Core & Shell)",
-              "status": "IN_PROGRESS",
+              "title": "Shared DTO Models & Pure BBFC Certification Parser",
+              "status": "READY",
               "blocks": [
                 "T02",
-                "T03"
+                "T03",
+                "T04",
+                "T09"
               ]
             },
             {
               "id": "T02",
-              "title": "Show Detail SQLite Store, Migrations & Unified Upsert Transaction (Store)",
+              "title": "24h TMDB Changes Delta Client",
               "status": "READY",
+              "depends_on": [
+                "T01"
+              ],
               "blocks": [
-                "T03"
+                "T07"
               ]
             },
             {
               "id": "T03",
-              "title": "3-Lane Coordinator, Axum REST Endpoint & Background Worker Orchestration (Backend)",
+              "title": "Unified TMDB 1-Call Show Hydrator",
+              "status": "READY",
               "depends_on": [
-                "T01",
-                "T02"
+                "T01"
               ],
               "blocks": [
-                "T05"
+                "T07"
               ]
             },
             {
               "id": "T04",
-              "title": "Progressive Show Detail UI & Hero Media Hub (UI)",
+              "title": "Show Details SQLite Schema & Status Columns Migration",
               "status": "READY",
+              "depends_on": [
+                "T01"
+              ],
               "blocks": [
-                "T05"
+                "T05",
+                "T06"
               ]
             },
             {
               "id": "T05",
-              "title": "YouTube Trailer Player, Season Accordions & Capstone Assembly (Closed Loop)",
+              "title": "SQLite ShowDetailStore & Atomic Multi-Table Upsert Transaction",
+              "status": "READY",
               "depends_on": [
-                "T03",
                 "T04"
+              ],
+              "blocks": [
+                "T07",
+                "T09"
+              ]
+            },
+            {
+              "id": "T06",
+              "title": "Catalog Stats 100% Math & Status Endpoint Alignment",
+              "status": "READY",
+              "depends_on": [
+                "T04"
+              ],
+              "blocks": [
+                "T08"
+              ]
+            },
+            {
+              "id": "T07",
+              "title": "3-Lane Priority Worker Coordinator & REST Detail Endpoint",
+              "status": "READY",
+              "depends_on": [
+                "T02",
+                "T03",
+                "T05"
+              ],
+              "blocks": [
+                "T10"
+              ]
+            },
+            {
+              "id": "T08",
+              "title": "Header Anti-Flicker Status Dot & Settings Single Progress Bar",
+              "status": "READY",
+              "depends_on": [
+                "T06"
+              ],
+              "blocks": [
+                "T10"
+              ]
+            },
+            {
+              "id": "T09",
+              "title": "Search Dropdown Quick-Add & Show Detail Hero Media Hub",
+              "status": "READY",
+              "depends_on": [
+                "T01",
+                "T05"
+              ],
+              "blocks": [
+                "T10"
+              ]
+            },
+            {
+              "id": "T10",
+              "title": "Privacy YouTube Trailer Modal, Season Accordions & Capstone Playwright E2E",
+              "status": "READY",
+              "depends_on": [
+                "T07",
+                "T08",
+                "T09"
               ]
             }
           ]
