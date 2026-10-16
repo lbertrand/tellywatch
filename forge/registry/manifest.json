@@ -694,7 +694,7 @@
           "tasks": [
             {
               "id": "T01",
-              "title": "TMDB Rich Hydration & BBFC Rating Parser (Pure Core & TMDB Shell)",
+              "title": "Unified TMDB Show Hydrator, Pure BBFC Parser & 24h Changes Delta Engine (Core & Shell)",
               "status": "READY",
               "blocks": [
                 "T02",
@@ -703,7 +703,7 @@
             },
             {
               "id": "T02",
-              "title": "Show Detail SQLite Store & Schema Migrations (Store)",
+              "title": "Show Detail SQLite Store, Migrations & Unified Upsert Transaction (Store)",
               "status": "READY",
               "blocks": [
                 "T03"
@@ -711,7 +711,7 @@
             },
             {
               "id": "T03",
-              "title": "REST Endpoint GET /api/v1/shows/:id & Local Detail Store (Backend)",
+              "title": "3-Lane Coordinator, Axum REST Endpoint & Background Worker Orchestration (Backend)",
               "depends_on": [
                 "T01",
                 "T02"
@@ -722,7 +722,7 @@
             },
             {
               "id": "T04",
-              "title": "Show Detail Hero, BBFC Badge & UK Provider Launchers (UI)",
+              "title": "Progressive Show Detail UI & Hero Media Hub (UI)",
               "status": "READY",
               "blocks": [
                 "T05"
