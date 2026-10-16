@@ -1,7 +1,7 @@
 # B001: Modern Show Detail Page & Media Hub
 
 ## 1. OBJECTIVE
-- INTENT: Provide a comprehensive Show Detail page (`/shows/:id`) that centralizes rich series metadata, UK streaming deep links, BBFC maturity certification, embedded trailer playback, season/episode watch accordions, and upcoming `next_episode_to_air` scheduling, running local-first from SQLite with a unified 1-call hydration engine and priority queue, satisfying Specification S0006.
+- INTENT: Provide a comprehensive Show Detail page (`/shows/:id`) that centralizes rich series metadata, interactive "Add to Watchlist" toggling, UK streaming deep links, BBFC maturity certification, embedded trailer playback, season/episode watch accordions, and upcoming `next_episode_to_air` scheduling, running local-first from SQLite with a unified 1-call hydration engine and priority queue, satisfying Specification S0006.
 - GOAL: Centralize all rich metadata onto a dedicated detail hub with sub-10ms local SQLite retrieval, unified single-call background batch TMDB rich hydration (`append_to_response`), instant priority lane preemption for user navigation and daily 24h delta updates, remote CDN image fallback with background disk caching, zero-telemetry YouTube trailer playback, and progressive UI enhancement.
 
 ## 2. TECHNICAL DESIGN (RE-28, RE-29)
@@ -14,7 +14,7 @@ The blueprint decomposes S0006 into modular vertical slices respecting single re
 - SQLite Store (`crates/engine/src/sqlite/details.rs`): Manages `show_details`, `show_videos`, and `show_providers` tables, storing backdrop URLs, BBFC rating, YouTube trailer key, JustWatch UK streaming links, and upcoming schedule columns (`next_episode_air_date`, `next_episode_season`, `next_episode_number`, `next_episode_name`), guaranteeing sub-10ms local reads, atomic multi-table upsert transactions, watch history preservation, and SQLite priority queue persistence.
 - 3-Lane Worker Coordinator (`crates/backend/src/worker.rs`): Orchestrates Lane 1 (Priority Metadata Channel for user clicks & 24h delta), Lane 2 (Background Catalog Metadata Queue sweeping `shows` by `priority DESC, popularity DESC`), and Lane 3 (Background Image Cache Queue sweeping posters/backdrops by `popularity DESC`).
 - REST Routing (`crates/backend/src/routes/shows.rs`): Serves `GET /api/v1/shows/:id` by reading from local SQLite in <10ms. If unhydrated, immediately dispatches the show ID to the Priority Metadata Channel.
-- Progressive UI & Media Hub (`crates/frontend/src/pages/show_detail.rs`): Renders full-width backdrop hero (with remote CDN fallback), BBFC badge, UK provider launch buttons, upcoming premiere banner (`next_episode_to_air`), privacy-respecting YouTube trailer modal (`youtube-nocookie.com`), and interactive season accordions with instant watch toggles. Listens for priority completion and reactively upgrades the page.
+- Progressive UI & Media Hub (`crates/frontend/src/pages/show_detail.rs`): Renders full-width backdrop hero (with remote CDN fallback), prominent "Add to Watchlist" / "In Watchlist" toggle button, BBFC badge, UK provider launch buttons, upcoming premiere banner (`next_episode_to_air`), privacy-respecting YouTube trailer modal (`youtube-nocookie.com`), and interactive season accordions with instant watch toggles. Listens for priority completion and reactively upgrades the page.
 
 ### 2.2 Interface Contracts (RE-29)
 - `ShowDetailStore` Trait (`crates/engine/src/traits.rs`):
@@ -28,7 +28,7 @@ The blueprint decomposes S0006 into modular vertical slices respecting single re
 - `TmdbChangesClient` Trait (`crates/engine/src/traits.rs`):
   - `async fn fetch_changed_show_ids(&self, start_date: &str, end_date: &str) -> Result<Vec<String>, EngineError>`
 - DTOs (in `crates/shared/src/models.rs`):
-  - `pub struct RichShowDetail { pub id: String, pub title: String, pub overview: Option<String>, pub backdrop_url: Option<String>, pub poster_url: Option<String>, pub bbfc_rating: Option<String>, pub trailer: Option<TrailerMetadata>, pub uk_providers: Vec<ProviderDeepLink>, pub seasons: Vec<SeasonSummary>, pub episodes: Vec<EpisodeRecord>, pub next_episode_to_air: Option<NextEpisodeAirInfo>, pub status: String, pub last_hydrated_at: Option<String>, pub is_hydrated: bool }`
+  - `pub struct RichShowDetail { pub id: String, pub title: String, pub overview: Option<String>, pub backdrop_url: Option<String>, pub poster_url: Option<String>, pub bbfc_rating: Option<String>, pub trailer: Option<TrailerMetadata>, pub uk_providers: Vec<ProviderDeepLink>, pub seasons: Vec<SeasonSummary>, pub episodes: Vec<EpisodeRecord>, pub next_episode_to_air: Option<NextEpisodeAirInfo>, pub status: String, pub last_hydrated_at: Option<String>, pub is_hydrated: bool, pub in_watchlist: bool }`
   - `pub struct NextEpisodeAirInfo { pub air_date: String, pub season_number: u32, pub episode_number: u32, pub name: String }`
   - `pub struct TrailerMetadata { pub site: String, pub key: String, pub name: String }`
   - `pub struct ProviderDeepLink { pub provider_id: u32, pub provider_name: String, pub logo_url: Option<String>, pub stream_url: String, pub is_subscription: bool }`
@@ -51,7 +51,7 @@ The blueprint decomposes S0006 into modular vertical slices respecting single re
   - Parent Mount File: `crates/frontend/src/app.rs` (mounted at dynamic route `#/shows/:id`)
   - Mount Point / Shell: Dynamic Page Route in Frontend Router
   - Route / Command: `#/shows/:id`
-  - Call-Chain Trace: `App Shell Router (app.rs) -> ShowDetailPage -> GET /api/v1/shows/:id -> Immediate Partial Local Render -> Priority Channel Dispatch -> Reactive State Upgrade -> Hero, Accordions, Trailer Modal, Next Episode Banner`
+  - Call-Chain Trace: `App Shell Router (app.rs) -> ShowDetailPage -> GET /api/v1/shows/:id -> Immediate Partial Local Render -> Priority Channel Dispatch -> Reactive State Upgrade -> Hero with Watchlist Button, Accordions, Trailer Modal, Next Episode Banner`
   - Event / Trigger: User clicks any pure poster card anywhere across the app.
   - Visual Mock Reference: Wireframe in Specification S0006 Section 2.3.
 
@@ -74,6 +74,7 @@ The blueprint decomposes S0006 into modular vertical slices respecting single re
 
 ### 3.1 Edge Case Catalog
 - [Sub-10ms Local Show Detail Retrieval]: GIVEN a show in SQLite, WHEN user visits `/shows/:id`, THEN local SQLite data SHALL render in under 10ms without blocking on outbound network requests.
+- [Detail Page Watchlist Toggle]: GIVEN a show rendered on `/shows/:id`, WHEN user clicks "Add to Watchlist", THEN the show SHALL be atomically added to SQLite `watchlist` and button state updated.
 - [Priority Lane JIT Hydration]: GIVEN an unhydrated show visited by the user, WHEN the detail route is called, THEN the show ID SHALL be dispatched to the priority queue and hydrated via `append_to_response` ahead of the background sweep.
 - [Zero-Network Offline Integrity]: GIVEN the machine is disconnected from the internet, WHEN user browses any show detail page, THEN the page SHALL render cleanly from SQLite without errors, warnings, or empty screens.
 - [Single-Request Unified Hydration]: GIVEN network connected, WHEN the unified hydrator runs, THEN backdrop, BBFC rating, trailer key, UK provider links, and season/episode records SHALL all be acquired in a single TMDB HTTP request and committed to SQLite in one transaction.
@@ -95,7 +96,7 @@ The blueprint decomposes S0006 into modular vertical slices respecting single re
 - P-5 (Queue Durability Invariant): All queue priority states and hydration progress SHALL be durably stored in SQLite, surviving application restarts without data loss.
 
 ## 4. SUCCESS CRITERIA
-- Show Detail page renders cinematic hero, official BBFC badge, UK provider links, next episode upcoming banner, and trailer modal.
+- Show Detail page renders cinematic hero, interactive "Add to Watchlist" button, official BBFC badge, UK provider links, next episode upcoming banner, and trailer modal.
 - All detail page views read locally from SQLite in <10ms, rendering immediately with CDN fallback images.
 - Unhydrated show navigation dispatches instant priority hydration and reactively upgrades page content upon completion.
 - Full catalog sweep runs in background ordered by priority and popularity without redundant HTTP calls, and smoothly idles when complete.
