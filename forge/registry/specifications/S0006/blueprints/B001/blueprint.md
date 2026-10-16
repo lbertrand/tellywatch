@@ -1,56 +1,65 @@
 # B001: Modern Show Detail Page & Media Hub
 
 ## 1. OBJECTIVE
-- INTENT: Provide a comprehensive Show Detail page (`/shows/:id`) that centralizes rich series metadata, UK streaming deep links, BBFC maturity certification, embedded trailer playback, season/episode watch accordions, and upcoming `next_episode_to_air` scheduling, running 100% locally from SQLite, satisfying Specification S0006.
-- GOAL: Centralize all rich metadata onto a dedicated detail hub with sub-10ms local SQLite retrieval, decoupled background batch TMDB rich hydration (`append_to_response`), upcoming episode premiere awareness (`next_episode_to_air`), zero-telemetry YouTube trailer playback, and zero network calls on user navigation.
+- INTENT: Provide a comprehensive Show Detail page (`/shows/:id`) that centralizes rich series metadata, UK streaming deep links, BBFC maturity certification, embedded trailer playback, season/episode watch accordions, and upcoming `next_episode_to_air` scheduling, running local-first from SQLite with a unified 1-call hydration engine and priority queue, satisfying Specification S0006.
+- GOAL: Centralize all rich metadata onto a dedicated detail hub with sub-10ms local SQLite retrieval, unified single-call background batch TMDB rich hydration (`append_to_response`), instant priority lane preemption for user navigation and daily 24h delta updates, remote CDN image fallback with background disk caching, zero-telemetry YouTube trailer playback, and progressive UI enhancement.
 
 ## 2. TECHNICAL DESIGN (RE-28, RE-29)
 
 ### 2.1 Architecture Overview
 The blueprint decomposes S0006 into modular vertical slices respecting single responsibility (<500 lines per file per RE-28) and strict local-first data isolation:
-- Pure Core (`crates/engine/src/pure/bbfc.rs`): Sanitizes and maps international content ratings to official BBFC classifications (`U`, `PG`, `12`, `15`, `18`).
-- SQLite Store (`crates/engine/src/sqlite/details.rs`): Manages `show_details`, `show_videos`, and `show_providers` tables, storing backdrop URLs, BBFC rating, YouTube trailer key, JustWatch UK streaming links, and upcoming schedule columns (`next_episode_air_date`, `next_episode_season`, `next_episode_number`, `next_episode_name`), guaranteeing sub-10ms local reads.
-- Rich Media Hydrator (`crates/engine/src/tmdb/details.rs`): Decoupled background batch worker that executes single-request TMDB hydration via `GET /3/tv/{id}?append_to_response=content_ratings,videos,watch/providers` and commits rich metadata to SQLite. Never runs on the interactive user navigation path.
-- REST Routing (`crates/backend/src/routes/shows.rs`): Serves `GET /api/v1/shows/:id` by reading exclusively from the local SQLite store. Under no circumstances does the endpoint make outbound network calls.
-- UI Hero & Media Hub (`crates/frontend/src/pages/show_detail.rs`): Renders full-width backdrop hero, BBFC badge, UK provider launch buttons, upcoming premiere banner (`next_episode_to_air`), privacy-respecting YouTube trailer modal (`youtube-nocookie.com`), and interactive season accordions with instant watch toggles.
+- Pure Core (`crates/engine/src/pure/bbfc.rs`): Sanitizes and maps international content ratings from TMDB to official BBFC classifications (`U`, `PG`, `12`, `15`, `18`).
+- Unified Hydrator (`crates/engine/src/tmdb/details.rs`): Executes single-request TMDB hydration via `GET /3/tv/{id}?append_to_response=content_ratings,videos,watch/providers,external_ids,season/1,season/2,...` to retrieve overview, BBFC certificate, trailers, UK streaming links, external IDs, and full season/episode records in 1 round trip.
+- Delta Changes Client (`crates/engine/src/tmdb/changes.rs`): Queries TMDB `/3/tv/changes?start_date={yesterday}&end_date={today}` to detect updated series and queue them for priority hydration.
+- SQLite Store (`crates/engine/src/sqlite/details.rs`): Manages `show_details`, `show_videos`, and `show_providers` tables, storing backdrop URLs, BBFC rating, YouTube trailer key, JustWatch UK streaming links, and upcoming schedule columns (`next_episode_air_date`, `next_episode_season`, `next_episode_number`, `next_episode_name`), guaranteeing sub-10ms local reads and atomic multi-table upsert transactions.
+- 3-Lane Worker Coordinator (`crates/backend/src/worker.rs`): Orchestrates Lane 1 (Priority Metadata Channel for user clicks & 24h delta), Lane 2 (Background Catalog Metadata Queue sweeping `shows` by `popularity DESC`), and Lane 3 (Background Image Cache Queue sweeping posters/backdrops by `popularity DESC`).
+- REST Routing (`crates/backend/src/routes/shows.rs`): Serves `GET /api/v1/shows/:id` by reading from local SQLite in <10ms. If unhydrated, immediately dispatches the show ID to the Priority Metadata Channel.
+- Progressive UI & Media Hub (`crates/frontend/src/pages/show_detail.rs`): Renders full-width backdrop hero (with remote CDN fallback), BBFC badge, UK provider launch buttons, upcoming premiere banner (`next_episode_to_air`), privacy-respecting YouTube trailer modal (`youtube-nocookie.com`), and interactive season accordions with instant watch toggles. Listens for priority completion and reactively upgrades the page.
 
 ### 2.2 Interface Contracts (RE-29)
 - `ShowDetailStore` Trait (`crates/engine/src/traits.rs`):
   - `async fn get_show_detail(&self, show_id: &str) -> Result<Option<RichShowDetail>, EngineError>`
-  - `async fn upsert_show_detail(&self, detail: &RichShowDetail) -> Result<(), EngineError>`
-  - `async fn get_unhydrated_shows(&self, limit: usize) -> Result<Vec<String>, EngineError>`
+  - `async fn upsert_rich_show_detail(&self, detail: &RichShowDetail) -> Result<(), EngineError>`
+  - `async fn get_unhydrated_shows_by_popularity(&self, limit: usize) -> Result<Vec<String>, EngineError>`
+  - `async fn mark_show_stale_for_delta(&self, show_ids: &[String]) -> Result<usize, EngineError>`
 - `RichShowHydrator` Trait (`crates/engine/src/traits.rs`):
-  - `async fn fetch_rich_detail(&self, show_id: &str) -> Result<RichShowDetail, EngineError>`
+  - `async fn fetch_unified_show_detail(&self, show_id: &str) -> Result<RichShowDetail, EngineError>`
+- `TmdbChangesClient` Trait (`crates/engine/src/traits.rs`):
+  - `async fn fetch_changed_show_ids(&self, start_date: &str, end_date: &str) -> Result<Vec<String>, EngineError>`
 - DTOs (in `crates/shared/src/models.rs`):
-  - `pub struct RichShowDetail { pub id: String, pub title: String, pub overview: Option<String>, pub backdrop_url: Option<String>, pub poster_url: Option<String>, pub bbfc_rating: Option<String>, pub trailer: Option<TrailerMetadata>, pub uk_providers: Vec<ProviderDeepLink>, pub seasons: Vec<SeasonDetail>, pub next_episode_to_air: Option<NextEpisodeAirInfo>, pub status: String, pub last_hydrated_at: Option<String> }`
+  - `pub struct RichShowDetail { pub id: String, pub title: String, pub overview: Option<String>, pub backdrop_url: Option<String>, pub poster_url: Option<String>, pub bbfc_rating: Option<String>, pub trailer: Option<TrailerMetadata>, pub uk_providers: Vec<ProviderDeepLink>, pub seasons: Vec<SeasonSummary>, pub episodes: Vec<EpisodeRecord>, pub next_episode_to_air: Option<NextEpisodeAirInfo>, pub status: String, pub last_hydrated_at: Option<String>, pub is_hydrated: bool }`
   - `pub struct NextEpisodeAirInfo { pub air_date: String, pub season_number: u32, pub episode_number: u32, pub name: String }`
   - `pub struct TrailerMetadata { pub site: String, pub key: String, pub name: String }`
   - `pub struct ProviderDeepLink { pub provider_id: u32, pub provider_name: String, pub logo_url: Option<String>, pub stream_url: String, pub is_subscription: bool }`
-  - `pub struct SeasonDetail { pub season_number: u32, pub name: String, pub episode_count: u32, pub episodes: Vec<EpisodeSummary> }`
-  - `pub struct EpisodeSummary { pub episode_number: u32, pub name: String, pub air_date: Option<String>, pub overview: Option<String>, pub is_watched: bool }`
 
 ### 2.3 I/O Boundary & Trait Abstractions (RE-28, RE-26)
-- Database I/O: Trait: `ShowDetailStore` | Real impl: `engine/src/sqlite/details.rs` | Test double: `engine/src/mock_details.rs`
-- Network I/O (Background TMDB Worker): Trait: `RichShowHydrator` | Real impl: `engine/src/tmdb/details.rs` | Test double: `engine/src/tmdb/mock_details.rs`
+- Database I/O: Trait: `ShowDetailStore` | Real impl: `crates/engine/src/sqlite/details.rs` | Test double: `crates/engine/src/mock_details.rs`
+- TMDB HTTP I/O (Unified Hydrator): Trait: `RichShowHydrator` | Real impl: `crates/engine/src/tmdb/details.rs` | Test double: `crates/engine/src/tmdb/mock_details.rs`
+- TMDB Changes I/O (Delta Sweeper): Trait: `TmdbChangesClient` | Real impl: `crates/engine/src/tmdb/changes.rs` | Test double: `crates/engine/src/tmdb/mock_changes.rs`
 - External OS Dispatch: Trait: `BrowserLauncher` | Real impl: `crates/frontend/src/utils/browser.rs` | Test double: `crates/frontend/tests/mock_browser.rs`
 
 ### 2.4 Integration, Mounting & Routing Architecture (RE-81, RE-82, RE-83, RE-84)
 - REST Show Details Endpoint:
   - Parent Mount File: `crates/backend/src/lib.rs` (mounted via `crates/backend/src/routes/shows.rs` and `crates/backend/src/state.rs`)
   - Mount Point / Shell: Axum Router at `/api/v1/shows/:id`
-  - Call-Chain Trace: `Axum App Router -> routes::shows::get_show_detail -> ShowDetailStore::get_show_detail -> SQLite (100% local, zero network)`
-  - Event / Trigger: Client navigation to `/shows/:id`.
+  - Route / Command: `GET /api/v1/shows/:id`
+  - Call-Chain Trace: `Axum App Router -> routes::shows::get_show_detail -> ShowDetailStore::get_show_detail -> SQLite Query -> (if unhydrated) Priority Queue Dispatch -> HTTP 200 OK`
+  - Event / Trigger: Client navigation to `/shows/:id` or header search selection.
+  - Visual Mock Reference: Wireframe in Specification S0006 Section 2.3.
 - Show Detail View Route:
-  - Parent Mount File: `crates/frontend/src/app.rs` (mounted at dynamic route `#/shows/:id` or `/shows/:id`)
+  - Parent Mount File: `crates/frontend/src/app.rs` (mounted at dynamic route `#/shows/:id`)
   - Mount Point / Shell: Dynamic Page Route in Frontend Router
-  - Call-Chain Trace: `App Shell Router -> ShowDetailPage -> GET /api/v1/shows/:id -> Hero, Accordions, Trailer Modal, Next Episode Banner`
+  - Route / Command: `#/shows/:id`
+  - Call-Chain Trace: `App Shell Router (app.rs) -> ShowDetailPage -> GET /api/v1/shows/:id -> Immediate Partial Local Render -> Priority Channel Dispatch -> Reactive State Upgrade -> Hero, Accordions, Trailer Modal, Next Episode Banner`
   - Event / Trigger: User clicks any pure poster card anywhere across the app.
+  - Visual Mock Reference: Wireframe in Specification S0006 Section 2.3.
 
 ### 2.5 Hyrum's Law Awareness
 - Missing BBFC ratings default gracefully to "Unrated" without shifting the layout of the hero metadata strip.
 - Trailer playback strictly uses `https://www.youtube-nocookie.com/embed/{key}` to prevent third-party tracking cookies.
 - When `next_episode_to_air` is absent (e.g. for ended shows), the upcoming premiere banner collapses cleanly without leaving blank space.
-- Navigating to `/shows/:id` will never block, fail, or timeout if the internet connection is offline.
+- Navigating to `/shows/:id` while offline will never block, fail, or timeout: it immediately serves cached SQLite data.
+- Uncached image requests immediately fall back to remote TMDB CDN URLs, preventing broken images during initial catalog ingestion.
 
 ### 2.6 External Dependencies (RE-35)
 - Standard library and existing workspace dependencies (`sqlx`, `reqwest`, `leptos`). No new unapproved external dependencies are introduced.
@@ -58,20 +67,24 @@ The blueprint decomposes S0006 into modular vertical slices respecting single re
 ## 3. BDD SCENARIOS (RE-20)
 
 ### 3.1 Edge Case Catalog
-- [Sub-10ms Local Show Detail Retrieval]: GIVEN a show in SQLite, WHEN user visits `/shows/:id`, THEN local SQLite data SHALL render in under 10ms without any network requests.
-- [Zero-Network Offline Integrity]: GIVEN the machine is disconnected from the internet, WHEN user browses any show detail page, THEN the page SHALL render cleanly from SQLite without errors, warnings, or spinners.
-- [Single-Request Background Hydration]: GIVEN network connected, WHEN the background hydrator runs, THEN backdrop, BBFC rating, trailer key, UK provider links, and `next_episode_to_air` SHALL all be acquired in a single TMDB HTTP request and committed to SQLite.
+- [Sub-10ms Local Show Detail Retrieval]: GIVEN a show in SQLite, WHEN user visits `/shows/:id`, THEN local SQLite data SHALL render in under 10ms without blocking on outbound network requests.
+- [Priority Lane JIT Hydration]: GIVEN an unhydrated show visited by the user, WHEN the detail route is called, THEN the show ID SHALL be dispatched to the priority queue and hydrated via `append_to_response` ahead of the background sweep.
+- [Zero-Network Offline Integrity]: GIVEN the machine is disconnected from the internet, WHEN user browses any show detail page, THEN the page SHALL render cleanly from SQLite without errors, warnings, or empty screens.
+- [Single-Request Unified Hydration]: GIVEN network connected, WHEN the unified hydrator runs, THEN backdrop, BBFC rating, trailer key, UK provider links, and season/episode records SHALL all be acquired in a single TMDB HTTP request and committed to SQLite in one transaction.
 - [Next Episode Upcoming Awareness]: GIVEN a returning show with an upcoming episode scheduled, WHEN detail loads from SQLite, THEN `next_episode_to_air` SHALL display the air date and episode number in the detail hero.
 - [Zero-Telemetry Trailer Modal]: GIVEN an active trailer, WHEN modal opens, THEN the iframe src SHALL strictly point to `https://www.youtube-nocookie.com/embed/{key}`.
-- [UK Provider Deep Link Dispatch]: GIVEN user clicks a streaming provider badge, WHEN dispatched, THEN system browser SHALL launch the exact UK provider streaming URL.
+- [UK Provider Deep Link Dispatch]: GIVEN user clicks a streaming provider badge, WHEN dispatched, THEN system browser SHALL launch the exact UK provider streaming URL via `BrowserLauncher`.
+- [Daily Changes Delta Priority Ingestion]: GIVEN shows updated in the last 24h on TMDB, WHEN the delta sweeper runs, THEN matching local shows SHALL be prioritized for hydration ahead of the general catalog sweep.
 
 ### 3.2 Provable Properties (Invariants)
-- P-1 (Offline Render Safety): Navigation to `/shows/:id` SHALL never throw an uncaught panic, trigger an outbound network call, or render a blank screen, regardless of network connectivity or hydration state.
+- P-1 (Offline Render Safety): Navigation to `/shows/:id` SHALL never throw an uncaught panic, trigger a synchronous blocking network call, or render a blank screen, regardless of network connectivity or hydration state.
 - P-2 (Trailer Privacy Invariant): All embedded trailer iframes SHALL strictly originate from `youtube-nocookie.com`.
 - P-3 (Sub-10ms Local Access): Cached show details in SQLite SHALL return in < 10 milliseconds.
+- P-4 (Atomic Commit Invariant): Show details, videos, providers, seasons, and episodes from a unified hydration call SHALL be committed in a single atomic database transaction.
 
 ## 4. SUCCESS CRITERIA
 - Show Detail page renders cinematic hero, official BBFC badge, UK provider links, next episode upcoming banner, and trailer modal.
-- All detail page views read 100% locally from SQLite with zero network calls on navigation.
-- Cached shows operate 100% offline from local SQLite.
+- All detail page views read locally from SQLite in <10ms, rendering immediately with CDN fallback images.
+- Unhydrated show navigation dispatches instant priority hydration and reactively upgrades page content upon completion.
+- Full catalog sweep runs in background ordered by popularity without redundant HTTP calls, and smoothly idles when complete.
 - All quality gates pass cleanly.
