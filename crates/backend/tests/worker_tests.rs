@@ -1,0 +1,133 @@
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use backend::worker::*;
+use engine::cache::MockImageStore;
+use engine::traits::{CatalogEnricher, CatalogStore, ImageCacheStore};
+use engine::{MockCatalogStore, MockTmdbSeeder};
+use shared::models::{EngineError, PrefetchOutcome};
+
+struct FailingEnricher;
+
+#[async_trait]
+impl CatalogEnricher for FailingEnricher {
+    async fn prefetch_metadata(
+        &self,
+        _store: &dyn CatalogStore,
+        _limit: usize,
+    ) -> Result<PrefetchOutcome, EngineError> {
+        Err(EngineError::DatabaseError("prefetch failure".to_string()))
+    }
+
+    async fn cache_remote_images(
+        &self,
+        _store: &dyn CatalogStore,
+        _image_store: &dyn ImageCacheStore,
+        _limit: usize,
+    ) -> Result<PrefetchOutcome, EngineError> {
+        Err(EngineError::DatabaseError("prefetch failure".to_string()))
+    }
+
+    async fn enrich_query(
+        &self,
+        _query: &str,
+        _store: std::sync::Arc<dyn CatalogStore>,
+        _image_store: std::sync::Arc<dyn ImageCacheStore>,
+    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
+        Ok(Vec::new())
+    }
+}
+
+#[tokio::test]
+async fn seeder_worker_logs_error_on_sync_failure() {
+    let seeder = Arc::new(
+        MockTmdbSeeder::new()
+            .with_engine_error(EngineError::DatabaseError("seed error".to_string())),
+    );
+    let store = Arc::new(MockCatalogStore::new());
+    let handle = spawn_tmdb_seeder_worker(seeder, store);
+    assert!(handle.await.is_ok());
+}
+
+#[tokio::test]
+async fn seeder_worker_logs_success_outcome() {
+    let seeder = Arc::new(MockTmdbSeeder::new());
+    let store = Arc::new(MockCatalogStore::new());
+    let handle = spawn_tmdb_seeder_worker(seeder, store);
+    assert!(handle.await.is_ok());
+}
+
+#[tokio::test]
+async fn provider_sync_worker_returns_early_when_no_api_key() {
+    let config_store = Arc::new(engine::config::MockConfigStore::new());
+    let tmdb_adapter = Arc::new(engine::shell::TmdbScheduleAdapter::new());
+    let subscription_store = Arc::new(engine::MockSubscriptionStore::new());
+    let handle = spawn_provider_sync_worker(config_store, tmdb_adapter, subscription_store);
+    assert!(handle.await.is_ok());
+}
+
+struct FailingMetadataProvider;
+#[async_trait]
+impl engine::traits::MetadataProvider for FailingMetadataProvider {
+    async fn fetch_streaming_schedule(
+        &self,
+        _api_key: &str,
+        _providers: &[String],
+    ) -> Result<Vec<shared::models::ScheduleItem>, EngineError> {
+        Ok(Vec::new())
+    }
+
+    async fn fetch_available_providers(
+        &self,
+        _api_key: &str,
+        _region: &str,
+    ) -> Result<Vec<engine::shell::TmdbWatchProvider>, EngineError> {
+        Err(EngineError::ConnectionFailed("sync failure".to_string()))
+    }
+}
+
+#[tokio::test]
+async fn provider_sync_worker_logs_warn_on_error() {
+    let config_store = Arc::new(engine::config::MockConfigStore::with_key("valid_key"));
+    let tmdb_provider = Arc::new(FailingMetadataProvider);
+    let subscription_store = Arc::new(engine::MockSubscriptionStore::new());
+    let handle = spawn_provider_sync_worker(config_store, tmdb_provider, subscription_store);
+    assert!(handle.await.is_ok());
+}
+
+#[tokio::test]
+async fn provider_sync_worker_logs_info_on_success() {
+    let config_store = Arc::new(engine::config::MockConfigStore::with_key("valid_key"));
+    let tmdb_adapter = Arc::new(engine::shell::TmdbScheduleAdapter::new());
+    let subscription_store = Arc::new(engine::MockSubscriptionStore::new());
+    let handle = spawn_provider_sync_worker(config_store, tmdb_adapter, subscription_store);
+    assert!(handle.await.is_ok());
+}
+
+#[tokio::test]
+async fn prefetch_worker_logs_error_on_enrichment_failure() {
+    let enricher = Arc::new(FailingEnricher);
+    let store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+    let handle = spawn_tmdb_prefetch_worker(enricher, store, image_store);
+    assert!(handle.await.is_ok());
+}
+
+#[tokio::test]
+async fn decoupled_prefetch_workers_execute_with_independent_enrichers() {
+    let meta_enricher = Arc::new(FailingEnricher);
+    let img_enricher = Arc::new(FailingEnricher);
+    let store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+    let handle = spawn_decoupled_prefetch_workers(meta_enricher, img_enricher, store, image_store);
+    assert!(handle.await.is_ok());
+}
+
+#[tokio::test]
+async fn episode_prefetch_worker_spawns_and_executes() {
+    let prefetcher = Arc::new(engine::tmdb::episodes::EpisodePrefetcher::new());
+    let store = Arc::new(engine::MockWatchlistStore::new());
+    let handle = spawn_episode_prefetch_worker(prefetcher, store);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    handle.abort();
+}

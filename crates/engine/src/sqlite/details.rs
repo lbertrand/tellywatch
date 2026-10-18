@@ -454,4 +454,27 @@ impl ShowDetailStore for SqliteEngine {
 
         Ok(())
     }
+
+    async fn get_shows_needing_update(&self, limit: usize) -> Result<Vec<String>, EngineError> {
+        let pool = self.acquire_details_pool().await?;
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT id FROM shows WHERE needs_update = 1 ORDER BY priority DESC, popularity DESC LIMIT ?"
+        )
+        .bind(limit as i64)
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        Ok(rows.into_iter().map(|r| r.0).collect())
+    }
+
+    async fn record_last_attempted(&self, show_id: &str) -> Result<(), EngineError> {
+        let pool = self.acquire_details_pool().await?;
+        sqlx::query("UPDATE shows SET last_attempted_at = CURRENT_TIMESTAMP WHERE id = ?")
+            .bind(show_id)
+            .execute(&pool)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        Ok(())
+    }
 }

@@ -489,6 +489,16 @@ pub trait ShowDetailStore: Send + Sync {
     /// Marks matching shows as stale (`needs_update = 1` and `priority = 1`) for delta updates
     /// without resetting `metadata_status`.
     async fn mark_show_stale_for_delta(&self, show_ids: &[String]) -> Result<(), EngineError>;
+
+    /// Returns show IDs flagged with `needs_update = 1` ordered by priority DESC, popularity DESC.
+    async fn get_shows_needing_update(&self, _limit: usize) -> Result<Vec<String>, EngineError> {
+        Ok(Vec::new())
+    }
+
+    /// Records `last_attempted_at = CURRENT_TIMESTAMP` for a show while preserving `metadata_status`.
+    async fn record_last_attempted(&self, _show_id: &str) -> Result<(), EngineError> {
+        Ok(())
+    }
 }
 
 pub use crate::tmdb::changes::TmdbChangesClient;
