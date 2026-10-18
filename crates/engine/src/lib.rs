@@ -36,9 +36,9 @@ pub use tmdb::seeder::TmdbExportSeeder;
 
 pub use traits::{
     CatalogEnricher, CatalogStore, ConfigStore, ExternalProviderSource, MetadataProvider,
-    PosterStatus, RichShowHydrator, ScheduleProvider, ScheduleStore, ShowMetadataUpdate,
-    ShowSyncStatus, StorageEngine, SubscriptionStore, TmdbChangesProvider, TmdbSeeder,
-    TmdbValidator, ValidatorError, WatchlistStore,
+    PosterStatus, RichShowHydrator, ScheduleProvider, ScheduleStore, ShowDetailStore,
+    ShowMetadataUpdate, ShowSyncStatus, StorageEngine, SubscriptionStore, TmdbChangesProvider,
+    TmdbSeeder, TmdbValidator, ValidatorError, WatchlistStore,
 };
 
 pub use tvmaze::{MockScheduleProvider, TvMazeClient};
