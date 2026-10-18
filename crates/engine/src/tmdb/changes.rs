@@ -125,7 +125,8 @@ impl TmdbChangesClient {
         }
     }
 
-    /// Queries `/3/tv/changes` with `start_date` and `end_date` parameters and returns modified series IDs.
+    /// Queries `/3/tv/changes` with `start_date` and `end_date` parameters across all pages
+    /// and returns unique modified series IDs.
     pub async fn fetch_changed_show_ids(
         &self,
         start_date: &str,
@@ -142,38 +143,56 @@ impl TmdbChangesClient {
         let api_key_opt = self.resolve_api_key().await;
         let url = self.endpoint_url();
 
-        let mut req = self
-            .client
-            .get(&url)
-            .header(reqwest::header::ACCEPT, "application/json")
-            .query(&[("start_date", start), ("end_date", end)]);
-
-        if let Some(ref key) = api_key_opt {
-            if key.starts_with("eyJ") {
-                req = req.header(reqwest::header::AUTHORIZATION, format!("Bearer {key}"));
-            } else {
-                req = req.query(&[("api_key", key.as_str())]);
-            }
-        }
-
-        let resp = req.send().await.map_err(|err| {
-            EngineError::ConnectionFailed(format!("TMDB network request failed: {err}"))
-        })?;
-
-        let status = resp.status();
-        if !status.is_success() {
-            return Err(EngineError::ConnectionFailed(format!(
-                "TMDB changes request failed with status HTTP {status}"
-            )));
-        }
-
-        let json: serde_json::Value = resp.json().await.map_err(|err| {
-            EngineError::ConnectionFailed(format!("Failed to parse TMDB changes JSON: {err}"))
-        })?;
-
         let mut seen = HashSet::new();
         let mut ids = Vec::new();
-        extract_ids_from_page(&json, &mut seen, &mut ids);
+        let mut page: u32 = 1;
+
+        loop {
+            let page_str = page.to_string();
+            let mut req = self
+                .client
+                .get(&url)
+                .header(reqwest::header::ACCEPT, "application/json")
+                .query(&[
+                    ("start_date", start),
+                    ("end_date", end),
+                    ("page", page_str.as_str()),
+                ]);
+
+            if let Some(ref key) = api_key_opt {
+                if key.starts_with("eyJ") {
+                    req = req.header(reqwest::header::AUTHORIZATION, format!("Bearer {key}"));
+                } else {
+                    req = req.query(&[("api_key", key.as_str())]);
+                }
+            }
+
+            let resp = req.send().await.map_err(|err| {
+                EngineError::ConnectionFailed(format!("TMDB network request failed: {err}"))
+            })?;
+
+            let status = resp.status();
+            if !status.is_success() {
+                return Err(EngineError::ConnectionFailed(format!(
+                    "TMDB changes request failed with status HTTP {status}"
+                )));
+            }
+
+            let json: serde_json::Value = resp.json().await.map_err(|err| {
+                EngineError::ConnectionFailed(format!("Failed to parse TMDB changes JSON: {err}"))
+            })?;
+
+            let page_items = extract_ids_from_page(&json, &mut seen, &mut ids);
+            let total_pages = json
+                .get("total_pages")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1) as u32;
+
+            if page >= total_pages || page_items == 0 {
+                break;
+            }
+            page += 1;
+        }
 
         Ok(ids)
     }
