@@ -135,4 +135,122 @@ mod when_fetching_changed_show_ids {
             assert_eq!(*requested_pages.lock().await, vec![1, 2, 3]);
         }
     }
+
+    mod given_network_errors_and_rate_limits {
+        use super::*;
+        use axum::http::StatusCode;
+        use axum::response::IntoResponse;
+        use shared::models::EngineError;
+        use std::time::Duration;
+
+        #[tokio::test]
+        async fn it_returns_engine_error_on_network_failure_and_redacts_api_key() {
+            let secret_key = "super_secret_changes_key_999";
+            let client = TmdbChangesClient::new()
+                .with_base_url("http://127.0.0.1:1")
+                .with_api_key(secret_key)
+                .with_timeout(Duration::from_millis(200));
+
+            let err = client
+                .fetch_changed_show_ids("2026-10-17", "2026-10-18")
+                .await
+                .expect_err("Expected network failure to return EngineError");
+
+            match err {
+                EngineError::ConnectionFailed(msg) => {
+                    assert!(
+                        !msg.contains(secret_key),
+                        "Error message must not leak API key, got: {msg}"
+                    );
+                }
+                other => panic!("Expected EngineError::ConnectionFailed, got {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn it_returns_engine_error_on_http_429_rate_limit() {
+            let app = Router::new().route(
+                "/3/tv/changes",
+                get(|| async {
+                    (
+                        StatusCode::TOO_MANY_REQUESTS,
+                        r#"{"status_code":25,"status_message":"Your request count is over the allowed limit."}"#,
+                    )
+                        .into_response()
+                }),
+            );
+
+            let (base_url, server) = spawn_mock_server(app).await;
+            let client = TmdbChangesClient::new().with_base_url(base_url);
+
+            let err = client
+                .fetch_changed_show_ids("2026-10-17", "2026-10-18")
+                .await
+                .expect_err("Expected HTTP 429 rate limit to return EngineError");
+            server.abort();
+
+            match err {
+                EngineError::ConnectionFailed(msg) => {
+                    assert!(
+                        msg.contains("rate limited") && msg.contains("429"),
+                        "Expected rate limit message, got: {msg}"
+                    );
+                }
+                other => panic!("Expected EngineError::ConnectionFailed, got {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn it_returns_engine_error_on_unauthorized_and_server_errors_and_malformed_json() {
+            let app_401 = Router::new().route(
+                "/3/tv/changes",
+                get(|| async { (StatusCode::UNAUTHORIZED, "Unauthorized").into_response() }),
+            );
+            let (url_401, s_401) = spawn_mock_server(app_401).await;
+            let client_401 = TmdbChangesClient::new().with_base_url(url_401);
+            let err_401 = client_401
+                .fetch_changed_show_ids("2026-10-17", "2026-10-18")
+                .await
+                .unwrap_err();
+            s_401.abort();
+            assert!(matches!(err_401, EngineError::ConnectionFailed(ref m) if m.contains("401")));
+
+            let app_500 = Router::new().route(
+                "/3/tv/changes",
+                get(|| async {
+                    (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+                }),
+            );
+            let (url_500, s_500) = spawn_mock_server(app_500).await;
+            let client_500 = TmdbChangesClient::new().with_base_url(url_500);
+            let err_500 = client_500
+                .fetch_changed_show_ids("2026-10-17", "2026-10-18")
+                .await
+                .unwrap_err();
+            s_500.abort();
+            assert!(matches!(err_500, EngineError::ConnectionFailed(ref m) if m.contains("500")));
+
+            let app_bad_json = Router::new().route(
+                "/3/tv/changes",
+                get(|| async { (StatusCode::OK, "not-valid-json").into_response() }),
+            );
+            let (url_json, s_json) = spawn_mock_server(app_bad_json).await;
+            let client_json = TmdbChangesClient::new().with_base_url(url_json);
+            let err_json = client_json
+                .fetch_changed_show_ids("2026-10-17", "2026-10-18")
+                .await
+                .unwrap_err();
+            s_json.abort();
+            assert!(matches!(err_json, EngineError::ConnectionFailed(_)));
+
+            assert!(client_json
+                .fetch_changed_show_ids("", "2026-10-18")
+                .await
+                .is_err());
+            assert!(client_json
+                .fetch_changed_show_ids("2026-10-17", "   ")
+                .await
+                .is_err());
+        }
+    }
 }

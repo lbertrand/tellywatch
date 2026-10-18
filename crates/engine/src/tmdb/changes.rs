@@ -168,10 +168,24 @@ impl TmdbChangesClient {
             }
 
             let resp = req.send().await.map_err(|err| {
-                EngineError::ConnectionFailed(format!("TMDB network request failed: {err}"))
+                let sanitized = sanitize_key(&err.to_string(), api_key_opt.as_deref());
+                EngineError::ConnectionFailed(format!("TMDB network request failed: {sanitized}"))
             })?;
 
             let status = resp.status();
+            if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                return Err(EngineError::ConnectionFailed(
+                    "TMDB request rate limited (HTTP 429)".to_string(),
+                ));
+            }
+            if status == reqwest::StatusCode::UNAUTHORIZED
+                || status == reqwest::StatusCode::FORBIDDEN
+            {
+                return Err(EngineError::ConnectionFailed(format!(
+                    "TMDB request unauthorized (HTTP {})",
+                    status.as_u16()
+                )));
+            }
             if !status.is_success() {
                 return Err(EngineError::ConnectionFailed(format!(
                     "TMDB changes request failed with status HTTP {status}"
@@ -179,7 +193,10 @@ impl TmdbChangesClient {
             }
 
             let json: serde_json::Value = resp.json().await.map_err(|err| {
-                EngineError::ConnectionFailed(format!("Failed to parse TMDB changes JSON: {err}"))
+                let sanitized = sanitize_key(&err.to_string(), api_key_opt.as_deref());
+                EngineError::ConnectionFailed(format!(
+                    "Failed to parse TMDB changes JSON: {sanitized}"
+                ))
             })?;
 
             let page_items = extract_ids_from_page(&json, &mut seen, &mut ids);
@@ -195,6 +212,13 @@ impl TmdbChangesClient {
         }
 
         Ok(ids)
+    }
+}
+
+fn sanitize_key(text: &str, key: Option<&str>) -> String {
+    match key.map(str::trim).filter(|k| !k.is_empty()) {
+        Some(secret) => text.replace(secret, "[REDACTED]"),
+        None => text.to_string(),
     }
 }
 
