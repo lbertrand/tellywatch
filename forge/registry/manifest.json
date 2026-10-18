@@ -740,7 +740,7 @@
             {
               "id": "T05",
               "title": "SQLite ShowDetailStore & Atomic Multi-Table Upsert Transaction",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "depends_on": [
                 "T04"
               ],
