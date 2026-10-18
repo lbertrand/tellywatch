@@ -494,7 +494,9 @@ mod when_hydrating_unified_show_detail {
                     match id.as_str() {
                         "429" => (StatusCode::TOO_MANY_REQUESTS, "Rate limit").into_response(),
                         "401" => (StatusCode::UNAUTHORIZED, "Unauthorized").into_response(),
-                        "500" => (StatusCode::INTERNAL_SERVER_ERROR, "Server error").into_response(),
+                        "500" => {
+                            (StatusCode::INTERNAL_SERVER_ERROR, "Server error").into_response()
+                        }
                         "bad_json" => (StatusCode::OK, "not-valid-json").into_response(),
                         _ => (StatusCode::NOT_FOUND, "Not found").into_response(),
                     }
@@ -587,8 +589,6 @@ mod when_hydrating_unified_show_detail {
 
             let hydrator = TmdbRichHydrator::default()
                 .with_base_url(format!("{base_url}/3"))
-                .with_poster_base_url("https://img.example.com/w500")
-                .with_backdrop_base_url("https://img.example.com/w1280")
                 .with_config_store(config_store)
                 .with_client(reqwest::Client::new());
 
