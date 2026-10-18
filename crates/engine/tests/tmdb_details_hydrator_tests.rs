@@ -109,4 +109,53 @@ mod when_hydrating_unified_show_detail {
             }
         }
     }
+
+    mod given_non_existent_show_returning_http_404 {
+        use super::*;
+        use axum::http::StatusCode;
+        use axum::response::IntoResponse;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[tokio::test]
+        async fn it_returns_unavailable_status_without_retry_loops() {
+            let request_count = std::sync::Arc::new(AtomicUsize::new(0));
+            let count_clone = request_count.clone();
+
+            let app = Router::new().route(
+                "/3/tv/{id}",
+                get(move |Path(id): Path<String>| {
+                    let counter = count_clone.clone();
+                    async move {
+                        assert_eq!(id, "999999");
+                        counter.fetch_add(1, Ordering::SeqCst);
+                        (
+                            StatusCode::NOT_FOUND,
+                            r#"{"status_code":34,"status_message":"The resource you requested could not be found."}"#,
+                        )
+                            .into_response()
+                    }
+                }),
+            );
+
+            let (base_url, server) = spawn_mock_server(app).await;
+            let hydrator = TmdbRichHydrator::new().with_base_url(base_url);
+
+            let outcome = hydrator
+                .fetch_unified_show_detail("999999")
+                .await
+                .expect("Expected 404 Not Found to return Ok(Unavailable)");
+            server.abort();
+
+            assert_eq!(
+                request_count.load(Ordering::SeqCst),
+                1,
+                "404 Not Found must be terminal and never trigger retries"
+            );
+            assert_eq!(outcome, RichHydrationOutcome::Unavailable);
+            assert!(outcome.is_unavailable());
+            assert!(!outcome.is_hydrated());
+            assert_eq!(outcome.detail(), None);
+            assert_eq!(outcome.into_detail(), None);
+        }
+    }
 }

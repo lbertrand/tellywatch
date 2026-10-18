@@ -209,6 +209,10 @@ impl TmdbRichHydrator {
             .await
             .map_err(|e| EngineError::ConnectionFailed(e.to_string()))?;
 
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(RichHydrationOutcome::Unavailable);
+        }
+
         let json: serde_json::Value = resp
             .json()
             .await
