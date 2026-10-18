@@ -1,0 +1,42 @@
+use async_trait::async_trait;
+use shared::models::{EngineError, EpisodeRecord, RichShowDetail, SeasonSummary};
+
+/// Unified 1-call TMDB rich show hydrator interface.
+#[async_trait]
+pub trait RichShowHydrator: Send + Sync {
+    /// Executes single-request hydration for `show_id` via `append_to_response` (clamped to 15 seasons max).
+    async fn fetch_unified_show_detail(
+        &self,
+        show_id: &str,
+    ) -> Result<crate::tmdb::details::RichHydrationOutcome, EngineError>;
+}
+
+/// Rich show details persistence and delta staleness interface.
+#[async_trait]
+pub trait ShowDetailStore: Send + Sync {
+    /// Retrieves cached rich show detail from SQLite for `show_id`, returning `Ok(None)` if not found.
+    async fn get_show_detail(&self, show_id: &str) -> Result<Option<RichShowDetail>, EngineError>;
+
+    /// Atomically persists rich show details, video keys, provider deep links, seasons, and episodes
+    /// without deleting existing `user_watch_history` records.
+    async fn upsert_rich_show_detail(
+        &self,
+        detail: &RichShowDetail,
+        seasons: &[SeasonSummary],
+        episodes: &[EpisodeRecord],
+    ) -> Result<(), EngineError>;
+
+    /// Marks matching shows as stale (`needs_update = 1` and `priority = 1`) for delta updates
+    /// without resetting `metadata_status`.
+    async fn mark_show_stale_for_delta(&self, show_ids: &[String]) -> Result<(), EngineError>;
+
+    /// Returns show IDs flagged with `needs_update = 1` ordered by priority DESC, popularity DESC.
+    async fn get_shows_needing_update(&self, _limit: usize) -> Result<Vec<String>, EngineError> {
+        Ok(Vec::new())
+    }
+
+    /// Records `last_attempted_at = CURRENT_TIMESTAMP` for a show while preserving `metadata_status`.
+    async fn record_last_attempted(&self, _show_id: &str) -> Result<(), EngineError> {
+        Ok(())
+    }
+}

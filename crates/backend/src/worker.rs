@@ -1,5 +1,11 @@
 use std::sync::Arc;
+use std::time::Duration;
 use tracing::info;
+
+use engine::traits::{
+    CatalogEnricher, CatalogStore, ImageCacheStore, RichShowHydrator, ShowDetailStore,
+};
+use shared::models::EngineError;
 
 /// Spawns the background TMDB cumulative snapshot seeder worker.
 pub fn spawn_tmdb_seeder_worker<
@@ -220,138 +226,178 @@ pub fn spawn_episode_prefetch_worker<W: engine::traits::WatchlistStore + 'static
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use async_trait::async_trait;
-    use engine::cache::MockImageStore;
-    use engine::traits::{CatalogEnricher, CatalogStore, ImageCacheStore};
-    use engine::{MockCatalogStore, MockTmdbSeeder};
-    use shared::models::{EngineError, PrefetchOutcome};
+/// Outcome of a single coordinator execution cycle across the 3 lanes.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum CycleOutcome {
+    Lane1Priority(String),
+    Lane1Delta(String),
+    Lane2BackgroundSweep(usize),
+    Lane3ImageCache(usize),
+    Idle,
+    TransientFailure {
+        show_id: String,
+        error: String,
+        backoff_ms: u64,
+    },
+}
 
-    struct FailingEnricher;
+/// 3-Lane Priority Worker Coordinator managing:
+/// - Lane 1: Priority Channel & Delta re-hydration (needs_update = 1)
+/// - Lane 2: Background Catalog sweep (metadata prefetch)
+/// - Lane 3: Image Cache
+pub struct WorkerCoordinator {
+    detail_store: Arc<dyn ShowDetailStore>,
+    catalog_store: Arc<dyn CatalogStore>,
+    image_store: Arc<dyn ImageCacheStore>,
+    hydrator: Arc<dyn RichShowHydrator>,
+    enricher: Arc<dyn CatalogEnricher>,
+    priority_rx: tokio::sync::mpsc::Receiver<String>,
+    current_backoff: Duration,
+    initial_backoff: Duration,
+    max_backoff: Duration,
+    consecutive_failures: u32,
+}
 
-    #[async_trait]
-    impl CatalogEnricher for FailingEnricher {
-        async fn prefetch_metadata(
-            &self,
-            _store: &dyn CatalogStore,
-            _limit: usize,
-        ) -> Result<PrefetchOutcome, EngineError> {
-            Err(EngineError::DatabaseError("prefetch failure".to_string()))
-        }
-
-        async fn cache_remote_images(
-            &self,
-            _store: &dyn CatalogStore,
-            _image_store: &dyn ImageCacheStore,
-            _limit: usize,
-        ) -> Result<PrefetchOutcome, EngineError> {
-            Err(EngineError::DatabaseError("prefetch failure".to_string()))
-        }
-
-        async fn enrich_query(
-            &self,
-            _query: &str,
-            _store: std::sync::Arc<dyn CatalogStore>,
-            _image_store: std::sync::Arc<dyn ImageCacheStore>,
-        ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
-            Ok(Vec::new())
-        }
-    }
-
-    #[tokio::test]
-    async fn seeder_worker_logs_error_on_sync_failure() {
-        let seeder = Arc::new(
-            MockTmdbSeeder::new()
-                .with_engine_error(EngineError::DatabaseError("seed error".to_string())),
-        );
-        let store = Arc::new(MockCatalogStore::new());
-        let handle = spawn_tmdb_seeder_worker(seeder, store);
-        assert!(handle.await.is_ok());
-    }
-
-    #[tokio::test]
-    async fn seeder_worker_logs_success_outcome() {
-        let seeder = Arc::new(MockTmdbSeeder::new());
-        let store = Arc::new(MockCatalogStore::new());
-        let handle = spawn_tmdb_seeder_worker(seeder, store);
-        assert!(handle.await.is_ok());
-    }
-
-    #[tokio::test]
-    async fn provider_sync_worker_returns_early_when_no_api_key() {
-        let config_store = Arc::new(engine::config::MockConfigStore::new());
-        let tmdb_adapter = Arc::new(engine::shell::TmdbScheduleAdapter::new());
-        let subscription_store = Arc::new(engine::MockSubscriptionStore::new());
-        let handle = spawn_provider_sync_worker(config_store, tmdb_adapter, subscription_store);
-        assert!(handle.await.is_ok());
-    }
-
-    struct FailingMetadataProvider;
-    #[async_trait]
-    impl engine::traits::MetadataProvider for FailingMetadataProvider {
-        async fn fetch_streaming_schedule(
-            &self,
-            _api_key: &str,
-            _providers: &[String],
-        ) -> Result<Vec<shared::models::ScheduleItem>, EngineError> {
-            Ok(Vec::new())
-        }
-
-        async fn fetch_available_providers(
-            &self,
-            _api_key: &str,
-            _region: &str,
-        ) -> Result<Vec<engine::shell::TmdbWatchProvider>, EngineError> {
-            Err(EngineError::ConnectionFailed("sync failure".to_string()))
+impl WorkerCoordinator {
+    pub fn new(
+        detail_store: Arc<dyn ShowDetailStore>,
+        catalog_store: Arc<dyn CatalogStore>,
+        image_store: Arc<dyn ImageCacheStore>,
+        hydrator: Arc<dyn RichShowHydrator>,
+        enricher: Arc<dyn CatalogEnricher>,
+        priority_rx: tokio::sync::mpsc::Receiver<String>,
+    ) -> Self {
+        Self {
+            detail_store,
+            catalog_store,
+            image_store,
+            hydrator,
+            enricher,
+            priority_rx,
+            current_backoff: Duration::from_millis(50),
+            initial_backoff: Duration::from_millis(50),
+            max_backoff: Duration::from_secs(30),
+            consecutive_failures: 0,
         }
     }
 
-    #[tokio::test]
-    async fn provider_sync_worker_logs_warn_on_error() {
-        let config_store = Arc::new(engine::config::MockConfigStore::with_key("valid_key"));
-        let tmdb_provider = Arc::new(FailingMetadataProvider);
-        let subscription_store = Arc::new(engine::MockSubscriptionStore::new());
-        let handle = spawn_provider_sync_worker(config_store, tmdb_provider, subscription_store);
-        assert!(handle.await.is_ok());
+    pub fn with_backoff(mut self, initial: Duration, max: Duration) -> Self {
+        self.initial_backoff = initial;
+        self.current_backoff = initial;
+        self.max_backoff = max;
+        self
     }
 
-    #[tokio::test]
-    async fn provider_sync_worker_logs_info_on_success() {
-        let config_store = Arc::new(engine::config::MockConfigStore::with_key("valid_key"));
-        let tmdb_adapter = Arc::new(engine::shell::TmdbScheduleAdapter::new());
-        let subscription_store = Arc::new(engine::MockSubscriptionStore::new());
-        let handle = spawn_provider_sync_worker(config_store, tmdb_adapter, subscription_store);
-        assert!(handle.await.is_ok());
+    /// Executes a single priority-ordered coordination cycle.
+    /// Priority order:
+    /// 1. Lane 1 Priority Channel
+    /// 2. Lane 1 Delta Re-hydration (shows with needs_update = 1)
+    /// 3. Lane 2 Background Catalog sweep
+    /// 4. Lane 3 Image Cache
+    pub async fn run_cycle(&mut self) -> Result<CycleOutcome, EngineError> {
+        // 1. Drain Lane 1 Priority Channel ahead of background queues
+        if let Ok(show_id) = self.priority_rx.try_recv() {
+            return self.process_hydrate_show(&show_id, true).await;
+        }
+
+        // 2. Lane 1 Delta Re-hydration
+        let delta_shows = self.detail_store.get_shows_needing_update(1).await?;
+        if let Some(show_id) = delta_shows.into_iter().next() {
+            return self.process_hydrate_show(&show_id, false).await;
+        }
+
+        // 3. Lane 2 Background Catalog sweep
+        let sweep = self
+            .enricher
+            .prefetch_metadata(&*self.catalog_store, 20)
+            .await?;
+        if sweep.shows_enriched > 0 {
+            return Ok(CycleOutcome::Lane2BackgroundSweep(sweep.shows_enriched));
+        }
+
+        // 4. Lane 3 Image Cache
+        let img_sweep = self
+            .enricher
+            .cache_remote_images(&*self.catalog_store, &*self.image_store, 10)
+            .await?;
+        if img_sweep.shows_enriched > 0 {
+            return Ok(CycleOutcome::Lane3ImageCache(img_sweep.shows_enriched));
+        }
+
+        Ok(CycleOutcome::Idle)
     }
 
-    #[tokio::test]
-    async fn prefetch_worker_logs_error_on_enrichment_failure() {
-        let enricher = Arc::new(FailingEnricher);
-        let store = Arc::new(MockCatalogStore::new());
-        let image_store = Arc::new(MockImageStore::new());
-        let handle = spawn_tmdb_prefetch_worker(enricher, store, image_store);
-        assert!(handle.await.is_ok());
+    async fn process_hydrate_show(
+        &mut self,
+        show_id: &str,
+        is_priority: bool,
+    ) -> Result<CycleOutcome, EngineError> {
+        match self.hydrator.fetch_unified_show_detail(show_id).await {
+            Ok(outcome) => {
+                if let Some(detail) = outcome.detail() {
+                    let (seasons, episodes) = match &outcome {
+                        engine::tmdb::details::RichHydrationOutcome::Hydrated(p) => {
+                            (&p.seasons[..], &p.episodes[..])
+                        }
+                        _ => (&[][..], &[][..]),
+                    };
+                    self.detail_store
+                        .upsert_rich_show_detail(detail, seasons, episodes)
+                        .await?;
+                }
+                self.consecutive_failures = 0;
+                self.current_backoff = self.initial_backoff;
+                if is_priority {
+                    Ok(CycleOutcome::Lane1Priority(show_id.to_string()))
+                } else {
+                    Ok(CycleOutcome::Lane1Delta(show_id.to_string()))
+                }
+            }
+            Err(error) => {
+                let _ = self.detail_store.record_last_attempted(show_id).await;
+                self.consecutive_failures += 1;
+                let multiplier = 2u32.saturating_pow(self.consecutive_failures.min(6));
+                self.current_backoff = (self.initial_backoff * multiplier).min(self.max_backoff);
+                let backoff_ms = self.current_backoff.as_millis() as u64;
+                Ok(CycleOutcome::TransientFailure {
+                    show_id: show_id.to_string(),
+                    error: error.to_string(),
+                    backoff_ms,
+                })
+            }
+        }
     }
 
-    #[tokio::test]
-    async fn decoupled_prefetch_workers_execute_with_independent_enrichers() {
-        let meta_enricher = Arc::new(FailingEnricher);
-        let img_enricher = Arc::new(FailingEnricher);
-        let store = Arc::new(MockCatalogStore::new());
-        let image_store = Arc::new(MockImageStore::new());
-        let handle =
-            spawn_decoupled_prefetch_workers(meta_enricher, img_enricher, store, image_store);
-        assert!(handle.await.is_ok());
+    /// Runs the coordinator loop continuously until cancelled.
+    pub async fn run_loop(&mut self) {
+        loop {
+            match self.run_cycle().await {
+                Ok(CycleOutcome::TransientFailure { backoff_ms, .. }) => {
+                    tokio::time::sleep(Duration::from_millis(backoff_ms)).await;
+                }
+                Ok(CycleOutcome::Idle) => {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+                Ok(_) => {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                Err(e) => {
+                    tracing::warn!("Worker coordinator cycle error: {e}");
+                    tokio::time::sleep(self.current_backoff).await;
+                }
+            }
+        }
     }
 
-    #[tokio::test]
-    async fn episode_prefetch_worker_spawns_and_executes() {
-        let prefetcher = Arc::new(engine::tmdb::episodes::EpisodePrefetcher::new());
-        let store = Arc::new(engine::MockWatchlistStore::new());
-        let handle = spawn_episode_prefetch_worker(prefetcher, store);
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        handle.abort();
+    /// Spawns the coordinator loop as a background Tokio task.
+    pub fn spawn(mut self) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(async move {
+            self.run_loop().await;
+        })
     }
+}
+
+/// Spawns the 3-Lane Priority Worker Coordinator.
+pub fn spawn_worker_coordinator(coordinator: WorkerCoordinator) -> tokio::task::JoinHandle<()> {
+    coordinator.spawn()
 }

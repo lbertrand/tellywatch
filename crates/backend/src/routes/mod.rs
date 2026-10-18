@@ -3,8 +3,11 @@ pub mod config;
 pub mod health;
 pub mod images;
 pub mod schedule;
+pub mod shows;
 pub mod subscriptions;
 pub mod watchlist;
+
+pub use shows::{get_show_detail, ShowsRouter, ShowsState};
 
 pub use catalog::{
     catalog_status_handler, get_catalog_status_handler, get_show_handler, search_handler,

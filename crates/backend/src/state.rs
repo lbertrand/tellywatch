@@ -3,8 +3,8 @@ use std::time::Instant;
 
 use engine::{
     CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore, MetadataProvider,
-    ScheduleProvider, ScheduleStore, StorageEngine, SubscriptionStore, TmdbSeeder, TmdbValidator,
-    WatchlistStore,
+    ScheduleProvider, ScheduleStore, ShowDetailStore, StorageEngine, SubscriptionStore, TmdbSeeder,
+    TmdbValidator, WatchlistStore,
 };
 
 /// Application state shared across Axum routes.
@@ -15,6 +15,7 @@ pub struct ServerState {
     pub schedule_store: Arc<dyn ScheduleStore>,
     pub catalog_store: Arc<dyn CatalogStore>,
     pub watchlist_store: Arc<dyn WatchlistStore>,
+    pub show_detail_store: Arc<dyn ShowDetailStore>,
     pub config_store: Arc<dyn ConfigStore>,
     pub tmdb_validator: Arc<dyn TmdbValidator>,
     pub schedule_provider: Arc<dyn ScheduleProvider>,
@@ -22,6 +23,7 @@ pub struct ServerState {
     pub tmdb_seeder: Arc<dyn TmdbSeeder>,
     pub catalog_enricher: Arc<dyn CatalogEnricher>,
     pub image_store: Arc<dyn ImageCacheStore>,
+    pub priority_tx: tokio::sync::mpsc::Sender<String>,
     pub start_time: Instant,
 }
 
@@ -41,6 +43,7 @@ impl ServerState {
             schedule_store,
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
             watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
+            show_detail_store: Arc::new(engine::MockShowDetailStore::new()),
             config_store,
             tmdb_validator,
             schedule_provider,
@@ -48,6 +51,7 @@ impl ServerState {
             tmdb_seeder: Arc::new(engine::MockTmdbSeeder::new()),
             catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
             image_store: Arc::new(engine::MockImageStore::new()),
+            priority_tx: tokio::sync::mpsc::channel(1024).0,
             start_time: Instant::now(),
         }
     }
@@ -70,6 +74,7 @@ impl ServerState {
             schedule_store,
             catalog_store,
             watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
+            show_detail_store: Arc::new(engine::MockShowDetailStore::new()),
             config_store,
             tmdb_validator,
             schedule_provider,
@@ -77,6 +82,7 @@ impl ServerState {
             tmdb_seeder,
             catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
             image_store: Arc::new(engine::MockImageStore::new()),
+            priority_tx: tokio::sync::mpsc::channel(1024).0,
             start_time: Instant::now(),
         }
     }
@@ -88,6 +94,7 @@ impl ServerState {
             schedule_store: Arc::new(engine::MockScheduleStore::new()),
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
             watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
+            show_detail_store: Arc::new(engine::MockShowDetailStore::new()),
             config_store: Arc::new(engine::MockConfigStore::new()),
             tmdb_validator: Arc::new(engine::MockTmdbValidator::new(true)),
             schedule_provider: Arc::new(engine::MockScheduleProvider::new()),
@@ -95,6 +102,7 @@ impl ServerState {
             tmdb_seeder: Arc::new(engine::MockTmdbSeeder::new()),
             catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
             image_store: Arc::new(engine::MockImageStore::new()),
+            priority_tx: tokio::sync::mpsc::channel(1024).0,
             start_time: Instant::now(),
         }
     }
@@ -109,6 +117,7 @@ impl ServerState {
             schedule_store: Arc::new(engine::MockScheduleStore::new()),
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
             watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
+            show_detail_store: Arc::new(engine::MockShowDetailStore::new()),
             config_store: Arc::new(engine::MockConfigStore::new()),
             tmdb_validator: Arc::new(engine::MockTmdbValidator::new(true)),
             schedule_provider: Arc::new(engine::MockScheduleProvider::new()),
@@ -116,6 +125,7 @@ impl ServerState {
             tmdb_seeder: Arc::new(engine::MockTmdbSeeder::new()),
             catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
             image_store: Arc::new(engine::MockImageStore::new()),
+            priority_tx: tokio::sync::mpsc::channel(1024).0,
             start_time: Instant::now(),
         }
     }
@@ -127,6 +137,16 @@ impl ServerState {
 
     pub fn with_watchlist_store(mut self, watchlist_store: Arc<dyn WatchlistStore>) -> Self {
         self.watchlist_store = watchlist_store;
+        self
+    }
+
+    pub fn with_show_detail_store(mut self, show_detail_store: Arc<dyn ShowDetailStore>) -> Self {
+        self.show_detail_store = show_detail_store;
+        self
+    }
+
+    pub fn with_priority_tx(mut self, priority_tx: tokio::sync::mpsc::Sender<String>) -> Self {
+        self.priority_tx = priority_tx;
         self
     }
 
@@ -254,6 +274,24 @@ impl axum::extract::FromRef<ServerState> for WatchlistState {
     fn from_ref(state: &ServerState) -> Self {
         Self {
             watchlist_store: state.watchlist_store.clone(),
+        }
+    }
+}
+
+/// Extractor state for show detail and priority hydration endpoints.
+#[derive(Clone)]
+pub struct ShowsState {
+    pub show_detail_store: Arc<dyn ShowDetailStore>,
+    pub catalog_store: Arc<dyn CatalogStore>,
+    pub priority_tx: tokio::sync::mpsc::Sender<String>,
+}
+
+impl axum::extract::FromRef<ServerState> for ShowsState {
+    fn from_ref(state: &ServerState) -> Self {
+        Self {
+            show_detail_store: state.show_detail_store.clone(),
+            catalog_store: state.catalog_store.clone(),
+            priority_tx: state.priority_tx.clone(),
         }
     }
 }

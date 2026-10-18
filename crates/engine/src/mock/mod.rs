@@ -387,3 +387,75 @@ impl ScheduleStore for MockScheduleStore {
 }
 pub mod watchlist;
 pub use watchlist::MockWatchlistStore;
+
+/// In-memory mock implementation of `ShowDetailStore` for testing.
+#[derive(Debug, Clone, Default)]
+pub struct MockShowDetailStore {
+    shows: Arc<RwLock<HashMap<String, shared::models::RichShowDetail>>>,
+    stale_shows: Arc<RwLock<HashSet<String>>>,
+    attempted: Arc<RwLock<HashSet<String>>>,
+}
+
+impl MockShowDetailStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_shows(shows: Vec<shared::models::RichShowDetail>) -> Self {
+        let mut map = HashMap::new();
+        for s in shows {
+            map.insert(s.id.clone(), s);
+        }
+        Self {
+            shows: Arc::new(RwLock::new(map)),
+            stale_shows: Arc::new(RwLock::new(HashSet::new())),
+            attempted: Arc::new(RwLock::new(HashSet::new())),
+        }
+    }
+
+    pub async fn is_attempted(&self, show_id: &str) -> bool {
+        self.attempted.read().await.contains(show_id)
+    }
+}
+
+#[async_trait]
+impl crate::traits::ShowDetailStore for MockShowDetailStore {
+    async fn get_show_detail(
+        &self,
+        show_id: &str,
+    ) -> Result<Option<shared::models::RichShowDetail>, EngineError> {
+        Ok(self.shows.read().await.get(show_id).cloned())
+    }
+
+    async fn upsert_rich_show_detail(
+        &self,
+        detail: &shared::models::RichShowDetail,
+        _seasons: &[shared::models::SeasonSummary],
+        _episodes: &[shared::models::EpisodeRecord],
+    ) -> Result<(), EngineError> {
+        self.shows
+            .write()
+            .await
+            .insert(detail.id.clone(), detail.clone());
+        self.stale_shows.write().await.remove(&detail.id);
+        Ok(())
+    }
+
+    async fn mark_show_stale_for_delta(&self, show_ids: &[String]) -> Result<(), EngineError> {
+        let mut guard = self.stale_shows.write().await;
+        for id in show_ids {
+            guard.insert(id.clone());
+        }
+        Ok(())
+    }
+
+    async fn get_shows_needing_update(&self, limit: usize) -> Result<Vec<String>, EngineError> {
+        let guard = self.stale_shows.read().await;
+        Ok(guard.iter().take(limit).cloned().collect())
+    }
+
+    async fn record_last_attempted(&self, show_id: &str) -> Result<(), EngineError> {
+        self.attempted.write().await.insert(show_id.to_string());
+        Ok(())
+    }
+}
