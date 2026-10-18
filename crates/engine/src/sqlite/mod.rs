@@ -11,6 +11,7 @@ use crate::traits::StorageEngine;
 
 pub mod catalog;
 pub mod catalog_mapping;
+pub mod details;
 pub mod provider_ingest;
 pub mod schedule;
 pub mod subscriptions;

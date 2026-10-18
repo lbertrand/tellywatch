@@ -468,6 +468,29 @@ pub trait RichShowHydrator: Send + Sync {
     ) -> Result<crate::tmdb::details::RichHydrationOutcome, EngineError>;
 }
 
+/// Rich show details persistence and delta staleness interface.
+#[async_trait]
+pub trait ShowDetailStore: Send + Sync {
+    /// Retrieves cached rich show detail from SQLite for `show_id`, returning `Ok(None)` if not found.
+    async fn get_show_detail(
+        &self,
+        show_id: &str,
+    ) -> Result<Option<shared::models::RichShowDetail>, EngineError>;
+
+    /// Atomically persists rich show details, video keys, provider deep links, seasons, and episodes
+    /// without deleting existing `user_watch_history` records.
+    async fn upsert_rich_show_detail(
+        &self,
+        detail: &shared::models::RichShowDetail,
+        seasons: &[shared::models::SeasonSummary],
+        episodes: &[shared::models::EpisodeRecord],
+    ) -> Result<(), EngineError>;
+
+    /// Marks matching shows as stale (`needs_update = 1` and `priority = 1`) for delta updates
+    /// without resetting `metadata_status`.
+    async fn mark_show_stale_for_delta(&self, show_ids: &[String]) -> Result<(), EngineError>;
+}
+
 pub use crate::tmdb::changes::TmdbChangesClient;
 pub use crate::tmdb::details::{
     HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator, MAX_APPENDED_SEASONS,

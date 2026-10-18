@@ -1,0 +1,436 @@
+use engine::sqlite::SqliteEngine;
+use engine::traits::{ShowDetailStore, ShowSyncStatus, StorageEngine, WatchlistStore};
+use shared::models::{
+    EngineError, EpisodeRecord, EpisodeSyncStatus, NextEpisodeAirInfo, ProviderDeepLink,
+    RichShowDetail, SeasonSummary, TrailerMetadata,
+};
+use std::time::Instant;
+use tempfile::tempdir;
+
+async fn init_test_engine() -> (tempfile::TempDir, SqliteEngine) {
+    let dir = tempdir().expect("create temp dir");
+    let db_path = dir.path().join("details_store_test.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.expect("initialize SqliteEngine");
+    (dir, engine)
+}
+
+#[tokio::test]
+async fn given_rich_show_detail_when_upserted_then_details_videos_providers_and_episodes_persist_atomically_and_read_under_10ms(
+) {
+    let (_dir, engine) = init_test_engine().await;
+    let pool = engine.pool().await.expect("pool initialized");
+
+    let detail = RichShowDetail {
+        id: "1396".to_string(),
+        title: "Breaking Bad".to_string(),
+        release_year: Some(2008),
+        overview: Some("A chemistry teacher diagnosed with inoperable lung cancer.".to_string()),
+        poster_url: Some("https://image.tmdb.org/t/p/w500/poster.jpg".to_string()),
+        backdrop_url: Some("https://image.tmdb.org/t/p/w1280/backdrop.jpg".to_string()),
+        tagline: Some("Change the equation.".to_string()),
+        status: Some("Ended".to_string()),
+        bbfc_rating: Some("18".to_string()),
+        genres: vec!["Drama".to_string(), "Crime".to_string()],
+        episode_run_time: Some(47),
+        vote_average: Some(8.9),
+        popularity: Some(150.5),
+        provider_ids: vec!["netflix_uk".to_string()],
+        provider_links: vec![ProviderDeepLink {
+            provider_id: "netflix_uk".to_string(),
+            provider_name: "Netflix UK".to_string(),
+            icon_slug: Some("netflix_uk".to_string()),
+            url: "https://www.themoviedb.org/tv/1396/watch?locale=GB".to_string(),
+        }],
+        trailer: Some(TrailerMetadata {
+            key: "HhesaQXLuRY".to_string(),
+            site: "YouTube".to_string(),
+            name: "Official Series Trailer".to_string(),
+            official: true,
+        }),
+        next_episode_to_air: Some(NextEpisodeAirInfo {
+            season_number: 5,
+            episode_number: 16,
+            name: "Felina".to_string(),
+            air_date: "2013-09-29".to_string(),
+        }),
+        imdb_id: Some("tt0903747".to_string()),
+        tvdb_id: Some("81189".to_string()),
+    };
+
+    let seasons = vec![SeasonSummary {
+        season_number: 1,
+        episode_count: 2,
+        name: "Season 1".to_string(),
+    }];
+
+    let episodes = vec![
+        EpisodeRecord {
+            show_id: "1396".to_string(),
+            season_number: 1,
+            episode_number: 1,
+            name: "Pilot".to_string(),
+            air_date: Some("2008-01-20".to_string()),
+            overview: Some("Walter White begins a new life.".to_string()),
+        },
+        EpisodeRecord {
+            show_id: "1396".to_string(),
+            season_number: 1,
+            episode_number: 2,
+            name: "Cat's in the Bag...".to_string(),
+            air_date: Some("2008-01-27".to_string()),
+            overview: Some("Walt and Jesse clean up.".to_string()),
+        },
+    ];
+
+    engine
+        .upsert_rich_show_detail(&detail, &seasons, &episodes)
+        .await
+        .expect("upsert_rich_show_detail should succeed");
+
+    let start = Instant::now();
+    let loaded = engine
+        .get_show_detail("1396")
+        .await
+        .expect("get_show_detail should succeed")
+        .expect("show detail should exist");
+    let elapsed = start.elapsed();
+
+    assert!(
+        elapsed.as_millis() < 10,
+        "Expected local SQLite read under 10ms, took {elapsed:?}"
+    );
+    assert_eq!(loaded, detail);
+
+    let (meta_status, ep_status, needs_update, last_attempted): (i64, i64, i64, Option<String>) =
+        sqlx::query_as(
+            "SELECT metadata_status, episodes_status, needs_update, last_attempted_at FROM shows WHERE id = '1396'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(meta_status, ShowSyncStatus::Completed.as_db_value());
+    assert_eq!(ep_status, EpisodeSyncStatus::Completed.as_db_value());
+    assert_eq!(needs_update, 0);
+    assert!(last_attempted.is_some());
+
+    let (season_count,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM seasons WHERE show_id = '1396'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(season_count, 1);
+
+    let (ep_count,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM episodes WHERE show_id = '1396'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(ep_count, 2);
+}
+
+#[tokio::test]
+async fn given_show_with_existing_user_watch_history_when_delta_episodes_upserted_then_watch_history_remains_preserved(
+) {
+    let (_dir, engine) = init_test_engine().await;
+    let pool = engine.pool().await.expect("pool initialized");
+
+    let initial_detail = RichShowDetail {
+        id: "show-delta-watch".to_string(),
+        title: "Slow Horses".to_string(),
+        release_year: Some(2022),
+        status: Some("Returning Series".to_string()),
+        bbfc_rating: Some("15".to_string()),
+        ..Default::default()
+    };
+
+    let initial_seasons = vec![SeasonSummary {
+        season_number: 1,
+        episode_count: 2,
+        name: "Season 1".to_string(),
+    }];
+
+    let initial_episodes = vec![
+        EpisodeRecord {
+            show_id: "show-delta-watch".to_string(),
+            season_number: 1,
+            episode_number: 1,
+            name: "Failure's Contagious".to_string(),
+            air_date: Some("2022-04-01".to_string()),
+            overview: Some("Original overview 1".to_string()),
+        },
+        EpisodeRecord {
+            show_id: "show-delta-watch".to_string(),
+            season_number: 1,
+            episode_number: 2,
+            name: "Work Drinks".to_string(),
+            air_date: Some("2022-04-01".to_string()),
+            overview: Some("Original overview 2".to_string()),
+        },
+    ];
+
+    engine
+        .upsert_rich_show_detail(&initial_detail, &initial_seasons, &initial_episodes)
+        .await
+        .expect("initial upsert");
+
+    // Record watch history with an explicit historical timestamp to verify no CASCADE DELETE occurs
+    sqlx::query(
+        r#"
+        INSERT INTO user_watch_history (show_id, season_number, episode_number, watched_at)
+        VALUES
+            ('show-delta-watch', 1, 1, '2025-01-10 12:00:00'),
+            ('show-delta-watch', 1, 2, '2025-01-11 12:00:00')
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed watch history");
+
+    // Upsert updated episode 1 & 2 metadata plus new episode 3 and season 2 episode 1 (without season 2 in seasons slice)
+    let delta_seasons = vec![SeasonSummary {
+        season_number: 1,
+        episode_count: 3,
+        name: "Series 1".to_string(),
+    }];
+    let delta_episodes = vec![
+        EpisodeRecord {
+            show_id: "show-delta-watch".to_string(),
+            season_number: 1,
+            episode_number: 1,
+            name: "Failure's Contagious (Remastered)".to_string(),
+            air_date: Some("2022-04-01".to_string()),
+            overview: Some("Updated overview 1".to_string()),
+        },
+        EpisodeRecord {
+            show_id: "show-delta-watch".to_string(),
+            season_number: 1,
+            episode_number: 2,
+            name: "Work Drinks".to_string(),
+            air_date: Some("2022-04-01".to_string()),
+            overview: Some("Updated overview 2".to_string()),
+        },
+        EpisodeRecord {
+            show_id: "show-delta-watch".to_string(),
+            season_number: 1,
+            episode_number: 3,
+            name: "Bad Tradecraft".to_string(),
+            air_date: Some("2022-04-08".to_string()),
+            overview: Some("Episode 3 overview".to_string()),
+        },
+        EpisodeRecord {
+            show_id: "show-delta-watch".to_string(),
+            season_number: 2,
+            episode_number: 1,
+            name: "Last Stop".to_string(),
+            air_date: Some("2022-12-02".to_string()),
+            overview: Some("Season 2 premiere".to_string()),
+        },
+    ];
+
+    engine
+        .upsert_rich_show_detail(&initial_detail, &delta_seasons, &delta_episodes)
+        .await
+        .expect("delta upsert should preserve watch history");
+
+    // Verify historical watched_at timestamps are untouched
+    let watched_rows: Vec<(i64, i64, String)> = sqlx::query_as(
+        r#"
+        SELECT season_number, episode_number, watched_at
+        FROM user_watch_history
+        WHERE show_id = 'show-delta-watch'
+        ORDER BY season_number ASC, episode_number ASC
+        "#,
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("query user_watch_history");
+
+    assert_eq!(
+        watched_rows,
+        vec![
+            (1, 1, "2025-01-10 12:00:00".to_string()),
+            (1, 2, "2025-01-11 12:00:00".to_string()),
+        ]
+    );
+
+    // Verify show progress reflects 2 watched out of 4 total episodes, with S1E3 up next
+    let progress = engine
+        .get_show_progress("show-delta-watch")
+        .await
+        .expect("get_show_progress")
+        .expect("progress present");
+    assert_eq!(progress.total_episodes, 4);
+    assert_eq!(progress.watched_episodes, 2);
+    assert_eq!(progress.percentage, 50.0);
+    let up_next = progress.up_next.expect("up_next should be S1E3");
+    assert_eq!(up_next.season_number, 1);
+    assert_eq!(up_next.episode_number, 3);
+    assert_eq!(up_next.title, "Bad Tradecraft");
+}
+
+#[tokio::test]
+async fn given_modified_show_ids_when_mark_show_stale_for_delta_executed_then_needs_update_and_priority_set_preserving_metadata_status(
+) {
+    let (_dir, engine) = init_test_engine().await;
+    let pool = engine.pool().await.expect("pool initialized");
+
+    sqlx::query(
+        r#"
+        INSERT INTO shows (id, title, popularity, metadata_status, priority, needs_update)
+        VALUES
+            ('show-enriched', 'Taskmaster', 90.0, 1, 0, 0),
+            ('show-unenriched', 'Would I Lie to You?', 60.0, 0, 0, 0),
+            ('show-untouched', 'QI', 75.0, 1, 0, 0)
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed shows");
+
+    let delta_ids = vec![
+        "show-enriched".to_string(),
+        "show-unenriched".to_string(),
+        "non-existent-id".to_string(),
+    ];
+
+    engine
+        .mark_show_stale_for_delta(&delta_ids)
+        .await
+        .expect("mark_show_stale_for_delta should succeed");
+
+    let rows: Vec<(String, i64, i64, i64)> = sqlx::query_as(
+        r#"
+        SELECT id, metadata_status, priority, needs_update
+        FROM shows
+        ORDER BY id ASC
+        "#,
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("query shows after delta mark");
+
+    assert_eq!(
+        rows,
+        vec![
+            ("show-enriched".to_string(), 1, 1, 1),
+            ("show-unenriched".to_string(), 0, 1, 1),
+            ("show-untouched".to_string(), 1, 0, 0),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn given_edge_cases_and_re_upserts_when_executed_then_handles_nulls_fallbacks_and_uninitialized_pool(
+) {
+    let uninit = SqliteEngine::new("uninitialized_details.db");
+    assert!(matches!(
+        uninit.get_show_detail("1").await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+    assert!(matches!(
+        uninit
+            .upsert_rich_show_detail(&RichShowDetail::default(), &[], &[])
+            .await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+    assert!(matches!(
+        uninit.mark_show_stale_for_delta(&[]).await,
+        Err(EngineError::ConnectionFailed(_))
+    ));
+
+    let (_dir, engine) = init_test_engine().await;
+    let pool = engine.pool().await.expect("pool initialized");
+
+    // Empty delta IDs on initialized engine is a no-op
+    engine
+        .mark_show_stale_for_delta(&[])
+        .await
+        .expect("empty slice should succeed");
+
+    // Missing show returns None
+    assert_eq!(engine.get_show_detail("missing-show").await.unwrap(), None);
+
+    // Upsert with empty title and empty provider_ids derives title from id and provider_ids from provider_links
+    let first_detail = RichShowDetail {
+        id: "show-edge".to_string(),
+        title: "   ".to_string(),
+        provider_ids: Vec::new(),
+        provider_links: vec![ProviderDeepLink {
+            provider_id: "bbc_iplayer".to_string(),
+            provider_name: "BBC iPlayer".to_string(),
+            icon_slug: Some("bbc_iplayer".to_string()),
+            url: "https://www.bbc.co.uk/iplayer".to_string(),
+        }],
+        trailer: Some(TrailerMetadata {
+            key: "old-key".to_string(),
+            site: "YouTube".to_string(),
+            name: "Old Trailer".to_string(),
+            official: false,
+        }),
+        ..Default::default()
+    };
+
+    engine
+        .upsert_rich_show_detail(&first_detail, &[], &[])
+        .await
+        .expect("upsert first_detail");
+
+    let loaded_first = engine
+        .get_show_detail("show-edge")
+        .await
+        .unwrap()
+        .expect("show-edge exists");
+    assert_eq!(loaded_first.title, "show-edge");
+    assert_eq!(loaded_first.provider_ids, vec!["bbc_iplayer".to_string()]);
+    assert_eq!(loaded_first.provider_links.len(), 1);
+    assert!(loaded_first.trailer.is_some());
+
+    // Re-upsert without trailer and test normalized next_episode column fallback when JSON column is NULL
+    let second_detail = RichShowDetail {
+        id: "show-edge".to_string(),
+        title: "Edge Show Title".to_string(),
+        provider_ids: Vec::new(),
+        provider_links: Vec::new(),
+        trailer: None,
+        next_episode_to_air: None,
+        ..Default::default()
+    };
+    engine
+        .upsert_rich_show_detail(&second_detail, &[], &[])
+        .await
+        .expect("upsert second_detail");
+
+    sqlx::query(
+        r#"
+        UPDATE show_details
+        SET next_episode_to_air = NULL,
+            next_episode_season = 3,
+            next_episode_number = 4,
+            next_episode_name = NULL,
+            next_episode_air_date = '2026-11-01'
+        WHERE show_id = 'show-edge'
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("set normalized next_episode columns");
+
+    let loaded_second = engine
+        .get_show_detail("show-edge")
+        .await
+        .unwrap()
+        .expect("show-edge exists");
+    assert_eq!(loaded_second.title, "Edge Show Title");
+    assert!(loaded_second.trailer.is_none());
+    assert!(loaded_second.provider_links.is_empty());
+    assert_eq!(
+        loaded_second.next_episode_to_air,
+        Some(NextEpisodeAirInfo {
+            season_number: 3,
+            episode_number: 4,
+            name: "Episode 4".to_string(),
+            air_date: "2026-11-01".to_string(),
+        })
+    );
+}
