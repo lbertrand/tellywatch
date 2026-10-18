@@ -1,7 +1,13 @@
+use crate::pure::{parse_bbfc_rating, ProviderNormalizer};
+use crate::shell::tmdb_adapter::map_tmdb_id_to_provider;
 use crate::tmdb::client::{TmdbClient, DEFAULT_TIMEOUT_SECS, DEFAULT_TMDB_BASE_URL};
 use crate::traits::{ConfigStore, RichShowHydrator};
 use async_trait::async_trait;
-use shared::models::{EngineError, EpisodeRecord, RichShowDetail, SeasonSummary};
+use shared::models::{
+    EngineError, EpisodeRecord, NextEpisodeAirInfo, ProviderDeepLink, RichShowDetail,
+    SeasonSummary, TrailerMetadata,
+};
+use std::collections::HashSet;
 use std::ops::Deref;
 use std::sync::Arc;
 use std::time::Duration;
@@ -233,8 +239,8 @@ impl TmdbRichHydrator {
 fn parse_unified_payload(
     json: &serde_json::Value,
     fallback_id: &str,
-    _poster_base_url: &str,
-    _backdrop_base_url: &str,
+    poster_base_url: &str,
+    backdrop_base_url: &str,
     clamped_seasons: usize,
 ) -> HydratedShowPayload {
     let id = json
@@ -256,12 +262,54 @@ fn parse_unified_payload(
         .unwrap_or(&id)
         .to_string();
 
+    let release_year = json
+        .get("first_air_date")
+        .and_then(|v| v.as_str())
+        .and_then(|d| {
+            let trimmed = d.trim();
+            if trimmed.len() >= 4 {
+                trimmed[..4].parse::<u32>().ok()
+            } else {
+                None
+            }
+        });
+
+    let overview = non_empty_str(json.get("overview"));
+    let poster_url = format_media_url(json.get("poster_path"), poster_base_url);
+    let backdrop_url = format_media_url(json.get("backdrop_path"), backdrop_base_url);
+    let tagline = non_empty_str(json.get("tagline"));
+    let status = non_empty_str(json.get("status"));
+    let bbfc_rating = parse_bbfc_rating(json);
+    let genres = parse_genres(json);
+    let episode_run_time = parse_episode_run_time(json);
+    let vote_average = json.get("vote_average").and_then(|v| v.as_f64());
+    let popularity = json.get("popularity").and_then(|v| v.as_f64());
+    let (provider_ids, provider_links) = parse_gb_watch_providers(json, &id);
+    let trailer = parse_youtube_trailer(json);
+    let next_episode_to_air = parse_next_episode_to_air(json);
+    let (imdb_id, tvdb_id) = parse_external_ids(json);
     let (seasons, episodes) = parse_seasons_and_episodes(json, &id, clamped_seasons);
 
     let detail = RichShowDetail {
         id,
         title,
-        ..Default::default()
+        release_year,
+        overview,
+        poster_url,
+        backdrop_url,
+        tagline,
+        status,
+        bbfc_rating,
+        genres,
+        episode_run_time,
+        vote_average,
+        popularity,
+        provider_ids,
+        provider_links,
+        trailer,
+        next_episode_to_air,
+        imdb_id,
+        tvdb_id,
     };
 
     HydratedShowPayload {
@@ -269,6 +317,208 @@ fn parse_unified_payload(
         seasons,
         episodes,
     }
+}
+
+fn non_empty_str(val: Option<&serde_json::Value>) -> Option<String> {
+    val.and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "none" && *s != "null")
+        .map(str::to_string)
+}
+
+fn format_media_url(val: Option<&serde_json::Value>, base_url: &str) -> Option<String> {
+    let raw = non_empty_str(val)?;
+    if raw.starts_with("http://") || raw.starts_with("https://") {
+        Some(raw)
+    } else {
+        Some(format!(
+            "{}/{}",
+            base_url.trim_end_matches('/'),
+            raw.trim_start_matches('/')
+        ))
+    }
+}
+
+fn parse_genres(json: &serde_json::Value) -> Vec<String> {
+    let Some(arr) = json.get("genres").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|item| {
+            item.get("name")
+                .and_then(|v| v.as_str())
+                .or_else(|| item.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
+        .collect()
+}
+
+fn parse_episode_run_time(json: &serde_json::Value) -> Option<u32> {
+    let rt = json.get("episode_run_time")?;
+    if let Some(arr) = rt.as_array() {
+        arr.iter()
+            .filter_map(|v| v.as_u64())
+            .find(|&n| n > 0)
+            .map(|n| n as u32)
+    } else {
+        rt.as_u64().filter(|&n| n > 0).map(|n| n as u32)
+    }
+}
+
+fn parse_gb_watch_providers(
+    json: &serde_json::Value,
+    show_id: &str,
+) -> (Vec<String>, Vec<ProviderDeepLink>) {
+    let gb_obj = json
+        .get("watch/providers")
+        .and_then(|wp| wp.get("results"))
+        .and_then(|r| r.get("GB"))
+        .or_else(|| {
+            json.get("watch_providers")
+                .and_then(|wp| wp.get("results"))
+                .and_then(|r| r.get("GB"))
+        })
+        .or_else(|| json.get("results").and_then(|r| r.get("GB")));
+
+    let Some(gb) = gb_obj else {
+        return (Vec::new(), Vec::new());
+    };
+
+    let default_link = non_empty_str(gb.get("link"))
+        .unwrap_or_else(|| format!("https://www.themoviedb.org/tv/{show_id}/watch?locale=GB"));
+
+    let mut seen_slugs = HashSet::new();
+    let mut provider_ids = Vec::new();
+    let mut provider_links = Vec::new();
+
+    for bucket in ["flatrate", "free", "ads"] {
+        let Some(entries) = gb.get(bucket).and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for entry in entries {
+            let raw_name = non_empty_str(entry.get("provider_name")).or_else(|| {
+                entry
+                    .get("provider_id")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|id| map_tmdb_id_to_provider(id as u32))
+                    .map(|(_, name, _)| name.to_string())
+            });
+            let Some(name) = raw_name else {
+                continue;
+            };
+            let Some(canonical) = ProviderNormalizer::normalize(&name) else {
+                continue;
+            };
+            if seen_slugs.insert(canonical.slug.clone()) {
+                let url = non_empty_str(entry.get("url").or_else(|| entry.get("link")))
+                    .unwrap_or_else(|| default_link.clone());
+                provider_ids.push(canonical.slug.clone());
+                provider_links.push(ProviderDeepLink {
+                    provider_id: canonical.slug,
+                    provider_name: canonical.name,
+                    icon_slug: canonical.icon_slug,
+                    url,
+                });
+            }
+        }
+    }
+
+    (provider_ids, provider_links)
+}
+
+fn parse_youtube_trailer(json: &serde_json::Value) -> Option<TrailerMetadata> {
+    let results = json
+        .get("videos")
+        .and_then(|v| v.get("results"))
+        .and_then(|r| r.as_array())?;
+
+    let mut best: Option<(u8, TrailerMetadata)> = None;
+
+    for item in results {
+        let site = item
+            .get("site")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        if !site.eq_ignore_ascii_case("YouTube") {
+            continue;
+        }
+        let Some(key) = non_empty_str(item.get("key")) else {
+            continue;
+        };
+        let video_type = item
+            .get("type")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        let official = item
+            .get("official")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let name = non_empty_str(item.get("name")).unwrap_or_else(|| "Trailer".to_string());
+
+        let rank = match (
+            video_type.eq_ignore_ascii_case("Trailer"),
+            video_type.eq_ignore_ascii_case("Teaser"),
+            official,
+        ) {
+            (true, _, true) => 4,
+            (true, _, false) => 3,
+            (_, true, true) => 2,
+            (_, true, false) => 1,
+            _ => 0,
+        };
+
+        let candidate = TrailerMetadata {
+            key,
+            site: "YouTube".to_string(),
+            name,
+            official,
+        };
+
+        if best.as_ref().is_none_or(|(best_rank, _)| rank > *best_rank) {
+            best = Some((rank, candidate));
+        }
+    }
+
+    best.map(|(_, trailer)| trailer)
+}
+
+fn parse_next_episode_to_air(json: &serde_json::Value) -> Option<NextEpisodeAirInfo> {
+    let obj = json.get("next_episode_to_air")?.as_object()?;
+    let season_number = obj.get("season_number")?.as_u64()? as u32;
+    let episode_number = obj.get("episode_number")?.as_u64()? as u32;
+    let air_date = non_empty_str(obj.get("air_date"))?;
+    let name =
+        non_empty_str(obj.get("name")).unwrap_or_else(|| format!("Episode {episode_number}"));
+
+    Some(NextEpisodeAirInfo {
+        season_number,
+        episode_number,
+        name,
+        air_date,
+    })
+}
+
+fn parse_external_ids(json: &serde_json::Value) -> (Option<String>, Option<String>) {
+    let Some(ext) = json.get("external_ids") else {
+        return (None, None);
+    };
+    let imdb_id = non_empty_str(ext.get("imdb_id"));
+    let tvdb_id = ext.get("tvdb_id").and_then(|v| {
+        if let Some(n) = v.as_i64() {
+            if n > 0 {
+                Some(n.to_string())
+            } else {
+                None
+            }
+        } else {
+            non_empty_str(Some(v))
+        }
+    });
+    (imdb_id, tvdb_id)
 }
 
 fn parse_seasons_and_episodes(

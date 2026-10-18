@@ -158,4 +158,214 @@ mod when_hydrating_unified_show_detail {
             assert_eq!(outcome.into_detail(), None);
         }
     }
+
+    mod given_full_tmdb_unified_payload {
+        use super::*;
+        use shared::models::{NextEpisodeAirInfo, ProviderDeepLink, TrailerMetadata};
+
+        #[tokio::test]
+        async fn it_extracts_gb_streaming_links_youtube_trailer_bbfc_rating_and_rich_fields() {
+            let app = Router::new().route(
+                "/3/tv/{id}",
+                get(|Path(id): Path<String>| async move {
+                    assert_eq!(id, "113988");
+                    Json(serde_json::json!({
+                        "id": 113988,
+                        "name": "Slow Horses",
+                        "first_air_date": "2022-04-01",
+                        "overview": "British espionage drama.",
+                        "poster_path": "/poster.jpg",
+                        "backdrop_path": "/backdrop.jpg",
+                        "tagline": "Spies with nowhere left to fall.",
+                        "status": "Returning Series",
+                        "genres": [
+                            { "id": 18, "name": "Drama" },
+                            { "id": 80, "name": "Crime" }
+                        ],
+                        "episode_run_time": [45, 50],
+                        "vote_average": 8.1,
+                        "popularity": 145.2,
+                        "next_episode_to_air": {
+                            "season_number": 4,
+                            "episode_number": 2,
+                            "name": "Footprints",
+                            "air_date": "2024-09-11"
+                        },
+                        "external_ids": {
+                            "imdb_id": "tt5875444",
+                            "tvdb_id": 382328
+                        },
+                        "content_ratings": {
+                            "results": [
+                                { "iso_3166_1": "US", "rating": "TV-MA" },
+                                { "iso_3166_1": "GB", "rating": "15" }
+                            ]
+                        },
+                        "videos": {
+                            "results": [
+                                {
+                                    "key": "vimeo_123",
+                                    "site": "Vimeo",
+                                    "type": "Trailer",
+                                    "name": "Vimeo Trailer",
+                                    "official": true
+                                },
+                                {
+                                    "key": "teaser_key",
+                                    "site": "YouTube",
+                                    "type": "Teaser",
+                                    "name": "Teaser",
+                                    "official": true
+                                },
+                                {
+                                    "key": "dQw4w9WgXcQ",
+                                    "site": "YouTube",
+                                    "type": "Trailer",
+                                    "name": "Official Trailer",
+                                    "official": true
+                                }
+                            ]
+                        },
+                        "watch/providers": {
+                            "results": {
+                                "US": {
+                                    "link": "https://www.themoviedb.org/tv/113988/watch?locale=US",
+                                    "flatrate": [
+                                        { "provider_id": 350, "provider_name": "Apple TV+" }
+                                    ]
+                                },
+                                "GB": {
+                                    "link": "https://www.themoviedb.org/tv/113988-slow-horses/watch?locale=GB",
+                                    "flatrate": [
+                                        { "provider_id": 2, "provider_name": "Apple TV Plus" },
+                                        { "provider_id": 999, "provider_name": "Apple TV Plus Amazon Channel" }
+                                    ],
+                                    "free": [
+                                        { "provider_id": 38, "provider_name": "BBC iPlayer" }
+                                    ],
+                                    "buy": [
+                                        { "provider_id": 100, "provider_name": "Apple TV Store" }
+                                    ]
+                                }
+                            }
+                        },
+                        "seasons": [
+                            { "season_number": 0, "episode_count": 2, "name": "Specials" },
+                            { "season_number": 1, "episode_count": 2, "name": "Season 1" }
+                        ],
+                        "season/1": {
+                            "episodes": [
+                                {
+                                    "episode_number": 1,
+                                    "name": "Failure's Contagious",
+                                    "air_date": "2022-04-01",
+                                    "overview": "River Cartwright is exiled to Slough House."
+                                },
+                                {
+                                    "episode_number": 2,
+                                    "name": "Work Drinks",
+                                    "air_date": "2022-04-01",
+                                    "overview": "Lamb investigates the kidnapping."
+                                }
+                            ]
+                        }
+                    }))
+                }),
+            );
+
+            let (base_url, server) = spawn_mock_server(app).await;
+            let hydrator = TmdbRichHydrator::new().with_base_url(base_url);
+
+            let outcome = hydrator
+                .fetch_unified_show_detail("113988")
+                .await
+                .expect("Expected full hydration to succeed");
+            server.abort();
+
+            assert!(outcome.is_hydrated());
+            let detail_ref = outcome.detail().expect("Expected detail ref");
+            assert_eq!(detail_ref.bbfc_rating.as_deref(), Some("15"));
+
+            let RichHydrationOutcome::Hydrated(payload) = outcome else {
+                panic!("Expected Hydrated");
+            };
+
+            assert_eq!(payload.id, "113988");
+            assert_eq!(payload.title, "Slow Horses");
+            assert_eq!(payload.release_year, Some(2022));
+            assert_eq!(
+                payload.overview.as_deref(),
+                Some("British espionage drama.")
+            );
+            assert_eq!(
+                payload.poster_url.as_deref(),
+                Some("https://image.tmdb.org/t/p/w500/poster.jpg")
+            );
+            assert_eq!(
+                payload.backdrop_url.as_deref(),
+                Some("https://image.tmdb.org/t/p/w1280/backdrop.jpg")
+            );
+            assert_eq!(
+                payload.tagline.as_deref(),
+                Some("Spies with nowhere left to fall.")
+            );
+            assert_eq!(payload.status.as_deref(), Some("Returning Series"));
+            assert_eq!(payload.bbfc_rating.as_deref(), Some("15"));
+            assert_eq!(payload.genres, vec!["Drama", "Crime"]);
+            assert_eq!(payload.episode_run_time, Some(45));
+            assert_eq!(payload.vote_average, Some(8.1));
+            assert_eq!(payload.popularity, Some(145.2));
+            assert_eq!(payload.imdb_id.as_deref(), Some("tt5875444"));
+            assert_eq!(payload.tvdb_id.as_deref(), Some("382328"));
+
+            assert_eq!(
+                payload.provider_ids,
+                vec!["apple_tv_plus".to_string(), "bbc_iplayer".to_string()]
+            );
+            assert_eq!(
+                payload.provider_links,
+                vec![
+                    ProviderDeepLink {
+                        provider_id: "apple_tv_plus".to_string(),
+                        provider_name: "Apple TV+".to_string(),
+                        icon_slug: Some("apple_tv_plus".to_string()),
+                        url: "https://www.themoviedb.org/tv/113988-slow-horses/watch?locale=GB"
+                            .to_string(),
+                    },
+                    ProviderDeepLink {
+                        provider_id: "bbc_iplayer".to_string(),
+                        provider_name: "BBC iPlayer".to_string(),
+                        icon_slug: Some("bbc_iplayer".to_string()),
+                        url: "https://www.themoviedb.org/tv/113988-slow-horses/watch?locale=GB"
+                            .to_string(),
+                    },
+                ]
+            );
+
+            assert_eq!(
+                payload.trailer,
+                Some(TrailerMetadata {
+                    key: "dQw4w9WgXcQ".to_string(),
+                    site: "YouTube".to_string(),
+                    name: "Official Trailer".to_string(),
+                    official: true,
+                })
+            );
+
+            assert_eq!(
+                payload.next_episode_to_air,
+                Some(NextEpisodeAirInfo {
+                    season_number: 4,
+                    episode_number: 2,
+                    name: "Footprints".to_string(),
+                    air_date: "2024-09-11".to_string(),
+                })
+            );
+
+            assert_eq!(payload.seasons.len(), 1);
+            assert_eq!(payload.seasons[0].season_number, 1);
+            assert_eq!(payload.episodes.len(), 2);
+            assert_eq!(payload.episodes[0].name, "Failure's Contagious");
+        }
+    }
 }
