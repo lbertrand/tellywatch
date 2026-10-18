@@ -25,6 +25,9 @@ pub use shell::{MockMetadataProvider, TmdbScheduleAdapter, TmdbWatchProvider};
 pub use sqlite::SqliteEngine;
 pub use tmdb::changes::TmdbChangesClient;
 pub use tmdb::client::TmdbClient;
+pub use tmdb::details::{
+    HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator, MAX_APPENDED_SEASONS,
+};
 pub use tmdb::episodes::EpisodePrefetcher;
 pub use tmdb::mock::MockTmdbValidator;
 pub use tmdb::mock_enricher::MockCatalogEnricher;
@@ -33,9 +36,9 @@ pub use tmdb::seeder::TmdbExportSeeder;
 
 pub use traits::{
     CatalogEnricher, CatalogStore, ConfigStore, ExternalProviderSource, MetadataProvider,
-    PosterStatus, ScheduleProvider, ScheduleStore, ShowMetadataUpdate, ShowSyncStatus,
-    StorageEngine, SubscriptionStore, TmdbChangesProvider, TmdbSeeder, TmdbValidator,
-    ValidatorError, WatchlistStore,
+    PosterStatus, RichShowHydrator, ScheduleProvider, ScheduleStore, ShowMetadataUpdate,
+    ShowSyncStatus, StorageEngine, SubscriptionStore, TmdbChangesProvider, TmdbSeeder,
+    TmdbValidator, ValidatorError, WatchlistStore,
 };
 
 pub use tvmaze::{MockScheduleProvider, TvMazeClient};

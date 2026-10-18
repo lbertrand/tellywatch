@@ -458,6 +458,19 @@ pub trait TmdbChangesProvider: Send + Sync {
     ) -> Result<Vec<String>, EngineError>;
 }
 
+/// Unified 1-call TMDB rich show hydrator interface.
+#[async_trait]
+pub trait RichShowHydrator: Send + Sync {
+    /// Executes single-request hydration for `show_id` via `append_to_response` (clamped to 15 seasons max).
+    async fn fetch_unified_show_detail(
+        &self,
+        show_id: &str,
+    ) -> Result<crate::tmdb::details::RichHydrationOutcome, EngineError>;
+}
+
 pub use crate::tmdb::changes::TmdbChangesClient;
+pub use crate::tmdb::details::{
+    HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator, MAX_APPENDED_SEASONS,
+};
 pub mod watchlist;
 pub use watchlist::WatchlistStore;
