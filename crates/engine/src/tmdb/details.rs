@@ -29,6 +29,13 @@ pub struct HydratedShowPayload {
     pub episodes: Vec<EpisodeRecord>,
 }
 
+impl HydratedShowPayload {
+    /// Returns true if at least one episode was hydrated for this show.
+    pub fn has_episodes(&self) -> bool {
+        !self.episodes.is_empty()
+    }
+}
+
 impl Deref for HydratedShowPayload {
     type Target = RichShowDetail;
 
@@ -561,6 +568,7 @@ fn parse_seasons_and_episodes(
         let Some(ep_arr) = season_obj.get("episodes").and_then(|v| v.as_array()) else {
             continue;
         };
+        let mut season_ep_count = 0u32;
         for ep in ep_arr {
             let episode_number = ep
                 .get("episode_number")
@@ -569,6 +577,7 @@ fn parse_seasons_and_episodes(
             if episode_number == 0 {
                 continue;
             }
+            season_ep_count += 1;
             let name = ep
                 .get("name")
                 .and_then(|v| v.as_str())
@@ -596,6 +605,15 @@ fn parse_seasons_and_episodes(
                 name,
                 air_date,
                 overview,
+            });
+        }
+        if !seasons.iter().any(|s| s.season_number == season_num) {
+            let name = non_empty_str(season_obj.get("name"))
+                .unwrap_or_else(|| format!("Season {season_num}"));
+            seasons.push(SeasonSummary {
+                season_number: season_num,
+                episode_count: season_ep_count,
+                name,
             });
         }
     }

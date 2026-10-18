@@ -368,4 +368,91 @@ mod when_hydrating_unified_show_detail {
             assert_eq!(payload.episodes[0].name, "Failure's Contagious");
         }
     }
+
+    mod given_zero_episodes_and_missing_seasons_summary {
+        use super::*;
+
+        #[tokio::test]
+        async fn it_handles_zero_episode_shows_safely_and_synthesizes_seasons_when_summary_omitted()
+        {
+            let app = Router::new().route(
+                "/3/tv/{id}",
+                get(|Path(id): Path<String>| async move {
+                    match id.as_str() {
+                        "zero_ep" => Json(serde_json::json!({
+                            "id": "zero_ep",
+                            "original_name": "Upcoming Announced Show",
+                            "seasons": [
+                                { "season_number": 1, "episode_count": 0, "name": "" }
+                            ],
+                            "season/1": {
+                                "episodes": []
+                            }
+                        })),
+                        "synthesized_season" => Json(serde_json::json!({
+                            "id": "synthesized_season",
+                            "title": "Fallback Title Show",
+                            "episode_run_time": 60,
+                            "genres": ["Sci-Fi"],
+                            "external_ids": {
+                                "imdb_id": "none",
+                                "tvdb_id": "445566"
+                            },
+                            "season/1": {
+                                "name": "Series 1",
+                                "episodes": [
+                                    { "episode_number": 0, "name": "Invalid Zero Episode" },
+                                    { "episode_number": 1, "name": "  " }
+                                ]
+                            }
+                        })),
+                        _ => unreachable!(),
+                    }
+                }),
+            );
+
+            let (base_url, server) = spawn_mock_server(app).await;
+            let hydrator = TmdbRichHydrator::new()
+                .with_base_url(base_url)
+                .with_season_count(0);
+            assert_eq!(hydrator.max_seasons(), 0);
+
+            let zero_outcome = hydrator
+                .fetch_unified_show_detail_for_seasons("zero_ep", 5)
+                .await
+                .expect("Zero-episode show should hydrate safely");
+
+            let RichHydrationOutcome::Hydrated(zero_payload) = zero_outcome else {
+                panic!("Expected Hydrated for zero_ep");
+            };
+            assert_eq!(zero_payload.title, "Upcoming Announced Show");
+            assert!(!zero_payload.has_episodes());
+            assert!(zero_payload.episodes.is_empty());
+            assert_eq!(zero_payload.seasons.len(), 1);
+            assert_eq!(zero_payload.seasons[0].name, "Season 1");
+            assert_eq!(zero_payload.seasons[0].episode_count, 0);
+
+            let synth_outcome = hydrator
+                .fetch_unified_show_detail_for_seasons("synthesized_season", 2)
+                .await
+                .expect("Synthesized season show should hydrate safely");
+            server.abort();
+
+            let RichHydrationOutcome::Hydrated(synth_payload) = synth_outcome else {
+                panic!("Expected Hydrated for synthesized_season");
+            };
+            assert!(synth_payload.has_episodes());
+            assert_eq!(synth_payload.title, "Fallback Title Show");
+            assert_eq!(synth_payload.episode_run_time, Some(60));
+            assert_eq!(synth_payload.genres, vec!["Sci-Fi"]);
+            assert_eq!(synth_payload.imdb_id, None);
+            assert_eq!(synth_payload.tvdb_id.as_deref(), Some("445566"));
+            assert_eq!(synth_payload.seasons.len(), 1);
+            assert_eq!(synth_payload.seasons[0].season_number, 1);
+            assert_eq!(synth_payload.seasons[0].episode_count, 1);
+            assert_eq!(synth_payload.seasons[0].name, "Series 1");
+            assert_eq!(synth_payload.episodes.len(), 1);
+            assert_eq!(synth_payload.episodes[0].name, "Episode 1");
+        }
+    }
 }
