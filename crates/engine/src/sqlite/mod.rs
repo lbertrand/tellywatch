@@ -56,6 +56,28 @@ impl SqliteEngine {
     }
 }
 
+/// Embedded SQLite migration runner for the engine schema.
+pub struct SqliteMigrator;
+
+impl SqliteMigrator {
+    /// Returns the embedded SQLx migrator for `./migrations`.
+    pub fn migrator() -> sqlx::migrate::Migrator {
+        sqlx::migrate!("./migrations")
+    }
+
+    /// Checks whether a migration with the specified version number is registered.
+    pub fn has_migration(version: i64) -> bool {
+        Self::migrator().iter().any(|m| m.version == version)
+    }
+
+    /// Executes all pending migrations against the provided SQLite connection pool.
+    pub async fn run(pool: &Pool<Sqlite>) -> Result<(), EngineError> {
+        Self::migrator().run(pool).await.map_err(|error| {
+            EngineError::MigrationError(format!("Failed to run migrations: {error}"))
+        })
+    }
+}
+
 #[async_trait]
 impl StorageEngine for SqliteEngine {
     async fn initialize(&self) -> Result<(), EngineError> {
@@ -68,6 +90,7 @@ impl StorageEngine for SqliteEngine {
         let connect_options = SqliteConnectOptions::new()
             .filename(&self.db_path)
             .create_if_missing(true)
+            .foreign_keys(true)
             .journal_mode(SqliteJournalMode::Wal)
             .busy_timeout(std::time::Duration::from_secs(30));
 
@@ -80,12 +103,7 @@ impl StorageEngine for SqliteEngine {
                 EngineError::DatabaseError(format!("Failed to connect to SQLite: {error}"))
             })?;
 
-        sqlx::migrate!("./migrations")
-            .run(&pool)
-            .await
-            .map_err(|error| {
-                EngineError::MigrationError(format!("Failed to run migrations: {error}"))
-            })?;
+        SqliteMigrator::run(&pool).await?;
 
         info!(path = %self.db_path.display(), "SQLite storage engine initialized with WAL mode");
 
