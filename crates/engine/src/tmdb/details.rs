@@ -14,11 +14,7 @@ use std::time::Duration;
 
 /// Maximum number of seasons appended in a single TMDB `append_to_response` call.
 pub const MAX_APPENDED_SEASONS: usize = 15;
-
-/// Default TMDB poster image base URL.
 pub const DEFAULT_TMDB_POSTER_BASE_URL: &str = "https://image.tmdb.org/t/p/w500";
-
-/// Default TMDB backdrop image base URL.
 pub const DEFAULT_TMDB_BACKDROP_BASE_URL: &str = "https://image.tmdb.org/t/p/w1280";
 
 /// Hydrated show payload combining rich show detail, season summaries, and episode records.
@@ -54,17 +50,14 @@ pub enum RichHydrationOutcome {
 }
 
 impl RichHydrationOutcome {
-    /// Returns true if the show was marked unavailable (terminal 404).
     pub fn is_unavailable(&self) -> bool {
         matches!(self, Self::Unavailable)
     }
 
-    /// Returns true if the show was hydrated with rich detail.
     pub fn is_hydrated(&self) -> bool {
         matches!(self, Self::Hydrated(_))
     }
 
-    /// Returns a reference to the hydrated `RichShowDetail` if available.
     pub fn detail(&self) -> Option<&RichShowDetail> {
         match self {
             Self::Hydrated(payload) => Some(&payload.detail),
@@ -72,7 +65,6 @@ impl RichHydrationOutcome {
         }
     }
 
-    /// Consumes the outcome and returns the `RichShowDetail` if available.
     pub fn into_detail(self) -> Option<RichShowDetail> {
         match self {
             Self::Hydrated(payload) => Some(payload.detail),
@@ -148,15 +140,46 @@ impl TmdbRichHydrator {
         }
     }
 
-    /// Sets a custom TMDB API base URL.
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = base_url.into();
         self
     }
 
-    /// Returns the configured base URL.
     pub fn base_url(&self) -> &str {
         &self.base_url
+    }
+
+    pub fn with_poster_base_url(mut self, url: impl Into<String>) -> Self {
+        self.poster_base_url = url.into();
+        self
+    }
+
+    pub fn with_backdrop_base_url(mut self, url: impl Into<String>) -> Self {
+        self.backdrop_base_url = url.into();
+        self
+    }
+
+    pub fn with_client(mut self, client: reqwest::Client) -> Self {
+        self.client = client;
+        self
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.client = reqwest::Client::builder()
+            .timeout(timeout)
+            .build()
+            .unwrap_or_default();
+        self
+    }
+
+    pub fn with_api_key(mut self, api_key: impl Into<String>) -> Self {
+        self.api_key = Some(api_key.into());
+        self
+    }
+
+    pub fn with_config_store(mut self, config_store: Arc<dyn ConfigStore>) -> Self {
+        self.config_store = Some(config_store);
+        self
     }
 
     /// Sets the requested number of seasons to append, clamped to `MAX_APPENDED_SEASONS` (15).
@@ -165,9 +188,23 @@ impl TmdbRichHydrator {
         self
     }
 
-    /// Returns the clamped number of seasons to append per request.
     pub fn max_seasons(&self) -> usize {
         self.max_seasons
+    }
+
+    /// Resolves the TMDB API key from direct configuration or the backing `ConfigStore`.
+    pub async fn resolve_api_key(&self) -> Option<String> {
+        if let Some(key) = self.api_key.as_deref().filter(|k| !k.trim().is_empty()) {
+            return Some(key.trim().to_string());
+        }
+        if let Some(ref store) = self.config_store {
+            let key = store.get_tmdb_api_key().await.ok().flatten()?;
+            let trimmed = key.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+        None
     }
 
     /// Builds the `append_to_response` query value clamping appended seasons to at most 15.
@@ -210,26 +247,62 @@ impl TmdbRichHydrator {
         season_count: usize,
     ) -> Result<RichHydrationOutcome, EngineError> {
         let trimmed_id = show_id.trim();
+        if trimmed_id.is_empty() {
+            return Err(EngineError::ConnectionFailed(
+                "show_id must not be empty".to_string(),
+            ));
+        }
+
+        let api_key_opt = self.resolve_api_key().await;
         let url = self.endpoint_url(trimmed_id);
         let append_value = Self::build_append_to_response(season_count);
 
-        let resp = self
+        let mut req = self
             .client
             .get(&url)
             .header(reqwest::header::ACCEPT, "application/json")
-            .query(&[("append_to_response", append_value.as_str())])
-            .send()
-            .await
-            .map_err(|e| EngineError::ConnectionFailed(e.to_string()))?;
+            .query(&[("append_to_response", append_value.as_str())]);
 
-        if resp.status() == reqwest::StatusCode::NOT_FOUND {
-            return Ok(RichHydrationOutcome::Unavailable);
+        if let Some(ref key) = api_key_opt {
+            if key.starts_with("eyJ") {
+                req = req.header(reqwest::header::AUTHORIZATION, format!("Bearer {key}"));
+            } else {
+                req = req.query(&[("api_key", key.as_str())]);
+            }
         }
 
-        let json: serde_json::Value = resp
-            .json()
-            .await
-            .map_err(|e| EngineError::ConnectionFailed(e.to_string()))?;
+        let resp = req.send().await.map_err(|err| {
+            let sanitized = sanitize_key(&err.to_string(), api_key_opt.as_deref());
+            EngineError::ConnectionFailed(format!("TMDB network request failed: {sanitized}"))
+        })?;
+
+        let status = resp.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Ok(RichHydrationOutcome::Unavailable);
+        }
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            return Err(EngineError::ConnectionFailed(
+                "TMDB request rate limited (HTTP 429)".to_string(),
+            ));
+        }
+        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+            return Err(EngineError::ConnectionFailed(format!(
+                "TMDB request unauthorized (HTTP {})",
+                status.as_u16()
+            )));
+        }
+        if !status.is_success() {
+            return Err(EngineError::ConnectionFailed(format!(
+                "TMDB rich hydration failed with status HTTP {status}"
+            )));
+        }
+
+        let json: serde_json::Value = resp.json().await.map_err(|err| {
+            let sanitized = sanitize_key(&err.to_string(), api_key_opt.as_deref());
+            EngineError::ConnectionFailed(format!(
+                "Failed to parse TMDB show details JSON: {sanitized}"
+            ))
+        })?;
 
         let clamped_limit = season_count.min(MAX_APPENDED_SEASONS);
         let payload = parse_unified_payload(
@@ -240,6 +313,13 @@ impl TmdbRichHydrator {
             clamped_limit,
         );
         Ok(RichHydrationOutcome::Hydrated(payload))
+    }
+}
+
+fn sanitize_key(text: &str, key: Option<&str>) -> String {
+    match key.map(str::trim).filter(|k| !k.is_empty()) {
+        Some(secret) => text.replace(secret, "[REDACTED]"),
+        None => text.to_string(),
     }
 }
 
@@ -259,41 +339,20 @@ fn parse_unified_payload(
         })
         .unwrap_or_else(|| fallback_id.to_string());
 
-    let title = json
-        .get("name")
-        .or_else(|| json.get("original_name"))
-        .or_else(|| json.get("title"))
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&id)
-        .to_string();
+    let title = non_empty_str(json.get("name"))
+        .or_else(|| non_empty_str(json.get("original_name")))
+        .or_else(|| non_empty_str(json.get("title")))
+        .unwrap_or_else(|| id.clone());
 
-    let release_year = json
-        .get("first_air_date")
-        .and_then(|v| v.as_str())
-        .and_then(|d| {
-            let trimmed = d.trim();
-            if trimmed.len() >= 4 {
-                trimmed[..4].parse::<u32>().ok()
-            } else {
-                None
-            }
-        });
+    let release_year = non_empty_str(json.get("first_air_date")).and_then(|d| {
+        if d.len() >= 4 {
+            d[..4].parse::<u32>().ok()
+        } else {
+            None
+        }
+    });
 
-    let overview = non_empty_str(json.get("overview"));
-    let poster_url = format_media_url(json.get("poster_path"), poster_base_url);
-    let backdrop_url = format_media_url(json.get("backdrop_path"), backdrop_base_url);
-    let tagline = non_empty_str(json.get("tagline"));
-    let status = non_empty_str(json.get("status"));
-    let bbfc_rating = parse_bbfc_rating(json);
-    let genres = parse_genres(json);
-    let episode_run_time = parse_episode_run_time(json);
-    let vote_average = json.get("vote_average").and_then(|v| v.as_f64());
-    let popularity = json.get("popularity").and_then(|v| v.as_f64());
     let (provider_ids, provider_links) = parse_gb_watch_providers(json, &id);
-    let trailer = parse_youtube_trailer(json);
-    let next_episode_to_air = parse_next_episode_to_air(json);
     let (imdb_id, tvdb_id) = parse_external_ids(json);
     let (seasons, episodes) = parse_seasons_and_episodes(json, &id, clamped_seasons);
 
@@ -301,20 +360,20 @@ fn parse_unified_payload(
         id,
         title,
         release_year,
-        overview,
-        poster_url,
-        backdrop_url,
-        tagline,
-        status,
-        bbfc_rating,
-        genres,
-        episode_run_time,
-        vote_average,
-        popularity,
+        overview: non_empty_str(json.get("overview")),
+        poster_url: format_media_url(json.get("poster_path"), poster_base_url),
+        backdrop_url: format_media_url(json.get("backdrop_path"), backdrop_base_url),
+        tagline: non_empty_str(json.get("tagline")),
+        status: non_empty_str(json.get("status")),
+        bbfc_rating: parse_bbfc_rating(json),
+        genres: parse_genres(json),
+        episode_run_time: parse_episode_run_time(json),
+        vote_average: json.get("vote_average").and_then(|v| v.as_f64()),
+        popularity: json.get("popularity").and_then(|v| v.as_f64()),
         provider_ids,
         provider_links,
-        trailer,
-        next_episode_to_air,
+        trailer: parse_youtube_trailer(json),
+        next_episode_to_air: parse_next_episode_to_air(json),
         imdb_id,
         tvdb_id,
     };
@@ -347,31 +406,22 @@ fn format_media_url(val: Option<&serde_json::Value>, base_url: &str) -> Option<S
 }
 
 fn parse_genres(json: &serde_json::Value) -> Vec<String> {
-    let Some(arr) = json.get("genres").and_then(|v| v.as_array()) else {
-        return Vec::new();
-    };
-    arr.iter()
-        .filter_map(|item| {
-            item.get("name")
-                .and_then(|v| v.as_str())
-                .or_else(|| item.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
+    json.get("genres")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| non_empty_str(item.get("name").or(Some(item))))
+                .collect()
         })
-        .collect()
+        .unwrap_or_default()
 }
 
 fn parse_episode_run_time(json: &serde_json::Value) -> Option<u32> {
     let rt = json.get("episode_run_time")?;
-    if let Some(arr) = rt.as_array() {
-        arr.iter()
-            .filter_map(|v| v.as_u64())
-            .find(|&n| n > 0)
-            .map(|n| n as u32)
-    } else {
-        rt.as_u64().filter(|&n| n > 0).map(|n| n as u32)
-    }
+    rt.as_array()
+        .and_then(|arr| arr.iter().filter_map(|v| v.as_u64()).find(|&n| n > 0))
+        .or_else(|| rt.as_u64().filter(|&n| n > 0))
+        .map(|n| n as u32)
 }
 
 fn parse_gb_watch_providers(
@@ -380,13 +430,9 @@ fn parse_gb_watch_providers(
 ) -> (Vec<String>, Vec<ProviderDeepLink>) {
     let gb_obj = json
         .get("watch/providers")
+        .or_else(|| json.get("watch_providers"))
         .and_then(|wp| wp.get("results"))
         .and_then(|r| r.get("GB"))
-        .or_else(|| {
-            json.get("watch_providers")
-                .and_then(|wp| wp.get("results"))
-                .and_then(|r| r.get("GB"))
-        })
         .or_else(|| json.get("results").and_then(|r| r.get("GB")));
 
     let Some(gb) = gb_obj else {
@@ -412,10 +458,8 @@ fn parse_gb_watch_providers(
                     .and_then(|id| map_tmdb_id_to_provider(id as u32))
                     .map(|(_, name, _)| name.to_string())
             });
-            let Some(name) = raw_name else {
-                continue;
-            };
-            let Some(canonical) = ProviderNormalizer::normalize(&name) else {
+            let Some(canonical) = raw_name.as_deref().and_then(ProviderNormalizer::normalize)
+            else {
                 continue;
             };
             if seen_slugs.insert(canonical.slug.clone()) {
@@ -442,24 +486,17 @@ fn parse_youtube_trailer(json: &serde_json::Value) -> Option<TrailerMetadata> {
         .and_then(|r| r.as_array())?;
 
     let mut best: Option<(u8, TrailerMetadata)> = None;
-
     for item in results {
-        let site = item
-            .get("site")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .unwrap_or("");
+        let Some(site) = non_empty_str(item.get("site")) else {
+            continue;
+        };
         if !site.eq_ignore_ascii_case("YouTube") {
             continue;
         }
         let Some(key) = non_empty_str(item.get("key")) else {
             continue;
         };
-        let video_type = item
-            .get("type")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .unwrap_or("");
+        let vtype = non_empty_str(item.get("type")).unwrap_or_default();
         let official = item
             .get("official")
             .and_then(|v| v.as_bool())
@@ -467,8 +504,8 @@ fn parse_youtube_trailer(json: &serde_json::Value) -> Option<TrailerMetadata> {
         let name = non_empty_str(item.get("name")).unwrap_or_else(|| "Trailer".to_string());
 
         let rank = match (
-            video_type.eq_ignore_ascii_case("Trailer"),
-            video_type.eq_ignore_ascii_case("Teaser"),
+            vtype.eq_ignore_ascii_case("Trailer"),
+            vtype.eq_ignore_ascii_case("Teaser"),
             official,
         ) {
             (true, _, true) => 4,
@@ -477,19 +514,18 @@ fn parse_youtube_trailer(json: &serde_json::Value) -> Option<TrailerMetadata> {
             (_, true, false) => 1,
             _ => 0,
         };
-
-        let candidate = TrailerMetadata {
-            key,
-            site: "YouTube".to_string(),
-            name,
-            official,
-        };
-
         if best.as_ref().is_none_or(|(best_rank, _)| rank > *best_rank) {
-            best = Some((rank, candidate));
+            best = Some((
+                rank,
+                TrailerMetadata {
+                    key,
+                    site: "YouTube".to_string(),
+                    name,
+                    official,
+                },
+            ));
         }
     }
-
     best.map(|(_, trailer)| trailer)
 }
 
@@ -500,7 +536,6 @@ fn parse_next_episode_to_air(json: &serde_json::Value) -> Option<NextEpisodeAirI
     let air_date = non_empty_str(obj.get("air_date"))?;
     let name =
         non_empty_str(obj.get("name")).unwrap_or_else(|| format!("Episode {episode_number}"));
-
     Some(NextEpisodeAirInfo {
         season_number,
         episode_number,
@@ -515,15 +550,10 @@ fn parse_external_ids(json: &serde_json::Value) -> (Option<String>, Option<Strin
     };
     let imdb_id = non_empty_str(ext.get("imdb_id"));
     let tvdb_id = ext.get("tvdb_id").and_then(|v| {
-        if let Some(n) = v.as_i64() {
-            if n > 0 {
-                Some(n.to_string())
-            } else {
-                None
-            }
-        } else {
-            non_empty_str(Some(v))
-        }
+        v.as_i64()
+            .filter(|&n| n > 0)
+            .map(|n| n.to_string())
+            .or_else(|| non_empty_str(Some(v)))
     });
     (imdb_id, tvdb_id)
 }
@@ -543,14 +573,8 @@ fn parse_seasons_and_episodes(
                 continue;
             }
             let episode_count = s.get("episode_count").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-            let name = s
-                .get("name")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|n| !n.is_empty())
-                .map(str::to_string)
+            let name = non_empty_str(s.get("name"))
                 .unwrap_or_else(|| format!("Season {season_number}"));
-
             seasons.push(SeasonSummary {
                 season_number,
                 episode_count,
@@ -561,8 +585,7 @@ fn parse_seasons_and_episodes(
 
     let mut episodes = Vec::new();
     for season_num in 1..=max_season_num {
-        let key = format!("season/{season_num}");
-        let Some(season_obj) = json.get(&key) else {
+        let Some(season_obj) = json.get(format!("season/{season_num}")) else {
             continue;
         };
         let Some(ep_arr) = season_obj.get("episodes").and_then(|v| v.as_array()) else {
@@ -578,33 +601,15 @@ fn parse_seasons_and_episodes(
                 continue;
             }
             season_ep_count += 1;
-            let name = ep
-                .get("name")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|n| !n.is_empty())
-                .map(str::to_string)
+            let name = non_empty_str(ep.get("name"))
                 .unwrap_or_else(|| format!("Episode {episode_number}"));
-            let air_date = ep
-                .get("air_date")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|d| !d.is_empty())
-                .map(str::to_string);
-            let overview = ep
-                .get("overview")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|o| !o.is_empty())
-                .map(str::to_string);
-
             episodes.push(EpisodeRecord {
                 show_id: show_id.to_string(),
                 season_number: season_num,
                 episode_number,
                 name,
-                air_date,
-                overview,
+                air_date: non_empty_str(ep.get("air_date")),
+                overview: non_empty_str(ep.get("overview")),
             });
         }
         if !seasons.iter().any(|s| s.season_number == season_num) {
@@ -628,5 +633,32 @@ impl RichShowHydrator for TmdbRichHydrator {
         show_id: &str,
     ) -> Result<RichHydrationOutcome, EngineError> {
         TmdbRichHydrator::fetch_unified_show_detail(self, show_id).await
+    }
+}
+
+impl TmdbClient {
+    /// Creates a `TmdbRichHydrator` bound to this `TmdbClient`.
+    pub fn rich_hydrator(&self) -> TmdbRichHydrator {
+        TmdbRichHydrator::from_tmdb_client(self)
+    }
+
+    /// Executes single-request rich show hydration via `/3/tv/{id}?append_to_response=...`.
+    pub async fn fetch_unified_show_detail(
+        &self,
+        show_id: &str,
+    ) -> Result<RichHydrationOutcome, EngineError> {
+        self.rich_hydrator()
+            .fetch_unified_show_detail(show_id)
+            .await
+    }
+}
+
+#[async_trait]
+impl RichShowHydrator for TmdbClient {
+    async fn fetch_unified_show_detail(
+        &self,
+        show_id: &str,
+    ) -> Result<RichHydrationOutcome, EngineError> {
+        TmdbClient::fetch_unified_show_detail(self, show_id).await
     }
 }

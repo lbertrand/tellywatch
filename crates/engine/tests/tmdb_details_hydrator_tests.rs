@@ -455,4 +455,201 @@ mod when_hydrating_unified_show_detail {
             assert_eq!(synth_payload.episodes[0].name, "Episode 1");
         }
     }
+
+    mod given_network_rate_limit_auth_errors_and_trait_dispatch {
+        use super::*;
+        use axum::http::{HeaderMap, StatusCode};
+        use axum::response::IntoResponse;
+        use engine::config::MockConfigStore;
+        use engine::tmdb::TmdbClient;
+        use engine::traits::{ConfigStore, RichShowHydrator};
+        use shared::models::EngineError;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        #[tokio::test]
+        async fn it_handles_http_errors_redacts_secrets_and_rejects_empty_show_id() {
+            let secret_key = "super_secret_hydrator_key_777";
+            let unreachable = TmdbRichHydrator::new()
+                .with_base_url("http://127.0.0.1:1")
+                .with_api_key(secret_key)
+                .with_timeout(Duration::from_millis(150));
+
+            let net_err = unreachable
+                .fetch_unified_show_detail("100")
+                .await
+                .expect_err("Expected network failure");
+            match net_err {
+                EngineError::ConnectionFailed(msg) => {
+                    assert!(!msg.contains(secret_key), "Leaked secret key: {msg}");
+                }
+                other => panic!("Expected ConnectionFailed, got {other:?}"),
+            }
+
+            assert!(unreachable.fetch_unified_show_detail("   ").await.is_err());
+
+            let app = Router::new().route(
+                "/3/tv/{id}",
+                get(|Path(id): Path<String>| async move {
+                    match id.as_str() {
+                        "429" => (StatusCode::TOO_MANY_REQUESTS, "Rate limit").into_response(),
+                        "401" => (StatusCode::UNAUTHORIZED, "Unauthorized").into_response(),
+                        "500" => (StatusCode::INTERNAL_SERVER_ERROR, "Server error").into_response(),
+                        "bad_json" => (StatusCode::OK, "not-valid-json").into_response(),
+                        _ => (StatusCode::NOT_FOUND, "Not found").into_response(),
+                    }
+                }),
+            );
+
+            let (base_url, server) = spawn_mock_server(app).await;
+            let hydrator = TmdbRichHydrator::new().with_base_url(base_url);
+
+            let err_429 = hydrator.fetch_unified_show_detail("429").await.unwrap_err();
+            assert!(matches!(err_429, EngineError::ConnectionFailed(ref m) if m.contains("429")));
+
+            let err_401 = hydrator.fetch_unified_show_detail("401").await.unwrap_err();
+            assert!(matches!(err_401, EngineError::ConnectionFailed(ref m) if m.contains("401")));
+
+            let err_500 = hydrator.fetch_unified_show_detail("500").await.unwrap_err();
+            assert!(matches!(err_500, EngineError::ConnectionFailed(ref m) if m.contains("500")));
+
+            let err_json = hydrator
+                .fetch_unified_show_detail("bad_json")
+                .await
+                .unwrap_err();
+            assert!(matches!(err_json, EngineError::ConnectionFailed(_)));
+
+            server.abort();
+        }
+
+        #[tokio::test]
+        async fn it_supports_config_store_jwt_bearer_tmdb_client_trait_and_provider_fallbacks() {
+            let app = Router::new().route(
+                "/3/tv/{id}",
+                get(
+                    |Path(id): Path<String>,
+                     headers: HeaderMap,
+                     Query(params): Query<HashMap<String, String>>| async move {
+                        let auth = headers
+                            .get("authorization")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("");
+                        let key = params.get("api_key").map(String::as_str).unwrap_or("");
+
+                        assert!(
+                            auth == "Bearer eyJhbGciOiJIUzI1NiJ9.hydrator_jwt"
+                                || key == "config_store_key"
+                                || key.is_empty()
+                        );
+
+                        Json(serde_json::json!({
+                            "id": id,
+                            "first_air_date": "202",
+                            "poster_path": "https://cdn.example.com/p.jpg",
+                            "backdrop_path": "https://cdn.example.com/b.jpg",
+                            "external_ids": {
+                                "tvdb_id": -1
+                            },
+                            "next_episode_to_air": {
+                                "season_number": 2,
+                                "episode_number": 5,
+                                "air_date": "2026-11-01"
+                            },
+                            "videos": {
+                                "results": [
+                                    { "site": "YouTube", "key": "", "type": "Trailer" },
+                                    { "site": "YouTube", "key": "clip_1", "type": "Clip", "official": false },
+                                    { "site": "YouTube", "key": "teaser_unoff", "type": "Teaser", "official": false },
+                                    { "site": "YouTube", "key": "trailer_unoff", "type": "Trailer", "official": false }
+                                ]
+                            },
+                            "results": {
+                                "GB": {
+                                    "ads": [
+                                        { "provider_id": 41 },
+                                        { "provider_id": 999999 },
+                                        { "provider_name": "Channel 4", "url": "https://www.channel4.com/programmes/test" }
+                                    ]
+                                }
+                            }
+                        }))
+                    },
+                ),
+            );
+
+            let (base_url, server) = spawn_mock_server(app).await;
+
+            let config_store = Arc::new(MockConfigStore::new());
+            config_store
+                .set_tmdb_api_key("config_store_key")
+                .await
+                .unwrap();
+
+            let hydrator = TmdbRichHydrator::default()
+                .with_base_url(format!("{base_url}/3"))
+                .with_poster_base_url("https://img.example.com/w500")
+                .with_backdrop_base_url("https://img.example.com/w1280")
+                .with_config_store(config_store)
+                .with_client(reqwest::Client::new());
+
+            assert_eq!(hydrator.base_url(), format!("{base_url}/3"));
+            assert!(format!("{hydrator:?}").contains("TmdbRichHydrator"));
+
+            let trait_ref: &dyn RichShowHydrator = &hydrator;
+            let out = trait_ref.fetch_unified_show_detail("700").await.unwrap();
+            let detail = out.into_detail().expect("Expected detail");
+            assert_eq!(detail.id, "700");
+            assert_eq!(detail.title, "700");
+            assert_eq!(detail.release_year, None);
+            assert_eq!(
+                detail.poster_url.as_deref(),
+                Some("https://cdn.example.com/p.jpg")
+            );
+            assert_eq!(
+                detail.backdrop_url.as_deref(),
+                Some("https://cdn.example.com/b.jpg")
+            );
+            assert_eq!(detail.tvdb_id, None);
+            assert_eq!(
+                detail.next_episode_to_air.as_ref().map(|e| e.name.as_str()),
+                Some("Episode 5")
+            );
+            assert_eq!(
+                detail.trailer.as_ref().map(|t| t.key.as_str()),
+                Some("trailer_unoff")
+            );
+            assert_eq!(
+                detail.provider_ids,
+                vec!["itvx".to_string(), "channel4".to_string()]
+            );
+            assert_eq!(
+                detail.provider_links[0].url,
+                "https://www.themoviedb.org/tv/700/watch?locale=GB"
+            );
+            assert_eq!(
+                detail.provider_links[1].url,
+                "https://www.channel4.com/programmes/test"
+            );
+
+            // Via TmdbClient with JWT Bearer token
+            let tmdb_client = TmdbClient::new()
+                .with_base_url(&base_url)
+                .with_api_key("eyJhbGciOiJIUzI1NiJ9.hydrator_jwt");
+
+            let client_out = tmdb_client.fetch_unified_show_detail("701").await.unwrap();
+            assert!(client_out.is_hydrated());
+
+            let client_trait: &dyn RichShowHydrator = &tmdb_client;
+            let trait_out = client_trait.fetch_unified_show_detail("702").await.unwrap();
+            assert!(trait_out.is_hydrated());
+
+            let converted: TmdbRichHydrator = tmdb_client.into();
+            assert_eq!(
+                converted.resolve_api_key().await.as_deref(),
+                Some("eyJhbGciOiJIUzI1NiJ9.hydrator_jwt")
+            );
+
+            server.abort();
+        }
+    }
 }
