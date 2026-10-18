@@ -763,7 +763,7 @@
             {
               "id": "T07",
               "title": "3-Lane Priority Worker Coordinator & REST Detail Endpoint",
-              "status": "REVIEW",
+              "status": "PROPOSED",
               "depends_on": [
                 "T02",
                 "T03",
