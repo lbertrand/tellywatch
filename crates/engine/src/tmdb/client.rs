@@ -9,8 +9,9 @@ pub const DEFAULT_TIMEOUT_SECS: u64 = 10;
 /// Production TMDB API client implementing `TmdbValidator`.
 #[derive(Debug, Clone)]
 pub struct TmdbClient {
-    client: reqwest::Client,
-    base_url: String,
+    pub(crate) client: reqwest::Client,
+    pub(crate) base_url: String,
+    pub(crate) api_key: Option<String>,
 }
 
 impl Default for TmdbClient {
@@ -30,6 +31,7 @@ impl TmdbClient {
         Self {
             client,
             base_url: DEFAULT_TMDB_BASE_URL.to_string(),
+            api_key: None,
         }
     }
 
@@ -37,6 +39,17 @@ impl TmdbClient {
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = base_url.into();
         self
+    }
+
+    /// Sets an optional TMDB API key on the client.
+    pub fn with_api_key(mut self, api_key: impl Into<String>) -> Self {
+        self.api_key = Some(api_key.into());
+        self
+    }
+
+    /// Returns the configured API key, if set.
+    pub fn api_key(&self) -> Option<&str> {
+        self.api_key.as_deref()
     }
 
     /// Sets a custom request timeout.

@@ -445,5 +445,19 @@ pub trait CatalogEnricher: Send + Sync {
         image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError>;
 }
+
+/// TMDB changes delta client interface for discovering show IDs modified within a date window.
+#[async_trait]
+pub trait TmdbChangesProvider: Send + Sync {
+    /// Queries `/3/tv/changes` with `start_date` and `end_date` parameters across all pages
+    /// and returns modified series IDs.
+    async fn fetch_changed_show_ids(
+        &self,
+        start_date: &str,
+        end_date: &str,
+    ) -> Result<Vec<String>, EngineError>;
+}
+
+pub use crate::tmdb::changes::TmdbChangesClient;
 pub mod watchlist;
 pub use watchlist::WatchlistStore;
