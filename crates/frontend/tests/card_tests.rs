@@ -566,7 +566,7 @@ mod when_toggling_watchlist_action {
 
             // THEN watchlist action is dispatched
             assert_eq!(action, WatchlistAction::Add("show-isolated".into()));
-            assert_eq!(signal.get(), true);
+            assert!(signal.get());
             let recorded_actions = captured_actions.lock().unwrap();
             assert_eq!(recorded_actions.len(), 1);
 
@@ -633,7 +633,7 @@ mod when_toggling_watchlist_action {
 
             // 1. Initial toggle: false -> true (optimistic <16ms)
             let action1 = handle_watchlist_toggle(signal, "show-99", Some(&callback));
-            assert_eq!(signal.get(), true, "Signal must optimistically become true");
+            assert!(signal.get(), "Signal must optimistically become true");
             assert_eq!(
                 action1,
                 WatchlistAction::Add("show-99".into()),
@@ -644,11 +644,7 @@ mod when_toggling_watchlist_action {
 
             // 2. Second toggle: true -> false (optimistic remove)
             let action2 = handle_watchlist_toggle(signal, "show-99", Some(&callback));
-            assert_eq!(
-                signal.get(),
-                false,
-                "Signal must optimistically become false"
-            );
+            assert!(!signal.get(), "Signal must optimistically become false");
             assert_eq!(
                 action2,
                 WatchlistAction::Remove("show-99".into()),
@@ -757,7 +753,7 @@ mod when_exercising_card_interactive_driver {
             // 2. Dispatch watchlist toggle with isolated propagation
             let action = driver.dispatch_watchlist_toggle(true);
             assert_eq!(action, WatchlistAction::Add("show-sherlock".into()));
-            assert_eq!(driver.in_watchlist.get(), true);
+            assert!(driver.in_watchlist.get());
             assert_eq!(
                 driver.get_captured_actions(),
                 vec![WatchlistAction::Add("show-sherlock".into())]
