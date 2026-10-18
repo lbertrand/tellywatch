@@ -728,7 +728,7 @@
             {
               "id": "T04",
               "title": "Show Details SQLite Schema & Status Columns Migration",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "depends_on": [
                 "T01"
               ],
