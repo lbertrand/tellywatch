@@ -752,7 +752,7 @@
             {
               "id": "T06",
               "title": "Catalog Stats 100% Math & Status Endpoint Alignment",
-              "status": "READY",
+              "status": "IN_PROGRESS",
               "depends_on": [
                 "T04"
               ],
