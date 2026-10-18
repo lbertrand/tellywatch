@@ -717,7 +717,7 @@
             {
               "id": "T03",
               "title": "Unified TMDB 1-Call Show Hydrator",
-              "status": "PROPOSED",
+              "status": "APPROVED",
               "depends_on": [
                 "T01"
               ],
