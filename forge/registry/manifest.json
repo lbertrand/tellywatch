@@ -776,7 +776,7 @@
             {
               "id": "T08",
               "title": "Header Anti-Flicker Status Dot & Settings Single Progress Bar",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "depends_on": [
                 "T06"
               ],
