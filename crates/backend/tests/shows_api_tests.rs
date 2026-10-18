@@ -18,7 +18,8 @@ async fn non_existent_show_id_returns_404_not_found() {
     let sqlite_engine = Arc::new(SqliteEngine::new(&db_path));
     sqlite_engine.initialize().await.unwrap();
 
-    let state = ServerState::with_engine(sqlite_engine.clone()).with_show_detail_store(sqlite_engine);
+    let state =
+        ServerState::with_engine(sqlite_engine.clone()).with_show_detail_store(sqlite_engine);
     let app = create_router(state);
 
     let request = Request::builder()
@@ -80,7 +81,8 @@ async fn cached_rich_show_returns_200_ok_in_under_10ms() {
         .await
         .unwrap();
 
-    let state = ServerState::with_engine(sqlite_engine.clone()).with_show_detail_store(sqlite_engine);
+    let state =
+        ServerState::with_engine(sqlite_engine.clone()).with_show_detail_store(sqlite_engine);
     let app = create_router(state);
 
     let request = Request::builder()
@@ -157,7 +159,9 @@ async fn unhydrated_show_returns_partial_data_and_dispatches_to_priority_queue()
     assert!(retrieved.status.is_none());
 
     // Verify dispatched to priority queue
-    let dispatched_id = priority_rx.try_recv().expect("Expected show ID in priority channel");
+    let dispatched_id = priority_rx
+        .try_recv()
+        .expect("Expected show ID in priority channel");
     assert_eq!(dispatched_id, "1002");
 }
 
@@ -204,7 +208,9 @@ impl CatalogEnricher for MockTestEnricher {
         _store: &dyn CatalogStore,
         _limit: usize,
     ) -> Result<PrefetchOutcome, EngineError> {
-        let count = self.metadata_count.load(std::sync::atomic::Ordering::SeqCst);
+        let count = self
+            .metadata_count
+            .load(std::sync::atomic::Ordering::SeqCst);
         Ok(PrefetchOutcome {
             shows_enriched: count,
             skipped: 0,
@@ -244,7 +250,10 @@ async fn priority_item_processed_ahead_of_background_queue() {
     sqlite_engine.initialize().await.unwrap();
 
     let (priority_tx, priority_rx) = tokio::sync::mpsc::channel(10);
-    priority_tx.send("priority-show-1".to_string()).await.unwrap();
+    priority_tx
+        .send("priority-show-1".to_string())
+        .await
+        .unwrap();
 
     let hydrator = Arc::new(MockTestHydrator::default());
     hydrator.payloads.lock().unwrap().insert(
@@ -277,7 +286,10 @@ async fn priority_item_processed_ahead_of_background_queue() {
     );
 
     let outcome = coordinator.run_cycle().await.unwrap();
-    assert_eq!(outcome, CycleOutcome::Lane1Priority("priority-show-1".to_string()));
+    assert_eq!(
+        outcome,
+        CycleOutcome::Lane1Priority("priority-show-1".to_string())
+    );
 }
 
 #[tokio::test]
@@ -335,11 +347,17 @@ async fn show_with_needs_update_cleared_upon_lane1_commit() {
     );
 
     let outcome = coordinator.run_cycle().await.unwrap();
-    assert_eq!(outcome, CycleOutcome::Lane1Delta("delta-show-1".to_string()));
+    assert_eq!(
+        outcome,
+        CycleOutcome::Lane1Delta("delta-show-1".to_string())
+    );
 
     // Verify needs_update is cleared to 0 in SQLite
     let remaining_stale = sqlite_engine.get_shows_needing_update(10).await.unwrap();
-    assert!(remaining_stale.is_empty(), "needs_update should be reset to 0 in SQLite upon commit");
+    assert!(
+        remaining_stale.is_empty(),
+        "needs_update should be reset to 0 in SQLite upon commit"
+    );
 }
 
 #[tokio::test]
@@ -357,12 +375,17 @@ async fn transient_network_timeout_retains_metadata_status_and_records_last_atte
     sqlite_engine.upsert_shows(&[show]).await.unwrap();
 
     let (priority_tx, priority_rx) = tokio::sync::mpsc::channel(10);
-    priority_tx.send("timeout-show-1".to_string()).await.unwrap();
+    priority_tx
+        .send("timeout-show-1".to_string())
+        .await
+        .unwrap();
 
     let hydrator = Arc::new(MockTestHydrator::default());
     hydrator.payloads.lock().unwrap().insert(
         "timeout-show-1".to_string(),
-        Err(EngineError::ConnectionFailed("connection timed out".to_string())),
+        Err(EngineError::ConnectionFailed(
+            "connection timed out".to_string(),
+        )),
     );
 
     let enricher = Arc::new(MockTestEnricher {
@@ -382,7 +405,11 @@ async fn transient_network_timeout_retains_metadata_status_and_records_last_atte
 
     let outcome = coordinator.run_cycle().await.unwrap();
     match outcome {
-        CycleOutcome::TransientFailure { show_id, backoff_ms, .. } => {
+        CycleOutcome::TransientFailure {
+            show_id,
+            backoff_ms,
+            ..
+        } => {
             assert_eq!(show_id, "timeout-show-1");
             assert!(backoff_ms > 0, "Exponential backoff must be positive");
         }
@@ -398,6 +425,12 @@ async fn transient_network_timeout_retains_metadata_status_and_records_last_atte
     .await
     .unwrap();
 
-    assert_eq!(row.0, 0, "metadata_status must remain 0 (pending) on transient failure");
-    assert!(row.1.is_some(), "last_attempted_at must be populated in SQLite");
+    assert_eq!(
+        row.0, 0,
+        "metadata_status must remain 0 (pending) on transient failure"
+    );
+    assert!(
+        row.1.is_some(),
+        "last_attempted_at must be populated in SQLite"
+    );
 }

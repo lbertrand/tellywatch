@@ -307,7 +307,10 @@ impl WorkerCoordinator {
         }
 
         // 3. Lane 2 Background Catalog sweep
-        let sweep = self.enricher.prefetch_metadata(&*self.catalog_store, 20).await?;
+        let sweep = self
+            .enricher
+            .prefetch_metadata(&*self.catalog_store, 20)
+            .await?;
         if sweep.shows_enriched > 0 {
             return Ok(CycleOutcome::Lane2BackgroundSweep(sweep.shows_enriched));
         }
@@ -398,4 +401,3 @@ impl WorkerCoordinator {
 pub fn spawn_worker_coordinator(coordinator: WorkerCoordinator) -> tokio::task::JoinHandle<()> {
     coordinator.spawn()
 }
-
