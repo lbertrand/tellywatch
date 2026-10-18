@@ -175,13 +175,14 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
     async fn get_catalog_stats(&self) -> Result<CatalogStats, EngineError> {
         let pool = self.acquire_pool().await?;
 
-        let count_row: (i64, i64, i64, i64) = sqlx::query_as(
+        let count_row: (i64, i64, i64, i64, i64) = sqlx::query_as(
             r#"
             SELECT
                 (SELECT COUNT(*) FROM shows),
-                (SELECT COUNT(*) FROM shows WHERE metadata_status = 1),
+                (SELECT COUNT(*) FROM shows WHERE metadata_status IN (1, -1)),
                 (SELECT COUNT(*) FROM shows WHERE poster_status = 1),
-                (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_episodes_pacing WHERE episodes_status = 2)
+                (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_episodes_pacing WHERE episodes_status = 2),
+                (SELECT COUNT(*) FROM shows WHERE needs_update = 1)
             "#,
         )
         .fetch_one(&pool)
@@ -201,6 +202,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             cached_images: count_row.2 as u64,
             total_images: count_row.0 as u64,
             shows_with_episodes: count_row.3 as u64,
+            pending_updates: count_row.4 as u64,
         })
     }
 

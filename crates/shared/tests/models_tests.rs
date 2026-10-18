@@ -678,6 +678,7 @@ mod when_testing_catalog_models {
             cached_images: 40,
             total_images: 45,
             shows_with_episodes: 0,
+            pending_updates: 0,
         };
         let json = serde_json::to_string(&stats).expect("Failed to serialize CatalogStats");
         let deserialized: CatalogStats =
@@ -698,19 +699,23 @@ mod when_testing_catalog_models {
             cached_images: 40,
             total_images: 45,
             shows_with_episodes: 28,
+            pending_updates: 5,
         };
         let json = serde_json::to_string(&stats).expect("Failed to serialize CatalogStats");
         assert!(json.contains("\"shows_with_episodes\":28"));
+        assert!(json.contains("\"pending_updates\":5"));
         let deserialized: CatalogStats =
             serde_json::from_str(&json).expect("Failed to deserialize CatalogStats");
         assert_eq!(deserialized.shows_with_episodes, 28);
+        assert_eq!(deserialized.pending_updates, 5);
         assert_eq!(deserialized, stats);
 
-        // Verify default deserialization when shows_with_episodes is absent from JSON
+        // Verify default deserialization when shows_with_episodes and pending_updates are absent from JSON
         let legacy_json = r#"{"total_shows":50,"last_synced_at":null}"#;
         let legacy_stats: CatalogStats =
             serde_json::from_str(legacy_json).expect("Failed to deserialize legacy CatalogStats");
         assert_eq!(legacy_stats.shows_with_episodes, 0);
+        assert_eq!(legacy_stats.pending_updates, 0);
     }
 
     #[test]
@@ -755,14 +760,17 @@ mod when_testing_catalog_models {
                 cached_images: 120,
                 total_images: 180,
                 shows_with_episodes: 95,
+                pending_updates: 12,
             },
             is_syncing: false,
+            pending_updates: 12,
         };
         let json =
             serde_json::to_string(&status).expect("Failed to serialize CatalogStatusResponse");
         let deserialized: CatalogStatusResponse =
             serde_json::from_str(&json).expect("Failed to deserialize CatalogStatusResponse");
         assert_eq!(deserialized, status);
+        assert_eq!(deserialized.pending_updates, 12);
 
         let sync_resp = SyncResponse {
             status: "ok".into(),
@@ -783,6 +791,7 @@ mod when_testing_catalog_models {
             sync_metadata: None,
             stats: CatalogStats::default(),
             is_syncing: true,
+            pending_updates: 0,
         };
         assert!(status.is_syncing);
 
@@ -790,12 +799,14 @@ mod when_testing_catalog_models {
         let deserialized: CatalogStatusResponse =
             serde_json::from_str(&json).expect("Failed to deserialize");
         assert!(deserialized.is_syncing);
+        assert_eq!(deserialized.pending_updates, 0);
 
-        // Deserializing older payload without is_syncing defaults to false
+        // Deserializing older payload without is_syncing and pending_updates defaults to false and 0
         let legacy_json = r#"{"total_shows":50,"last_synced_at":null,"sync_metadata":null,"stats":{"total_shows":50,"last_synced_at":null}}"#;
         let legacy_status: CatalogStatusResponse =
             serde_json::from_str(legacy_json).expect("Failed legacy deserialize");
         assert!(!legacy_status.is_syncing);
+        assert_eq!(legacy_status.pending_updates, 0);
 
         let conflict = EngineError::Conflict("Catalog synchronization already in progress".into());
         assert_eq!(

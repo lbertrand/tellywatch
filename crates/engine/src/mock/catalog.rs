@@ -91,6 +91,7 @@ impl CatalogStore for MockCatalogStore {
             cached_images: cached_count,
             total_images,
             shows_with_episodes: 0,
+            pending_updates: 0,
         })
     }
 

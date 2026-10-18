@@ -1323,6 +1323,7 @@ mod when_verifying_unified_settings_hub {
                         sync_metadata: None,
                         stats: Default::default(),
                         is_syncing: false,
+                        pending_updates: 0,
                     },
                 )
             },
@@ -1384,6 +1385,7 @@ mod when_verifying_unified_settings_hub {
                                 sync_metadata: None,
                                 stats: Default::default(),
                                 is_syncing: false,
+                                pending_updates: 0,
                             },
                         )
                     })
@@ -1489,6 +1491,7 @@ mod when_verifying_unified_settings_hub {
                             sync_metadata: None,
                             stats: Default::default(), // 0 detailed, 0 cached
                             is_syncing: true,
+                            pending_updates: 0,
                         })
                     },
                 )

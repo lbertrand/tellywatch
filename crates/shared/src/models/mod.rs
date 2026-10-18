@@ -278,6 +278,8 @@ pub struct CatalogStats {
     pub total_images: u64,
     #[serde(default)]
     pub shows_with_episodes: u64,
+    #[serde(default)]
+    pub pending_updates: u64,
 }
 
 /// Outcome of a catalog synchronization run.
@@ -306,6 +308,8 @@ pub struct CatalogStatusResponse {
     pub stats: CatalogStats,
     #[serde(default)]
     pub is_syncing: bool,
+    #[serde(default)]
+    pub pending_updates: u64,
 }
 
 /// Response payload for catalog sync request.
