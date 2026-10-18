@@ -1,7 +1,9 @@
 pub mod common;
+pub mod details;
 pub mod watchlist;
 
 pub use common::*;
+pub use details::*;
 pub use watchlist::*;
 
 use serde::{Deserialize, Serialize};
