@@ -25,8 +25,14 @@ mod when_fetching_changed_show_ids {
             let app = Router::new().route(
                 "/3/tv/changes",
                 get(|Query(params): Query<HashMap<String, String>>| async move {
-                    assert_eq!(params.get("start_date").map(String::as_str), Some("2026-10-17"));
-                    assert_eq!(params.get("end_date").map(String::as_str), Some("2026-10-18"));
+                    assert_eq!(
+                        params.get("start_date").map(String::as_str),
+                        Some("2026-10-17")
+                    );
+                    assert_eq!(
+                        params.get("end_date").map(String::as_str),
+                        Some("2026-10-18")
+                    );
                     Json(serde_json::json!({
                         "results": [
                             { "id": 1399, "adult": false },
