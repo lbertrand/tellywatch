@@ -111,6 +111,7 @@ pub async fn get_catalog_status_handler(
         total_shows: stats.total_shows,
         last_synced_at: stats.last_synced_at.clone(),
         sync_metadata,
+        pending_updates: stats.pending_updates,
         stats,
         is_syncing,
     }))
