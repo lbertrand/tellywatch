@@ -291,5 +291,21 @@ mod when_migration_0017_executes_on_cold_database_boot {
                 "Expected ON DELETE CASCADE to remove rows from {table}"
             );
         }
+
+        // 5. Verify SqliteMigrator::run surfaces MigrationError when pool is closed
+        pool.close().await;
+        let mig_err = SqliteMigrator::run(&pool).await;
+        assert!(
+            matches!(mig_err, Err(shared::models::EngineError::MigrationError(_))),
+            "Expected MigrationError on closed pool, got: {mig_err:?}"
+        );
+
+        // 6. Verify SqliteEngine::initialize surfaces DatabaseError when target path is a directory
+        let dir_engine = SqliteEngine::new(_dir.path());
+        let init_err = dir_engine.initialize().await;
+        assert!(
+            matches!(init_err, Err(shared::models::EngineError::DatabaseError(_))),
+            "Expected DatabaseError when db_path is an existing directory, got: {init_err:?}"
+        );
     }
 }

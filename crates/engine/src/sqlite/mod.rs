@@ -57,7 +57,6 @@ impl SqliteEngine {
 }
 
 /// Embedded SQLite migration runner for the engine schema.
-#[derive(Debug, Clone, Copy, Default)]
 pub struct SqliteMigrator;
 
 impl SqliteMigrator {
