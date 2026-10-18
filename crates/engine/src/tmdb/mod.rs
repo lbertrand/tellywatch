@@ -1,3 +1,4 @@
+pub mod changes;
 pub mod client;
 pub mod episodes;
 pub mod mock;
@@ -5,6 +6,7 @@ pub mod mock_enricher;
 pub mod prefetch;
 pub mod seeder;
 
+pub use changes::TmdbChangesClient;
 pub use client::TmdbClient;
 pub use episodes::EpisodePrefetcher;
 pub use mock::{MockTmdbSeeder, MockTmdbValidator};
