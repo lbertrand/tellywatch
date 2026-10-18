@@ -13,6 +13,7 @@ pub struct TmdbChangesClient {
     base_url: String,
     api_key: Option<String>,
     config_store: Option<Arc<dyn ConfigStore>>,
+    rate_limit_delay: Duration,
 }
 
 impl std::fmt::Debug for TmdbChangesClient {
@@ -21,6 +22,7 @@ impl std::fmt::Debug for TmdbChangesClient {
             .field("base_url", &self.base_url)
             .field("has_api_key", &self.api_key.is_some())
             .field("has_config_store", &self.config_store.is_some())
+            .field("rate_limit_delay", &self.rate_limit_delay)
             .finish()
     }
 }
@@ -50,6 +52,7 @@ impl TmdbChangesClient {
             base_url: DEFAULT_TMDB_BASE_URL.to_string(),
             api_key: None,
             config_store: None,
+            rate_limit_delay: Duration::ZERO,
         }
     }
 
@@ -60,6 +63,7 @@ impl TmdbChangesClient {
             base_url: tmdb_client.base_url.clone(),
             api_key: tmdb_client.api_key.clone(),
             config_store: None,
+            rate_limit_delay: Duration::ZERO,
         }
     }
 
@@ -99,6 +103,17 @@ impl TmdbChangesClient {
     pub fn with_config_store(mut self, config_store: Arc<dyn ConfigStore>) -> Self {
         self.config_store = Some(config_store);
         self
+    }
+
+    /// Sets the rate limit delay between paginated requests.
+    pub fn with_rate_limit_delay(mut self, delay: Duration) -> Self {
+        self.rate_limit_delay = delay;
+        self
+    }
+
+    /// Returns the configured rate limit delay between paginated requests.
+    pub fn rate_limit_delay(&self) -> Duration {
+        self.rate_limit_delay
     }
 
     /// Resolves the TMDB API key from direct configuration or the backing `ConfigStore`.
@@ -148,6 +163,9 @@ impl TmdbChangesClient {
         let mut page: u32 = 1;
 
         loop {
+            if page > 1 && !self.rate_limit_delay.is_zero() {
+                tokio::time::sleep(self.rate_limit_delay).await;
+            }
             let page_str = page.to_string();
             let mut req = self
                 .client

@@ -253,4 +253,152 @@ mod when_fetching_changed_show_ids {
                 .is_err());
         }
     }
+
+    mod given_auth_and_trait_integration_and_edge_cases {
+        use super::*;
+        use axum::http::HeaderMap;
+        use engine::config::MockConfigStore;
+        use engine::tmdb::TmdbClient;
+        use engine::traits::{ConfigStore, TmdbChangesProvider};
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        #[tokio::test]
+        async fn it_supports_config_store_api_key_jwt_bearer_and_trait_dispatch() {
+            let app = Router::new().route(
+                "/3/tv/changes",
+                get(
+                    |headers: HeaderMap, Query(params): Query<HashMap<String, String>>| async move {
+                        let auth_header = headers
+                            .get("authorization")
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::to_string);
+                        let query_key = params.get("api_key").cloned();
+
+                        if auth_header.as_deref() == Some("Bearer eyJhbGciOiJIUzI1NiJ9.jwt_token")
+                            || query_key.as_deref() == Some("stored_config_key")
+                        {
+                            Json(serde_json::json!({
+                                "results": [{ "id": 777 }],
+                                "page": 1,
+                                "total_pages": 1
+                            }))
+                        } else {
+                            Json(serde_json::json!({
+                                "results": [],
+                                "page": 1,
+                                "total_pages": 0
+                            }))
+                        }
+                    },
+                ),
+            );
+
+            let (base_url, server) = spawn_mock_server(app).await;
+
+            // 1. ConfigStore key resolution + /3 base_url suffix + rate_limit_delay builder
+            let config_store = Arc::new(MockConfigStore::new());
+            config_store
+                .set_tmdb_api_key("stored_config_key")
+                .await
+                .unwrap();
+
+            let client_with_store = TmdbChangesClient::default()
+                .with_base_url(format!("{base_url}/3"))
+                .with_config_store(config_store)
+                .with_client(reqwest::Client::new())
+                .with_rate_limit_delay(Duration::from_millis(5));
+
+            assert_eq!(client_with_store.base_url(), format!("{base_url}/3"));
+            assert_eq!(
+                client_with_store.rate_limit_delay(),
+                Duration::from_millis(5)
+            );
+            assert!(format!("{client_with_store:?}").contains("TmdbChangesClient"));
+
+            let trait_ref: &dyn TmdbChangesProvider = &client_with_store;
+            let ids = trait_ref
+                .fetch_changed_show_ids("2026-10-17", "2026-10-18")
+                .await
+                .unwrap();
+            assert_eq!(ids, vec!["777".to_string()]);
+
+            // 2. JWT Bearer token via TmdbClient & TmdbChangesProvider trait
+            let tmdb_client = TmdbClient::new()
+                .with_base_url(&base_url)
+                .with_api_key("eyJhbGciOiJIUzI1NiJ9.jwt_token");
+            assert_eq!(
+                tmdb_client.api_key(),
+                Some("eyJhbGciOiJIUzI1NiJ9.jwt_token")
+            );
+
+            let ids_via_tmdb_client = tmdb_client
+                .fetch_changed_show_ids("2026-10-17", "2026-10-18")
+                .await
+                .unwrap();
+            assert_eq!(ids_via_tmdb_client, vec!["777".to_string()]);
+
+            let tmdb_trait_ref: &dyn TmdbChangesProvider = &tmdb_client;
+            let ids_via_trait = tmdb_trait_ref
+                .fetch_changed_show_ids("2026-10-17", "2026-10-18")
+                .await
+                .unwrap();
+            assert_eq!(ids_via_trait, vec!["777".to_string()]);
+
+            let converted: TmdbChangesClient = tmdb_client.into();
+            assert_eq!(
+                converted.resolve_api_key().await.as_deref(),
+                Some("eyJhbGciOiJIUzI1NiJ9.jwt_token")
+            );
+
+            // 3. Unauthenticated fallback hits empty results branch cleanly
+            let unauth_client = TmdbChangesClient::new().with_base_url(&base_url);
+            assert_eq!(unauth_client.resolve_api_key().await, None);
+            let empty_ids = unauth_client
+                .fetch_changed_show_ids("2026-10-17", "2026-10-18")
+                .await
+                .unwrap();
+            assert!(empty_ids.is_empty());
+
+            server.abort();
+        }
+
+        #[tokio::test]
+        async fn it_handles_missing_results_field_and_rate_limit_pacing_across_pages() {
+            let app = Router::new().route(
+                "/3/tv/changes",
+                get(|Query(params): Query<HashMap<String, String>>| async move {
+                    let page = params
+                        .get("page")
+                        .and_then(|p| p.parse::<u32>().ok())
+                        .unwrap_or(1);
+                    if page == 1 {
+                        Json(serde_json::json!({
+                            "results": [{ "id": 501 }],
+                            "page": 1,
+                            "total_pages": 2
+                        }))
+                    } else {
+                        Json(serde_json::json!({
+                            "page": 2,
+                            "total_pages": 2
+                        }))
+                    }
+                }),
+            );
+
+            let (base_url, server) = spawn_mock_server(app).await;
+            let client = TmdbChangesClient::new()
+                .with_base_url(base_url)
+                .with_rate_limit_delay(Duration::from_millis(5));
+
+            let ids = client
+                .fetch_changed_show_ids("2026-10-17", "2026-10-18")
+                .await
+                .unwrap();
+            server.abort();
+
+            assert_eq!(ids, vec!["501".to_string()]);
+        }
+    }
 }
