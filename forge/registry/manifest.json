@@ -706,7 +706,7 @@
             {
               "id": "T02",
               "title": "24h TMDB Changes Delta Client",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "depends_on": [
                 "T01"
               ],
