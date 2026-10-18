@@ -1159,3 +1159,75 @@ fn test_update_catalog_signals_full() {
     assert_eq!(total_images.get(), 232755);
     assert_eq!(shows_with_episodes.get(), 9540);
 }
+
+#[test]
+fn test_calculate_catalog_completion_percentage() {
+    use frontend::components::settings::catalog_status::calculate_catalog_completion_percentage;
+    assert_eq!(calculate_catalog_completion_percentage(0, 0), 0.0);
+    assert_eq!(calculate_catalog_completion_percentage(50, 100), 50.0);
+    assert_eq!(calculate_catalog_completion_percentage(100, 100), 100.0);
+    assert_eq!(calculate_catalog_completion_percentage(120, 100), 100.0);
+}
+
+#[tokio::test]
+async fn bdd_given_catalog_status_with_unavailable_shows_when_settings_renders_then_single_progress_bar_reaches_100_percent(
+) {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            // GIVEN catalog status with unavailable shows
+            // (where unavailable shows are accounted for in detailed_shows per storage engine)
+            let total_shows = RwSignal::new(100);
+            let detailed_shows = RwSignal::new(100);
+
+            // WHEN settings status renders
+            let html = CatalogStatusCard(CatalogStatusCardProps {
+                initial_total_shows: Some(100),
+                initial_detailed_shows: Some(100),
+                initial_last_synced_at: None,
+                initial_outcome: None,
+                initial_cached_images: None,
+                initial_total_images: None,
+                initial_shows_with_episodes: None,
+                is_syncing: None,
+                total_shows: Some(total_shows),
+                detailed_shows: Some(detailed_shows),
+                last_synced_at: None,
+                sync_outcome: None,
+                sync_error: None,
+                cached_images: None,
+                total_images: None,
+                shows_with_episodes: None,
+                on_sync_now: None,
+            })
+            .into_view()
+            .to_html();
+
+            // THEN a single unified progress bar reaching 100% SHALL be displayed
+            assert!(
+                html.contains("single-progress-bar"),
+                "Settings catalog status must render single unified progress bar"
+            );
+            assert!(
+                html.contains("role=\"progressbar\""),
+                "Progress bar must have accessible role progressbar"
+            );
+            assert!(
+                html.contains("aria-valuenow=\"100\""),
+                "Progress bar aria-valuenow must reach 100"
+            );
+            assert!(
+                html.contains("width: 100.0%;"),
+                "Progress bar fill width must reach 100.0%"
+            );
+            assert!(
+                html.contains("100%"),
+                "Progress percentage label must display 100%"
+            );
+        })
+        .await;
+}
