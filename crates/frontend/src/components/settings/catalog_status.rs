@@ -164,6 +164,34 @@ pub fn CatalogStatusCard(
                 </div>
             </div>
 
+            <div class="catalog-progress-section">
+                <div class="catalog-progress-header">
+                    <span class="progress-title">"Catalog Completion"</span>
+                    <span class="progress-percentage">
+                        {move || {
+                            let pct = calculate_catalog_completion_percentage(detailed_shows.get(), total_shows.get());
+                            format!("{:.0}%", pct)
+                        }}
+                    </span>
+                </div>
+                <div
+                    class="catalog-progress-bar single-progress-bar"
+                    role="progressbar"
+                    aria-valuenow=move || calculate_catalog_completion_percentage(detailed_shows.get(), total_shows.get())
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    aria-label="Overall catalog completion progress"
+                >
+                    <div
+                        class="catalog-progress-fill progress-fill"
+                        style=move || {
+                            let pct = calculate_catalog_completion_percentage(detailed_shows.get(), total_shows.get());
+                            format!("width: {:.1}%;", pct)
+                        }
+                    />
+                </div>
+            </div>
+
             <div class="catalog-status-stats">
                 <div class="catalog-stat-item">
                     <span class="stat-label">"Indexed Shows"</span>

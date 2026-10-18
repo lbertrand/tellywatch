@@ -140,7 +140,7 @@ pub fn ProviderGrid(
                         .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
                         .cloned()
                         .collect();
-                    primary.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+                    primary.sort_by_key(|a| a.name.to_lowercase());
 
                     let mut niche: Vec<ProviderInfo> = grouped
                         .iter()
@@ -148,7 +148,7 @@ pub fn ProviderGrid(
                         .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
                         .cloned()
                         .collect();
-                    niche.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+                    niche.sort_by_key(|a| a.name.to_lowercase());
 
                     view! {
                         <div class="provider-grid-sections">

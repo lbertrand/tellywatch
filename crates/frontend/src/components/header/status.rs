@@ -5,66 +5,85 @@ use gloo_net::http::Request;
 use leptos::prelude::*;
 use shared::models::{CatalogStatusResponse, DbStatus, HealthResponse, HealthStatus};
 
-/// Formats an integer with standard thousands separators (e.g. 232,524).
-pub fn format_number(n: u64) -> String {
-    let s = n.to_string();
-    let mut result = String::new();
-    let len = s.len();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (len - i).is_multiple_of(3) {
-            result.push(',');
-        }
-        result.push(c);
-    }
-    result
+pub use super::status_format::*;
+
+/// Hysteresis latch for header health status indicator.
+/// Debounces transient poll failures and prevents rapid red/green flickering.
+/// Retains the connected state until 3 consecutive polls fail over ten seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatusHysteresisLatch {
+    consecutive_failures: u32,
+    failure_threshold: u32,
+    is_connected: bool,
 }
 
-/// Formats an integer into a compact representation with decimal precision (e.g. 12.8k, 232k).
-pub fn compact_number(n: u64) -> String {
-    if n >= 100_000 {
-        format!("{}k", n / 1000)
-    } else if n >= 1000 {
-        let thousands = n / 1000;
-        let hundreds = (n % 1000) / 100;
-        if hundreds > 0 {
-            format!("{thousands}.{hundreds}k")
+impl Default for StatusHysteresisLatch {
+    fn default() -> Self {
+        Self::new(3)
+    }
+}
+
+impl StatusHysteresisLatch {
+    pub fn new(failure_threshold: u32) -> Self {
+        Self {
+            consecutive_failures: 0,
+            failure_threshold,
+            is_connected: false,
+        }
+    }
+
+    pub fn with_initial(failure_threshold: u32, initially_connected: bool) -> Self {
+        Self {
+            consecutive_failures: 0,
+            failure_threshold,
+            is_connected: initially_connected,
+        }
+    }
+
+    pub fn consecutive_failures(&self) -> u32 {
+        self.consecutive_failures
+    }
+
+    pub fn failure_threshold(&self) -> u32 {
+        self.failure_threshold
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.is_connected
+    }
+
+    /// Records a health poll outcome. Returns true if currently in connected state under hysteresis.
+    pub fn record_poll(&mut self, is_healthy: bool) -> bool {
+        if is_healthy {
+            self.consecutive_failures = 0;
+            self.is_connected = true;
         } else {
-            format!("{thousands}k")
+            self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+            if self.consecutive_failures >= self.failure_threshold {
+                self.is_connected = false;
+            }
         }
-    } else {
-        n.to_string()
+        self.is_connected
+    }
+
+    pub fn reset_success(&mut self) {
+        self.consecutive_failures = 0;
+        self.is_connected = true;
     }
 }
 
-/// Formats the detailed / total shows ratio into a compact header string.
-pub fn format_catalog_ratio(detailed: u64, total: u64) -> String {
-    if total == 0 {
-        return "0 shows".to_string();
-    }
-    let detailed_fmt = format_number(detailed);
-    if total >= 100_000 {
-        format!("{detailed_fmt} / {}k", total / 1000)
-    } else {
-        format!("{detailed_fmt} / {}", format_number(total))
-    }
+/// Formats transient updating badge text for pending delta updates.
+pub fn format_updating_badge(pending: u64) -> String {
+    format!("Updating ({} shows)...", format_number(pending))
 }
 
-/// Formats metadata, images, and total catalog shows into a compact multi-metric header string.
-pub fn format_header_status(detailed: u64, cached_images: u64, total: u64) -> String {
-    if total == 0 {
-        return "0 shows".to_string();
-    }
-    let total_fmt = compact_number(total);
-    let meta_fmt = compact_number(detailed);
-    let img_fmt = compact_number(cached_images);
-    format!("{meta_fmt} meta • {img_fmt} img / {total_fmt}")
-}
-
-/// Computes the dot status class ('dot-connected', 'dot-syncing', 'dot-degraded', 'dot-error', 'dot-loading').
-pub fn compute_status_dot_class(
+/// Computes the dot status class ('dot-connected', 'dot-syncing', 'dot-degraded', 'dot-error', 'dot-loading')
+/// taking hysteresis latch into account on dropped polls.
+pub fn compute_status_dot_class_with_latch(
     health: Option<&HealthResponse>,
     catalog: Option<&CatalogStatusResponse>,
     is_fetching: bool,
+    latch: Option<&StatusHysteresisLatch>,
 ) -> &'static str {
     if let Some(cat) = catalog {
         if cat.is_syncing {
@@ -78,7 +97,170 @@ pub fn compute_status_dot_class(
             _ => "dot-error",
         },
         None if is_fetching => "dot-loading",
-        None => "dot-error",
+        None => {
+            if let Some(l) = latch {
+                if l.is_connected() {
+                    "dot-connected"
+                } else {
+                    "dot-error"
+                }
+            } else {
+                "dot-error"
+            }
+        }
+    }
+}
+
+/// Computes the dot status class ('dot-connected', 'dot-syncing', 'dot-degraded', 'dot-error', 'dot-loading').
+pub fn compute_status_dot_class(
+    health: Option<&HealthResponse>,
+    catalog: Option<&CatalogStatusResponse>,
+    is_fetching: bool,
+) -> &'static str {
+    compute_status_dot_class_with_latch(health, catalog, is_fetching, None)
+}
+
+/// Updates header status signals from a health and catalog poll result using hysteresis.
+pub fn update_header_status_from_poll(
+    health: Option<&HealthResponse>,
+    catalog: Option<&CatalogStatusResponse>,
+    latch: RwSignal<StatusHysteresisLatch>,
+    dot_class: RwSignal<String>,
+    ratio_text: RwSignal<String>,
+    tooltip_text: RwSignal<String>,
+    pending_updates: RwSignal<u64>,
+) {
+    let health_ok = health
+        .as_ref()
+        .map(|h| h.status == HealthStatus::Ok && h.database == DbStatus::Connected)
+        .unwrap_or(false);
+
+    latch.update(|l| {
+        l.record_poll(health_ok);
+    });
+    let current_latch = latch.get_untracked();
+
+    let new_dot = compute_status_dot_class_with_latch(health, catalog, false, Some(&current_latch));
+    dot_class.set(new_dot.to_string());
+
+    if let Some(c) = catalog {
+        let pending = if c.pending_updates > 0 {
+            c.pending_updates
+        } else {
+            c.stats.pending_updates
+        };
+        pending_updates.set(pending);
+
+        let detailed = c.stats.detailed_shows;
+        let images = c.stats.cached_images;
+        let total = c.stats.total_shows;
+        let is_syncing = c.is_syncing;
+
+        let new_ratio = if total > 0 {
+            format_header_status(detailed, images, total)
+        } else if health.is_some() {
+            "Ready".to_string()
+        } else {
+            "Connecting...".to_string()
+        };
+        ratio_text.set(new_ratio);
+
+        let meta_pct = if total > 0 {
+            (detailed as f64 / total as f64) * 100.0
+        } else {
+            0.0
+        };
+        let img_pct = if total > 0 {
+            (images as f64 / total as f64) * 100.0
+        } else {
+            0.0
+        };
+
+        let sync_label = if is_syncing {
+            " • Prefetcher active"
+        } else {
+            ""
+        };
+
+        let tooltip = format!(
+            "{} metadata ({:.1}%) • {} images cached ({:.1}%) of {} indexed{sync_label} • SQLite WAL Connected",
+            format_number(detailed),
+            meta_pct,
+            format_number(images),
+            img_pct,
+            format_number(total),
+        );
+        tooltip_text.set(tooltip);
+    } else if health.is_some() {
+        ratio_text.set("Ready".to_string());
+        tooltip_text.set("SQLite WAL Connected • Catalog ready".to_string());
+    } else if current_latch.is_connected() {
+        // Transient dropped poll: retain current ratio_text and tooltip_text without flickering red/offline
+    } else {
+        dot_class.set("dot-error".to_string());
+        ratio_text.set("Offline".to_string());
+        tooltip_text.set("Failed to connect to local engine".to_string());
+    }
+}
+
+/// Interactive test driver for simulating poll updates and asserting UI outcomes.
+pub struct HeaderStatusInteractiveDriver {
+    pub latch: RwSignal<StatusHysteresisLatch>,
+    pub dot_class: RwSignal<String>,
+    pub ratio_text: RwSignal<String>,
+    pub tooltip_text: RwSignal<String>,
+    pub pending_updates: RwSignal<u64>,
+}
+
+impl HeaderStatusInteractiveDriver {
+    pub fn new(initially_connected: bool) -> Self {
+        let initial_dot = if initially_connected {
+            "dot-connected"
+        } else {
+            "dot-loading"
+        };
+        let initial_ratio = if initially_connected {
+            "Ready"
+        } else {
+            "Connecting..."
+        };
+        Self {
+            latch: RwSignal::new(StatusHysteresisLatch::with_initial(3, initially_connected)),
+            dot_class: RwSignal::new(initial_dot.to_string()),
+            ratio_text: RwSignal::new(initial_ratio.to_string()),
+            tooltip_text: RwSignal::new("SQLite WAL Connected".to_string()),
+            pending_updates: RwSignal::new(0),
+        }
+    }
+
+    pub fn dispatch_poll(
+        &self,
+        health: Option<&HealthResponse>,
+        catalog: Option<&CatalogStatusResponse>,
+    ) {
+        update_header_status_from_poll(
+            health,
+            catalog,
+            self.latch,
+            self.dot_class,
+            self.ratio_text,
+            self.tooltip_text,
+            self.pending_updates,
+        );
+    }
+
+    pub fn render(&self) -> String {
+        HeaderStatusIndicator(HeaderStatusIndicatorProps {
+            initial_health: None,
+            initial_catalog: None,
+            latch: Some(self.latch),
+            dot_class: Some(self.dot_class),
+            ratio_text: Some(self.ratio_text),
+            tooltip_text: Some(self.tooltip_text),
+            pending_updates: Some(self.pending_updates),
+        })
+        .into_view()
+        .to_html()
     }
 }
 
@@ -87,11 +269,36 @@ pub fn compute_status_dot_class(
 pub fn HeaderStatusIndicator(
     #[prop(optional)] initial_health: Option<HealthResponse>,
     #[prop(optional)] initial_catalog: Option<CatalogStatusResponse>,
+    #[prop(optional)] latch: Option<RwSignal<StatusHysteresisLatch>>,
+    #[prop(optional)] dot_class: Option<RwSignal<String>>,
+    #[prop(optional)] ratio_text: Option<RwSignal<String>>,
+    #[prop(optional)] tooltip_text: Option<RwSignal<String>>,
+    #[prop(optional)] pending_updates: Option<RwSignal<u64>>,
 ) -> impl IntoView {
-    let initial_dot = compute_status_dot_class(
+    let initial_healthy = initial_health
+        .as_ref()
+        .map(|h| h.status == HealthStatus::Ok && h.database == DbStatus::Connected)
+        .unwrap_or(false);
+
+    let initial_pending = initial_catalog
+        .as_ref()
+        .map(|c| {
+            if c.pending_updates > 0 {
+                c.pending_updates
+            } else {
+                c.stats.pending_updates
+            }
+        })
+        .unwrap_or(0);
+
+    let latch = latch
+        .unwrap_or_else(|| RwSignal::new(StatusHysteresisLatch::with_initial(3, initial_healthy)));
+
+    let initial_dot = compute_status_dot_class_with_latch(
         initial_health.as_ref(),
         initial_catalog.as_ref(),
         initial_health.is_none() && initial_catalog.is_none(),
+        Some(&latch.get_untracked()),
     );
 
     let initial_ratio = initial_catalog
@@ -138,9 +345,10 @@ pub fn HeaderStatusIndicator(
         })
         .unwrap_or_else(|| "Connecting to local engine...".to_string());
 
-    let dot_class = RwSignal::new(initial_dot.to_string());
-    let ratio_text = RwSignal::new(initial_ratio);
-    let tooltip_text = RwSignal::new(initial_tooltip);
+    let dot_class = dot_class.unwrap_or_else(|| RwSignal::new(initial_dot.to_string()));
+    let ratio_text = ratio_text.unwrap_or_else(|| RwSignal::new(initial_ratio));
+    let tooltip_text = tooltip_text.unwrap_or_else(|| RwSignal::new(initial_tooltip));
+    let pending_updates = pending_updates.unwrap_or_else(|| RwSignal::new(initial_pending));
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -156,58 +364,15 @@ pub fn HeaderStatusIndicator(
                     _ => None,
                 };
 
-                let new_dot = compute_status_dot_class(health.as_ref(), catalog.as_ref(), false);
-                dot_class.set(new_dot.to_string());
-
-                if let Some(c) = catalog.as_ref() {
-                    let detailed = c.stats.detailed_shows;
-                    let images = c.stats.cached_images;
-                    let total = c.stats.total_shows;
-                    let is_syncing = c.is_syncing;
-
-                    let new_ratio = if total > 0 {
-                        format_header_status(detailed, images, total)
-                    } else if health.is_some() {
-                        "Ready".to_string()
-                    } else {
-                        "Connecting...".to_string()
-                    };
-                    ratio_text.set(new_ratio);
-
-                    let meta_pct = if total > 0 {
-                        (detailed as f64 / total as f64) * 100.0
-                    } else {
-                        0.0
-                    };
-                    let img_pct = if total > 0 {
-                        (images as f64 / total as f64) * 100.0
-                    } else {
-                        0.0
-                    };
-
-                    let sync_label = if is_syncing {
-                        " • Prefetcher active"
-                    } else {
-                        ""
-                    };
-
-                    let tooltip = format!(
-                        "{} metadata ({:.1}%) • {} images cached ({:.1}%) of {} indexed{sync_label} • SQLite WAL Connected",
-                        format_number(detailed),
-                        meta_pct,
-                        format_number(images),
-                        img_pct,
-                        format_number(total),
-                    );
-                    tooltip_text.set(tooltip);
-                } else if health.is_some() {
-                    ratio_text.set("Ready".to_string());
-                    tooltip_text.set("SQLite WAL Connected • Catalog ready".to_string());
-                } else {
-                    dot_class.set("dot-error".to_string());
-                    ratio_text.set("Offline".to_string());
-                    tooltip_text.set("Failed to connect to local engine".to_string());
-                }
+                update_header_status_from_poll(
+                    health.as_ref(),
+                    catalog.as_ref(),
+                    latch,
+                    dot_class,
+                    ratio_text,
+                    tooltip_text,
+                    pending_updates,
+                );
             });
         };
 
@@ -234,6 +399,18 @@ pub fn HeaderStatusIndicator(
             <div class="status-pill-inner" title=move || tooltip_text.get()>
                 <span class=move || format!("status-dot {}", dot_class.get()) aria-hidden="true" />
                 <span class="status-counts">{move || ratio_text.get()}</span>
+                {move || {
+                    let pending = pending_updates.get();
+                    if pending > 0 {
+                        view! {
+                            <span class="status-updating-badge updating-badge">
+                                {format_updating_badge(pending)}
+                            </span>
+                        }.into_any()
+                    } else {
+                        view! { <span class="no-updates" /> }.into_any()
+                    }
+                }}
             </div>
         </div>
     }
@@ -242,22 +419,6 @@ pub fn HeaderStatusIndicator(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn format_number_adds_commas_correctly() {
-        assert_eq!(format_number(0), "0");
-        assert_eq!(format_number(999), "999");
-        assert_eq!(format_number(1000), "1,000");
-        assert_eq!(format_number(4011), "4,011");
-        assert_eq!(format_number(232524), "232,524");
-    }
-
-    #[test]
-    fn format_catalog_ratio_compacts_large_totals() {
-        assert_eq!(format_catalog_ratio(0, 0), "0 shows");
-        assert_eq!(format_catalog_ratio(4011, 232524), "4,011 / 232k");
-        assert_eq!(format_catalog_ratio(500, 8000), "500 / 8,000");
-    }
 
     #[test]
     fn compute_status_dot_class_identifies_states() {
@@ -286,29 +447,6 @@ mod tests {
     }
 
     #[test]
-    fn test_compact_number() {
-        assert_eq!(compact_number(0), "0");
-        assert_eq!(compact_number(500), "500");
-        assert_eq!(compact_number(1000), "1k");
-        assert_eq!(compact_number(1886), "1.8k");
-        assert_eq!(compact_number(12800), "12.8k");
-        assert_eq!(compact_number(232755), "232k");
-    }
-
-    #[test]
-    fn test_format_header_status() {
-        assert_eq!(format_header_status(0, 0, 0), "0 shows");
-        assert_eq!(
-            format_header_status(12800, 12700, 232755),
-            "12.8k meta • 12.7k img / 232k"
-        );
-        assert_eq!(
-            format_header_status(4011, 1886, 232524),
-            "4k meta • 1.8k img / 232k"
-        );
-    }
-
-    #[test]
     fn header_status_indicator_renders_synchronously_with_initial_data() {
         let _owner = leptos::reactive::owner::Owner::new();
         _owner.set();
@@ -328,6 +466,11 @@ mod tests {
         let html = HeaderStatusIndicator(HeaderStatusIndicatorProps {
             initial_health: Some(healthy),
             initial_catalog: Some(catalog),
+            latch: None,
+            dot_class: None,
+            ratio_text: None,
+            tooltip_text: None,
+            pending_updates: None,
         })
         .into_view()
         .to_html();

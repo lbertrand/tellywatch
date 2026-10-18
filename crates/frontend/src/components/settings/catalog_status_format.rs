@@ -83,3 +83,12 @@ pub fn format_metadata_progress(detailed: u64, total: u64) -> String {
 pub fn format_episodes_progress(episodes: u64, total: u64) -> String {
     format_progress_ratio(episodes, total, "fetched")
 }
+
+/// Calculates the overall catalog completion percentage from detailed and total shows.
+pub fn calculate_catalog_completion_percentage(detailed: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        ((detailed as f64 / total as f64) * 100.0).clamp(0.0, 100.0)
+    }
+}
