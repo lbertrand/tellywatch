@@ -695,7 +695,7 @@
             {
               "id": "T01",
               "title": "Shared DTO Models & Pure BBFC Certification Parser",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "blocks": [
                 "T02",
                 "T03",
