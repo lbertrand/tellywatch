@@ -1,5 +1,6 @@
 pub mod changes;
 pub mod client;
+pub mod details;
 pub mod episodes;
 pub mod mock;
 pub mod mock_enricher;
@@ -8,6 +9,9 @@ pub mod seeder;
 
 pub use changes::TmdbChangesClient;
 pub use client::TmdbClient;
+pub use details::{
+    HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator, MAX_APPENDED_SEASONS,
+};
 pub use episodes::EpisodePrefetcher;
 pub use mock::{MockTmdbSeeder, MockTmdbValidator};
 pub use mock_enricher::MockCatalogEnricher;
