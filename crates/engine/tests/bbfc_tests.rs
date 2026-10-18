@@ -90,9 +90,7 @@ fn given_unrecognized_or_malformed_entries_when_parsed_then_skips_or_returns_non
 
 #[test]
 fn given_rich_show_detail_dtos_when_populated_with_parsed_bbfc_rating_then_serializes_cleanly() {
-    use shared::models::{
-        NextEpisodeAirInfo, ProviderDeepLink, RichShowDetail, TrailerMetadata,
-    };
+    use shared::models::{NextEpisodeAirInfo, ProviderDeepLink, RichShowDetail, TrailerMetadata};
 
     let tmdb_payload = serde_json::json!({
         "results": [
