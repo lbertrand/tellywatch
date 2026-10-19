@@ -125,6 +125,67 @@ impl crate::traits::WatchlistStore for MockWatchlistStore {
         Ok(())
     }
 
+    async fn get_show_seasons(
+        &self,
+        show_id: &str,
+    ) -> Result<Vec<shared::models::SeasonDetail>, EngineError> {
+        let seasons_guard = self.seasons.read().await;
+        let episodes_guard = self.episodes.read().await;
+        let watched_guard = self.watched.read().await;
+
+        let seasons = seasons_guard.get(show_id).cloned().unwrap_or_default();
+        let episodes = episodes_guard.get(show_id).cloned().unwrap_or_default();
+
+        let watched_set: HashSet<(u32, u32)> = watched_guard
+            .iter()
+            .filter(|(s, _, _)| s == show_id)
+            .map(|(_, season, episode)| (*season, *episode))
+            .collect();
+
+        let mut seasons_map: std::collections::BTreeMap<
+            u32,
+            (String, u32, Vec<shared::models::EpisodeDetail>),
+        > = std::collections::BTreeMap::new();
+
+        for s in seasons {
+            seasons_map.insert(s.season_number, (s.name, s.episode_count, Vec::new()));
+        }
+
+        for ep in episodes {
+            let watched = watched_set.contains(&(ep.season_number, ep.episode_number));
+            let entry = seasons_map
+                .entry(ep.season_number)
+                .or_insert_with(|| (format!("Season {}", ep.season_number), 0, Vec::new()));
+            entry.2.push(shared::models::EpisodeDetail {
+                season_number: ep.season_number,
+                episode_number: ep.episode_number,
+                name: ep.name,
+                air_date: ep.air_date,
+                overview: ep.overview,
+                watched,
+            });
+        }
+
+        let result = seasons_map
+            .into_iter()
+            .map(|(s_num, (name, ep_count, eps))| {
+                let actual_count = if ep_count == 0 {
+                    eps.len() as u32
+                } else {
+                    ep_count
+                };
+                shared::models::SeasonDetail {
+                    season_number: s_num,
+                    episode_count: actual_count,
+                    name,
+                    episodes: eps,
+                }
+            })
+            .collect();
+
+        Ok(result)
+    }
+
     async fn get_shows_missing_episodes(&self, limit: usize) -> Result<Vec<String>, EngineError> {
         let statuses_guard = self.episodes_status.read().await;
         let missing: Vec<String> = statuses_guard
