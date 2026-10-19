@@ -1133,6 +1133,16 @@
               ]
             }
           ]
+        },
+        {
+          "id": "B002",
+          "title": "Orphan-Safe Test Server Lifecycle & Port Range Isolation",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "Port 3100-3200 Isolation & Parent Process Termination Watcher"
+            }
+          ]
         }
       ]
     }
