@@ -787,7 +787,7 @@
             {
               "id": "T09",
               "title": "Search Dropdown Quick-Add & Show Detail Hero Media Hub",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "depends_on": [
                 "T01",
                 "T05"
