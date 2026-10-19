@@ -172,6 +172,7 @@ pub fn SearchInput(
                         is_loading: is_searching,
                         error_message: search_error,
                         on_select_show: Some(handle_select),
+                        on_quick_add: None,
                     })
                     .into_any()
                 } else {
@@ -195,6 +196,7 @@ pub fn SearchInput(
                             is_loading: is_searching,
                             error_message: search_error,
                             on_select_show: Some(handle_select),
+                            on_quick_add: None,
                         })
                         .into_any()
                     }

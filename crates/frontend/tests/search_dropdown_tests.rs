@@ -49,6 +49,7 @@ mod when_rendering_search_dropdown_four_state_surface {
             is_loading: None,
             error_message: None,
             on_select_show: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -99,6 +100,7 @@ mod when_rendering_search_dropdown_four_state_surface {
             is_loading: Some(Signal::derive(|| true)),
             error_message: None,
             on_select_show: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -129,6 +131,7 @@ mod when_rendering_search_dropdown_four_state_surface {
             is_loading: Some(Signal::derive(|| false)),
             error_message: None,
             on_select_show: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -161,6 +164,7 @@ mod when_rendering_search_dropdown_four_state_surface {
                 Some("Network timeout contacting search API".to_string())
             })),
             on_select_show: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -206,6 +210,7 @@ mod when_rendering_search_dropdown_four_state_surface {
             is_loading: None,
             error_message: None,
             on_select_show: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -260,6 +265,7 @@ mod when_selecting_search_results {
             is_loading: None,
             error_message: None,
             on_select_show: Some(on_select),
+            on_quick_add: None,
         });
 
         // Simulate clicking the show result

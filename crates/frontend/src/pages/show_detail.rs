@@ -1,0 +1,107 @@
+//! Show Detail page component mounting HeroBanner Media Hub,
+//! poster art, BBFC badge, UK streaming links, and synopsis.
+
+pub mod hero;
+
+use gloo_net::http::Request;
+use leptos::prelude::*;
+use shared::models::RichShowDetail;
+
+pub use hero::{
+    request_add_to_watchlist, request_remove_from_watchlist, resolve_backdrop_url, BbfcBadge,
+    HeroBanner, ProviderLauncher, WatchlistToggle,
+};
+
+/// Main Show Detail page component.
+#[component]
+pub fn ShowDetailPage(
+    show_id: String,
+    #[prop(optional)] initial_detail: Option<RichShowDetail>,
+) -> impl IntoView {
+    let show_id_badge = show_id.clone();
+    let show_id_nav = show_id.clone();
+
+    if let Some(detail) = initial_detail {
+        return view! {
+            <main class="midnight-main show-detail-container" data-show-id=show_id>
+                <div class="show-detail-nav">
+                    <a href="#discover" class="detail-back-link">
+                        <span class="back-arrow" aria-hidden="true">"←"</span>
+                        <span class="back-label">"Back to Catalog"</span>
+                    </a>
+                    <div class="detail-breadcrumbs">
+                        <span class="detail-eyebrow">"Show Details"</span>
+                        <span class="show-id-badge">{show_id_nav}</span>
+                    </div>
+                </div>
+                <HeroBanner detail=detail />
+            </main>
+        }
+        .into_any();
+    }
+
+    let show_id_for_fetch = show_id.clone();
+    let fallback_id_1 = show_id.clone();
+    let fallback_id_2 = show_id.clone();
+
+    let detail_resource = LocalResource::new(move || {
+        let id = show_id_for_fetch.clone();
+        async move {
+            let url = format!("/api/v1/shows/{id}");
+            match Request::get(&url).send().await {
+                Ok(res) if res.ok() => res.json::<RichShowDetail>().await.ok(),
+                _ => None,
+            }
+        }
+    });
+
+    view! {
+        <main class="midnight-main show-detail-container" data-show-id=show_id>
+            <div class="show-detail-nav">
+                <a href="#discover" class="detail-back-link">
+                    <span class="back-arrow" aria-hidden="true">"←"</span>
+                    <span class="back-label">"Back to Catalog"</span>
+                </a>
+                <div class="detail-breadcrumbs">
+                    <span class="detail-eyebrow">"Show Details"</span>
+                    <span class="show-id-badge">{show_id_badge}</span>
+                </div>
+            </div>
+
+            <Suspense fallback=move || {
+                let fallback_id = fallback_id_1.clone();
+                view! {
+                    <section class="show-hero show-detail-skeleton">
+                        <div class="show-detail-grid">
+                            <div class="show-detail-poster-col">
+                                <div class="show-detail-poster-skeleton aspect-[2/3]" />
+                            </div>
+                            <div class="show-detail-info-col">
+                                <h1 class="show-title">"Show Details"</h1>
+                                <span class="show-id-badge">{fallback_id}</span>
+                            </div>
+                        </div>
+                    </section>
+                }
+            }>
+                {move || {
+                    let fallback_id = fallback_id_2.clone();
+                    match detail_resource.get().flatten() {
+                        Some(detail) => view! {
+                            <HeroBanner detail=detail />
+                        }.into_any(),
+                        None => view! {
+                            <section class="show-hero show-detail-empty">
+                                <h1 class="show-title">"Show Details"</h1>
+                                <span class="show-id-badge">{fallback_id}</span>
+                                <p class="show-empty-message">"Loading show metadata or title not found in local catalog."</p>
+                                <a href="#discover" class="btn-primary-return">"Return to Catalog"</a>
+                            </section>
+                        }.into_any(),
+                    }
+                }}
+            </Suspense>
+        </main>
+    }
+    .into_any()
+}
