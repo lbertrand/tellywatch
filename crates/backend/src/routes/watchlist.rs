@@ -229,3 +229,24 @@ pub async fn reset_watch_handler(
 
     Ok(Json(progress))
 }
+
+/// GET /api/v1/shows/{id}/seasons
+/// Retrieves all seasons and episodes with watch status for a show.
+pub async fn get_show_seasons_handler(
+    State(state): State<WatchlistState>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<shared::models::SeasonDetail>>, (StatusCode, String)> {
+    if id.trim().is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Show ID cannot be empty".to_string(),
+        ));
+    }
+    match state.watchlist_store.get_show_seasons(&id).await {
+        Ok(seasons) => Ok(Json(seasons)),
+        Err(e) => Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to retrieve seasons: {e}"),
+        )),
+    }
+}

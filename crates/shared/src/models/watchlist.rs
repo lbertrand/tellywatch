@@ -88,6 +88,26 @@ pub struct WatchedEpisode {
     pub watched_at: u64,
 }
 
+/// Detailed season information including episode details and watch status for UI display.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SeasonDetail {
+    pub season_number: u32,
+    pub episode_count: u32,
+    pub name: String,
+    pub episodes: Vec<EpisodeDetail>,
+}
+
+/// Episode detail with watch status for UI display.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EpisodeDetail {
+    pub season_number: u32,
+    pub episode_number: u32,
+    pub name: String,
+    pub air_date: Option<String>,
+    pub overview: Option<String>,
+    pub watched: bool,
+}
+
 /// Outcome of prefetching show episodes.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

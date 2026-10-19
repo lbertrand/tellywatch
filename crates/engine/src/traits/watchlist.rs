@@ -42,6 +42,12 @@ pub trait WatchlistStore: Send + Sync {
     /// Clears watch progress for an entire show.
     async fn reset_show_progress(&self, show_id: &str) -> Result<(), EngineError>;
 
+    /// Retrieves seasons and episodes with watch status for a show.
+    async fn get_show_seasons(
+        &self,
+        show_id: &str,
+    ) -> Result<Vec<shared::models::SeasonDetail>, EngineError>;
+
     /// Returns catalog show IDs that are missing episodes (episodes_status = Pending) up to limit.
     async fn get_shows_missing_episodes(&self, limit: usize) -> Result<Vec<String>, EngineError>;
 

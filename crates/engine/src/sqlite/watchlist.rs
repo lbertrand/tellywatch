@@ -238,6 +238,89 @@ impl WatchlistStore for SqliteEngine {
         Ok(())
     }
 
+    async fn get_show_seasons(
+        &self,
+        show_id: &str,
+    ) -> Result<Vec<shared::models::SeasonDetail>, EngineError> {
+        let pool = self.acquire_watchlist_pool().await?;
+        let season_rows: Vec<(i64, i64, String)> = sqlx::query_as(
+            "SELECT season_number, episode_count, name FROM seasons WHERE show_id = ? ORDER BY season_number ASC",
+        )
+        .bind(show_id)
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        let episode_rows: Vec<(i64, i64, String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT season_number, episode_number, name, air_date, overview FROM episodes WHERE show_id = ? ORDER BY season_number ASC, episode_number ASC",
+        )
+        .bind(show_id)
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        let watched_rows: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT season_number, episode_number FROM user_watch_history WHERE show_id = ?",
+        )
+        .bind(show_id)
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        let watched_set: std::collections::HashSet<(u32, u32)> = watched_rows
+            .into_iter()
+            .map(|(season_num, episode_num)| (season_num as u32, episode_num as u32))
+            .collect();
+
+        let mut seasons_map: std::collections::BTreeMap<
+            u32,
+            (String, u32, Vec<shared::models::EpisodeDetail>),
+        > = std::collections::BTreeMap::new();
+
+        for (season_number, episode_count, season_name) in season_rows {
+            seasons_map.insert(
+                season_number as u32,
+                (season_name, episode_count as u32, Vec::new()),
+            );
+        }
+
+        for (season_number, episode_number, episode_name, air_date, overview) in episode_rows {
+            let season_num_u32 = season_number as u32;
+            let episode_num_u32 = episode_number as u32;
+            let watched = watched_set.contains(&(season_num_u32, episode_num_u32));
+            let entry = seasons_map
+                .entry(season_num_u32)
+                .or_insert_with(|| (format!("Season {season_num_u32}"), 0, Vec::new()));
+            entry.2.push(shared::models::EpisodeDetail {
+                season_number: season_num_u32,
+                episode_number: episode_num_u32,
+                name: episode_name,
+                air_date,
+                overview,
+                watched,
+            });
+        }
+
+        let result = seasons_map
+            .into_iter()
+            .map(|(season_number, (season_name, episode_count, episodes))| {
+                let actual_count = if episode_count == 0 {
+                    episodes.len() as u32
+                } else {
+                    episode_count
+                };
+                shared::models::SeasonDetail {
+                    season_number,
+                    episode_count: actual_count,
+                    name: season_name,
+                    episodes,
+                }
+            })
+            .collect();
+
+        Ok(result)
+    }
+
     async fn get_shows_missing_episodes(&self, limit: usize) -> Result<Vec<String>, EngineError> {
         let pool = self.acquire_watchlist_pool().await?;
         let pending_val = EpisodeSyncStatus::Pending.as_db_value();

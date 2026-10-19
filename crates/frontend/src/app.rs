@@ -11,3 +11,12 @@ pub use crate::components::settings::{
 };
 pub use crate::components::watchlist::WatchlistView;
 pub use crate::components::App;
+pub use crate::pages::show_detail::hero::{
+    request_add_to_watchlist, request_remove_from_watchlist, resolve_backdrop_url, BbfcBadge,
+    HeroBanner, ProviderLauncher, WatchlistToggle,
+};
+pub use crate::pages::show_detail::seasons::{
+    request_toggle_episode_watch, EpisodeRow, SeasonAccordion, SeasonAccordionItem,
+};
+pub use crate::pages::show_detail::trailer::{format_youtube_nocookie_embed_url, TrailerModal};
+pub use crate::pages::show_detail::ShowDetailPage;

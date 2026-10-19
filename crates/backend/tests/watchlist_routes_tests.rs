@@ -699,4 +699,29 @@ mod when_executing_e2e_with_sqlite_engine {
             );
         }
     }
+
+    mod when_querying_show_seasons {
+        use super::*;
+        use shared::models::SeasonDetail;
+
+        #[tokio::test]
+        async fn given_valid_show_id_then_returns_seasons_with_episodes_and_watch_state() {
+            let (app, _) = setup_mock_app().await;
+
+            let req = Request::builder()
+                .uri("/api/v1/shows/show-100/seasons")
+                .body(Body::empty())
+                .unwrap();
+            let res = app.oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            let seasons: Vec<SeasonDetail> = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(seasons.len(), 1);
+            assert_eq!(seasons[0].season_number, 1);
+            assert_eq!(seasons[0].episodes.len(), 2);
+            assert_eq!(seasons[0].episodes[0].name, "Episode 1");
+            assert!(!seasons[0].episodes[0].watched);
+        }
+    }
 }
