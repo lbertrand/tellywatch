@@ -226,6 +226,10 @@ pub fn HeroBanner(
         }
     });
 
+    let show_trailer_modal = RwSignal::new(false);
+    let on_close_trailer = Callback::new(move |()| show_trailer_modal.set(false));
+    let trailer_opt = detail.trailer.clone();
+
     view! {
         <section class="hero-banner" data-show-id=show_id.clone()>
             {if let Some(src) = backdrop_src {
@@ -270,6 +274,29 @@ pub fn HeroBanner(
                         is_in_watchlist: resolved_watchlist,
                         on_toggle: Some(internal_toggle_cb),
                     })}
+                    {if let Some(trailer) = trailer_opt {
+                        view! {
+                            <button
+                                type="button"
+                                class="watch-trailer-btn"
+                                aria-label="Watch Trailer"
+                                on:click=move |_| show_trailer_modal.set(true)
+                            >
+                                <span class="trailer-play-icon" aria-hidden="true">"▶"</span>
+                                " "
+                                <span class="trailer-btn-text">"Watch Trailer"</span>
+                            </button>
+                            {super::trailer::TrailerModal(super::trailer::TrailerModalProps {
+                                trailer,
+                                is_open: Signal::from(show_trailer_modal),
+                                on_close: on_close_trailer,
+                            })}
+                        }.into_any()
+                    } else {
+                        view! {
+                            <span class="trailer-btn-placeholder" style="display: none;" />
+                        }.into_any()
+                    }}
                 </div>
 
                 {if !detail.provider_links.is_empty() {

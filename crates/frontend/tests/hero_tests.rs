@@ -266,6 +266,7 @@ fn show_detail_page_is_mounted_in_app_shell_and_renders_hero() {
     let html = ShowDetailPage(ShowDetailPageProps {
         show_id: "slow-horses".into(),
         initial_detail: Some(detail),
+        initial_seasons: None,
     })
     .into_view()
     .to_html();

@@ -13,6 +13,9 @@ function cleanCatalog() {
   executeSql(`
     DELETE FROM user_watch_history;
     DELETE FROM watchlist;
+    DELETE FROM show_videos;
+    DELETE FROM show_providers;
+    DELETE FROM show_details;
     DELETE FROM episodes;
     DELETE FROM seasons;
     DELETE FROM shows;
@@ -26,6 +29,14 @@ function seedCatalog() {
     VALUES
     ('slow-horses', 'Slow Horses', 2022, 'British espionage drama series.', '["apple-tv-plus"]', 2, 95.0),
     ('broadchurch', 'Broadchurch', 2013, 'British crime drama television series.', '["itvx"]', 2, 85.0);
+
+    INSERT INTO show_details (show_id, tagline, backdrop_url, bbfc_rating, genres, episode_run_time, status)
+    VALUES
+    ('slow-horses', 'Misfit spies saving Britain.', 'https://image.tmdb.org/t/p/w1280/backdrop.jpg', '15', '["Drama", "Thriller"]', 45, 'Returning Series');
+
+    INSERT INTO show_videos (show_id, key, site, name, video_type, official)
+    VALUES
+    ('slow-horses', 'dQw4w9WgXcQ', 'YouTube', 'Official Trailer', 'Trailer', 1);
 
     INSERT INTO seasons (show_id, season_number, episode_count, name)
     VALUES
@@ -271,7 +282,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     }
   });
 
-  test('GIVEN the end-to-end user walkthrough WHEN a user searches for a show, adds it to watchlist, and marks Season 1 watched THEN the card SHALL update to display "S2 E1 Next" with an updated progress bar', async ({ appPage, request }) => {
+  test('GIVEN the end-to-end user walkthrough WHEN a user searches for a show, navigates to details, views trailer, adds to watchlist, and marks episodes watched THEN the UI responds through browser clicks alone without direct API calls', async ({ appPage }) => {
     seedCatalog();
 
     try {
@@ -286,30 +297,83 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await expect(searchItem).toBeVisible();
       await expect(searchItem.locator('.search-result-title')).toContainText('Slow Horses');
 
-      // 2. Add show to watchlist
-      const addResp = await request.post('/api/v1/watchlist/slow-horses');
-      expect(addResp.ok()).toBe(true);
+      // 2. Click the search result item to navigate to the show detail page
+      await searchItem.click();
+      await expect(appPage).toHaveURL(/.*#(shows|show)\/slow-horses/);
+      await expect(appPage.locator('.show-detail-container')).toBeVisible();
 
-      // 3. Navigate to Watchlist view
+      // Verify trailer modal: click "Watch Trailer", verify modal iframe with youtube-nocookie, then close
+      const watchTrailerBtn = appPage.locator('.watch-trailer-btn');
+      await expect(watchTrailerBtn).toBeVisible();
+      await watchTrailerBtn.click();
+
+      const trailerModal = appPage.locator('.trailer-modal-overlay');
+      await expect(trailerModal).toBeVisible();
+      const iframe = trailerModal.locator('iframe.trailer-iframe');
+      await expect(iframe).toBeVisible();
+      await expect(iframe).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1');
+
+      const closeTrailerBtn = trailerModal.locator('.trailer-modal-close');
+      await expect(closeTrailerBtn).toBeVisible();
+      await closeTrailerBtn.click();
+      await expect(trailerModal).toBeHidden();
+
+      // 3. Add show to watchlist via show detail hero toggle button
+      const watchlistToggleBtn = appPage.locator('.watchlist-toggle-btn');
+      await expect(watchlistToggleBtn).toBeVisible();
+      await watchlistToggleBtn.click();
+      await expect(watchlistToggleBtn).toContainText('In Watchlist');
+
+      // 4. Navigate to Watchlist view
       const watchlistTab = appPage.locator('a.nav-tab[href="#watchlist"]');
       await watchlistTab.click();
       await expect(appPage).toHaveURL(/.*#\/?watchlist/);
       await expect(appPage.locator('.watchlist-container')).toBeVisible();
 
-      // Card renders with initial unstarted state
+      // Card renders with initial unstarted state -> S1 E1 Next and Mark S1 Watched button
       const card = appPage.locator('.watchlist-card-wrapper[data-show-id="slow-horses"]');
       await expect(card).toBeVisible();
       await expect(card.locator('.card-up-next-badge')).toContainText('S1 E1 Next');
 
-      // 4. Mark Season 1 watched
+      // 5. Mark Season 1 watched
       const markSeason1Btn = card.locator('.watchlist-season-btn', { hasText: 'Mark S1 Watched' });
       await expect(markSeason1Btn).toBeVisible();
       await markSeason1Btn.click();
 
-      // 5. THEN card updates to display "S2 E1 Next" with updated progress bar
+      // 6. THEN card updates to display "S2 E1 Next" with updated progress bar (50%)
       await expect(card.locator('.card-up-next-badge')).toContainText('S2 E1 Next');
       const progressFill = card.locator('.card-progress-bar-fill');
       await expect(progressFill).toHaveAttribute('style', /width:\s*50(\.0+)?%/);
+
+      // 7. Navigate back to show detail page and verify episode watch toggle on season accordion
+      await appPage.goto('/#show/slow-horses');
+      await expect(appPage.locator('.show-detail-container')).toBeVisible();
+
+      const season2Accordion = appPage.locator('.season-accordion-item[data-season-number="2"]');
+      await expect(season2Accordion).toBeVisible();
+      // Expand Season 2 accordion
+      const season2Header = season2Accordion.locator('.season-accordion-header');
+      await season2Header.click();
+
+      const s2ep1Row = season2Accordion.locator('.episode-row[data-episode-number="1"]');
+      await expect(s2ep1Row).toBeVisible();
+      const s2ep1Toggle = s2ep1Row.locator('.episode-watch-toggle');
+      await expect(s2ep1Toggle).toBeVisible();
+      await s2ep1Toggle.click();
+      await expect(s2ep1Toggle).toHaveClass(/watched/);
+    } finally {
+      cleanCatalog();
+    }
+  });
+
+  test('GIVEN a show without a trailer WHEN navigating to its detail page THEN "Watch Trailer" button is hidden without shifting layout', async ({ appPage }) => {
+    seedCatalog();
+
+    try {
+      await appPage.goto('/#show/broadchurch');
+      await expect(appPage.locator('.show-detail-container')).toBeVisible();
+      await expect(appPage.locator('.trailer-btn-placeholder')).toBeAttached();
+      await expect(appPage.locator('.watch-trailer-btn')).toHaveCount(0);
     } finally {
       cleanCatalog();
     }
