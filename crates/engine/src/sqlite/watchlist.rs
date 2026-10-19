@@ -269,7 +269,7 @@ impl WatchlistStore for SqliteEngine {
 
         let watched_set: std::collections::HashSet<(u32, u32)> = watched_rows
             .into_iter()
-            .map(|(s, e)| (s as u32, e as u32))
+            .map(|(season_num, episode_num)| (season_num as u32, episode_num as u32))
             .collect();
 
         let mut seasons_map: std::collections::BTreeMap<
@@ -277,21 +277,24 @@ impl WatchlistStore for SqliteEngine {
             (String, u32, Vec<shared::models::EpisodeDetail>),
         > = std::collections::BTreeMap::new();
 
-        for (s_num, ep_count, name) in season_rows {
-            seasons_map.insert(s_num as u32, (name, ep_count as u32, Vec::new()));
+        for (season_number, episode_count, season_name) in season_rows {
+            seasons_map.insert(
+                season_number as u32,
+                (season_name, episode_count as u32, Vec::new()),
+            );
         }
 
-        for (s_num, ep_num, name, air_date, overview) in episode_rows {
-            let s_u32 = s_num as u32;
-            let ep_u32 = ep_num as u32;
-            let watched = watched_set.contains(&(s_u32, ep_u32));
+        for (season_number, episode_number, episode_name, air_date, overview) in episode_rows {
+            let season_num_u32 = season_number as u32;
+            let episode_num_u32 = episode_number as u32;
+            let watched = watched_set.contains(&(season_num_u32, episode_num_u32));
             let entry = seasons_map
-                .entry(s_u32)
-                .or_insert_with(|| (format!("Season {s_u32}"), 0, Vec::new()));
+                .entry(season_num_u32)
+                .or_insert_with(|| (format!("Season {season_num_u32}"), 0, Vec::new()));
             entry.2.push(shared::models::EpisodeDetail {
-                season_number: s_u32,
-                episode_number: ep_u32,
-                name,
+                season_number: season_num_u32,
+                episode_number: episode_num_u32,
+                name: episode_name,
                 air_date,
                 overview,
                 watched,
@@ -300,17 +303,17 @@ impl WatchlistStore for SqliteEngine {
 
         let result = seasons_map
             .into_iter()
-            .map(|(s_num, (name, ep_count, eps))| {
-                let actual_count = if ep_count == 0 {
-                    eps.len() as u32
+            .map(|(season_number, (season_name, episode_count, episodes))| {
+                let actual_count = if episode_count == 0 {
+                    episodes.len() as u32
                 } else {
-                    ep_count
+                    episode_count
                 };
                 shared::models::SeasonDetail {
-                    season_number: s_num,
+                    season_number,
                     episode_count: actual_count,
-                    name,
-                    episodes: eps,
+                    name: season_name,
+                    episodes,
                 }
             })
             .collect();

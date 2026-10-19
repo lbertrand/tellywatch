@@ -70,13 +70,13 @@ pub fn BbfcBadge(#[prop(optional, into)] rating: Option<String>) -> impl IntoVie
         .filter(|r| !r.is_empty());
 
     view! {
-        {if let Some(r) = clean_rating {
-            let class_name = format!("bbfc-badge bbfc-{}", r.to_ascii_lowercase());
-            let title_attr = format!("BBFC Certificate: {r}");
-            let r_display = r.clone();
+        {if let Some(rating_text) = clean_rating {
+            let class_name = format!("bbfc-badge bbfc-{}", rating_text.to_ascii_lowercase());
+            let title_attr = format!("BBFC Certificate: {rating_text}");
+            let display_rating = rating_text.clone();
             view! {
-                <span class=class_name data-bbfc=r title=title_attr>
-                    {r_display}
+                <span class=class_name data-bbfc=rating_text title=title_attr>
+                    {display_rating}
                 </span>
             }.into_any()
         } else {
@@ -87,6 +87,11 @@ pub fn BbfcBadge(#[prop(optional, into)] rating: Option<String>) -> impl IntoVie
             }.into_any()
         }}
     }
+}
+
+/// Dispatches launcher URL opening and returns whether it succeeded.
+pub fn handle_provider_click(launcher: &dyn BrowserLauncher, url: &str) -> bool {
+    launcher.open_url(url).is_ok()
 }
 
 /// Provider direct streaming links launcher component.
@@ -105,8 +110,8 @@ pub fn ProviderLauncher(
                     let launcher_clone = active_launcher.clone();
                     let url = link.url.clone();
                     let name = link.provider_name.clone();
-                    let pid = link.provider_id.clone();
-                    let class_name = format!("provider-direct-link provider-badge badge-{pid}");
+                    let provider_id = link.provider_id.clone();
+                    let class_name = format!("provider-direct-link provider-badge badge-{provider_id}");
 
                     view! {
                         <a
@@ -116,7 +121,7 @@ pub fn ProviderLauncher(
                             rel="noopener noreferrer"
                             on:click=move |ev: leptos::web_sys::MouseEvent| {
                                 ev.prevent_default();
-                                let _ = launcher_clone.open_url(&url);
+                                let _ = handle_provider_click(launcher_clone.as_ref(), &url);
                             }
                         >
                             <span class="provider-name">{name}</span>
@@ -126,6 +131,50 @@ pub fn ProviderLauncher(
             </div>
         </div>
     }
+}
+
+/// Computes the next watchlist action and state when toggling.
+pub fn compute_watchlist_toggle_action(
+    show_id: &str,
+    current_state: bool,
+    on_toggle: Option<&Callback<WatchlistAction>>,
+) -> (WatchlistAction, bool) {
+    let next_state = !current_state;
+    let action = if next_state {
+        WatchlistAction::Add(show_id.to_string())
+    } else {
+        WatchlistAction::Remove(show_id.to_string())
+    };
+    if let Some(callback) = on_toggle {
+        callback.run(action.clone());
+    }
+    (action, next_state)
+}
+
+/// Dispatches watchlist toggle state update and triggers local async HTTP request.
+pub fn execute_watchlist_toggle(
+    show_id: &str,
+    is_in_watchlist: bool,
+    on_toggle: Option<&Callback<WatchlistAction>>,
+) -> (WatchlistAction, bool) {
+    let (action, next) = compute_watchlist_toggle_action(show_id, is_in_watchlist, on_toggle);
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let action_clone = action.clone();
+        leptos::task::spawn_local(async move {
+            match action_clone {
+                WatchlistAction::Add(id) => {
+                    let _ = request_add_to_watchlist(&id).await;
+                }
+                WatchlistAction::Remove(id) => {
+                    let _ = request_remove_from_watchlist(&id).await;
+                }
+            }
+        });
+    }
+
+    (action, next)
 }
 
 /// Interactive Watchlist toggle button.
@@ -139,26 +188,7 @@ pub fn WatchlistToggle(
 
     let handle_click = move |ev: leptos::web_sys::MouseEvent| {
         ev.stop_propagation();
-        let current = is_in_watchlist.get();
-        let next = !current;
-        let action = if next {
-            WatchlistAction::Add(show_id_click.clone())
-        } else {
-            WatchlistAction::Remove(show_id_click.clone())
-        };
-
-        if let Some(ref cb) = on_toggle {
-            cb.run(action);
-        }
-
-        let id_async = show_id_click.clone();
-        leptos::task::spawn_local(async move {
-            if next {
-                let _ = request_add_to_watchlist(&id_async).await;
-            } else {
-                let _ = request_remove_from_watchlist(&id_async).await;
-            }
-        });
+        execute_watchlist_toggle(&show_id_click, is_in_watchlist.get(), on_toggle.as_ref());
     };
 
     view! {
@@ -191,6 +221,18 @@ pub fn WatchlistToggle(
     }
 }
 
+/// Updates the internal watchlist state signal and forwards to optional parent callback.
+pub fn handle_internal_watchlist_toggle(
+    internal_watchlist: RwSignal<bool>,
+    action: WatchlistAction,
+    on_toggle: Option<&Callback<WatchlistAction>>,
+) {
+    internal_watchlist.update(|w| *w = !*w);
+    if let Some(callback) = on_toggle {
+        callback.run(action);
+    }
+}
+
 /// Hero Banner component for Show Detail view.
 /// Renders full-width backdrop, title, BBFC classification badge, UK streaming links,
 /// interactive watchlist toggle, and synopsis overview.
@@ -220,10 +262,7 @@ pub fn HeroBanner(
 
     // Handle internal toggle state sync
     let internal_toggle_cb = Callback::new(move |action: WatchlistAction| {
-        internal_watchlist.update(|w| *w = !*w);
-        if let Some(ref cb) = on_toggle_prop {
-            cb.run(action);
-        }
+        handle_internal_watchlist_toggle(internal_watchlist, action, on_toggle_prop.as_ref());
     });
 
     let show_trailer_modal = RwSignal::new(false);
@@ -308,11 +347,11 @@ pub fn HeroBanner(
                     }.into_any()
                 } else if !detail.provider_ids.is_empty() {
                     // Fall back to minimal deep links from provider_ids
-                    let fallback_links = detail.provider_ids.into_iter().map(|pid| {
-                        let name = crate::views::show_detail::format_provider_name(&pid);
+                    let fallback_links = detail.provider_ids.into_iter().map(|provider_id| {
+                        let name = crate::views::show_detail::format_provider_name(&provider_id);
                         let url = format!("https://www.google.co.uk/search?q={}+watch+online", title);
                         ProviderDeepLink {
-                            provider_id: pid,
+                            provider_id,
                             provider_name: name,
                             icon_slug: None,
                             url,

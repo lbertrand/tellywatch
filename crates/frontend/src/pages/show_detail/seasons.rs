@@ -36,6 +36,55 @@ pub async fn request_toggle_episode_watch(
     }
 }
 
+/// Computes the next episode toggle state and dispatches the callback if present.
+pub fn compute_episode_toggle_action(
+    season_number: u32,
+    episode_number: u32,
+    current_state: bool,
+    on_toggle: Option<&Callback<(u32, u32, bool)>>,
+) -> bool {
+    let next_state = !current_state;
+    if let Some(callback) = on_toggle {
+        callback.run((season_number, episode_number, next_state));
+    }
+    next_state
+}
+
+/// Dispatches episode toggle state update and triggers local async HTTP request.
+pub fn execute_episode_toggle(
+    watched_signal: RwSignal<bool>,
+    show_id: &str,
+    season_number: u32,
+    episode_number: u32,
+    on_toggle: Option<&Callback<(u32, u32, bool)>>,
+) -> bool {
+    let next_state = compute_episode_toggle_action(
+        season_number,
+        episode_number,
+        watched_signal.get(),
+        on_toggle,
+    );
+    watched_signal.set(next_state);
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let target_show_id = show_id.to_string();
+        leptos::task::spawn_local(async move {
+            let _ = request_toggle_episode_watch(
+                &target_show_id,
+                season_number,
+                episode_number,
+                next_state,
+            )
+            .await;
+        });
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = show_id;
+
+    next_state
+}
+
 /// Episode row component rendering title, air date, and interactive watch toggle button.
 #[component]
 pub fn EpisodeRow(
@@ -43,8 +92,8 @@ pub fn EpisodeRow(
     episode: EpisodeDetail,
     #[prop(optional)] on_toggle: Option<Callback<(u32, u32, bool)>>,
 ) -> impl IntoView {
-    let s_num = episode.season_number;
-    let ep_num = episode.episode_number;
+    let season_number = episode.season_number;
+    let episode_number = episode.episode_number;
     let watched_signal = RwSignal::new(episode.watched);
     let title = episode.name.clone();
     let air_date = episode.air_date.clone();
@@ -52,29 +101,25 @@ pub fn EpisodeRow(
     let show_id_click = show_id.clone();
     let handle_toggle = move |ev: leptos::web_sys::MouseEvent| {
         ev.stop_propagation();
-        let next_state = !watched_signal.get();
-        watched_signal.set(next_state);
-
-        if let Some(ref cb) = on_toggle {
-            cb.run((s_num, ep_num, next_state));
-        }
-
-        let sid = show_id_click.clone();
-        leptos::task::spawn_local(async move {
-            let _ = request_toggle_episode_watch(&sid, s_num, ep_num, next_state).await;
-        });
+        execute_episode_toggle(
+            watched_signal,
+            &show_id_click,
+            season_number,
+            episode_number,
+            on_toggle.as_ref(),
+        );
     };
 
     view! {
         <div
             class="episode-row"
-            data-season=s_num
-            data-season-number=s_num
-            data-episode=ep_num
-            data-episode-number=ep_num
+            data-season=season_number
+            data-season-number=season_number
+            data-episode=episode_number
+            data-episode-number=episode_number
         >
             <div class="episode-info">
-                <span class="episode-index-badge">{format!("E{ep_num}")}</span>
+                <span class="episode-index-badge">{format!("E{episode_number}")}</span>
                 <span class="episode-title">{title}</span>
                 {if let Some(date) = air_date {
                     view! { <span class="episode-air-date">{date}</span> }.into_any()
@@ -91,7 +136,7 @@ pub fn EpisodeRow(
                         "episode-watch-toggle unwatched"
                     }
                 }
-                aria-label=format!("Toggle Season {s_num} Episode {ep_num} Watched")
+                aria-label=format!("Toggle Season {season_number} Episode {episode_number} Watched")
                 on:click=handle_toggle
             >
                 {move || {
@@ -114,15 +159,15 @@ pub fn SeasonAccordionItem(
     #[prop(optional)] is_expanded: Option<RwSignal<bool>>,
     #[prop(optional)] on_episode_toggle: Option<Callback<(u32, u32, bool)>>,
 ) -> impl IntoView {
-    let s_num = season.season_number;
-    let s_name = season.name.clone();
-    let ep_count = season.episode_count;
-    let expanded = is_expanded.unwrap_or_else(|| RwSignal::new(s_num == 1));
+    let season_number = season.season_number;
+    let season_name = season.name.clone();
+    let episode_count = season.episode_count;
+    let expanded = is_expanded.unwrap_or_else(|| RwSignal::new(season_number == 1));
 
     let episodes = season.episodes.clone();
 
     view! {
-        <div class="season-accordion-item" data-season=s_num data-season-number=s_num>
+        <div class="season-accordion-item" data-season=season_number data-season-number=season_number>
             <button
                 type="button"
                 class="season-accordion-header"
@@ -130,9 +175,9 @@ pub fn SeasonAccordionItem(
                 on:click=move |_| expanded.update(|e| *e = !*e)
             >
                 <div class="season-header-title-group">
-                    <span class="season-name">{s_name}</span>
+                    <span class="season-name">{season_name}</span>
                     <span class="season-episode-count-badge">
-                        {format!("{ep_count} Episodes")}
+                        {format!("{episode_count} Episodes")}
                     </span>
                 </div>
                 <span class="season-chevron" aria-hidden="true">
@@ -141,16 +186,16 @@ pub fn SeasonAccordionItem(
             </button>
             {move || {
                 if expanded.get() {
-                    let ep_list = episodes.clone();
-                    let sid = show_id.clone();
-                    let cb = on_episode_toggle;
+                    let episodes_list = episodes.clone();
+                    let target_show_id = show_id.clone();
+                    let callback = on_episode_toggle;
                     view! {
                         <div class="season-episodes-list">
-                            {ep_list.into_iter().map(|ep| {
+                            {episodes_list.into_iter().map(|episode_item| {
                                 EpisodeRow(EpisodeRowProps {
-                                    show_id: sid.clone(),
-                                    episode: ep,
-                                    on_toggle: cb,
+                                    show_id: target_show_id.clone(),
+                                    episode: episode_item,
+                                    on_toggle: callback,
                                 })
                             }).collect_view()}
                         </div>
@@ -183,14 +228,14 @@ pub fn SeasonAccordion(
         <section class="season-accordion-section" aria-label="Seasons and Episodes">
             <h2 class="season-accordion-heading">"Seasons & Episodes"</h2>
             <div class="season-accordion-list">
-                {seasons.into_iter().map(|s| {
-                    let sid = show_id.clone();
-                    let cb = on_episode_toggle;
+                {seasons.into_iter().map(|season_item| {
+                    let target_show_id = show_id.clone();
+                    let callback = on_episode_toggle;
                     SeasonAccordionItem(SeasonAccordionItemProps {
-                        show_id: sid,
-                        season: s,
+                        show_id: target_show_id,
+                        season: season_item,
                         is_expanded: None,
-                        on_episode_toggle: cb,
+                        on_episode_toggle: callback,
                     })
                 }).collect_view()}
             </div>

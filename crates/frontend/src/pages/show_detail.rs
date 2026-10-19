@@ -10,11 +10,43 @@ use leptos::prelude::*;
 use shared::models::{RichShowDetail, SeasonDetail};
 
 pub use hero::{
-    request_add_to_watchlist, request_remove_from_watchlist, resolve_backdrop_url, BbfcBadge,
-    HeroBanner, ProviderLauncher, WatchlistToggle,
+    compute_watchlist_toggle_action, execute_watchlist_toggle, handle_internal_watchlist_toggle,
+    handle_provider_click, request_add_to_watchlist, request_remove_from_watchlist,
+    resolve_backdrop_url, BbfcBadge, HeroBanner, ProviderLauncher, WatchlistToggle,
 };
-pub use seasons::{request_toggle_episode_watch, EpisodeRow, SeasonAccordion, SeasonAccordionItem};
+pub use seasons::{
+    compute_episode_toggle_action, execute_episode_toggle, request_toggle_episode_watch,
+    EpisodeRow, SeasonAccordion, SeasonAccordionItem,
+};
 pub use trailer::{format_youtube_nocookie_embed_url, TrailerModal};
+
+/// Renders the show detail page content given detail and optional seasons.
+pub fn render_show_detail_content(
+    fallback_id: &str,
+    show_id: &str,
+    detail_opt: Option<RichShowDetail>,
+    seasons_opt: Option<Vec<SeasonDetail>>,
+) -> impl IntoView {
+    match detail_opt {
+        Some(detail) => {
+            let seasons = seasons_opt.unwrap_or_default();
+            view! {
+                <HeroBanner detail=detail />
+                <SeasonAccordion show_id=show_id.to_string() seasons=seasons />
+            }
+            .into_any()
+        }
+        None => view! {
+            <section class="show-hero show-detail-empty">
+                <h1 class="show-title">"Show Details"</h1>
+                <span class="show-id-badge">{fallback_id.to_string()}</span>
+                <p class="show-empty-message">"Loading show metadata or title not found in local catalog."</p>
+                <a href="#discover" class="btn-primary-return">"Return to Catalog"</a>
+            </section>
+        }
+        .into_any(),
+    }
+}
 
 /// Main Show Detail page component.
 #[component]
@@ -64,11 +96,10 @@ pub fn ShowDetailPage(
                     </a>
                     <div class="detail-breadcrumbs">
                         <span class="detail-eyebrow">"Show Details"</span>
-                        <span class="show-id-badge">{show_id_nav}</span>
+                        <span class="show-id-badge">{show_id_nav.clone()}</span>
                     </div>
                 </div>
-                <HeroBanner detail=detail />
-                <SeasonAccordion show_id=show_id_acc seasons=seasons />
+                {render_show_detail_content(&show_id_nav, &show_id_acc, Some(detail), Some(seasons))}
             </main>
         }
         .into_any();
@@ -188,23 +219,12 @@ pub fn ShowDetailPage(
                 {move || {
                     let fallback_id = fallback_id_2.clone();
                     let show_id_for_acc = show_id_acc.clone();
-                    match detail_resource.get().flatten() {
-                        Some(detail) => {
-                            let seasons = seasons_resource.get().flatten().unwrap_or_default();
-                            view! {
-                                <HeroBanner detail=detail />
-                                <SeasonAccordion show_id=show_id_for_acc seasons=seasons />
-                            }.into_any()
-                        },
-                        None => view! {
-                            <section class="show-hero show-detail-empty">
-                                <h1 class="show-title">"Show Details"</h1>
-                                <span class="show-id-badge">{fallback_id}</span>
-                                <p class="show-empty-message">"Loading show metadata or title not found in local catalog."</p>
-                                <a href="#discover" class="btn-primary-return">"Return to Catalog"</a>
-                            </section>
-                        }.into_any(),
-                    }
+                    render_show_detail_content(
+                        &fallback_id,
+                        &show_id_for_acc,
+                        detail_resource.get().flatten(),
+                        seasons_resource.get().flatten(),
+                    )
                 }}
             </Suspense>
         </main>
