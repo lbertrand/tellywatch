@@ -799,7 +799,7 @@
             {
               "id": "T10",
               "title": "Privacy YouTube Trailer Modal, Season Accordions & Capstone Playwright E2E",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "depends_on": [
                 "T07",
                 "T08",
