@@ -53,6 +53,90 @@ where
     mode
 }
 
+pub fn resolve_parent_pid<I, S>(args: I) -> Option<u32>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let args_vec: Vec<String> = args.into_iter().map(|s| s.as_ref().to_string()).collect();
+    let mut iter = args_vec.iter();
+    while let Some(arg) = iter.next() {
+        if let Some(val) = arg.strip_prefix("--parent-pid=") {
+            if let Ok(pid) = val.parse::<u32>() {
+                if pid > 0 {
+                    return Some(pid);
+                }
+            }
+        } else if arg == "--parent-pid" {
+            if let Some(next_arg) = iter.next() {
+                if let Ok(pid) = next_arg.parse::<u32>() {
+                    if pid > 0 {
+                        return Some(pid);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Trait for inspecting the liveness of an external OS process.
+pub trait ProcessLivenessChecker: Send + Sync + 'static {
+    fn is_process_alive(&self, pid: u32) -> bool;
+}
+
+/// Production implementation of `ProcessLivenessChecker` using OS signal queries (`libc::kill(pid, 0)`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OsProcessLivenessChecker;
+
+impl ProcessLivenessChecker for OsProcessLivenessChecker {
+    fn is_process_alive(&self, pid: u32) -> bool {
+        if pid == 0 {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            let res = unsafe { libc::kill(pid as libc::pid_t, 0) };
+            if res == 0 {
+                true
+            } else {
+                std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
+    }
+}
+
+/// Spawns an asynchronous background watcher that polls parent process liveness using the provided checker.
+///
+/// Returns a `JoinHandle<()>` that resolves when the parent process is determined to be no longer alive.
+pub fn spawn_parent_death_watcher_with_checker<C>(
+    parent_pid: u32,
+    interval: std::time::Duration,
+    checker: C,
+) -> tokio::task::JoinHandle<()>
+where
+    C: ProcessLivenessChecker,
+{
+    tokio::spawn(async move {
+        while checker.is_process_alive(parent_pid) {
+            tokio::time::sleep(interval).await;
+        }
+        tracing::info!("Parent process {parent_pid} death detected");
+    })
+}
+
+/// Spawns an asynchronous background watcher that polls parent process liveness using the default `OsProcessLivenessChecker`.
+pub fn spawn_parent_death_watcher(
+    parent_pid: u32,
+    interval: std::time::Duration,
+) -> tokio::task::JoinHandle<()> {
+    spawn_parent_death_watcher_with_checker(parent_pid, interval, OsProcessLivenessChecker)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,6 +269,125 @@ mod tests {
                 resolve_launcher_mode(args.into_iter()),
                 LauncherMode::System
             );
+        }
+    }
+
+    mod when_resolving_parent_pid {
+        use super::*;
+
+        #[test]
+        fn returns_none_when_parent_pid_flag_is_absent() {
+            let args = vec!["tellywatch", "--no-browser"];
+            assert_eq!(resolve_parent_pid(args), None);
+        }
+
+        #[test]
+        fn parses_space_separated_parent_pid() {
+            let args = vec!["tellywatch", "--parent-pid", "12345"];
+            assert_eq!(resolve_parent_pid(args), Some(12345));
+        }
+
+        #[test]
+        fn parses_equal_separated_parent_pid() {
+            let args = vec!["tellywatch", "--parent-pid=54321"];
+            assert_eq!(resolve_parent_pid(args), Some(54321));
+        }
+
+        #[test]
+        fn returns_none_when_flag_is_last_argument_without_value() {
+            let args = vec!["tellywatch", "--parent-pid"];
+            assert_eq!(resolve_parent_pid(args), None);
+        }
+
+        #[test]
+        fn returns_none_when_value_is_not_a_valid_positive_number() {
+            assert_eq!(
+                resolve_parent_pid(vec!["tellywatch", "--parent-pid", "invalid"]),
+                None
+            );
+            assert_eq!(
+                resolve_parent_pid(vec!["tellywatch", "--parent-pid", "0"]),
+                None
+            );
+            assert_eq!(
+                resolve_parent_pid(vec!["tellywatch", "--parent-pid=-5"]),
+                None
+            );
+        }
+    }
+
+    mod when_checking_process_liveness {
+        use super::*;
+
+        #[test]
+        fn reports_current_process_as_alive() {
+            let checker = OsProcessLivenessChecker;
+            let current_pid = std::process::id();
+            assert!(checker.is_process_alive(current_pid));
+        }
+
+        #[test]
+        fn reports_pid_zero_as_not_alive() {
+            let checker = OsProcessLivenessChecker;
+            assert!(!checker.is_process_alive(0));
+        }
+
+        #[test]
+        fn reports_non_existent_pid_as_not_alive() {
+            let checker = OsProcessLivenessChecker;
+            // 4_194_304 is beyond max pid on Linux/macOS
+            assert!(!checker.is_process_alive(4_000_000));
+        }
+    }
+
+    mod when_spawning_parent_death_watcher {
+        use super::*;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        struct TestLivenessChecker {
+            alive: Arc<AtomicBool>,
+        }
+
+        impl ProcessLivenessChecker for TestLivenessChecker {
+            fn is_process_alive(&self, _pid: u32) -> bool {
+                self.alive.load(Ordering::SeqCst)
+            }
+        }
+
+        #[tokio::test]
+        async fn completes_immediately_when_parent_is_already_dead() {
+            let checker = TestLivenessChecker {
+                alive: Arc::new(AtomicBool::new(false)),
+            };
+            let handle =
+                spawn_parent_death_watcher_with_checker(1234, Duration::from_millis(10), checker);
+            let result = tokio::time::timeout(Duration::from_millis(500), handle).await;
+            assert!(result.is_ok());
+        }
+
+        #[tokio::test]
+        async fn completes_when_parent_process_transitions_to_dead() {
+            let alive_flag = Arc::new(AtomicBool::new(true));
+            let checker = TestLivenessChecker {
+                alive: alive_flag.clone(),
+            };
+            let handle =
+                spawn_parent_death_watcher_with_checker(1234, Duration::from_millis(10), checker);
+
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            alive_flag.store(false, Ordering::SeqCst);
+
+            let result = tokio::time::timeout(Duration::from_millis(500), handle).await;
+            assert!(result.is_ok());
+        }
+
+        #[tokio::test]
+        async fn default_watcher_completes_for_dead_parent_pid() {
+            let handle = spawn_parent_death_watcher(4_000_000, Duration::from_millis(10));
+            let result = tokio::time::timeout(Duration::from_millis(500), handle).await;
+            assert!(result.is_ok());
         }
     }
 }
