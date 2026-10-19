@@ -1192,7 +1192,8 @@
           "tasks": [
             {
               "id": "T01",
-              "title": "Port 3100-3200 Isolation & Parent Process Termination Watcher"
+              "title": "Port 3100-3200 Isolation & Parent Process Termination Watcher",
+              "status": "READY"
             }
           ]
         }
