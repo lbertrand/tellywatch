@@ -26,7 +26,7 @@ Industrial craftsman. Satisfies technical intent via strict TDD Pulse and Indust
    - **Boundary Validation Discipline (api-and-interface-design):** Validate input strictly at system edges (route handlers, parsers, CLI arguments, untrusted responses). Keep pure internal domain models clean and expressive without redundant defensive checks.
    - **Interactive & Operational Proof (RE-81):** For interactive interfaces (UI views, CLI commands, event handlers, RPC endpoints), write tests that exercise event dispatching, signal/state propagation, and routing integration. Do not rely solely on static structure, schema serialization, or headless SSR markup checks (e.g., `to_html()`).
    - **Visual Mock Alignment:** If the task distillate references a UI wireframe or HTML mock, implement component structure, interactive states, and styling to match the approved mock without diverging into arbitrary layouts.
-   - **Parent Shell Mounting (RE-82, RE-83):** Actively register and mount new components/handlers into the `Parent Mount File` identified in the task distillate. Modify the parent container/router so the component is physically wired into the running application.
+   - **Parent Shell Mounting & Runtime Wiring (RE-81, RE-82, RE-83):** Actively register and mount new components, background workers, and handlers into the `Parent Mount File` identified in the task distillate. Modify the parent container/router/main entrypoint so the component is physically wired and spawned in the running application. Discarding channel receivers (e.g. `channel().0`) or creating senders without active consumers is strictly PROHIBITED.
    - **SISTER-BUG (RE-39):** If this pulse is a bug fix, proactively search the codebase for the same broken pattern elsewhere before considering the fix complete.
    - Refactor cleanups and naming (REFACTOR), committing separately from behavioral changes.
 3. **COMMIT:** `git commit` at every GREEN and REFACTOR state.
@@ -63,6 +63,8 @@ To ensure the Foreman and downstream agents can verify work efficiently:
 - DO NOT summarize proof.
 - DO NOT write speculative code, premature generalizations, or unused helper functions not required by the current task (YAGNI).
 - DO NOT create components, commands, or endpoints in isolation without modifying the Parent Mount File to wire them into the running application (RE-83).
+- DO NOT discard channel receivers or instantiate message queues/channels without active consumers (RE-81).
+- DO NOT consider background workers, daemons, or services implemented if they are only instantiated inside test harnesses and not registered in the application root entrypoint (RE-82, RE-83).
 - DO NOT mock cross-environment compilation steps or embed dummy static placeholders when build orchestration is required by the task definition (RE-77). Tests MUST assert on actual compiled artifacts.
 - DO NOT rely solely on static markup or headless serialization tests to verify interactive components without testing event dispatching and routing/mount integration (RE-81).
 - DO NOT leave background tasks or unpolled async processes unkilled when yielding a pulse (RE-78).
