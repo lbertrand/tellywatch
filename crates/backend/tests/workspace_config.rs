@@ -151,4 +151,27 @@ mod when_compiling_workspace {
             "cargo run must log startup status referencing the tellywatch service name and ~/.tellywatch/ path. Output received:\n{combined_log}"
         );
     }
+
+    #[test]
+    fn playwright_config_allocates_ports_3100_to_3200_and_passes_parent_pid() {
+        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let workspace_dir = manifest_dir
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("Failed to locate workspace root");
+
+        let config_path = workspace_dir.join("playwright.config.ts");
+        let content = std::fs::read_to_string(&config_path)
+            .unwrap_or_else(|e| panic!("Failed to read {}: {e}", config_path.display()));
+
+        assert!(
+            content.contains("resolveAvailablePort(3100)")
+                || content.contains("preferredPort = 3100"),
+            "playwright.config.ts must configure resolveAvailablePort with base port 3100"
+        );
+        assert!(
+            content.contains("--parent-pid $PPID"),
+            "playwright.config.ts webServer command must pass '--parent-pid $PPID'"
+        );
+    }
 }

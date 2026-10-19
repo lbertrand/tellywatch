@@ -336,7 +336,7 @@ mod when_testing_server_lifecycle {
         }
     }
 
-    async fn reqwest_like_get(
+    pub(crate) async fn reqwest_like_get(
         addr: std::net::SocketAddr,
         path: &str,
     ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
@@ -455,5 +455,95 @@ mod when_spawning_tmdb_prefetch_worker {
         let res = handle.await;
         assert!(res.is_ok());
         assert_eq!(mock_enricher.call_count(), 1);
+    }
+}
+
+mod when_monitoring_parent_process_termination {
+    use super::*;
+    use crate::when_testing_server_lifecycle::reqwest_like_get;
+    use backend::{
+        spawn_parent_death_watcher, spawn_parent_death_watcher_with_checker, ProcessLivenessChecker,
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    struct TestLivenessDouble {
+        alive: Arc<AtomicBool>,
+    }
+
+    impl ProcessLivenessChecker for TestLivenessDouble {
+        fn is_process_alive(&self, _pid: u32) -> bool {
+            self.alive.load(Ordering::SeqCst)
+        }
+    }
+
+    #[tokio::test]
+    async fn server_shuts_down_cleanly_when_parent_death_watcher_signals() {
+        let mock_engine =
+            Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
+        let state = ServerState::with_engine(mock_engine);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+
+        let alive_flag = Arc::new(AtomicBool::new(true));
+        let checker = TestLivenessDouble {
+            alive: alive_flag.clone(),
+        };
+
+        let watcher =
+            spawn_parent_death_watcher_with_checker(99999, Duration::from_millis(10), checker);
+        let shutdown_fut = async move {
+            tokio::select! {
+                _ = shutdown_signal() => {},
+                _ = watcher => {},
+            }
+        };
+
+        let server_handle = tokio::spawn(async move {
+            run_server_with_shutdown(state, listener, NoopBrowserLauncher, shutdown_fut).await
+        });
+
+        // Trigger parent death
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        alive_flag.store(false, Ordering::SeqCst);
+
+        let result = tokio::time::timeout(Duration::from_secs(2), server_handle).await;
+        assert!(
+            result.is_ok(),
+            "Server must terminate within 2 seconds of parent death"
+        );
+        assert!(result.unwrap().unwrap().is_ok());
+    }
+
+    #[tokio::test]
+    async fn server_remains_serving_while_parent_is_alive() {
+        let mock_engine =
+            Arc::new(MockStorageEngine::new().with_health_status(DbStatus::Connected));
+        let state = ServerState::with_engine(mock_engine);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let my_pid = std::process::id();
+        let watcher = spawn_parent_death_watcher(my_pid, Duration::from_millis(20));
+
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let shutdown_fut = async move {
+            tokio::select! {
+                _ = stop_rx => {},
+                _ = watcher => {},
+            }
+        };
+
+        let server_handle = tokio::spawn(async move {
+            run_server_with_shutdown(state, listener, NoopBrowserLauncher, shutdown_fut).await
+        });
+
+        // Confirm server is running and responds to HTTP requests
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let client_res = reqwest_like_get(addr, "/api/v1/health").await;
+        assert!(client_res.is_ok());
+
+        // Clean up server
+        let _ = stop_tx.send(());
+        let _ = server_handle.await;
     }
 }

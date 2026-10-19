@@ -15,7 +15,7 @@ if (!process.env.PLAYWRIGHT_BROWSERS_PATH) {
   }
 }
 
-function resolveAvailablePort(preferredPort = 3000): number {
+function resolveAvailablePort(preferredPort = 3100): number {
   if (process.env.E2E_PORT) {
     return Number(process.env.E2E_PORT);
   }
@@ -33,7 +33,7 @@ function resolveAvailablePort(preferredPort = 3000): number {
   return preferredPort;
 }
 
-const PORT = resolveAvailablePort(3000);
+const PORT = resolveAvailablePort(3100);
 process.env.E2E_PORT = String(PORT);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const E2E_DB_DIR = path.join(os.tmpdir(), 'tellywatch-e2e');
@@ -59,7 +59,7 @@ export default defineConfig({
   webServer: {
     // Fresh ephemeral database per run; `exec` keeps the server in the managed process tree
     // (built first, then exec'd directly: no cargo wrapper to orphan the binary) so Playwright terminates it when the suite concludes.
-    command: `cargo build -p backend --bin tellywatch && rm -rf "${E2E_DB_DIR}" && mkdir -p "${E2E_DB_DIR}" && exec target/debug/tellywatch --no-browser`,
+    command: `cargo build -p backend --bin tellywatch && rm -rf "${E2E_DB_DIR}" && mkdir -p "${E2E_DB_DIR}" && exec target/debug/tellywatch --no-browser --parent-pid $PPID`,
     url: `${BASE_URL}/api/v1/health`,
     env: {
       PORT: String(PORT),

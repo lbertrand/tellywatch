@@ -78,4 +78,23 @@ test.describe('server lifecycle', () => {
     expect(code).toBe(1);
     expect(output).toContain('Failed to bind');
   });
+
+  test('server exits cleanly within 2 seconds when launched with dead parent pid', async () => {
+    const port = await freePort();
+    const server = spawn(SERVER_BIN, ['--no-browser', '--parent-pid', '4000000'], {
+      env: {
+        ...process.env,
+        PORT: String(port),
+        TELLYWATCH_DB_PATH: path.join(os.tmpdir(), `tellywatch-lifecycle-${port}.db`),
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const start = Date.now();
+    const code = await exited(server);
+    const elapsed = Date.now() - start;
+
+    expect(code).toBe(0);
+    expect(elapsed).toBeLessThan(2500);
+  });
 });
