@@ -27,6 +27,33 @@ pub fn ShowDetailPage(
     let show_id_nav = show_id.clone();
     let show_id_acc = show_id.clone();
 
+    if let Some(detail) = initial_detail.as_ref() {
+        if detail.id.is_empty() && detail.title.is_empty() {
+            let fallback_id = show_id.clone();
+            return view! {
+                <main class="midnight-main show-detail-container" data-show-id=show_id>
+                    <div class="show-detail-nav">
+                        <a href="#discover" class="detail-back-link">
+                            <span class="back-arrow" aria-hidden="true">"←"</span>
+                            <span class="back-label">"Back to Catalog"</span>
+                        </a>
+                        <div class="detail-breadcrumbs">
+                            <span class="detail-eyebrow">"Show Details"</span>
+                            <span class="show-id-badge">{fallback_id.clone()}</span>
+                        </div>
+                    </div>
+                    <section class="show-hero show-detail-empty">
+                        <h1 class="show-title">"Show Details"</h1>
+                        <span class="show-id-badge">{fallback_id}</span>
+                        <p class="show-empty-message">"Loading show metadata or title not found in local catalog."</p>
+                        <a href="#discover" class="btn-primary-return">"Return to Catalog"</a>
+                    </section>
+                </main>
+            }
+            .into_any();
+        }
+    }
+
     if let (Some(detail), Some(seasons)) = (initial_detail.clone(), initial_seasons.clone()) {
         return view! {
             <main class="midnight-main show-detail-container" data-show-id=show_id.clone()>
