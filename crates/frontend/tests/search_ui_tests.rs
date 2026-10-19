@@ -37,6 +37,7 @@ mod when_rendering_poster_thumbnails_in_search_dropdown {
             is_loading: None,
             error_message: None,
             on_select_show: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -79,6 +80,8 @@ mod when_rendering_release_year_badges {
         let item_html = SearchItemCard(SearchItemCardProps {
             show: show.clone(),
             on_select: None,
+            in_watchlist: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -128,6 +131,8 @@ mod when_rendering_release_year_badges {
         let item_html = SearchItemCard(SearchItemCardProps {
             show,
             on_select: None,
+            in_watchlist: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -212,6 +217,7 @@ mod when_rendering_search_dropdown_four_state_surface {
             is_loading: Some(Signal::derive(|| true)),
             error_message: None,
             on_select_show: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -251,6 +257,7 @@ mod when_rendering_search_dropdown_four_state_surface {
                 Some("Failed to contact search service".to_string())
             })),
             on_select_show: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -288,6 +295,7 @@ mod when_rendering_search_dropdown_four_state_surface {
             is_loading: Some(Signal::derive(|| false)),
             error_message: Some(Signal::derive(|| None)),
             on_select_show: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -353,6 +361,7 @@ mod when_rendering_search_dropdown_four_state_surface {
             is_loading: Some(Signal::derive(|| false)),
             error_message: None,
             on_select_show: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -381,6 +390,7 @@ mod when_rendering_search_dropdown_four_state_surface {
             is_loading: None,
             error_message: None,
             on_select_show: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -424,6 +434,8 @@ mod when_clicking_search_dropdown_item_cards {
         let card_html = SearchItemCard(SearchItemCardProps {
             show: target_show.clone(),
             on_select: Some(on_select),
+            in_watchlist: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();
@@ -464,6 +476,8 @@ mod when_clicking_search_dropdown_item_cards {
         let card_html = SearchItemCard(SearchItemCardProps {
             show: target_show.clone(),
             on_select: None,
+            in_watchlist: None,
+            on_quick_add: None,
         })
         .into_view()
         .to_html();

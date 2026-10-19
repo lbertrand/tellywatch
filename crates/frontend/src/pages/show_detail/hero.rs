@@ -1,0 +1,311 @@
+//! Show Detail Hero Media Hub components rendering backdrop image,
+//! remote TMDB CDN fallback, official BBFC badge, UK streaming links,
+//! and interactive watchlist toggle.
+
+use gloo_net::http::Request;
+use leptos::prelude::*;
+use shared::models::{ProviderDeepLink, RichShowDetail};
+use std::sync::Arc;
+
+use crate::components::card::WatchlistAction;
+use crate::utils::browser::{BrowserLauncher, SystemBrowserLauncher};
+
+/// Resolves a backdrop URL or filename into a fully-qualified local or remote endpoint path.
+/// When given an uncached relative path or TMDB image path, falls back to the remote TMDB CDN.
+pub fn resolve_backdrop_url(url: &str) -> String {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed == "none" {
+        String::new()
+    } else if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else if trimmed.starts_with("/api/v1/") {
+        trimmed.to_string()
+    } else if trimmed.starts_with('/') {
+        format!("https://image.tmdb.org/t/p/w1280{trimmed}")
+    } else {
+        format!("https://image.tmdb.org/t/p/w1280/{trimmed}")
+    }
+}
+
+/// Dispatches an HTTP request to add a show to the user's watchlist.
+pub async fn request_add_to_watchlist(show_id: &str) -> Result<(), String> {
+    let url = format!("/api/v1/watchlist/{show_id}");
+    let response = Request::post(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Network error: {e}"))?;
+    if response.ok() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Add to watchlist failed with status {}",
+            response.status()
+        ))
+    }
+}
+
+/// Dispatches an HTTP request to remove a show from the user's watchlist.
+pub async fn request_remove_from_watchlist(show_id: &str) -> Result<(), String> {
+    let url = format!("/api/v1/watchlist/{show_id}");
+    let response = Request::delete(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Network error: {e}"))?;
+    if response.ok() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Remove from watchlist failed with status {}",
+            response.status()
+        ))
+    }
+}
+
+/// Official BBFC rating badge component.
+/// Displays the certificate when present, or a muted "Unrated" badge without shifting layout.
+#[component]
+pub fn BbfcBadge(#[prop(optional, into)] rating: Option<String>) -> impl IntoView {
+    let clean_rating = rating
+        .map(|r| r.trim().to_string())
+        .filter(|r| !r.is_empty());
+
+    view! {
+        {if let Some(r) = clean_rating {
+            let class_name = format!("bbfc-badge bbfc-{}", r.to_ascii_lowercase());
+            let title_attr = format!("BBFC Certificate: {r}");
+            let r_display = r.clone();
+            view! {
+                <span class=class_name data-bbfc=r title=title_attr>
+                    {r_display}
+                </span>
+            }.into_any()
+        } else {
+            view! {
+                <span class="bbfc-badge bbfc-unrated" title="BBFC Certificate: Unrated">
+                    "Unrated"
+                </span>
+            }.into_any()
+        }}
+    }
+}
+
+/// Provider direct streaming links launcher component.
+#[component]
+pub fn ProviderLauncher(
+    links: Vec<ProviderDeepLink>,
+    #[prop(optional)] launcher: Option<Arc<dyn BrowserLauncher>>,
+) -> impl IntoView {
+    let active_launcher = launcher.unwrap_or_else(|| Arc::new(SystemBrowserLauncher));
+
+    view! {
+        <div class="provider-launcher" aria-label="Available UK Streaming Providers">
+            <h3 class="provider-launcher-heading">"UK Streaming & Broadcast"</h3>
+            <div class="provider-launcher-list">
+                {links.into_iter().map(|link| {
+                    let launcher_clone = active_launcher.clone();
+                    let url = link.url.clone();
+                    let name = link.provider_name.clone();
+                    let pid = link.provider_id.clone();
+                    let class_name = format!("provider-direct-link provider-badge badge-{pid}");
+
+                    view! {
+                        <a
+                            href=url.clone()
+                            class=class_name
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            on:click=move |ev: leptos::web_sys::MouseEvent| {
+                                ev.prevent_default();
+                                let _ = launcher_clone.open_url(&url);
+                            }
+                        >
+                            <span class="provider-name">{name}</span>
+                        </a>
+                    }
+                }).collect_view()}
+            </div>
+        </div>
+    }
+}
+
+/// Interactive Watchlist toggle button.
+#[component]
+pub fn WatchlistToggle(
+    #[prop(into)] show_id: String,
+    #[prop(into)] is_in_watchlist: Signal<bool>,
+    #[prop(optional)] on_toggle: Option<Callback<WatchlistAction>>,
+) -> impl IntoView {
+    let show_id_click = show_id.clone();
+
+    let handle_click = move |ev: leptos::web_sys::MouseEvent| {
+        ev.stop_propagation();
+        let current = is_in_watchlist.get();
+        let next = !current;
+        let action = if next {
+            WatchlistAction::Add(show_id_click.clone())
+        } else {
+            WatchlistAction::Remove(show_id_click.clone())
+        };
+
+        if let Some(ref cb) = on_toggle {
+            cb.run(action);
+        }
+
+        let id_async = show_id_click.clone();
+        leptos::task::spawn_local(async move {
+            if next {
+                let _ = request_add_to_watchlist(&id_async).await;
+            } else {
+                let _ = request_remove_from_watchlist(&id_async).await;
+            }
+        });
+    };
+
+    view! {
+        <button
+            type="button"
+            class=move || {
+                if is_in_watchlist.get() {
+                    "watchlist-toggle-btn in-watchlist"
+                } else {
+                    "watchlist-toggle-btn"
+                }
+            }
+            aria-label=move || {
+                if is_in_watchlist.get() {
+                    "Remove from Watchlist"
+                } else {
+                    "Add to Watchlist"
+                }
+            }
+            on:click=handle_click
+        >
+            {move || {
+                if is_in_watchlist.get() {
+                    "✓ In Watchlist"
+                } else {
+                    "+ Add to Watchlist"
+                }
+            }}
+        </button>
+    }
+}
+
+/// Hero Banner component for Show Detail view.
+/// Renders full-width backdrop, title, BBFC classification badge, UK streaming links,
+/// interactive watchlist toggle, and synopsis overview.
+#[component]
+pub fn HeroBanner(
+    detail: RichShowDetail,
+    #[prop(optional)] in_watchlist: Option<Signal<bool>>,
+    #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
+    #[prop(optional)] browser_launcher: Option<Arc<dyn BrowserLauncher>>,
+) -> impl IntoView {
+    let title = detail.title.clone();
+    let overview = detail.overview.clone().unwrap_or_else(|| {
+        "No synopsis available for this title in the local catalog.".to_string()
+    });
+    let backdrop_src = detail
+        .backdrop_url
+        .as_deref()
+        .map(resolve_backdrop_url)
+        .filter(|s| !s.is_empty());
+
+    let internal_watchlist = RwSignal::new(false);
+    let resolved_watchlist: Signal<bool> =
+        in_watchlist.unwrap_or_else(|| internal_watchlist.read_only().into());
+
+    let show_id = detail.id.clone();
+    let on_toggle_prop = on_watchlist_toggle;
+
+    // Handle internal toggle state sync
+    let internal_toggle_cb = Callback::new(move |action: WatchlistAction| {
+        internal_watchlist.update(|w| *w = !*w);
+        if let Some(ref cb) = on_toggle_prop {
+            cb.run(action);
+        }
+    });
+
+    view! {
+        <section class="hero-banner" data-show-id=show_id.clone()>
+            {if let Some(src) = backdrop_src {
+                view! {
+                    <div class="hero-backdrop-wrapper">
+                        <img
+                            class="hero-backdrop-img"
+                            src=src
+                            alt=format!("{title} Backdrop")
+                            loading="eager"
+                        />
+                        <div class="hero-backdrop-overlay" />
+                    </div>
+                }.into_any()
+            } else {
+                view! {
+                    <div class="hero-backdrop-wrapper hero-backdrop-placeholder">
+                        <div class="hero-backdrop-overlay" />
+                    </div>
+                }.into_any()
+            }}
+
+            <div class="hero-content">
+                <div class="hero-header-line">
+                    <h1 class="hero-title">{title.clone()}</h1>
+                    {BbfcBadge(BbfcBadgeProps {
+                        rating: detail.bbfc_rating.clone(),
+                    })}
+                </div>
+
+                {if let Some(tagline) = detail.tagline.filter(|t| !t.trim().is_empty()) {
+                    view! {
+                        <p class="hero-tagline">{tagline}</p>
+                    }.into_any()
+                } else {
+                    view! { <span class="no-tagline" /> }.into_any()
+                }}
+
+                <div class="hero-actions-row">
+                    {WatchlistToggle(WatchlistToggleProps {
+                        show_id: show_id.clone(),
+                        is_in_watchlist: resolved_watchlist,
+                        on_toggle: Some(internal_toggle_cb),
+                    })}
+                </div>
+
+                {if !detail.provider_links.is_empty() {
+                    view! {
+                        {ProviderLauncher(ProviderLauncherProps {
+                            links: detail.provider_links.clone(),
+                            launcher: browser_launcher.clone(),
+                        })}
+                    }.into_any()
+                } else if !detail.provider_ids.is_empty() {
+                    // Fall back to minimal deep links from provider_ids
+                    let fallback_links = detail.provider_ids.into_iter().map(|pid| {
+                        let name = crate::views::show_detail::format_provider_name(&pid);
+                        let url = format!("https://www.google.co.uk/search?q={}+watch+online", title);
+                        ProviderDeepLink {
+                            provider_id: pid,
+                            provider_name: name,
+                            icon_slug: None,
+                            url,
+                        }
+                    }).collect();
+                    view! {
+                        {ProviderLauncher(ProviderLauncherProps {
+                            links: fallback_links,
+                            launcher: browser_launcher.clone(),
+                        })}
+                    }.into_any()
+                } else {
+                    view! { <div class="no-providers" /> }.into_any()
+                }}
+
+                <div class="hero-synopsis-section">
+                    <h2 class="hero-synopsis-heading">"Overview"</h2>
+                    <p class="hero-synopsis">{overview}</p>
+                </div>
+            </div>
+        </section>
+    }
+}

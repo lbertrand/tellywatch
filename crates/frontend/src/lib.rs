@@ -2,6 +2,8 @@
 
 pub mod app;
 pub mod components;
+pub mod pages;
+pub mod utils;
 pub mod views;
 
 pub use app::App;

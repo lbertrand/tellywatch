@@ -144,15 +144,22 @@ pub fn handle_search_item_click(
     }
 }
 
+use crate::components::card::WatchlistAction;
+
 /// Individual item card in the search dropdown results list.
 #[component]
 pub fn SearchItemCard(
     show: ShowSearchResult,
     #[prop(optional)] on_select: Option<Callback<ShowSearchResult>>,
+    #[prop(optional)] in_watchlist: Option<bool>,
+    #[prop(optional)] on_quick_add: Option<Callback<WatchlistAction>>,
 ) -> impl IntoView {
     let show_for_click = show.clone();
     let title = show.title.clone();
+    let title_for_quick_add = title.clone();
+    let show_id_for_quick_add = show.id.clone();
     let year = show.release_year.map(|y| y.to_string());
+    let in_watchlist_signal = RwSignal::new(in_watchlist.unwrap_or(false));
 
     view! {
         <div
@@ -180,6 +187,46 @@ pub fn SearchItemCard(
                     }}
                 </div>
             </div>
+            <button
+                type="button"
+                class=move || {
+                    if in_watchlist_signal.get() {
+                        "search-quick-add-btn in-watchlist"
+                    } else {
+                        "search-quick-add-btn"
+                    }
+                }
+                aria-label=move || {
+                    if in_watchlist_signal.get() {
+                        format!("Remove {} from watchlist", title_for_quick_add)
+                    } else {
+                        format!("Add {} to watchlist", title_for_quick_add)
+                    }
+                }
+                on:click=move |ev: leptos::web_sys::MouseEvent| {
+                    ev.stop_propagation();
+                    in_watchlist_signal.update(|w| *w = !*w);
+                    let current = in_watchlist_signal.get();
+                    let action = if current {
+                        WatchlistAction::Add(show_id_for_quick_add.clone())
+                    } else {
+                        WatchlistAction::Remove(show_id_for_quick_add.clone())
+                    };
+                    if let Some(ref cb) = on_quick_add {
+                        cb.run(action);
+                    }
+                    let id_clone = show_id_for_quick_add.clone();
+                    leptos::task::spawn_local(async move {
+                        if current {
+                            let _ = crate::pages::show_detail::hero::request_add_to_watchlist(&id_clone).await;
+                        } else {
+                            let _ = crate::pages::show_detail::hero::request_remove_from_watchlist(&id_clone).await;
+                        }
+                    });
+                }
+            >
+                {move || if in_watchlist_signal.get() { "✓" } else { "+" }}
+            </button>
         </div>
     }
 }
@@ -192,6 +239,7 @@ pub fn SearchDropdown(
     #[prop(optional)] is_loading: Option<Signal<bool>>,
     #[prop(optional)] error_message: Option<Signal<Option<String>>>,
     #[prop(optional)] on_select_show: Option<Callback<ShowSearchResult>>,
+    #[prop(optional)] on_quick_add: Option<Callback<WatchlistAction>>,
 ) -> impl IntoView {
     let open_signal = is_open.unwrap_or_else(|| Signal::derive(|| true));
     let loading_signal = is_loading.unwrap_or_else(|| Signal::derive(|| false));
@@ -236,6 +284,8 @@ pub fn SearchDropdown(
                                     SearchItemCard(SearchItemCardProps {
                                         show,
                                         on_select: on_select_show,
+                                        in_watchlist: None,
+                                        on_quick_add,
                                     })
                                 }).collect_view()}
                             </div>

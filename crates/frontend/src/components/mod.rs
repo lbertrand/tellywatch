@@ -41,7 +41,7 @@ pub fn render_app_tab_content_with_actions(
             .trim_start_matches("show/")
             .to_string();
         return view! {
-            <crate::views::ShowDetailView show_id=show_id />
+            <crate::pages::show_detail::ShowDetailPage show_id=show_id />
         }
         .into_any();
     }

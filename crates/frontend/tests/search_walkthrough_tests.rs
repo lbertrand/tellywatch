@@ -196,6 +196,7 @@ mod when_searching_offline_for_slow_horses {
                 is_loading: None,
                 error_message: None,
                 on_select_show: None,
+                on_quick_add: None,
             })
             .into_view()
             .to_html();
@@ -374,6 +375,8 @@ mod when_clicking_result_in_search_dropdown {
             let item_html = SearchItemCard(SearchItemCardProps {
                 show: show.clone(),
                 on_select: Some(on_select),
+                in_watchlist: None,
+                on_quick_add: None,
             })
             .into_view()
             .to_html();
