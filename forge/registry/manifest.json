@@ -807,6 +807,58 @@
               ]
             }
           ]
+        },
+        {
+          "id": "B002",
+          "title": "3-Lane Worker Consolidation, Detail Flicker Elimination & Tri-Dot Header Telemetry",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "Concurrent 3-Lane Worker Coordinator & Legacy Worker Retirement",
+              "blocks": [
+                "T02",
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Show Detail JIT Hydration & Transition-Based Flicker Elimination",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Tri-Metric Worker Telemetry & 60s Periodic Summary Logging",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "3-Dot Status Header Component & Settings Simplification",
+              "depends_on": [
+                "T03"
+              ],
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T05",
+              "title": "Closed-Loop Assembly, Playwright E2E & Walkthrough Verification",
+              "depends_on": [
+                "T02",
+                "T04"
+              ]
+            }
+          ]
         }
       ]
     },
