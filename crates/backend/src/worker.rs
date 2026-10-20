@@ -256,6 +256,8 @@ pub struct WorkerCoordinator {
     initial_backoff: Duration,
     max_backoff: Duration,
     consecutive_failures: u32,
+    lane2_concurrency: usize,
+    lane3_concurrency: usize,
 }
 
 impl WorkerCoordinator {
@@ -278,7 +280,23 @@ impl WorkerCoordinator {
             initial_backoff: Duration::from_millis(50),
             max_backoff: Duration::from_secs(30),
             consecutive_failures: 0,
+            lane2_concurrency: 8,
+            lane3_concurrency: 4,
         }
+    }
+
+    pub fn with_lane_concurrency(mut self, lane2: usize, lane3: usize) -> Self {
+        self.lane2_concurrency = lane2.clamp(1, 8);
+        self.lane3_concurrency = lane3.clamp(1, 4);
+        self
+    }
+
+    pub fn lane2_concurrency(&self) -> usize {
+        self.lane2_concurrency
+    }
+
+    pub fn lane3_concurrency(&self) -> usize {
+        self.lane3_concurrency
     }
 
     pub fn with_backoff(mut self, initial: Duration, max: Duration) -> Self {

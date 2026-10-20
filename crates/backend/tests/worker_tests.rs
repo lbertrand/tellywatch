@@ -131,3 +131,41 @@ async fn episode_prefetch_worker_spawns_and_executes() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     handle.abort();
 }
+
+#[tokio::test]
+async fn coordinator_lane_concurrency_bounds_and_configuration() {
+    let (_tx, rx) = tokio::sync::mpsc::channel(1);
+    let detail_store = Arc::new(engine::MockShowDetailStore::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+    let hydrator = Arc::new(engine::TmdbClient::new());
+    let enricher = Arc::new(FailingEnricher);
+
+    let coordinator = WorkerCoordinator::new(
+        detail_store.clone(),
+        catalog_store.clone(),
+        image_store,
+        hydrator,
+        enricher,
+        rx,
+    )
+    .with_lane_concurrency(16, 10);
+
+    assert_eq!(coordinator.lane2_concurrency(), 8);
+    assert_eq!(coordinator.lane3_concurrency(), 4);
+
+    let (_tx2, rx2) = tokio::sync::mpsc::channel(1);
+    let coordinator2 = WorkerCoordinator::new(
+        detail_store,
+        catalog_store,
+        Arc::new(MockImageStore::new()),
+        Arc::new(engine::TmdbClient::new()),
+        Arc::new(FailingEnricher),
+        rx2,
+    )
+    .with_lane_concurrency(0, 0);
+
+    assert_eq!(coordinator2.lane2_concurrency(), 1);
+    assert_eq!(coordinator2.lane3_concurrency(), 1);
+}
+
