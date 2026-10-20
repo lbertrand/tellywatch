@@ -445,6 +445,7 @@ async fn test_execute_catalog_sync_success_flow() {
                     stats: Default::default(),
                     is_syncing: false,
                     pending_updates: 0,
+                    worker_lanes: Vec::new(),
                 },
             )
         },
@@ -531,6 +532,7 @@ async fn renders_catalog_status_card_failed_sync_badge_styling() {
                             stats: Default::default(),
                             is_syncing: false,
                             pending_updates: 0,
+                            worker_lanes: Vec::new(),
                         },
                     )
                 })
@@ -593,6 +595,7 @@ async fn test_execute_catalog_sync_conflict_flow_maintains_syncing_state_without
                 stats: Default::default(),
                 is_syncing: true,
                 pending_updates: 0,
+                worker_lanes: Vec::new(),
             })
         },
     )
@@ -693,6 +696,7 @@ async fn bdd_active_sync_polling_updates_stats_and_reenables_button_on_completio
                         stats: Default::default(),
                         is_syncing: false,
                         pending_updates: 0,
+                        worker_lanes: Vec::new(),
                     })
                 })
                 .await;
@@ -753,6 +757,7 @@ async fn bdd_manual_sync_trigger_conflict_maintains_syncing_and_recovers_via_pol
                         stats: Default::default(),
                         is_syncing: true,
                         pending_updates: 0,
+                        worker_lanes: Vec::new(),
                     })
                 })
                 .await;
@@ -781,6 +786,7 @@ async fn bdd_manual_sync_trigger_conflict_maintains_syncing_and_recovers_via_pol
                         stats: Default::default(),
                         is_syncing: false,
                         pending_updates: 0,
+                        worker_lanes: Vec::new(),
                     })
                 })
                 .await;
@@ -821,6 +827,7 @@ async fn bdd_polling_multiple_ticks_until_sync_finishes() {
                 stats: Default::default(),
                 is_syncing: true,
                 pending_updates: 0,
+                worker_lanes: Vec::new(),
             })
         },
     )
@@ -843,6 +850,7 @@ async fn bdd_polling_multiple_ticks_until_sync_finishes() {
                 stats: Default::default(),
                 is_syncing: true,
                 pending_updates: 0,
+                worker_lanes: Vec::new(),
             })
         },
     )
@@ -869,6 +877,7 @@ async fn bdd_polling_multiple_ticks_until_sync_finishes() {
                 stats: Default::default(),
                 is_syncing: false,
                 pending_updates: 0,
+                worker_lanes: Vec::new(),
             })
         },
     )
@@ -908,6 +917,7 @@ async fn bdd_polling_with_failed_outcome_updates_badge_to_failed_and_reenables_b
                         stats: Default::default(),
                         is_syncing: false,
                         pending_updates: 0,
+                        worker_lanes: Vec::new(),
                     })
                 })
                 .await;
@@ -947,6 +957,7 @@ fn test_update_catalog_signals_from_status_all_variants() {
         stats: Default::default(),
         is_syncing: true,
         pending_updates: 0,
+        worker_lanes: Vec::new(),
     };
     update_catalog_signals_from_status(
         &status_success,
@@ -975,6 +986,7 @@ fn test_update_catalog_signals_from_status_all_variants() {
         stats: Default::default(),
         is_syncing: false,
         pending_updates: 0,
+        worker_lanes: Vec::new(),
     };
     update_catalog_signals_from_status(
         &status_partial,
@@ -999,6 +1011,7 @@ fn test_update_catalog_signals_from_status_all_variants() {
         stats: Default::default(),
         is_syncing: false,
         pending_updates: 0,
+        worker_lanes: Vec::new(),
     };
     update_catalog_signals_from_status(
         &status_failed,
@@ -1018,6 +1031,7 @@ fn test_update_catalog_signals_from_status_all_variants() {
         stats: Default::default(),
         is_syncing: false,
         pending_updates: 0,
+        worker_lanes: Vec::new(),
     };
     update_catalog_signals_from_status(
         &status_none,
@@ -1133,6 +1147,7 @@ fn test_update_catalog_signals_full() {
         },
         is_syncing: true,
         pending_updates: 0,
+        worker_lanes: Vec::new(),
     };
 
     update_catalog_signals_full(

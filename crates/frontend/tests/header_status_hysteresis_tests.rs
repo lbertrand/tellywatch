@@ -163,6 +163,7 @@ async fn bdd_given_pending_delta_updates_when_header_renders_then_displays_updat
                 },
                 is_syncing: false,
                 pending_updates: 5,
+                worker_lanes: Vec::new(),
             };
 
             // GIVEN pending delta updates (5 shows)

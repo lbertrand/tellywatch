@@ -24,6 +24,7 @@ pub struct ServerState {
     pub catalog_enricher: Arc<dyn CatalogEnricher>,
     pub image_store: Arc<dyn ImageCacheStore>,
     pub priority_tx: tokio::sync::mpsc::Sender<String>,
+    pub coordinator: Option<Arc<crate::worker::WorkerCoordinator>>,
     pub start_time: Instant,
 }
 
@@ -52,6 +53,7 @@ impl ServerState {
             catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
             image_store: Arc::new(engine::MockImageStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
+            coordinator: None,
             start_time: Instant::now(),
         }
     }
@@ -83,6 +85,7 @@ impl ServerState {
             catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
             image_store: Arc::new(engine::MockImageStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
+            coordinator: None,
             start_time: Instant::now(),
         }
     }
@@ -103,6 +106,7 @@ impl ServerState {
             catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
             image_store: Arc::new(engine::MockImageStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
+            coordinator: None,
             start_time: Instant::now(),
         }
     }
@@ -126,6 +130,7 @@ impl ServerState {
             catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
             image_store: Arc::new(engine::MockImageStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
+            coordinator: None,
             start_time: Instant::now(),
         }
     }
@@ -171,6 +176,11 @@ impl ServerState {
 
     pub fn with_image_store(mut self, image_store: Arc<dyn ImageCacheStore>) -> Self {
         self.image_store = image_store;
+        self
+    }
+
+    pub fn with_coordinator(mut self, coordinator: Arc<crate::worker::WorkerCoordinator>) -> Self {
+        self.coordinator = Some(coordinator);
         self
     }
 
@@ -244,6 +254,7 @@ pub struct CatalogState {
     pub tmdb_seeder: Arc<dyn TmdbSeeder>,
     pub catalog_enricher: Arc<dyn CatalogEnricher>,
     pub image_store: Arc<dyn ImageCacheStore>,
+    pub coordinator: Option<Arc<crate::worker::WorkerCoordinator>>,
 }
 
 impl axum::extract::FromRef<ServerState> for CatalogState {
@@ -253,6 +264,7 @@ impl axum::extract::FromRef<ServerState> for CatalogState {
             tmdb_seeder: state.tmdb_seeder.clone(),
             catalog_enricher: state.catalog_enricher.clone(),
             image_store: state.image_store.clone(),
+            coordinator: state.coordinator.clone(),
         }
     }
 }
