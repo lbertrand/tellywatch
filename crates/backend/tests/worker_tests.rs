@@ -349,3 +349,84 @@ fn legacy_workers_retired_from_main_entrypoint() {
         "main.rs must spawn WorkerCoordinator"
     );
 }
+
+#[tokio::test]
+async fn coordinator_60s_summary_log_emits_at_most_once_per_interval() {
+    let (_tx, rx) = tokio::sync::mpsc::channel(1);
+    let detail_store = Arc::new(engine::MockShowDetailStore::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+    let hydrator = Arc::new(engine::TmdbClient::new());
+    let enricher = Arc::new(FailingEnricher);
+
+    let coordinator = WorkerCoordinator::new(
+        detail_store,
+        catalog_store,
+        image_store,
+        hydrator,
+        enricher,
+        rx,
+    )
+    .with_summary_interval(std::time::Duration::from_millis(50));
+
+    // First emit should succeed
+    assert!(coordinator.maybe_emit_summary_log());
+    // Immediate second emit within interval should be throttled (returns false)
+    assert!(!coordinator.maybe_emit_summary_log());
+
+    // After interval elapses, next emit should succeed
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    assert!(coordinator.maybe_emit_summary_log());
+}
+
+#[tokio::test]
+async fn coordinator_records_errors_and_throttling_immediately() {
+    let (_tx, rx) = tokio::sync::mpsc::channel(1);
+    let detail_store = Arc::new(engine::MockShowDetailStore::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+    let hydrator = Arc::new(engine::TmdbClient::new());
+    let enricher = Arc::new(FailingEnricher);
+
+    let mut coordinator = WorkerCoordinator::new(
+        detail_store,
+        catalog_store,
+        image_store,
+        hydrator,
+        enricher,
+        rx,
+    );
+
+    // When running a cycle that hits FailingEnricher in Lane 2
+    let res = coordinator.run_cycle().await;
+    assert!(res.is_err());
+
+    let telemetry = coordinator.get_telemetry();
+    let meta = &telemetry[0];
+    assert_eq!(meta.name, "Metadata");
+    assert_eq!(meta.state, "error");
+    assert_eq!(meta.error_count, 1);
+}
+
+#[test]
+fn worker_batch_logs_are_demoted_to_debug_level() {
+    let worker_src = include_str!("../src/worker.rs");
+    // Background TMDB metadata worker completed batch in ... should use debug!
+    assert!(
+        worker_src.contains("debug!(\n                                \"Background TMDB metadata worker completed batch")
+            || worker_src.contains("debug!(\"Background TMDB metadata worker completed batch")
+            || worker_src.contains("debug!(\n                                \"Background TMDB metadata worker"),
+        "Metadata worker batch log must be at debug level"
+    );
+    assert!(
+        worker_src.contains("debug!(\n                                \"Background TMDB image cache worker completed batch")
+            || worker_src.contains("debug!(\"Background TMDB image cache worker completed batch")
+            || worker_src.contains("debug!(\n                                \"Background TMDB image cache worker"),
+        "Image cache worker batch log must be at debug level"
+    );
+    assert!(
+        worker_src.contains("debug!(\n                            \"Background TMDB episode prefetch worker")
+            || worker_src.contains("debug!(\"Background TMDB episode prefetch worker"),
+        "Episode prefetch worker batch log must be at debug level"
+    );
+}

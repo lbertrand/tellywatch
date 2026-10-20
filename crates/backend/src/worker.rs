@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use tracing::info;
+use tracing::{debug, info};
 
 /// Spawns the background TMDB cumulative snapshot seeder worker.
 pub fn spawn_tmdb_seeder_worker<
@@ -102,7 +102,7 @@ pub fn spawn_decoupled_prefetch_workers<
                     Ok(outcome) => {
                         let elapsed = batch_start.elapsed();
                         if outcome.shows_enriched > 0 || outcome.skipped > 0 {
-                            info!(
+                            debug!(
                                 "Background TMDB metadata worker completed batch in {:.1}s: enriched={}, skipped={}, throttled={}",
                                 elapsed.as_secs_f32(),
                                 outcome.shows_enriched,
@@ -141,7 +141,7 @@ pub fn spawn_decoupled_prefetch_workers<
                     Ok(outcome) => {
                         let elapsed = batch_start.elapsed();
                         if outcome.shows_enriched > 0 || outcome.skipped > 0 {
-                            info!(
+                            debug!(
                                 "Background TMDB image cache worker completed batch in {:.1}s: cached={}, skipped={}, throttled={}",
                                 elapsed.as_secs_f32(),
                                 outcome.shows_enriched,
@@ -196,7 +196,7 @@ pub fn spawn_episode_prefetch_worker<W: engine::traits::WatchlistStore + 'static
             match prefetcher.run_batch_cycle(&*store, 50).await {
                 Ok(outcome) => {
                     if outcome.shows_processed > 0 {
-                        info!(
+                        debug!(
                             "Background TMDB episode prefetch worker: processed={}, stored={}, unavailable={}, skipped={}",
                             outcome.shows_processed,
                             outcome.episodes_stored,
@@ -222,3 +222,9 @@ pub fn spawn_episode_prefetch_worker<W: engine::traits::WatchlistStore + 'static
 
 pub mod coordinator;
 pub use coordinator::*;
+
+pub mod lanes;
+pub use lanes::*;
+
+pub mod telemetry;
+pub use telemetry::*;
