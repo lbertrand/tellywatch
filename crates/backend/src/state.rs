@@ -150,6 +150,15 @@ impl ServerState {
         self
     }
 
+    pub fn with_paired_priority_channel(
+        mut self,
+        buffer: usize,
+    ) -> (Self, tokio::sync::mpsc::Receiver<String>) {
+        let (tx, rx) = tokio::sync::mpsc::channel(buffer);
+        self.priority_tx = tx;
+        (self, rx)
+    }
+
     pub fn with_tmdb_seeder(mut self, tmdb_seeder: Arc<dyn TmdbSeeder>) -> Self {
         self.tmdb_seeder = tmdb_seeder;
         self

@@ -1,12 +1,12 @@
 use backend::{
-    resolve_launcher_mode, resolve_parent_pid, spawn_decoupled_prefetch_workers,
-    spawn_episode_prefetch_worker, spawn_parent_death_watcher, spawn_provider_sync_worker,
-    spawn_tmdb_seeder_worker, BrowserLauncher, LauncherMode, NoopBrowserLauncher, ServerState,
-    SystemBrowserLauncher, TellywatchApp,
+    resolve_launcher_mode, resolve_parent_pid, spawn_parent_death_watcher,
+    spawn_provider_sync_worker, spawn_tmdb_seeder_worker, spawn_worker_coordinator,
+    BrowserLauncher, LauncherMode, NoopBrowserLauncher, ServerState, SystemBrowserLauncher,
+    TellywatchApp, WorkerCoordinator,
 };
 use engine::{
-    ConfigStore, EpisodePrefetcher, FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine,
-    TmdbClient, TmdbExportSeeder, TmdbPrefetcher, TmdbScheduleAdapter, TvMazeClient,
+    ConfigStore, FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient,
+    TmdbExportSeeder, TmdbPrefetcher, TmdbScheduleAdapter, TvMazeClient,
 };
 
 use std::sync::Arc;
@@ -92,7 +92,7 @@ where
 
     let config_store = Arc::new(resolve_config_store());
     let tmdb_api_key = config_store.get_tmdb_api_key().await.ok().flatten();
-    let tmdb_client = TmdbClient::new();
+    let tmdb_client = Arc::new(TmdbClient::new());
     let tvmaze_client = Arc::new(TvMazeClient::new());
     let tmdb_adapter = Arc::new(TmdbScheduleAdapter::new());
 
@@ -112,7 +112,7 @@ where
         tracing::warn!("Initial TVMaze schedule ingestion warning: {error}");
     }
 
-    // Spawn background TMDB cumulative snapshot seeder worker followed by prefetcher (Event-driven: on app boot):
+    // Spawn background TMDB cumulative snapshot seeder worker followed by WorkerCoordinator:
     let seeder = Arc::new(TmdbExportSeeder::new());
     let image_store = Arc::new(resolve_image_store());
     let prefetch_concurrency = config_store
@@ -132,58 +132,44 @@ where
     let meta_prefetcher = Arc::new(meta_prefetcher);
 
     let image_concurrency = (prefetch_concurrency / 2).clamp(1, 4);
-    let mut image_prefetcher = TmdbPrefetcher::new()
-        .with_config_store(config_store.clone())
-        .with_concurrency(image_concurrency)
-        .with_rate_limit_delay(std::time::Duration::from_millis(50));
-    if let Some(ref key) = tmdb_api_key {
-        image_prefetcher = image_prefetcher.with_api_key(key);
-    }
-    let image_prefetcher = Arc::new(image_prefetcher);
 
     tracing::info!(
         "TMDB prefetchers configured: metadata_concurrency={prefetch_concurrency}, image_concurrency={image_concurrency}"
     );
 
-    let episode_prefetcher = Arc::new(
-        EpisodePrefetcher::new()
-            .with_config_store(config_store.clone())
-            .with_concurrency(prefetch_concurrency.clamp(1, 4))
-            .with_rate_limit_delay(std::time::Duration::from_millis(50)),
-    );
-
-    let seeder_clone = seeder.clone();
-    let engine_clone = engine.clone();
-    let image_store_clone = image_store.clone();
-    let meta_prefetcher_clone = meta_prefetcher.clone();
-    let episode_prefetcher_clone = episode_prefetcher.clone();
-    tokio::spawn(async move {
-        let _ = spawn_tmdb_seeder_worker(seeder_clone, engine_clone.clone()).await;
-        let _ = spawn_decoupled_prefetch_workers(
-            meta_prefetcher_clone,
-            image_prefetcher,
-            engine_clone.clone(),
-            image_store_clone,
-        )
-        .await;
-        let _ = spawn_episode_prefetch_worker(episode_prefetcher_clone, engine_clone).await;
-    });
-
-    let state = ServerState::with_catalog(
+    let (state, priority_rx) = ServerState::with_catalog(
         engine.clone(),
         engine.clone(),
         engine.clone(),
         engine.clone(),
         config_store,
-        Arc::new(tmdb_client),
+        tmdb_client.clone(),
         tvmaze_client,
         tmdb_adapter,
-        seeder,
+        seeder.clone(),
     )
     .with_watchlist_store(engine.clone())
     .with_show_detail_store(engine.clone())
-    .with_image_store(image_store)
-    .with_catalog_enricher(meta_prefetcher);
+    .with_image_store(image_store.clone())
+    .with_catalog_enricher(meta_prefetcher.clone())
+    .with_paired_priority_channel(1024);
+
+    let coordinator = WorkerCoordinator::new(
+        engine.clone(),
+        engine.clone(),
+        image_store,
+        tmdb_client,
+        meta_prefetcher,
+        priority_rx,
+    )
+    .with_lane_concurrency(prefetch_concurrency, image_concurrency);
+
+    let seeder_clone = seeder.clone();
+    let engine_clone = engine.clone();
+    tokio::spawn(async move {
+        let _ = spawn_tmdb_seeder_worker(seeder_clone, engine_clone).await;
+        spawn_worker_coordinator(coordinator);
+    });
 
     let app = TellywatchApp::new(state);
     info!("TellywatchApp assembled successfully with state and routes");

@@ -131,3 +131,221 @@ async fn episode_prefetch_worker_spawns_and_executes() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     handle.abort();
 }
+
+struct BlockingEnricher {
+    started_lane2: Arc<tokio::sync::Notify>,
+    block_lane2: Arc<tokio::sync::Notify>,
+}
+
+#[async_trait]
+impl CatalogEnricher for BlockingEnricher {
+    async fn prefetch_metadata(
+        &self,
+        _store: &dyn CatalogStore,
+        _limit: usize,
+    ) -> Result<PrefetchOutcome, EngineError> {
+        self.started_lane2.notify_one();
+        self.block_lane2.notified().await;
+        Ok(PrefetchOutcome {
+            shows_enriched: 1,
+            skipped: 0,
+            is_throttled: false,
+        })
+    }
+
+    async fn cache_remote_images(
+        &self,
+        _store: &dyn CatalogStore,
+        _image_store: &dyn ImageCacheStore,
+        _limit: usize,
+    ) -> Result<PrefetchOutcome, EngineError> {
+        Ok(PrefetchOutcome::default())
+    }
+
+    async fn enrich_query(
+        &self,
+        _query: &str,
+        _store: std::sync::Arc<dyn CatalogStore>,
+        _image_store: std::sync::Arc<dyn ImageCacheStore>,
+    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
+        Ok(Vec::new())
+    }
+}
+
+struct FastHydrator {
+    hydrated: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[async_trait]
+impl engine::traits::RichShowHydrator for FastHydrator {
+    async fn fetch_unified_show_detail(
+        &self,
+        _show_id: &str,
+    ) -> Result<engine::tmdb::details::RichHydrationOutcome, EngineError> {
+        self.hydrated
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(engine::tmdb::details::RichHydrationOutcome::Unavailable)
+    }
+}
+
+#[tokio::test]
+async fn coordinator_executes_lane1_concurrently_without_blocking_on_lane2() {
+    let started_lane2 = Arc::new(tokio::sync::Notify::new());
+    let block_lane2 = Arc::new(tokio::sync::Notify::new());
+    let enricher = Arc::new(BlockingEnricher {
+        started_lane2: started_lane2.clone(),
+        block_lane2: block_lane2.clone(),
+    });
+
+    let hydrated = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hydrator = Arc::new(FastHydrator {
+        hydrated: hydrated.clone(),
+    });
+
+    let (priority_tx, priority_rx) = tokio::sync::mpsc::channel(10);
+    let detail_store = Arc::new(engine::MockShowDetailStore::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+
+    let coordinator = WorkerCoordinator::new(
+        detail_store,
+        catalog_store,
+        image_store,
+        hydrator,
+        enricher,
+        priority_rx,
+    )
+    .with_lane_concurrency(4, 2);
+
+    let handle = spawn_worker_coordinator(coordinator);
+
+    // Wait until Lane 2 has started and is blocked:
+    tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        started_lane2.notified(),
+    )
+    .await
+    .expect("Lane 2 should have started prefetch_metadata and notified");
+
+    // While Lane 2 is blocked, send priority request to Lane 1:
+    priority_tx
+        .send("show-priority-999".to_string())
+        .await
+        .unwrap();
+
+    // Verify Lane 1 completes hydration within 200ms without unblocking Lane 2:
+    let start = std::time::Instant::now();
+    let mut hydrated_successfully = false;
+    while start.elapsed() < std::time::Duration::from_millis(200) {
+        if hydrated.load(std::sync::atomic::Ordering::SeqCst) {
+            hydrated_successfully = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+
+    // Clean up: unblock Lane 2 and abort coordinator
+    block_lane2.notify_one();
+    handle.abort();
+
+    assert!(
+        hydrated_successfully,
+        "Lane 1 priority hydration must execute concurrently without blocking on Lane 2"
+    );
+}
+
+#[tokio::test]
+async fn coordinator_lane_concurrency_bounds_and_configuration() {
+    let (_tx, rx) = tokio::sync::mpsc::channel(1);
+    let detail_store = Arc::new(engine::MockShowDetailStore::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+    let hydrator = Arc::new(engine::TmdbClient::new());
+    let enricher = Arc::new(FailingEnricher);
+
+    let coordinator = WorkerCoordinator::new(
+        detail_store.clone(),
+        catalog_store.clone(),
+        image_store,
+        hydrator,
+        enricher,
+        rx,
+    )
+    .with_lane_concurrency(16, 10);
+
+    assert_eq!(coordinator.lane2_concurrency(), 8);
+    assert_eq!(coordinator.lane3_concurrency(), 4);
+
+    let (_tx2, rx2) = tokio::sync::mpsc::channel(1);
+    let coordinator2 = WorkerCoordinator::new(
+        detail_store,
+        catalog_store,
+        Arc::new(MockImageStore::new()),
+        Arc::new(engine::TmdbClient::new()),
+        Arc::new(FailingEnricher),
+        rx2,
+    )
+    .with_lane_concurrency(0, 0);
+
+    assert_eq!(coordinator2.lane2_concurrency(), 1);
+    assert_eq!(coordinator2.lane3_concurrency(), 1);
+}
+
+#[tokio::test]
+async fn server_state_paired_priority_channel_delivers_to_coordinator() {
+    let detail_store = Arc::new(engine::MockShowDetailStore::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+    let hydrated = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hydrator = Arc::new(FastHydrator {
+        hydrated: hydrated.clone(),
+    });
+    let enricher = Arc::new(FailingEnricher);
+
+    let (state, priority_rx) =
+        backend::ServerState::with_engine(Arc::new(engine::MockStorageEngine::new()))
+            .with_paired_priority_channel(10);
+
+    let mut coordinator = WorkerCoordinator::new(
+        detail_store,
+        catalog_store,
+        image_store,
+        hydrator,
+        enricher,
+        priority_rx,
+    );
+
+    state
+        .priority_tx
+        .send("show-paired-123".to_string())
+        .await
+        .unwrap();
+
+    let outcome = coordinator.run_cycle().await.unwrap();
+    assert_eq!(
+        outcome,
+        CycleOutcome::Lane1Priority("show-paired-123".to_string())
+    );
+    assert!(hydrated.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[test]
+fn legacy_workers_retired_from_main_entrypoint() {
+    let main_src = include_str!("../src/main.rs");
+    assert!(
+        !main_src.contains("spawn_decoupled_prefetch_workers"),
+        "main.rs must not spawn decoupled prefetch workers"
+    );
+    assert!(
+        !main_src.contains("spawn_episode_prefetch_worker"),
+        "main.rs must not spawn episode prefetch workers"
+    );
+    assert!(
+        !main_src.contains("spawn_tmdb_prefetch_worker"),
+        "main.rs must not spawn legacy prefetch workers"
+    );
+    assert!(
+        main_src.contains("spawn_worker_coordinator"),
+        "main.rs must spawn WorkerCoordinator"
+    );
+}
