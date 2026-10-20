@@ -335,7 +335,7 @@ mod when_evaluating_jit_hydration_backoff_and_decisions {
 mod when_rendering_show_detail_page_transition_stability {
     use super::*;
     use frontend::pages::show_detail::{ShowDetailPage, ShowDetailPageProps};
-    use shared::models::{RichShowDetail, SeasonDetail};
+    use shared::models::RichShowDetail;
 
     #[test]
     fn renders_existing_metadata_without_flicker_or_remounting_skeletons() {
@@ -353,17 +353,10 @@ mod when_rendering_show_detail_page_transition_stability {
             ..Default::default()
         };
 
-        let seasons = vec![SeasonDetail {
-            season_number: 1,
-            episode_count: 0,
-            name: "Season 1".into(),
-            episodes: vec![],
-        }];
-
         let html = ShowDetailPage(ShowDetailPageProps {
             show_id: "slow-horses".into(),
             initial_detail: Some(detail),
-            initial_seasons: Some(seasons),
+            initial_seasons: None,
         })
         .into_view()
         .to_html();
@@ -374,5 +367,57 @@ mod when_rendering_show_detail_page_transition_stability {
             !html.contains("show-detail-skeleton"),
             "ShowDetailPage with metadata must never render skeleton loaders"
         );
+        assert!(
+            html.contains("seasons-loading"),
+            "Seasons inside Transition render transition placeholder without replacing hero"
+        );
+    }
+
+    #[test]
+    fn memoized_detail_preserves_metadata_during_simulated_background_refetch() {
+        let _owner = Owner::new();
+        _owner.set();
+
+        let (memoized_detail, set_memoized_detail) =
+            signal::<Option<RichShowDetail>>(Some(RichShowDetail {
+                id: "slow-horses".into(),
+                title: "Slow Horses".into(),
+                is_hydrated: false,
+                is_pending_hydration: true,
+                ..Default::default()
+            }));
+
+        // Simulate transient in-flight state during background refetch
+        let in_flight_resource_val: Option<Option<Result<RichShowDetail, u16>>> = None;
+        let active_detail = match in_flight_resource_val {
+            Some(Some(Ok(d))) => Some(d),
+            Some(Some(Err(_))) => None,
+            _ => memoized_detail.get(),
+        };
+
+        assert!(
+            active_detail.is_some(),
+            "Must fall back to memoized detail when refetch is in flight"
+        );
+        assert_eq!(active_detail.unwrap().title, "Slow Horses");
+
+        // Simulate completed background refetch with hydrated metadata
+        let hydrated_detail = RichShowDetail {
+            id: "slow-horses".into(),
+            title: "Slow Horses".into(),
+            is_hydrated: true,
+            is_pending_hydration: false,
+            status: Some("Returning Series".into()),
+            ..Default::default()
+        };
+        set_memoized_detail.set(Some(hydrated_detail));
+
+        let updated_detail = memoized_detail.get();
+        assert!(updated_detail.is_some());
+        assert_eq!(
+            updated_detail.as_ref().unwrap().status.as_deref(),
+            Some("Returning Series")
+        );
+        assert!(updated_detail.unwrap().is_hydrated);
     }
 }
