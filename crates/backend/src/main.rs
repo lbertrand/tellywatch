@@ -171,6 +171,7 @@ where
     let seeder_clone = seeder.clone();
     let engine_clone = engine.clone();
     let coordinator_to_spawn = coordinator.clone();
+    let coordinator_shutdown = coordinator.clone();
     tokio::spawn(async move {
         let _ = spawn_tmdb_seeder_worker(seeder_clone, engine_clone).await;
         spawn_worker_coordinator((*coordinator_to_spawn).clone());
@@ -179,7 +180,11 @@ where
     let app = TellywatchApp::new(state);
     info!("TellywatchApp assembled successfully with state and routes");
 
-    backend::run_server_with_shutdown(app.state, listener, launcher, signal).await
+    backend::run_server_with_shutdown(app.state, listener, launcher, async move {
+        signal.await;
+        coordinator_shutdown.shutdown();
+    })
+    .await
 }
 
 pub async fn run_app_with_launcher<L: BrowserLauncher>(

@@ -8,7 +8,7 @@ use shared::models::EngineError;
 
 use super::telemetry::CoordinatorTelemetry;
 
-pub async fn execute_hydration(
+pub(crate) async fn execute_hydration(
     show_id: &str,
     detail_store: &dyn ShowDetailStore,
     hydrator: &dyn RichShowHydrator,
@@ -44,17 +44,22 @@ pub async fn execute_hydration(
     }
 }
 
-pub async fn run_lane1(
+pub(crate) async fn run_lane1(
     priority_rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<String>>>,
     detail_store: Arc<dyn ShowDetailStore>,
     hydrator: Arc<dyn RichShowHydrator>,
     telemetry: Arc<CoordinatorTelemetry>,
     initial_backoff: Duration,
     max_backoff: Duration,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
     let mut current_backoff = initial_backoff;
     let mut consecutive_failures = 0u32;
     loop {
+        if *shutdown_rx.borrow() {
+            break;
+        }
+
         // Check priority channel
         let maybe_show = if let Ok(mut rx) = priority_rx.try_lock() {
             rx.try_recv().ok()
@@ -84,6 +89,12 @@ pub async fn run_lane1(
                     tracing::warn!(
                         "Worker coordinator Lane 1 priority hydration error for {show_id}: {e}"
                     );
+                    tokio::select! {
+                        _ = shutdown_rx.changed() => {
+                            if *shutdown_rx.borrow() { break; }
+                        }
+                        _ = tokio::time::sleep(current_backoff) => {}
+                    }
                 }
             }
             continue;
@@ -116,6 +127,12 @@ pub async fn run_lane1(
                         tracing::warn!(
                             "Worker coordinator Lane 1 delta hydration error for {show_id}: {e}"
                         );
+                        tokio::select! {
+                            _ = shutdown_rx.changed() => {
+                                if *shutdown_rx.borrow() { break; }
+                            }
+                            _ = tokio::time::sleep(current_backoff) => {}
+                        }
                     }
                 }
                 continue;
@@ -128,6 +145,11 @@ pub async fn run_lane1(
             rx.recv().await
         };
         tokio::select! {
+            _ = shutdown_rx.changed() => {
+                if *shutdown_rx.borrow() {
+                    break;
+                }
+            }
             maybe_show = recv_fut => {
                 match maybe_show {
                     Some(show_id) => {
@@ -149,6 +171,12 @@ pub async fn run_lane1(
                             Err(e) => {
                                 telemetry.episodes.record_error();
                                 tracing::warn!("Worker coordinator Lane 1 priority hydration error for {show_id}: {e}");
+                                tokio::select! {
+                                    _ = shutdown_rx.changed() => {
+                                        if *shutdown_rx.borrow() { break; }
+                                    }
+                                    _ = tokio::time::sleep(current_backoff) => {}
+                                }
                             }
                         }
                     }
@@ -160,18 +188,29 @@ pub async fn run_lane1(
     }
 }
 
-pub async fn run_lane2(
+pub(crate) async fn run_lane2(
     catalog_store: Arc<dyn CatalogStore>,
     enricher: Arc<dyn CatalogEnricher>,
     telemetry: Arc<CoordinatorTelemetry>,
     concurrency: usize,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
     loop {
+        if *shutdown_rx.borrow() {
+            break;
+        }
         telemetry.metadata.set_state("active");
-        match enricher
-            .prefetch_metadata(&*catalog_store, concurrency)
-            .await
-        {
+        let sweep_result = tokio::select! {
+            _ = shutdown_rx.changed() => {
+                if *shutdown_rx.borrow() {
+                    break;
+                }
+                continue;
+            }
+            res = enricher.prefetch_metadata(&*catalog_store, concurrency) => res,
+        };
+
+        match sweep_result {
             Ok(outcome) => {
                 telemetry
                     .metadata
@@ -179,7 +218,12 @@ pub async fn run_lane2(
                 if outcome.is_throttled {
                     telemetry.metadata.set_throttled(true);
                     tracing::warn!("Worker coordinator Lane 2 throttled; backing off");
-                    tokio::time::sleep(Duration::from_secs(15)).await;
+                    tokio::select! {
+                        _ = shutdown_rx.changed() => {
+                            if *shutdown_rx.borrow() { break; }
+                        }
+                        _ = tokio::time::sleep(Duration::from_secs(15)) => {}
+                    }
                 } else {
                     telemetry.metadata.set_throttled(false);
                     if outcome.shows_enriched > 0 || outcome.skipped > 0 {
@@ -189,35 +233,61 @@ pub async fn run_lane2(
                         );
                     }
                     if outcome.shows_enriched > 0 {
-                        tokio::time::sleep(Duration::from_millis(10)).await;
+                        tokio::select! {
+                            _ = shutdown_rx.changed() => {
+                                if *shutdown_rx.borrow() { break; }
+                            }
+                            _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+                        }
                     } else {
                         telemetry.metadata.set_state("idle");
-                        tokio::time::sleep(Duration::from_millis(500)).await;
+                        tokio::select! {
+                            _ = shutdown_rx.changed() => {
+                                if *shutdown_rx.borrow() { break; }
+                            }
+                            _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+                        }
                     }
                 }
             }
             Err(e) => {
                 telemetry.metadata.record_error();
                 tracing::warn!("Worker coordinator Lane 2 catalog sweep error: {e}");
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::select! {
+                    _ = shutdown_rx.changed() => {
+                        if *shutdown_rx.borrow() { break; }
+                    }
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                }
             }
         }
     }
 }
 
-pub async fn run_lane3(
+pub(crate) async fn run_lane3(
     catalog_store: Arc<dyn CatalogStore>,
     image_store: Arc<dyn ImageCacheStore>,
     enricher: Arc<dyn CatalogEnricher>,
     telemetry: Arc<CoordinatorTelemetry>,
     concurrency: usize,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
     loop {
+        if *shutdown_rx.borrow() {
+            break;
+        }
         telemetry.images.set_state("active");
-        match enricher
-            .cache_remote_images(&*catalog_store, &*image_store, concurrency)
-            .await
-        {
+        let sweep_result = tokio::select! {
+            _ = shutdown_rx.changed() => {
+                if *shutdown_rx.borrow() {
+                    break;
+                }
+                continue;
+            }
+            res = enricher.cache_remote_images(&*catalog_store, &*image_store, concurrency) => res,
+        };
+
+        match sweep_result {
             Ok(outcome) => {
                 telemetry
                     .images
@@ -225,7 +295,12 @@ pub async fn run_lane3(
                 if outcome.is_throttled {
                     telemetry.images.set_throttled(true);
                     tracing::warn!("Worker coordinator Lane 3 throttled; backing off");
-                    tokio::time::sleep(Duration::from_secs(15)).await;
+                    tokio::select! {
+                        _ = shutdown_rx.changed() => {
+                            if *shutdown_rx.borrow() { break; }
+                        }
+                        _ = tokio::time::sleep(Duration::from_secs(15)) => {}
+                    }
                 } else {
                     telemetry.images.set_throttled(false);
                     if outcome.shows_enriched > 0 || outcome.skipped > 0 {
@@ -235,38 +310,70 @@ pub async fn run_lane3(
                         );
                     }
                     if outcome.shows_enriched > 0 {
-                        tokio::time::sleep(Duration::from_millis(10)).await;
+                        tokio::select! {
+                            _ = shutdown_rx.changed() => {
+                                if *shutdown_rx.borrow() { break; }
+                            }
+                            _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+                        }
                     } else {
                         telemetry.images.set_state("idle");
-                        tokio::time::sleep(Duration::from_millis(500)).await;
+                        tokio::select! {
+                            _ = shutdown_rx.changed() => {
+                                if *shutdown_rx.borrow() { break; }
+                            }
+                            _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+                        }
                     }
                 }
             }
             Err(e) => {
                 telemetry.images.record_error();
                 tracing::warn!("Worker coordinator Lane 3 image cache error: {e}");
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::select! {
+                    _ = shutdown_rx.changed() => {
+                        if *shutdown_rx.borrow() { break; }
+                    }
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                }
             }
         }
     }
 }
 
-pub async fn run_summary_logger(telemetry: Arc<CoordinatorTelemetry>, interval: Duration) {
+pub(crate) async fn run_summary_logger(
+    telemetry: Arc<CoordinatorTelemetry>,
+    interval: Duration,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) {
     let mut ticker = tokio::time::interval(interval);
     ticker.tick().await;
     loop {
-        ticker.tick().await;
-        let meta = telemetry.metadata.to_status();
-        let img = telemetry.images.to_status();
-        let ep = telemetry.episodes.to_status();
-        tracing::info!(
-            "Worker coordinator 60s summary: Metadata: [state={}, processed={}, errors={}, throttled={}]; Images: [state={}, processed={}, errors={}, throttled={}]; Episodes: [state={}, processed={}, errors={}, throttled={}]",
-            meta.state, meta.processed_count, meta.error_count, meta.is_throttled,
-            img.state, img.processed_count, img.error_count, img.is_throttled,
-            ep.state, ep.processed_count, ep.error_count, ep.is_throttled,
-        );
-        if let Ok(mut guard) = telemetry.last_summary_log.lock() {
-            *guard = Some(Instant::now());
+        if *shutdown_rx.borrow() {
+            break;
+        }
+        tokio::select! {
+            _ = shutdown_rx.changed() => {
+                if *shutdown_rx.borrow() {
+                    break;
+                }
+            }
+            _ = ticker.tick() => {
+                let meta = telemetry.metadata.to_status();
+                let img = telemetry.images.to_status();
+                let ep = telemetry.episodes.to_status();
+                tracing::info!(
+                    "Worker coordinator 60s summary: Metadata: [state={}, processed={}, errors={}, throttled={}]; Images: [state={}, processed={}, errors={}, throttled={}]; Episodes: [state={}, processed={}, errors={}, throttled={}]",
+                    meta.state, meta.processed_count, meta.error_count, meta.is_throttled,
+                    img.state, img.processed_count, img.error_count, img.is_throttled,
+                    ep.state, ep.processed_count, ep.error_count, ep.is_throttled,
+                );
+                telemetry.record_summary_log(Instant::now());
+            }
         }
     }
 }
+
+#[cfg(test)]
+#[path = "lanes_tests.rs"]
+mod tests;

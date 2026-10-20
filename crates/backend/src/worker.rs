@@ -224,7 +224,6 @@ pub mod coordinator;
 pub use coordinator::*;
 
 pub mod lanes;
-pub use lanes::*;
 
 pub mod telemetry;
 pub use telemetry::*;

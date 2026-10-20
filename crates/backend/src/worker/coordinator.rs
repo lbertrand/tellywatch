@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use engine::traits::{
     CatalogEnricher, CatalogStore, ImageCacheStore, RichShowHydrator, ShowDetailStore,
@@ -44,6 +44,8 @@ pub struct WorkerCoordinator {
     lane2_concurrency: usize,
     lane3_concurrency: usize,
     summary_interval: Duration,
+    shutdown_tx: tokio::sync::watch::Sender<bool>,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
 }
 
 impl WorkerCoordinator {
@@ -55,6 +57,7 @@ impl WorkerCoordinator {
         enricher: Arc<dyn CatalogEnricher>,
         priority_rx: tokio::sync::mpsc::Receiver<String>,
     ) -> Self {
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         Self {
             detail_store,
             catalog_store,
@@ -70,6 +73,8 @@ impl WorkerCoordinator {
             lane2_concurrency: 8,
             lane3_concurrency: 4,
             summary_interval: Duration::from_secs(60),
+            shutdown_tx,
+            shutdown_rx,
         }
     }
 
@@ -146,20 +151,21 @@ impl WorkerCoordinator {
         );
     }
 
+    pub fn shutdown(&self) {
+        let _ = self.shutdown_tx.send(true);
+    }
+
+    pub fn shutdown_receiver(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.shutdown_rx.clone()
+    }
+
     pub fn maybe_emit_summary_log(&self) -> bool {
-        let mut last = match self.telemetry.last_summary_log.lock() {
-            Ok(g) => g,
-            Err(p) => p.into_inner(),
-        };
-        let now = Instant::now();
-        if let Some(prev) = *last {
-            if now.duration_since(prev) < self.summary_interval {
-                return false;
-            }
+        if self.telemetry.should_emit_summary(self.summary_interval) {
+            self.emit_summary_log();
+            true
+        } else {
+            false
         }
-        *last = Some(now);
-        self.emit_summary_log();
-        true
     }
 
     /// Executes a single priority-ordered coordination cycle.
@@ -311,12 +317,14 @@ impl WorkerCoordinator {
             self.telemetry.clone(),
             self.initial_backoff,
             self.max_backoff,
+            self.shutdown_rx.clone(),
         );
         let lane2 = run_lane2(
             self.catalog_store.clone(),
             self.enricher.clone(),
             self.telemetry.clone(),
             self.lane2_concurrency,
+            self.shutdown_rx.clone(),
         );
         let lane3 = run_lane3(
             self.catalog_store.clone(),
@@ -324,8 +332,13 @@ impl WorkerCoordinator {
             self.enricher.clone(),
             self.telemetry.clone(),
             self.lane3_concurrency,
+            self.shutdown_rx.clone(),
         );
-        let summary = run_summary_logger(self.telemetry.clone(), self.summary_interval);
+        let summary = run_summary_logger(
+            self.telemetry.clone(),
+            self.summary_interval,
+            self.shutdown_rx.clone(),
+        );
 
         tokio::join!(lane1, lane2, lane3, summary);
     }
