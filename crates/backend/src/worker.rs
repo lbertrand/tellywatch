@@ -327,7 +327,7 @@ impl WorkerCoordinator {
         // 3. Lane 2 Background Catalog sweep
         let sweep = self
             .enricher
-            .prefetch_metadata(&*self.catalog_store, 20)
+            .prefetch_metadata(&*self.catalog_store, self.lane2_concurrency)
             .await?;
         if sweep.shows_enriched > 0 {
             return Ok(CycleOutcome::Lane2BackgroundSweep(sweep.shows_enriched));
@@ -336,7 +336,7 @@ impl WorkerCoordinator {
         // 4. Lane 3 Image Cache
         let img_sweep = self
             .enricher
-            .cache_remote_images(&*self.catalog_store, &*self.image_store, 10)
+            .cache_remote_images(&*self.catalog_store, &*self.image_store, self.lane3_concurrency)
             .await?;
         if img_sweep.shows_enriched > 0 {
             return Ok(CycleOutcome::Lane3ImageCache(img_sweep.shows_enriched));
@@ -345,12 +345,16 @@ impl WorkerCoordinator {
         Ok(CycleOutcome::Idle)
     }
 
-    async fn process_hydrate_show(
-        &mut self,
+    async fn execute_hydration(
         show_id: &str,
-        is_priority: bool,
-    ) -> Result<CycleOutcome, EngineError> {
-        match self.hydrator.fetch_unified_show_detail(show_id).await {
+        detail_store: &dyn ShowDetailStore,
+        hydrator: &dyn RichShowHydrator,
+        current_backoff: &mut Duration,
+        consecutive_failures: &mut u32,
+        initial_backoff: Duration,
+        max_backoff: Duration,
+    ) -> Result<Option<String>, EngineError> {
+        match hydrator.fetch_unified_show_detail(show_id).await {
             Ok(outcome) => {
                 if let Some(detail) = outcome.detail() {
                     let (seasons, episodes) = match &outcome {
@@ -359,12 +363,41 @@ impl WorkerCoordinator {
                         }
                         _ => (&[][..], &[][..]),
                     };
-                    self.detail_store
+                    detail_store
                         .upsert_rich_show_detail(detail, seasons, episodes)
                         .await?;
                 }
-                self.consecutive_failures = 0;
-                self.current_backoff = self.initial_backoff;
+                *consecutive_failures = 0;
+                *current_backoff = initial_backoff;
+                Ok(Some(show_id.to_string()))
+            }
+            Err(error) => {
+                let _ = detail_store.record_last_attempted(show_id).await;
+                *consecutive_failures += 1;
+                let multiplier = 2u32.saturating_pow((*consecutive_failures).min(6));
+                *current_backoff = (initial_backoff * multiplier).min(max_backoff);
+                Err(error)
+            }
+        }
+    }
+
+    async fn process_hydrate_show(
+        &mut self,
+        show_id: &str,
+        is_priority: bool,
+    ) -> Result<CycleOutcome, EngineError> {
+        match Self::execute_hydration(
+            show_id,
+            &*self.detail_store,
+            &*self.hydrator,
+            &mut self.current_backoff,
+            &mut self.consecutive_failures,
+            self.initial_backoff,
+            self.max_backoff,
+        )
+        .await
+        {
+            Ok(_) => {
                 if is_priority {
                     Ok(CycleOutcome::Lane1Priority(show_id.to_string()))
                 } else {
@@ -372,10 +405,6 @@ impl WorkerCoordinator {
                 }
             }
             Err(error) => {
-                let _ = self.detail_store.record_last_attempted(show_id).await;
-                self.consecutive_failures += 1;
-                let multiplier = 2u32.saturating_pow(self.consecutive_failures.min(6));
-                self.current_backoff = (self.initial_backoff * multiplier).min(self.max_backoff);
                 let backoff_ms = self.current_backoff.as_millis() as u64;
                 Ok(CycleOutcome::TransientFailure {
                     show_id: show_id.to_string(),
@@ -386,25 +415,145 @@ impl WorkerCoordinator {
         }
     }
 
-    /// Runs the coordinator loop continuously until cancelled.
-    pub async fn run_loop(&mut self) {
+    async fn run_lane1(
+        priority_rx: &mut tokio::sync::mpsc::Receiver<String>,
+        detail_store: Arc<dyn ShowDetailStore>,
+        hydrator: Arc<dyn RichShowHydrator>,
+        initial_backoff: Duration,
+        max_backoff: Duration,
+    ) {
+        let mut current_backoff = initial_backoff;
+        let mut consecutive_failures = 0u32;
         loop {
-            match self.run_cycle().await {
-                Ok(CycleOutcome::TransientFailure { backoff_ms, .. }) => {
-                    tokio::time::sleep(Duration::from_millis(backoff_ms)).await;
+            // Check priority channel
+            if let Ok(show_id) = priority_rx.try_recv() {
+                let _ = Self::execute_hydration(
+                    &show_id,
+                    &*detail_store,
+                    &*hydrator,
+                    &mut current_backoff,
+                    &mut consecutive_failures,
+                    initial_backoff,
+                    max_backoff,
+                )
+                .await;
+                continue;
+            }
+
+            // Check delta queue
+            if let Ok(delta_shows) = detail_store.get_shows_needing_update(1).await {
+                if let Some(show_id) = delta_shows.into_iter().next() {
+                    let _ = Self::execute_hydration(
+                        &show_id,
+                        &*detail_store,
+                        &*hydrator,
+                        &mut current_backoff,
+                        &mut consecutive_failures,
+                        initial_backoff,
+                        max_backoff,
+                    )
+                    .await;
+                    continue;
                 }
-                Ok(CycleOutcome::Idle) => {
-                    tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+
+            // Await incoming priority dispatch or sleep
+            tokio::select! {
+                maybe_show = priority_rx.recv() => {
+                    match maybe_show {
+                        Some(show_id) => {
+                            let _ = Self::execute_hydration(
+                                &show_id,
+                                &*detail_store,
+                                &*hydrator,
+                                &mut current_backoff,
+                                &mut consecutive_failures,
+                                initial_backoff,
+                                max_backoff,
+                            ).await;
+                        }
+                        None => break,
+                    }
                 }
-                Ok(_) => {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
+                _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+            }
+        }
+    }
+
+    async fn run_lane2(
+        catalog_store: Arc<dyn CatalogStore>,
+        enricher: Arc<dyn CatalogEnricher>,
+        concurrency: usize,
+    ) {
+        loop {
+            match enricher.prefetch_metadata(&*catalog_store, concurrency).await {
+                Ok(outcome) => {
+                    if outcome.is_throttled {
+                        tokio::time::sleep(Duration::from_secs(15)).await;
+                    } else if outcome.shows_enriched > 0 {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    } else {
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                    }
                 }
                 Err(e) => {
-                    tracing::warn!("Worker coordinator cycle error: {e}");
-                    tokio::time::sleep(self.current_backoff).await;
+                    tracing::warn!("Lane 2 catalog sweep error: {e}");
+                    tokio::time::sleep(Duration::from_secs(2)).await;
                 }
             }
         }
+    }
+
+    async fn run_lane3(
+        catalog_store: Arc<dyn CatalogStore>,
+        image_store: Arc<dyn ImageCacheStore>,
+        enricher: Arc<dyn CatalogEnricher>,
+        concurrency: usize,
+    ) {
+        loop {
+            match enricher
+                .cache_remote_images(&*catalog_store, &*image_store, concurrency)
+                .await
+            {
+                Ok(outcome) => {
+                    if outcome.is_throttled {
+                        tokio::time::sleep(Duration::from_secs(15)).await;
+                    } else if outcome.shows_enriched > 0 {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    } else {
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!("Lane 3 image cache error: {e}");
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
+        }
+    }
+
+    /// Runs the coordinator loop continuously until cancelled.
+    pub async fn run_loop(&mut self) {
+        let lane1 = Self::run_lane1(
+            &mut self.priority_rx,
+            self.detail_store.clone(),
+            self.hydrator.clone(),
+            self.initial_backoff,
+            self.max_backoff,
+        );
+        let lane2 = Self::run_lane2(
+            self.catalog_store.clone(),
+            self.enricher.clone(),
+            self.lane2_concurrency,
+        );
+        let lane3 = Self::run_lane3(
+            self.catalog_store.clone(),
+            self.image_store.clone(),
+            self.enricher.clone(),
+            self.lane3_concurrency,
+        );
+
+        tokio::join!(lane1, lane2, lane3);
     }
 
     /// Spawns the coordinator loop as a background Tokio task.
