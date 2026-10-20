@@ -835,6 +835,7 @@
             {
               "id": "T03",
               "title": "Tri-Metric Worker Telemetry & 60s Periodic Summary Logging",
+              "status": "READY",
               "depends_on": [
                 "T01"
               ],
