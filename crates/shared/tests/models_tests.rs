@@ -764,6 +764,7 @@ mod when_testing_catalog_models {
             },
             is_syncing: false,
             pending_updates: 12,
+            worker_lanes: Vec::new(),
         };
         let json =
             serde_json::to_string(&status).expect("Failed to serialize CatalogStatusResponse");
@@ -792,6 +793,7 @@ mod when_testing_catalog_models {
             stats: CatalogStats::default(),
             is_syncing: true,
             pending_updates: 0,
+            worker_lanes: Vec::new(),
         };
         assert!(status.is_syncing);
 
@@ -993,5 +995,73 @@ mod when_testing_watchlist_models {
         let b_json = serde_json::to_string(&batch_outcome).unwrap();
         let b_parsed: EpisodeBatchOutcome = serde_json::from_str(&b_json).unwrap();
         assert_eq!(b_parsed, batch_outcome);
+    }
+}
+
+mod when_testing_worker_lane_telemetry_models {
+    use super::*;
+
+    #[test]
+    fn serializes_and_deserializes_worker_lane_status() {
+        let lane = WorkerLaneStatus {
+            name: "Metadata".into(),
+            state: "active".into(),
+            processed_count: 42,
+            error_count: 1,
+            is_throttled: false,
+        };
+        let json = serde_json::to_string(&lane).expect("Failed to serialize WorkerLaneStatus");
+        let parsed: WorkerLaneStatus =
+            serde_json::from_str(&json).expect("Failed to deserialize WorkerLaneStatus");
+        assert_eq!(parsed, lane);
+    }
+
+    #[test]
+    fn catalog_status_response_includes_worker_lanes_with_backwards_compatible_default() {
+        let response = CatalogStatusResponse {
+            total_shows: 100,
+            last_synced_at: None,
+            sync_metadata: None,
+            stats: CatalogStats::default(),
+            is_syncing: false,
+            pending_updates: 0,
+            worker_lanes: vec![
+                WorkerLaneStatus {
+                    name: "Metadata".into(),
+                    state: "active".into(),
+                    processed_count: 10,
+                    error_count: 0,
+                    is_throttled: false,
+                },
+                WorkerLaneStatus {
+                    name: "Images".into(),
+                    state: "idle".into(),
+                    processed_count: 5,
+                    error_count: 0,
+                    is_throttled: false,
+                },
+                WorkerLaneStatus {
+                    name: "Episodes".into(),
+                    state: "throttled".into(),
+                    processed_count: 2,
+                    error_count: 1,
+                    is_throttled: true,
+                },
+            ],
+        };
+        let json =
+            serde_json::to_string(&response).expect("Failed to serialize CatalogStatusResponse");
+        let parsed: CatalogStatusResponse =
+            serde_json::from_str(&json).expect("Failed to deserialize CatalogStatusResponse");
+        assert_eq!(parsed.worker_lanes.len(), 3);
+        assert_eq!(parsed.worker_lanes[0].name, "Metadata");
+        assert_eq!(parsed.worker_lanes[1].name, "Images");
+        assert_eq!(parsed.worker_lanes[2].name, "Episodes");
+        assert!(parsed.worker_lanes[2].is_throttled);
+
+        // Backwards compatibility: payload without worker_lanes deserializes to empty vec
+        let legacy_json = r#"{"total_shows":50,"last_synced_at":null,"stats":{"total_shows":50}}"#;
+        let legacy: CatalogStatusResponse = serde_json::from_str(legacy_json).unwrap();
+        assert!(legacy.worker_lanes.is_empty());
     }
 }

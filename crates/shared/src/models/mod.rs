@@ -299,6 +299,16 @@ pub struct CatalogSyncMetadata {
     pub total_synced: u64,
 }
 
+/// Telemetry status for an asynchronous background worker lane.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WorkerLaneStatus {
+    pub name: String,
+    pub state: String,
+    pub processed_count: u64,
+    pub error_count: u64,
+    pub is_throttled: bool,
+}
+
 /// Combined catalog status response payload.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CatalogStatusResponse {
@@ -310,6 +320,8 @@ pub struct CatalogStatusResponse {
     pub is_syncing: bool,
     #[serde(default)]
     pub pending_updates: u64,
+    #[serde(default)]
+    pub worker_lanes: Vec<WorkerLaneStatus>,
 }
 
 /// Response payload for catalog sync request.
