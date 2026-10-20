@@ -406,6 +406,7 @@ impl ShowDetailStore for SqliteEngine {
             next_episode_to_air,
             imdb_id: row.imdb_id,
             tvdb_id: row.tvdb_id,
+            ..Default::default()
         }))
     }
 

@@ -168,6 +168,7 @@ mod when_querying_show_details {
                 }),
                 imdb_id: Some("tt5875444".to_string()),
                 tvdb_id: Some("371980".to_string()),
+                ..Default::default()
             };
 
             sqlite_engine
@@ -203,6 +204,14 @@ mod when_querying_show_details {
             assert_eq!(retrieved.status.as_deref(), Some("Returning Series"));
             assert_eq!(retrieved.genres, vec!["Drama", "Thriller"]);
             assert_eq!(retrieved.bbfc_rating.as_deref(), Some("15"));
+            assert!(
+                retrieved.is_hydrated,
+                "Hydrated show must have is_hydrated = true"
+            );
+            assert!(
+                !retrieved.is_pending_hydration,
+                "Hydrated show must have is_pending_hydration = false"
+            );
             assert_eq!(retrieved.trailer.unwrap().key, "trailer123");
         }
     }
@@ -307,6 +316,14 @@ mod when_querying_show_details {
             let retrieved: RichShowDetail = serde_json::from_slice(&body).unwrap();
             assert_eq!(retrieved.id, "1003");
             assert_eq!(retrieved.title, "Unhydrated Detail Show");
+            assert!(
+                !retrieved.is_hydrated,
+                "Unhydrated show must have is_hydrated = false"
+            );
+            assert!(
+                retrieved.is_pending_hydration,
+                "Unhydrated show must have is_pending_hydration = true"
+            );
 
             let dispatched_id = priority_rx
                 .try_recv()
