@@ -815,7 +815,7 @@
             {
               "id": "T01",
               "title": "Concurrent 3-Lane Worker Coordinator & Legacy Worker Retirement",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "blocks": [
                 "T02",
                 "T03"
