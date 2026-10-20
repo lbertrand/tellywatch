@@ -107,7 +107,9 @@ pub async fn run_lane1(
                     Ok(_) => {
                         telemetry.episodes.record_processed(1);
                         telemetry.episodes.set_state("idle");
-                        tracing::debug!("Worker coordinator Lane 1 processed delta show: {show_id}");
+                        tracing::debug!(
+                            "Worker coordinator Lane 1 processed delta show: {show_id}"
+                        );
                     }
                     Err(e) => {
                         telemetry.episodes.record_error();

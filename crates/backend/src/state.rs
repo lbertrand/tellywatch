@@ -179,10 +179,7 @@ impl ServerState {
         self
     }
 
-    pub fn with_coordinator(
-        mut self,
-        coordinator: Arc<crate::worker::WorkerCoordinator>,
-    ) -> Self {
+    pub fn with_coordinator(mut self, coordinator: Arc<crate::worker::WorkerCoordinator>) -> Self {
         self.coordinator = Some(coordinator);
         self
     }

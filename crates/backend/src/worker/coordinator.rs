@@ -188,7 +188,9 @@ impl WorkerCoordinator {
             .await
         {
             Ok(sweep) => {
-                self.telemetry.metadata.record_processed(sweep.shows_enriched as u64);
+                self.telemetry
+                    .metadata
+                    .record_processed(sweep.shows_enriched as u64);
                 if sweep.is_throttled {
                     self.telemetry.metadata.set_throttled(true);
                     tracing::warn!("Worker coordinator Lane 2 throttled; backing off");
@@ -227,7 +229,9 @@ impl WorkerCoordinator {
             .await
         {
             Ok(img_sweep) => {
-                self.telemetry.images.record_processed(img_sweep.shows_enriched as u64);
+                self.telemetry
+                    .images
+                    .record_processed(img_sweep.shows_enriched as u64);
                 if img_sweep.is_throttled {
                     self.telemetry.images.set_throttled(true);
                     tracing::warn!("Worker coordinator Lane 3 throttled; backing off");
@@ -321,10 +325,7 @@ impl WorkerCoordinator {
             self.telemetry.clone(),
             self.lane3_concurrency,
         );
-        let summary = run_summary_logger(
-            self.telemetry.clone(),
-            self.summary_interval,
-        );
+        let summary = run_summary_logger(self.telemetry.clone(), self.summary_interval);
 
         tokio::join!(lane1, lane2, lane3, summary);
     }

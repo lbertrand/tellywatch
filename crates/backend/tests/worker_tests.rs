@@ -425,8 +425,9 @@ fn worker_batch_logs_are_demoted_to_debug_level() {
         "Image cache worker batch log must be at debug level"
     );
     assert!(
-        worker_src.contains("debug!(\n                            \"Background TMDB episode prefetch worker")
-            || worker_src.contains("debug!(\"Background TMDB episode prefetch worker"),
+        worker_src.contains(
+            "debug!(\n                            \"Background TMDB episode prefetch worker"
+        ) || worker_src.contains("debug!(\"Background TMDB episode prefetch worker"),
         "Episode prefetch worker batch log must be at debug level"
     );
 }
