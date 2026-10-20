@@ -69,4 +69,8 @@ pub struct RichShowDetail {
     pub imdb_id: Option<String>,
     #[serde(default)]
     pub tvdb_id: Option<String>,
+    #[serde(default)]
+    pub is_hydrated: bool,
+    #[serde(default)]
+    pub is_pending_hydration: bool,
 }

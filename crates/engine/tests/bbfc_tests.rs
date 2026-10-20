@@ -141,6 +141,7 @@ fn given_rich_show_detail_dtos_when_populated_with_parsed_bbfc_rating_then_seria
         next_episode_to_air: Some(next_ep.clone()),
         imdb_id: Some("tt5875444".to_string()),
         tvdb_id: Some("382328".to_string()),
+        ..Default::default()
     };
 
     assert_eq!(detail.bbfc_rating.as_deref(), Some("15"));

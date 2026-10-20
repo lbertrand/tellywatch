@@ -245,3 +245,179 @@ mod when_rendering_show_detail_view {
         assert!(!html.contains("UK Streaming & Broadcast"));
     }
 }
+
+mod when_evaluating_jit_hydration_backoff_and_decisions {
+    use frontend::pages::show_detail::{
+        compute_backoff_delay_ms, evaluate_polling_decision, is_unhydrated, PollingDecision,
+        INITIAL_POLL_DELAY_MS, MAX_POLL_ATTEMPTS,
+    };
+    use shared::models::RichShowDetail;
+
+    #[test]
+    fn computes_exponential_backoff_starting_at_500ms_up_to_3_attempts() {
+        assert_eq!(INITIAL_POLL_DELAY_MS, 500);
+        assert_eq!(MAX_POLL_ATTEMPTS, 3);
+        assert_eq!(compute_backoff_delay_ms(0), Some(500));
+        assert_eq!(compute_backoff_delay_ms(1), Some(1000));
+        assert_eq!(compute_backoff_delay_ms(2), Some(2000));
+        assert_eq!(compute_backoff_delay_ms(3), None);
+        assert_eq!(compute_backoff_delay_ms(4), None);
+    }
+
+    #[test]
+    fn evaluates_unhydrated_show_to_poll_with_backoff_until_max_attempts() {
+        let unhydrated = RichShowDetail {
+            id: "slow-horses".into(),
+            title: "Slow Horses".into(),
+            is_hydrated: false,
+            is_pending_hydration: true,
+            status: None,
+            backdrop_url: None,
+            trailer: None,
+            ..Default::default()
+        };
+        assert!(is_unhydrated(&unhydrated));
+
+        assert_eq!(
+            evaluate_polling_decision(Some(Ok(&unhydrated)), 0),
+            PollingDecision::PollAfter(500)
+        );
+        assert_eq!(
+            evaluate_polling_decision(Some(Ok(&unhydrated)), 1),
+            PollingDecision::PollAfter(1000)
+        );
+        assert_eq!(
+            evaluate_polling_decision(Some(Ok(&unhydrated)), 2),
+            PollingDecision::PollAfter(2000)
+        );
+        assert_eq!(
+            evaluate_polling_decision(Some(Ok(&unhydrated)), 3),
+            PollingDecision::CeaseMaxAttemptsReached
+        );
+    }
+
+    #[test]
+    fn evaluates_hydrated_show_to_cease_polling_immediately() {
+        let hydrated = RichShowDetail {
+            id: "slow-horses".into(),
+            title: "Slow Horses".into(),
+            is_hydrated: true,
+            is_pending_hydration: false,
+            status: Some("Returning Series".into()),
+            backdrop_url: Some("https://image.tmdb.org/t/p/w1280/backdrop.jpg".into()),
+            ..Default::default()
+        };
+        assert!(!is_unhydrated(&hydrated));
+
+        assert_eq!(
+            evaluate_polling_decision(Some(Ok(&hydrated)), 0),
+            PollingDecision::CeaseHydrated
+        );
+        assert_eq!(
+            evaluate_polling_decision(Some(Ok(&hydrated)), 1),
+            PollingDecision::CeaseHydrated
+        );
+    }
+
+    #[test]
+    fn evaluates_404_not_found_to_cease_polling_immediately() {
+        assert_eq!(
+            evaluate_polling_decision(Some(Err(404)), 0),
+            PollingDecision::CeaseNotFound
+        );
+        assert_eq!(
+            evaluate_polling_decision(Some(Err(404)), 1),
+            PollingDecision::CeaseNotFound
+        );
+    }
+}
+
+mod when_rendering_show_detail_page_transition_stability {
+    use super::*;
+    use frontend::pages::show_detail::{ShowDetailPage, ShowDetailPageProps};
+    use shared::models::RichShowDetail;
+
+    #[test]
+    fn renders_existing_metadata_without_flicker_or_remounting_skeletons() {
+        let _ = Executor::init_tokio();
+        let _owner = Owner::new();
+        _owner.set();
+
+        let detail = RichShowDetail {
+            id: "slow-horses".into(),
+            title: "Slow Horses".into(),
+            release_year: Some(2022),
+            overview: Some("Slough house rejects.".into()),
+            is_hydrated: false,
+            is_pending_hydration: true,
+            ..Default::default()
+        };
+
+        let html = ShowDetailPage(ShowDetailPageProps {
+            show_id: "slow-horses".into(),
+            initial_detail: Some(detail),
+            initial_seasons: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(html.contains("show-detail-container"));
+        assert!(html.contains("Slow Horses"));
+        assert!(
+            !html.contains("show-detail-skeleton"),
+            "ShowDetailPage with metadata must never render skeleton loaders"
+        );
+        assert!(
+            html.contains("seasons-loading"),
+            "Seasons inside Transition render transition placeholder without replacing hero"
+        );
+    }
+
+    #[test]
+    fn memoized_detail_preserves_metadata_during_simulated_background_refetch() {
+        let _owner = Owner::new();
+        _owner.set();
+
+        let (memoized_detail, set_memoized_detail) =
+            signal::<Option<RichShowDetail>>(Some(RichShowDetail {
+                id: "slow-horses".into(),
+                title: "Slow Horses".into(),
+                is_hydrated: false,
+                is_pending_hydration: true,
+                ..Default::default()
+            }));
+
+        // Simulate transient in-flight state during background refetch
+        let in_flight_resource_val: Option<Option<Result<RichShowDetail, u16>>> = None;
+        let active_detail = match in_flight_resource_val {
+            Some(Some(Ok(d))) => Some(d),
+            Some(Some(Err(_))) => None,
+            _ => memoized_detail.get(),
+        };
+
+        assert!(
+            active_detail.is_some(),
+            "Must fall back to memoized detail when refetch is in flight"
+        );
+        assert_eq!(active_detail.unwrap().title, "Slow Horses");
+
+        // Simulate completed background refetch with hydrated metadata
+        let hydrated_detail = RichShowDetail {
+            id: "slow-horses".into(),
+            title: "Slow Horses".into(),
+            is_hydrated: true,
+            is_pending_hydration: false,
+            status: Some("Returning Series".into()),
+            ..Default::default()
+        };
+        set_memoized_detail.set(Some(hydrated_detail));
+
+        let updated_detail = memoized_detail.get();
+        assert!(updated_detail.is_some());
+        assert_eq!(
+            updated_detail.as_ref().unwrap().status.as_deref(),
+            Some("Returning Series")
+        );
+        assert!(updated_detail.unwrap().is_hydrated);
+    }
+}

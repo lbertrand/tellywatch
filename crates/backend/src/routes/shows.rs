@@ -24,10 +24,13 @@ pub async fn get_show_detail(
     Path(id): Path<String>,
 ) -> Result<Json<RichShowDetail>, (StatusCode, String)> {
     match state.show_detail_store.get_show_detail(&id).await {
-        Ok(Some(detail)) => {
-            if is_unhydrated(&detail) {
+        Ok(Some(mut detail)) => {
+            let unhydrated = is_unhydrated(&detail);
+            if unhydrated {
                 let _ = state.priority_tx.try_send(id.clone());
             }
+            detail.is_hydrated = !unhydrated;
+            detail.is_pending_hydration = unhydrated;
             Ok(Json(detail))
         }
         Ok(None) => match state.catalog_store.get_show_by_id(&id).await {
@@ -42,6 +45,8 @@ pub async fn get_show_detail(
                     popularity: catalog_show.popularity,
                     imdb_id: catalog_show.imdb_id,
                     tvdb_id: catalog_show.tvdb_id,
+                    is_hydrated: false,
+                    is_pending_hydration: true,
                     ..Default::default()
                 };
                 let _ = state.priority_tx.try_send(id.clone());

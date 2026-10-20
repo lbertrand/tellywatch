@@ -20,6 +20,59 @@ pub use seasons::{
 };
 pub use trailer::{format_youtube_nocookie_embed_url, TrailerModal};
 
+pub const INITIAL_POLL_DELAY_MS: u64 = 500;
+pub const MAX_POLL_ATTEMPTS: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PollingDecision {
+    PollAfter(u64),
+    CeaseHydrated,
+    CeaseNotFound,
+    CeaseMaxAttemptsReached,
+}
+
+/// Evaluates whether a rich show detail represents an unhydrated record.
+pub fn is_unhydrated(detail: &RichShowDetail) -> bool {
+    if detail.is_hydrated {
+        return false;
+    }
+    if detail.is_pending_hydration {
+        return true;
+    }
+    detail.status.is_none() && detail.backdrop_url.is_none() && detail.trailer.is_none()
+}
+
+/// Computes backoff delay in milliseconds for a given attempt index (0-based).
+/// Returns None if attempt >= MAX_POLL_ATTEMPTS (3).
+pub fn compute_backoff_delay_ms(attempt: usize) -> Option<u64> {
+    if attempt >= MAX_POLL_ATTEMPTS {
+        None
+    } else {
+        Some(INITIAL_POLL_DELAY_MS * (1 << attempt))
+    }
+}
+
+/// Evaluates what action the show detail polling effect should take given the latest fetch outcome.
+pub fn evaluate_polling_decision(
+    detail_res: Option<Result<&RichShowDetail, u16>>,
+    attempt: usize,
+) -> PollingDecision {
+    match detail_res {
+        Some(Ok(detail)) => {
+            if !is_unhydrated(detail) {
+                PollingDecision::CeaseHydrated
+            } else if let Some(delay) = compute_backoff_delay_ms(attempt) {
+                PollingDecision::PollAfter(delay)
+            } else {
+                PollingDecision::CeaseMaxAttemptsReached
+            }
+        }
+        Some(Err(404)) => PollingDecision::CeaseNotFound,
+        Some(Err(_)) => PollingDecision::CeaseNotFound,
+        None => PollingDecision::CeaseMaxAttemptsReached,
+    }
+}
+
 /// Renders the show detail page content given detail and optional seasons.
 pub fn render_show_detail_content(
     fallback_id: &str,
@@ -106,9 +159,10 @@ pub fn ShowDetailPage(
     }
 
     let show_id_for_seasons = show_id.clone();
+    let seasons_for_resource = initial_seasons.clone();
     let seasons_resource = LocalResource::new(move || {
         let id = show_id_for_seasons.clone();
-        let init = initial_seasons.clone();
+        let init = seasons_for_resource.clone();
         async move {
             if let Some(s) = init {
                 return Some(s);
@@ -136,14 +190,14 @@ pub fn ShowDetailPage(
                     </div>
                 </div>
                 <HeroBanner detail=detail />
-                <Suspense fallback=move || view! { <div class="seasons-loading" /> }>
+                <Transition fallback=move || view! { <div class="seasons-loading" /> }>
                     {move || {
                         let seasons = seasons_resource.get().flatten().unwrap_or_default();
                         view! {
                             <SeasonAccordion show_id=show_id_inner.clone() seasons=seasons />
                         }
                     }}
-                </Suspense>
+                </Transition>
             </main>
         }
         .into_any();
@@ -153,35 +207,52 @@ pub fn ShowDetailPage(
     let fallback_id_1 = show_id.clone();
     let fallback_id_2 = show_id.clone();
 
+    let (memoized_detail, set_memoized_detail) =
+        signal::<Option<RichShowDetail>>(initial_detail.clone());
+    let (memoized_seasons, set_memoized_seasons) =
+        signal::<Option<Vec<SeasonDetail>>>(initial_seasons.clone());
+    #[allow(unused_variables)]
+    let poll_attempt = RwSignal::new(0usize);
+
     let detail_resource = LocalResource::new(move || {
         let id = show_id_for_fetch.clone();
         async move {
             let url = format!("/api/v1/shows/{id}");
             match Request::get(&url).send().await {
-                Ok(res) if res.ok() => res.json::<RichShowDetail>().await.ok(),
-                _ => None,
+                Ok(res) if res.status() == 200 => res.json::<RichShowDetail>().await.ok().map(Ok),
+                Ok(res) => Some(Err(res.status())),
+                Err(_) => Some(Err(500)),
             }
         }
     });
 
-    // Reactive polling effect for unhydrated shows
+    // Reactive polling effect for unhydrated shows with bounded exponential backoff
     #[cfg(target_arch = "wasm32")]
     {
         let detail_res = detail_resource;
         let seasons_res = seasons_resource;
         Effect::new(move |_| {
-            if let Some(Some(detail)) = detail_res.get() {
-                let is_unhydrated = detail.status.is_none()
-                    && detail.backdrop_url.is_none()
-                    && detail.trailer.is_none();
-                if is_unhydrated {
-                    leptos::prelude::set_timeout(
-                        move || {
-                            detail_res.refetch();
-                            seasons_res.refetch();
-                        },
-                        std::time::Duration::from_millis(300),
-                    );
+            if let Some(res_result) = detail_res.get() {
+                let mapped = match &res_result {
+                    Some(Ok(detail)) => Some(Ok(detail)),
+                    Some(Err(code)) => Some(Err(*code)),
+                    None => None,
+                };
+                let current_attempt = poll_attempt.get_untracked();
+                match evaluate_polling_decision(mapped, current_attempt) {
+                    PollingDecision::PollAfter(delay_ms) => {
+                        poll_attempt.update(|a| *a += 1);
+                        leptos::prelude::set_timeout(
+                            move || {
+                                detail_res.refetch();
+                                seasons_res.refetch();
+                            },
+                            std::time::Duration::from_millis(delay_ms),
+                        );
+                    }
+                    PollingDecision::CeaseHydrated
+                    | PollingDecision::CeaseNotFound
+                    | PollingDecision::CeaseMaxAttemptsReached => {}
                 }
             }
         });
@@ -200,7 +271,7 @@ pub fn ShowDetailPage(
                 </div>
             </div>
 
-            <Suspense fallback=move || {
+            <Transition fallback=move || {
                 let fallback_id = fallback_id_1.clone();
                 view! {
                     <section class="show-hero show-detail-skeleton">
@@ -219,14 +290,35 @@ pub fn ShowDetailPage(
                 {move || {
                     let fallback_id = fallback_id_2.clone();
                     let show_id_for_acc = show_id_acc.clone();
+
+                    let detail_val = detail_resource.get();
+                    let seasons_val = seasons_resource.get();
+
+                    if let Some(Some(Ok(ref d))) = detail_val {
+                        set_memoized_detail.set(Some(d.clone()));
+                    }
+                    if let Some(Some(ref s)) = seasons_val {
+                        set_memoized_seasons.set(Some(s.clone()));
+                    }
+
+                    let active_detail = match detail_val {
+                        Some(Some(Ok(d))) => Some(d),
+                        Some(Some(Err(_))) => None,
+                        _ => memoized_detail.get(),
+                    };
+                    let active_seasons = match seasons_val {
+                        Some(Some(s)) => Some(s),
+                        _ => memoized_seasons.get(),
+                    };
+
                     render_show_detail_content(
                         &fallback_id,
                         &show_id_for_acc,
-                        detail_resource.get().flatten(),
-                        seasons_resource.get().flatten(),
+                        active_detail,
+                        active_seasons,
                     )
                 }}
-            </Suspense>
+            </Transition>
         </main>
     }
     .into_any()
