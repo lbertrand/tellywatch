@@ -220,9 +220,12 @@ async fn coordinator_executes_lane1_concurrently_without_blocking_on_lane2() {
     let handle = spawn_worker_coordinator(coordinator);
 
     // Wait until Lane 2 has started and is blocked:
-    tokio::time::timeout(std::time::Duration::from_millis(500), started_lane2.notified())
-        .await
-        .expect("Lane 2 should have started prefetch_metadata and notified");
+    tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        started_lane2.notified(),
+    )
+    .await
+    .expect("Lane 2 should have started prefetch_metadata and notified");
 
     // While Lane 2 is blocked, send priority request to Lane 1:
     priority_tx
@@ -299,8 +302,9 @@ async fn server_state_paired_priority_channel_delivers_to_coordinator() {
     });
     let enricher = Arc::new(FailingEnricher);
 
-    let (state, priority_rx) = backend::ServerState::with_engine(Arc::new(engine::MockStorageEngine::new()))
-        .with_paired_priority_channel(10);
+    let (state, priority_rx) =
+        backend::ServerState::with_engine(Arc::new(engine::MockStorageEngine::new()))
+            .with_paired_priority_channel(10);
 
     let mut coordinator = WorkerCoordinator::new(
         detail_store,
@@ -311,22 +315,37 @@ async fn server_state_paired_priority_channel_delivers_to_coordinator() {
         priority_rx,
     );
 
-    state.priority_tx.send("show-paired-123".to_string()).await.unwrap();
+    state
+        .priority_tx
+        .send("show-paired-123".to_string())
+        .await
+        .unwrap();
 
     let outcome = coordinator.run_cycle().await.unwrap();
-    assert_eq!(outcome, CycleOutcome::Lane1Priority("show-paired-123".to_string()));
+    assert_eq!(
+        outcome,
+        CycleOutcome::Lane1Priority("show-paired-123".to_string())
+    );
     assert!(hydrated.load(std::sync::atomic::Ordering::SeqCst));
 }
 
 #[test]
 fn legacy_workers_retired_from_main_entrypoint() {
     let main_src = include_str!("../src/main.rs");
-    assert!(!main_src.contains("spawn_decoupled_prefetch_workers"), "main.rs must not spawn decoupled prefetch workers");
-    assert!(!main_src.contains("spawn_episode_prefetch_worker"), "main.rs must not spawn episode prefetch workers");
-    assert!(!main_src.contains("spawn_tmdb_prefetch_worker"), "main.rs must not spawn legacy prefetch workers");
-    assert!(main_src.contains("spawn_worker_coordinator"), "main.rs must spawn WorkerCoordinator");
+    assert!(
+        !main_src.contains("spawn_decoupled_prefetch_workers"),
+        "main.rs must not spawn decoupled prefetch workers"
+    );
+    assert!(
+        !main_src.contains("spawn_episode_prefetch_worker"),
+        "main.rs must not spawn episode prefetch workers"
+    );
+    assert!(
+        !main_src.contains("spawn_tmdb_prefetch_worker"),
+        "main.rs must not spawn legacy prefetch workers"
+    );
+    assert!(
+        main_src.contains("spawn_worker_coordinator"),
+        "main.rs must spawn WorkerCoordinator"
+    );
 }
-
-
-
-

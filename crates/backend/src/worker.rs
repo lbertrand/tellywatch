@@ -336,7 +336,11 @@ impl WorkerCoordinator {
         // 4. Lane 3 Image Cache
         let img_sweep = self
             .enricher
-            .cache_remote_images(&*self.catalog_store, &*self.image_store, self.lane3_concurrency)
+            .cache_remote_images(
+                &*self.catalog_store,
+                &*self.image_store,
+                self.lane3_concurrency,
+            )
             .await?;
         if img_sweep.shows_enriched > 0 {
             return Ok(CycleOutcome::Lane3ImageCache(img_sweep.shows_enriched));
@@ -486,7 +490,10 @@ impl WorkerCoordinator {
         concurrency: usize,
     ) {
         loop {
-            match enricher.prefetch_metadata(&*catalog_store, concurrency).await {
+            match enricher
+                .prefetch_metadata(&*catalog_store, concurrency)
+                .await
+            {
                 Ok(outcome) => {
                     if outcome.is_throttled {
                         tokio::time::sleep(Duration::from_secs(15)).await;
