@@ -1324,6 +1324,7 @@ mod when_verifying_unified_settings_hub {
                         stats: Default::default(),
                         is_syncing: false,
                         pending_updates: 0,
+                        worker_lanes: Vec::new(),
                     },
                 )
             },
@@ -1386,6 +1387,7 @@ mod when_verifying_unified_settings_hub {
                                 stats: Default::default(),
                                 is_syncing: false,
                                 pending_updates: 0,
+                                worker_lanes: Vec::new(),
                             },
                         )
                     })
@@ -1492,6 +1494,7 @@ mod when_verifying_unified_settings_hub {
                             stats: Default::default(), // 0 detailed, 0 cached
                             is_syncing: true,
                             pending_updates: 0,
+                            worker_lanes: Vec::new(),
                         })
                     },
                 )
