@@ -824,6 +824,7 @@
             {
               "id": "T02",
               "title": "Show Detail JIT Hydration & Transition-Based Flicker Elimination",
+              "status": "READY",
               "depends_on": [
                 "T01"
               ],
