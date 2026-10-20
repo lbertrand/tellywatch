@@ -288,5 +288,45 @@ async fn coordinator_lane_concurrency_bounds_and_configuration() {
     assert_eq!(coordinator2.lane3_concurrency(), 1);
 }
 
+#[tokio::test]
+async fn server_state_paired_priority_channel_delivers_to_coordinator() {
+    let detail_store = Arc::new(engine::MockShowDetailStore::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+    let hydrated = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hydrator = Arc::new(FastHydrator {
+        hydrated: hydrated.clone(),
+    });
+    let enricher = Arc::new(FailingEnricher);
+
+    let (state, priority_rx) = backend::ServerState::with_engine(Arc::new(engine::MockStorageEngine::new()))
+        .with_paired_priority_channel(10);
+
+    let mut coordinator = WorkerCoordinator::new(
+        detail_store,
+        catalog_store,
+        image_store,
+        hydrator,
+        enricher,
+        priority_rx,
+    );
+
+    state.priority_tx.send("show-paired-123".to_string()).await.unwrap();
+
+    let outcome = coordinator.run_cycle().await.unwrap();
+    assert_eq!(outcome, CycleOutcome::Lane1Priority("show-paired-123".to_string()));
+    assert!(hydrated.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[test]
+fn legacy_workers_retired_from_main_entrypoint() {
+    let main_src = include_str!("../src/main.rs");
+    assert!(!main_src.contains("spawn_decoupled_prefetch_workers"), "main.rs must not spawn decoupled prefetch workers");
+    assert!(!main_src.contains("spawn_episode_prefetch_worker"), "main.rs must not spawn episode prefetch workers");
+    assert!(!main_src.contains("spawn_tmdb_prefetch_worker"), "main.rs must not spawn legacy prefetch workers");
+    assert!(main_src.contains("spawn_worker_coordinator"), "main.rs must spawn WorkerCoordinator");
+}
+
+
 
 
