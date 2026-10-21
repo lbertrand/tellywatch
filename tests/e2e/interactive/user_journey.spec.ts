@@ -457,4 +457,105 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       cleanCatalog();
     }
   });
+
+  test('GIVEN the application header, WHEN an automated user hovers over the 3-dot status indicator, THEN the telemetry card displays valid completion metrics for Metadata, Images, and Episodes', async ({ appPage }) => {
+    // Locate the 3-dot indicator in the header
+    const triDot = appPage.locator('.tri-dot-indicator');
+    await expect(triDot).toBeVisible();
+
+    // Verify initial dots are attached
+    await expect(triDot.locator('.status-dot.tri-dot')).toHaveCount(3);
+    await expect(triDot.locator('.status-dot.tri-dot[data-lane="Metadata"]')).toBeAttached();
+    await expect(triDot.locator('.status-dot.tri-dot[data-lane="Images"]')).toBeAttached();
+    await expect(triDot.locator('.status-dot.tri-dot[data-lane="Episodes"]')).toBeAttached();
+
+    // Before hover, the telemetry card should not be visible
+    const telemetryCard = appPage.locator('.telemetry-card#lane-telemetry');
+    await expect(telemetryCard).toBeHidden();
+
+    // Event: Hover over the 3-dot telemetry indicator
+    await triDot.hover();
+
+    // Observable Outcome: Telemetry card opens and displays rich completion metrics
+    await expect(telemetryCard).toBeVisible();
+    const lanes = telemetryCard.locator('.telemetry-lane');
+    await expect(lanes).toHaveCount(3);
+
+    // Verify all 3 lanes by name and that percentage and pending counts are present
+    const laneNames = telemetryCard.locator('.telemetry-lane-name');
+    await expect(laneNames.nth(0)).toHaveText('Metadata');
+    await expect(laneNames.nth(1)).toHaveText('Images');
+    await expect(laneNames.nth(2)).toHaveText('Episodes');
+
+    const lanePercents = telemetryCard.locator('.telemetry-lane-percent');
+    await expect(lanePercents).toHaveCount(3);
+    for (let i = 0; i < 3; i++) {
+      await expect(lanePercents.nth(i)).toHaveText(/\d+(\.\d+)?%/);
+    }
+
+    const lanePending = telemetryCard.locator('.telemetry-lane-pending');
+    await expect(lanePending).toHaveCount(3);
+    for (let i = 0; i < 3; i++) {
+      await expect(lanePending.nth(i)).toHaveText(/\d+ pending/);
+    }
+
+    // Verify last sync display
+    await expect(telemetryCard.locator('.telemetry-last-sync')).toBeVisible();
+    await expect(telemetryCard.locator('.telemetry-last-sync')).toContainText(/Last sync:/);
+
+    // Verify unhover dismisses the card
+    await appPage.mouse.move(0, 0);
+    await expect(telemetryCard).toBeHidden();
+
+    // Verify keyboard accessibility (focusin / focusout)
+    await triDot.focus();
+    await expect(telemetryCard).toBeVisible();
+    await triDot.blur();
+    await expect(telemetryCard).toBeHidden();
+  });
+
+  test('GIVEN a running TellyWatch application, WHEN an end-to-end user journey executes, THEN poster clicks navigate to #/shows/:id and render rich details without screen flicker or skeleton flashing', async ({ appPage }) => {
+    seedCatalog();
+    seedWatchlist(['slow-horses']);
+
+    try {
+      // Navigate to Watchlist view
+      await appPage.goto('/#watchlist');
+      await expect(appPage.locator('.watchlist-container')).toBeVisible();
+
+      // Find the card and poster for 'slow-horses'
+      const card = appPage.locator('.watchlist-card-wrapper[data-show-id="slow-horses"]');
+      await expect(card).toBeVisible();
+      const posterWrapper = card.locator('.poster-wrapper');
+      await expect(posterWrapper).toBeVisible();
+
+      // Click the show card poster
+      await posterWrapper.click();
+
+      // Observable URL transition to show detail
+      await expect(appPage).toHaveURL(/.*#(shows|show)\/slow-horses/);
+
+      // Verify immediate render of rich details without screen flicker or empty state
+      const detailContainer = appPage.locator('.show-detail-container[data-show-id="slow-horses"]');
+      await expect(detailContainer).toBeVisible();
+      await expect(detailContainer.locator('.show-detail-empty')).toHaveCount(0);
+      await expect(detailContainer.locator('.hero-title')).toContainText('Slow Horses');
+      await expect(detailContainer.locator('.hero-banner')).toBeVisible();
+      await expect(detailContainer.locator('.bbfc-badge')).toBeVisible();
+      await expect(detailContainer.locator('.season-accordion-section')).toBeVisible();
+
+      // Direct navigation to #/shows/:id route format
+      await appPage.goto('/#shows/slow-horses');
+      await expect(appPage.locator('.show-detail-container[data-show-id="slow-horses"]')).toBeVisible();
+      await expect(appPage.locator('.hero-title')).toContainText('Slow Horses');
+
+      // Verify back navigation returns to catalog cleanly
+      const backLink = appPage.locator('.detail-back-link');
+      await expect(backLink).toBeVisible();
+      await backLink.click();
+      await expect(appPage).toHaveURL(/.*#\/?discover/);
+    } finally {
+      cleanCatalog();
+    }
+  });
 });
