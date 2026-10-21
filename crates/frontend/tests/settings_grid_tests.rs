@@ -323,7 +323,7 @@ mod when_rendering_settings_view_and_app_shell {
                 assert!(html.contains("catalog-status-card"));
                 assert!(html.contains("Catalog Status"));
                 assert!(html.contains("btn-sync-now"));
-                assert!(html.contains("Sync Now"));
+                assert!(html.contains("Re-sync Catalog"));
             })
             .await;
     }

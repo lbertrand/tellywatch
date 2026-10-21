@@ -1,9 +1,7 @@
 use any_spawner::Executor;
 use frontend::components::header::{Header, HeaderProps};
-use frontend::components::health_indicator::HealthIndicator;
 use frontend::components::main_container::MainContainer;
 use frontend::components::onboarding::OnboardingModal;
-use frontend::components::sync_footer::SyncFooter;
 use frontend::components::{
     create_app_callbacks, render_app_modal, render_app_tab_content, App, AppProps,
 };
@@ -79,46 +77,6 @@ mod when_rendering_component_views {
         assert!(
             html.contains("local-first") || html.contains("Local-first"),
             "MainContainer must render description describing local-first UK TV tracking"
-        );
-    }
-
-    #[tokio::test]
-    async fn renders_health_indicator_fallback_view() {
-        let _ = Executor::init_tokio();
-        let _owner = leptos::reactive::owner::Owner::new();
-        _owner.set();
-        let html = HealthIndicator().into_view().to_html();
-        assert!(
-            html.contains("health-indicator"),
-            "HealthIndicator must render container div"
-        );
-        assert!(
-            html.contains("badge-loading"),
-            "HealthIndicator initial fallback must render loading badge"
-        );
-        assert!(
-            html.contains("Checking health status..."),
-            "HealthIndicator initial fallback must render loading text"
-        );
-    }
-
-    #[tokio::test]
-    async fn renders_sync_footer_view_with_health_indicator() {
-        let _ = Executor::init_tokio();
-        let _owner = leptos::reactive::owner::Owner::new();
-        _owner.set();
-        let html = SyncFooter().into_view().to_html();
-        assert!(
-            html.contains("midnight-footer"),
-            "SyncFooter must render footer element"
-        );
-        assert!(
-            html.contains("Sync Status:"),
-            "SyncFooter must render label"
-        );
-        assert!(
-            html.contains("health-indicator"),
-            "SyncFooter must contain embedded HealthIndicator"
         );
     }
 
@@ -277,7 +235,6 @@ mod when_rendering_component_views {
                         <div class="app-shell">
                             <Header />
                             <MainContainer />
-                            <SyncFooter />
                             {move || {
                                 if !is_configured.get() {
                                     view! {
@@ -648,71 +605,6 @@ mod when_rendering_component_views {
     }
 
     #[tokio::test]
-    async fn test_health_indicator_formatting_and_badges() {
-        use frontend::components::health_indicator::{
-            format_health_status, health_badge_class, render_health_badge,
-        };
-        use shared::models::{DbStatus, HealthResponse, HealthStatus};
-
-        let _ = Executor::init_tokio();
-        let _owner = leptos::reactive::owner::Owner::new();
-        _owner.set();
-
-        let ok_resp = HealthResponse {
-            status: HealthStatus::Ok,
-            database: DbStatus::Connected,
-            version: "1.0.0".into(),
-            uptime_seconds: 100,
-        };
-        assert_eq!(
-            format_health_status(&ok_resp),
-            "System Ready | Database Connected"
-        );
-        assert_eq!(health_badge_class(Some(&Ok(ok_resp.clone()))), "badge-ok");
-
-        let degraded_resp = HealthResponse {
-            status: HealthStatus::Degraded,
-            database: DbStatus::Disconnected,
-            version: "1.0.0".into(),
-            uptime_seconds: 100,
-        };
-        assert_eq!(
-            format_health_status(&degraded_resp),
-            "System Degraded | Database Disconnected"
-        );
-        assert_eq!(
-            health_badge_class(Some(&Ok(degraded_resp))),
-            "badge-degraded"
-        );
-
-        let down_resp = HealthResponse {
-            status: HealthStatus::Down,
-            database: DbStatus::Error("DB crashed".into()),
-            version: "1.0.0".into(),
-            uptime_seconds: 0,
-        };
-        assert_eq!(
-            format_health_status(&down_resp),
-            "System Down | Database Error: DB crashed"
-        );
-        assert_eq!(health_badge_class(Some(&Ok(down_resp))), "badge-error");
-
-        assert_eq!(health_badge_class(None), "badge-loading");
-        assert_eq!(
-            health_badge_class(Some(&Err("Network error".into()))),
-            "badge-error"
-        );
-
-        let badge_ok_html = render_health_badge(&Ok(ok_resp)).into_view().to_html();
-        assert!(badge_ok_html.contains("badge-ok"));
-
-        let badge_err_html = render_health_badge(&Err("Timeout".to_string()))
-            .into_view()
-            .to_html();
-        assert!(badge_err_html.contains("badge-error"));
-    }
-
-    #[tokio::test]
     async fn test_settings_handlers_and_view_variations() {
         use frontend::components::settings::handlers::{
             handle_backdrop_click_target, handle_close_click,
@@ -914,104 +806,6 @@ mod when_rendering_component_views {
         let cloned_tab = default_tab;
         assert_eq!(cloned_tab, NavTab::Home);
         assert_eq!(format!("{cloned_tab:?}"), "Home");
-    }
-
-    #[test]
-    fn test_health_indicator_formatting_all_combinations() {
-        use frontend::components::health_indicator::{
-            format_health_status, health_badge_class, render_health_badge,
-        };
-        use shared::models::{DbStatus, HealthResponse, HealthStatus};
-
-        let health_ok = HealthResponse {
-            status: HealthStatus::Ok,
-            version: "0.1.0".to_string(),
-            database: DbStatus::Connected,
-            uptime_seconds: 100,
-        };
-        assert_eq!(
-            format_health_status(&health_ok),
-            "System Ready | Database Connected"
-        );
-        assert_eq!(health_badge_class(Some(&Ok(health_ok.clone()))), "badge-ok");
-
-        let health_degraded_disconnected = HealthResponse {
-            status: HealthStatus::Degraded,
-            version: "0.1.0".to_string(),
-            database: DbStatus::Disconnected,
-            uptime_seconds: 100,
-        };
-        assert_eq!(
-            format_health_status(&health_degraded_disconnected),
-            "System Degraded | Database Disconnected"
-        );
-        assert_eq!(
-            health_badge_class(Some(&Ok(health_degraded_disconnected))),
-            "badge-degraded"
-        );
-
-        let health_down_error = HealthResponse {
-            status: HealthStatus::Down,
-            version: "0.1.0".to_string(),
-            database: DbStatus::Error("disk full".into()),
-            uptime_seconds: 100,
-        };
-        assert_eq!(
-            format_health_status(&health_down_error),
-            "System Down | Database Error: disk full"
-        );
-        assert_eq!(
-            health_badge_class(Some(&Ok(health_down_error))),
-            "badge-error"
-        );
-
-        let health_ok_disconnected = HealthResponse {
-            status: HealthStatus::Ok,
-            version: "0.1.0".to_string(),
-            database: DbStatus::Disconnected,
-            uptime_seconds: 100,
-        };
-        assert_eq!(
-            format_health_status(&health_ok_disconnected),
-            "System Degraded | Database Disconnected"
-        );
-
-        let health_ok_error = HealthResponse {
-            status: HealthStatus::Ok,
-            version: "0.1.0".to_string(),
-            database: DbStatus::Error("lock timeout".into()),
-            uptime_seconds: 100,
-        };
-        assert_eq!(
-            format_health_status(&health_ok_error),
-            "System Degraded | Database Error: lock timeout"
-        );
-
-        let health_fallback = HealthResponse {
-            status: HealthStatus::Down,
-            version: "0.1.0".to_string(),
-            database: DbStatus::Connected,
-            uptime_seconds: 100,
-        };
-        assert!(
-            format_health_status(&health_fallback).contains("Status: Down | Database: Connected")
-        );
-
-        assert_eq!(health_badge_class(None), "badge-loading");
-        assert_eq!(
-            health_badge_class(Some(&Err("network failed".into()))),
-            "badge-error"
-        );
-
-        let badge_ok_html = render_health_badge(&Ok(health_ok)).into_view().to_html();
-        assert!(badge_ok_html.contains("badge-ok"));
-        assert!(badge_ok_html.contains("System Ready"));
-
-        let badge_err_html = render_health_badge(&Err("connection refused".into()))
-            .into_view()
-            .to_html();
-        assert!(badge_err_html.contains("badge-error"));
-        assert!(badge_err_html.contains("Disconnected | connection refused"));
     }
 
     #[test]

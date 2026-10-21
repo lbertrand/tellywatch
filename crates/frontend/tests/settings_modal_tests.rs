@@ -324,7 +324,6 @@ impl AppShellInteractiveDriver {
                         Some(on_open_settings),
                     )
                 }}
-                <frontend::components::sync_footer::SyncFooter />
                 {move || {
                     if !is_configured.get() {
                         view! {
@@ -1362,7 +1361,7 @@ mod when_verifying_unified_settings_hub {
                 assert!(initial_html.contains("catalog-sync-badge status-idle"));
                 assert!(initial_html.contains("Idle"));
                 assert!(initial_html.contains("btn-sync-now"));
-                assert!(initial_html.contains("Sync Now"));
+                assert!(initial_html.contains("Re-sync Catalog"));
 
                 // Prove operational event dispatching: clicking Sync Now fires callback
                 driver.dispatch_sync_now_click();
@@ -1410,7 +1409,7 @@ mod when_verifying_unified_settings_hub {
                 assert!(updated_html.contains("catalog-sync-badge status-success"));
                 assert!(updated_html.contains("Synced"));
                 assert!(updated_html.contains("btn-sync-now"));
-                assert!(updated_html.contains("Sync Now"));
+                assert!(updated_html.contains("Re-sync Catalog"));
 
                 // Verify reactive loading state mutation propagation
                 driver.is_syncing.set(true);
@@ -1421,7 +1420,7 @@ mod when_verifying_unified_settings_hub {
                 driver.is_syncing.set(false);
                 let idle_html = driver.render_modal();
                 assert!(!idle_html.contains("disabled"));
-                assert!(idle_html.contains("Sync Now"));
+                assert!(idle_html.contains("Re-sync Catalog"));
             })
             .await;
     }
