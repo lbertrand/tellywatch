@@ -3,6 +3,7 @@ pub mod dropdown;
 pub mod nav;
 pub mod search;
 pub mod status;
+pub mod status_driver;
 pub mod status_format;
 pub mod tri_dot;
 
