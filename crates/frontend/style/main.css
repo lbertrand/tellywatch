@@ -218,6 +218,59 @@ body {
   }
 }
 
+.tri-dot-indicator {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  outline: none;
+}
+
+.tri-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.telemetry-card {
+  position: absolute;
+  top: calc(100% + 0.6rem);
+  left: 0;
+  z-index: 50;
+  min-width: 18rem;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  background-color: var(--surface-dark, #111827);
+  border: 1px solid var(--surface-border);
+  border-radius: 0.75rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.telemetry-lane {
+  display: grid;
+  grid-template-columns: auto 5rem 1fr auto auto;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.telemetry-lane-name {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.telemetry-lane-percent,
+.telemetry-lane-pending {
+  font-variant-numeric: tabular-nums;
+}
+
+.telemetry-last-sync {
+  border-top: 1px solid var(--surface-border);
+  padding-top: 0.5rem;
+}
+
 .status-counts {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   letter-spacing: 0.02em;
@@ -1647,51 +1700,6 @@ body {
 .sync-idle {
   display: inline-flex;
   align-items: center;
-}
-
-.catalog-progress-section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin-bottom: 0.25rem;
-}
-
-.catalog-progress-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.catalog-progress-header .progress-title {
-  font-size: 0.8rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-secondary);
-}
-
-.catalog-progress-header .progress-percentage {
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: var(--accent-secondary, #6366F1);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
-.catalog-progress-bar.single-progress-bar {
-  width: 100%;
-  height: 8px;
-  background-color: var(--surface-dark, #111827);
-  border: 1px solid var(--surface-border, #374151);
-  border-radius: 9999px;
-  overflow: hidden;
-  position: relative;
-}
-
-.catalog-progress-bar.single-progress-bar .progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #6366F1, #10B981);
-  border-radius: 9999px;
-  transition: width 0.3s ease;
 }
 
 .catalog-status-stats {

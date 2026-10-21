@@ -664,7 +664,6 @@ mod when_verifying_app_shell_integration {
                         <div class="app-shell">
                             <frontend::components::header::Header />
                             <frontend::components::main_container::MainContainer />
-                            <frontend::components::sync_footer::SyncFooter />
                             {move || {
                                 if !is_configured.get() {
                                     view! {

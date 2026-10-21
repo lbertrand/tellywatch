@@ -233,7 +233,7 @@ async fn renders_catalog_status_card_with_defaults() {
             assert!(html.contains("Episodes &amp; Seasons"));
             assert!(html.contains("0 fetched"));
             assert!(html.contains("Never synced"));
-            assert!(html.contains("Sync Now"));
+            assert!(html.contains("Re-sync Catalog"));
             assert!(html.contains("btn-sync-now"));
         })
         .await;
@@ -564,7 +564,7 @@ async fn renders_catalog_status_card_failed_sync_badge_styling() {
             driver.is_syncing.set(false);
             let restored_html = driver.render();
             assert!(!restored_html.contains("disabled"));
-            assert!(restored_html.contains("Sync Now"));
+            assert!(restored_html.contains("Re-sync Catalog"));
         })
         .await;
 }
@@ -635,7 +635,7 @@ async fn bdd_active_background_sync_disables_button_with_spinner_and_syncing_lab
             // WHEN the user opens the Settings modal (renders CatalogStatusCard)
             let html = driver.render();
 
-            // THEN the "Sync Now" button SHALL be disabled with a spinner and "Syncing..." label
+            // THEN the "Re-sync Catalog" button SHALL be disabled with a spinner and "Syncing..." label
             assert!(
                 html.contains("btn-sync-now"),
                 "Card must contain sync button"
@@ -726,7 +726,7 @@ async fn bdd_active_sync_polling_updates_stats_and_reenables_button_on_completio
                 !completed_html.contains("disabled"),
                 "Sync Now button must be re-enabled after sync completion"
             );
-            assert!(completed_html.contains("Sync Now"));
+            assert!(completed_html.contains("Re-sync Catalog"));
         })
         .await;
 }
@@ -747,7 +747,7 @@ async fn bdd_manual_sync_trigger_conflict_maintains_syncing_and_recovers_via_pol
                 Some("success".into()),
             );
 
-            // WHEN user clicks "Sync Now" but server responds with HTTP 409 Conflict
+            // WHEN user clicks "Re-sync Catalog" but server responds with HTTP 409 Conflict
             let success = driver
                 .trigger_sync_with(|| async {
                     CatalogSyncResult::Conflict(CatalogStatusResponse {
@@ -798,7 +798,7 @@ async fn bdd_manual_sync_trigger_conflict_maintains_syncing_and_recovers_via_pol
             let restored_html = driver.render();
             assert!(restored_html.contains("1,800 shows"));
             assert!(!restored_html.contains("disabled"));
-            assert!(restored_html.contains("Sync Now"));
+            assert!(restored_html.contains("Re-sync Catalog"));
         })
         .await;
 }
@@ -930,7 +930,7 @@ async fn bdd_polling_with_failed_outcome_updates_badge_to_failed_and_reenables_b
             assert!(html.contains("status-failed"));
             assert!(html.contains("Failed"));
             assert!(!html.contains("disabled"));
-            assert!(html.contains("Sync Now"));
+            assert!(html.contains("Re-sync Catalog"));
         })
         .await;
 }
@@ -1175,18 +1175,8 @@ fn test_update_catalog_signals_full() {
     assert_eq!(shows_with_episodes.get(), 9540);
 }
 
-#[test]
-fn test_calculate_catalog_completion_percentage() {
-    use frontend::components::settings::catalog_status::calculate_catalog_completion_percentage;
-    assert_eq!(calculate_catalog_completion_percentage(0, 0), 0.0);
-    assert_eq!(calculate_catalog_completion_percentage(50, 100), 50.0);
-    assert_eq!(calculate_catalog_completion_percentage(100, 100), 100.0);
-    assert_eq!(calculate_catalog_completion_percentage(120, 100), 100.0);
-}
-
 #[tokio::test]
-async fn bdd_given_catalog_status_with_unavailable_shows_when_settings_renders_then_single_progress_bar_reaches_100_percent(
-) {
+async fn bdd_given_settings_page_when_rendered_then_clean_resync_button_without_progress_bars() {
     let local = tokio::task::LocalSet::new();
     local
         .run_until(async {
@@ -1222,26 +1212,22 @@ async fn bdd_given_catalog_status_with_unavailable_shows_when_settings_renders_t
             .into_view()
             .to_html();
 
-            // THEN a single unified progress bar reaching 100% SHALL be displayed
+            // THEN no progress bar SHALL be rendered and a clean re-sync trigger SHALL be offered
             assert!(
-                html.contains("single-progress-bar"),
-                "Settings catalog status must render single unified progress bar"
+                !html.contains("progressbar") && !html.contains("progress-bar"),
+                "Settings catalog status must not render progress bars"
             );
             assert!(
-                html.contains("role=\"progressbar\""),
-                "Progress bar must have accessible role progressbar"
+                !html.contains("catalog-progress"),
+                "Settings catalog status must not render the progress section"
             );
             assert!(
-                html.contains("aria-valuenow=\"100\""),
-                "Progress bar aria-valuenow must reach 100"
+                html.contains("Re-sync Catalog"),
+                "Settings must offer a Re-sync Catalog trigger"
             );
             assert!(
-                html.contains("width: 100.0%;"),
-                "Progress bar fill width must reach 100.0%"
-            );
-            assert!(
-                html.contains("100%"),
-                "Progress percentage label must display 100%"
+                html.contains("btn-sync-now"),
+                "Re-sync trigger must keep its button class"
             );
         })
         .await;

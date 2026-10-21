@@ -1,14 +1,12 @@
 pub mod card;
 pub mod driver;
 pub mod header;
-pub mod health_indicator;
 pub mod main_container;
 pub mod onboarding;
 pub mod router;
 pub mod schedule;
 pub mod settings;
 pub mod skeleton;
-pub mod sync_footer;
 pub mod watchlist;
 
 pub use card::*;
