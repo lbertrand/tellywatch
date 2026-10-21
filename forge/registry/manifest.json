@@ -864,6 +864,54 @@
               ]
             }
           ]
+        },
+        {
+          "id": "B003",
+          "title": "Core UX Realignment, Detail Media Hub Completeness & Worker Pipeline Healing",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "SQLite Partial Index & Query Optimization",
+              "blocks": [
+                "T02",
+                "T05"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Dynamic TMDB API Key & Lane 2 Unified Hydration Pipeline",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Single Ambient Header Dot & Simplified Settings Modal",
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Compact Watchlist Header, Active Untick Removal & Bulk Season Watch Actions",
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T05",
+              "title": "Show Detail 2:3 Poster Card Column, Watchlist Button Sync & Capstone Verification",
+              "depends_on": [
+                "T01",
+                "T02",
+                "T03",
+                "T04"
+              ]
+            }
+          ]
         }
       ]
     },
