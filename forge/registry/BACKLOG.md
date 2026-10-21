@@ -21,22 +21,22 @@ Create a dedicated `show_sync_state` table to hold all internal flags and metada
 
 ## 2. Continuous Ingestion & New Release Delta Sweeping (Connecting S0005, S0006, and S0007)
 *Suggested by the Director during the S0005 architectural review.*
+*Status: Partially Implemented in S0006 (Client & Storage Layer complete; Sweeper scheduling scoped for S0007).*
 
 **The Problem:**
 Initial catalog ingestion (S0004) and episode prefetching (S0005) operate on a "first-fill" model. Once a series is marked `episodes_status = Completed (2)`, the background worker considers it hydrated and does not automatically re-check for newly released seasons or episodes aired after initial ingestion.
 
-**The Proposal:**
+**The Proposal & Implementation Status:**
 Establish a tiered continuous lifecycle synchronization strategy to detect and ingest new releases without brute-force polling all 10,000+ catalog shows:
 1. **Global Delta Sweeper via TMDB Changes API (`/3/tv/changes`):**
-   - TMDB publishes a daily changelog of TV series IDs modified in the previous 24 hours.
-   - A daily background worker queries `GET /3/tv/changes?start_date={yesterday}&end_date={today}`.
-   - Cross-references returned IDs with local SQLite: `SELECT id FROM shows WHERE id IN (...)`.
-   - For matches where the show status is not `Ended`/`Canceled`, resets `episodes_status = Pending (0)` so `EpisodePrefetcher` automatically re-hydrates new seasons and episodes.
+   - **Implemented in S0006:** `crates/engine/src/tmdb/changes.rs` implements `fetch_changed_show_ids(&self, start_date, end_date)` to query TMDB changes across all pagination.
+   - **Implemented in S0006:** `crates/engine/src/sqlite/details.rs` implements `mark_show_stale_for_delta(&self, show_ids)` to flag modified titles with `needs_update = 1` and elevated `priority`.
+   - Remaining: Automated daily timer loop connecting the client to the worker coordinator.
 2. **Watchlist Priority Sweeper (S0007 - T02):**
    - High-frequency priority check specifically for series in the user's `watchlist` marked as `Returning Series`.
    - Cross-references upcoming UK release drops from TVMaze and TMDB against active watchlist entries to flag imminent premieres and trigger proactive season ingestion.
 3. **Strict Zero-Network UI Invariant (Air-Gapped Navigation):**
-   - Navigating anywhere in the application (including opening Show Detail, viewing the Home Dashboard, or browsing Watchlist) SHALL NEVER trigger an HTTP request to an external API.
+   - **Implemented in S0006 (Invariant P-1):** Navigating anywhere in the application (including opening Show Detail, viewing the Home Dashboard, or browsing Watchlist) SHALL NEVER trigger an HTTP request to an external API.
    - All page views read exclusively from local SQLite in <10ms.
    - External updates remain strictly isolated to decoupled, asynchronous background batch jobs (e.g. daily delta sweep or seeder) that write to SQLite and exit. The UI is completely unaffected if the machine is offline.
 
@@ -48,16 +48,18 @@ Establish a tiered continuous lifecycle synchronization strategy to detect and i
 
 ## 3. Native `next_episode_to_air` Caching & Upcoming Release Surfacing (S0006 & S0007)
 *Suggested by the Director during the S0005 architectural review.*
+*Status: Backend & Storage 100% Implemented in S0006; UI Card Surfacing scoped for S0007.*
 
 **The Opportunity:**
 When fetching show details from TMDB (`GET /3/tv/{id}`), TMDB natively provides a top-level `next_episode_to_air` object containing the upcoming `air_date`, `season_number`, `episode_number`, and `name`.
 
-**The Proposal:**
+**The Proposal & Implementation Status:**
 Formalize `next_episode_to_air` as a first-class citizen in the local database schema and UI presentation:
-- **Database Schema:** Add `next_episode_air_date TEXT`, `next_episode_season INTEGER`, `next_episode_number INTEGER`, `next_episode_name TEXT` to the SQLite schema (`show_details` or `shows`).
-- **DTOs (`crates/shared`):** Add `NextEpisodeAirInfo { pub air_date: String, pub season_number: u32, pub episode_number: u32, pub name: String }` to `RichShowDetail` and `ShowProgress`.
-- **UI Impact Across the System:**
-  - **"Up Next" on Pure Cards:** If a user has completed all currently aired episodes, but a new season/episode is scheduled, the card renders a clear subtitle: `"S3 Drops 15 Nov"` instead of a blank or completed state.
+- **Database Schema (Implemented in S0006):** Migration `0017_show_details.sql` added `next_episode_air_date TEXT`, `next_episode_season INTEGER`, `next_episode_number INTEGER`, `next_episode_name TEXT`, and `next_episode_to_air TEXT` to the `show_details` SQLite schema.
+- **DTOs (`crates/shared` - Implemented in S0006):** `NextEpisodeAirInfo { pub air_date: String, pub season_number: u32, pub episode_number: u32, pub name: String }` added to `crates/shared/src/models/details.rs` and integrated into `RichShowDetail`.
+- **TMDB Hydration & SQLite Store (Implemented in S0006):** `parse_next_episode_to_air` in `crates/engine/src/tmdb/details.rs` parses the native payload during 1-call hydration, and `crates/engine/src/sqlite/details.rs` reads/writes the record atomically.
+- **UI Impact Across the System (Active in S0006 & S0007):**
+  - **"Up Next" on Pure Cards (S0007):** If a user has completed all currently aired episodes, but a new season/episode is scheduled, the card renders a clear subtitle: `"S3 Drops 15 Nov"` instead of a blank or completed state.
   - **Show Detail Hub (S0006):** Displays a prominent "Next Episode Airing" banner in the hero with countdown/air date.
   - **Upcoming Drops (S0007):** Enables zero-cost local aggregation of upcoming drop dates for tracked shows without needing external network calls.
 
