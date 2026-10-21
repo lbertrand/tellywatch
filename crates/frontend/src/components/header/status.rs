@@ -6,6 +6,7 @@ use leptos::prelude::*;
 use shared::models::{CatalogStatusResponse, DbStatus, HealthResponse, HealthStatus};
 
 pub use super::status_format::*;
+pub use super::tri_dot::*;
 
 /// Hysteresis latch for header health status indicator.
 /// Debounces transient poll failures and prevents rapid red/green flickering.
@@ -121,9 +122,11 @@ pub fn compute_status_dot_class(
 }
 
 /// Updates header status signals from a health and catalog poll result using hysteresis.
+#[allow(clippy::too_many_arguments)]
 pub fn update_header_status_from_poll(
     health: Option<&HealthResponse>,
     catalog: Option<&CatalogStatusResponse>,
+    catalog_signal: RwSignal<Option<CatalogStatusResponse>>,
     latch: RwSignal<StatusHysteresisLatch>,
     dot_class: RwSignal<String>,
     ratio_text: RwSignal<String>,
@@ -144,6 +147,7 @@ pub fn update_header_status_from_poll(
     dot_class.set(new_dot.to_string());
 
     if let Some(c) = catalog {
+        catalog_signal.set(Some(c.clone()));
         let pending = if c.pending_updates > 0 {
             c.pending_updates
         } else {
@@ -205,6 +209,8 @@ pub fn update_header_status_from_poll(
 
 /// Interactive test driver for simulating poll updates and asserting UI outcomes.
 pub struct HeaderStatusInteractiveDriver {
+    pub catalog: RwSignal<Option<CatalogStatusResponse>>,
+    pub card_open: RwSignal<bool>,
     pub latch: RwSignal<StatusHysteresisLatch>,
     pub dot_class: RwSignal<String>,
     pub ratio_text: RwSignal<String>,
@@ -225,6 +231,8 @@ impl HeaderStatusInteractiveDriver {
             "Connecting..."
         };
         Self {
+            catalog: RwSignal::new(None),
+            card_open: RwSignal::new(false),
             latch: RwSignal::new(StatusHysteresisLatch::with_initial(3, initially_connected)),
             dot_class: RwSignal::new(initial_dot.to_string()),
             ratio_text: RwSignal::new(initial_ratio.to_string()),
@@ -241,6 +249,7 @@ impl HeaderStatusInteractiveDriver {
         update_header_status_from_poll(
             health,
             catalog,
+            self.catalog,
             self.latch,
             self.dot_class,
             self.ratio_text,
@@ -249,10 +258,22 @@ impl HeaderStatusInteractiveDriver {
         );
     }
 
+    /// Simulates the pointer entering the indicator.
+    pub fn hover(&self) {
+        set_card_open(self.card_open, true);
+    }
+
+    /// Simulates the pointer leaving the indicator.
+    pub fn unhover(&self) {
+        set_card_open(self.card_open, false);
+    }
+
     pub fn render(&self) -> String {
         HeaderStatusIndicator(HeaderStatusIndicatorProps {
             initial_health: None,
             initial_catalog: None,
+            catalog: Some(self.catalog),
+            card_open: Some(self.card_open),
             latch: Some(self.latch),
             dot_class: Some(self.dot_class),
             ratio_text: Some(self.ratio_text),
@@ -269,6 +290,8 @@ impl HeaderStatusInteractiveDriver {
 pub fn HeaderStatusIndicator(
     #[prop(optional)] initial_health: Option<HealthResponse>,
     #[prop(optional)] initial_catalog: Option<CatalogStatusResponse>,
+    #[prop(optional)] catalog: Option<RwSignal<Option<CatalogStatusResponse>>>,
+    #[prop(optional)] card_open: Option<RwSignal<bool>>,
     #[prop(optional)] latch: Option<RwSignal<StatusHysteresisLatch>>,
     #[prop(optional)] dot_class: Option<RwSignal<String>>,
     #[prop(optional)] ratio_text: Option<RwSignal<String>>,
@@ -349,6 +372,11 @@ pub fn HeaderStatusIndicator(
     let ratio_text = ratio_text.unwrap_or_else(|| RwSignal::new(initial_ratio));
     let tooltip_text = tooltip_text.unwrap_or_else(|| RwSignal::new(initial_tooltip));
     let pending_updates = pending_updates.unwrap_or_else(|| RwSignal::new(initial_pending));
+    let catalog = catalog.unwrap_or_else(|| RwSignal::new(initial_catalog.clone()));
+    let card_open = card_open.unwrap_or_else(|| RwSignal::new(false));
+    let lanes =
+        Signal::derive(move || compute_lane_views(&dot_class.get(), catalog.get().as_ref()));
+    let last_synced_at = Signal::derive(move || catalog.get().and_then(|c| c.last_synced_at));
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -359,14 +387,15 @@ pub fn HeaderStatusIndicator(
                     _ => None,
                 };
 
-                let catalog = match Request::get("/api/v1/catalog/status").send().await {
+                let catalog_poll = match Request::get("/api/v1/catalog/status").send().await {
                     Ok(res) if res.ok() => res.json::<CatalogStatusResponse>().await.ok(),
                     _ => None,
                 };
 
                 update_header_status_from_poll(
                     health.as_ref(),
-                    catalog.as_ref(),
+                    catalog_poll.as_ref(),
+                    catalog,
                     latch,
                     dot_class,
                     ratio_text,
@@ -397,7 +426,7 @@ pub fn HeaderStatusIndicator(
     view! {
         <div class="header-status-pill" role="status" aria-live="polite">
             <div class="status-pill-inner" title=move || tooltip_text.get()>
-                <span class=move || format!("status-dot {}", dot_class.get()) aria-hidden="true" />
+                <TriDotIndicator lanes=lanes last_synced_at=last_synced_at card_open=card_open />
                 <span class="status-counts">{move || ratio_text.get()}</span>
                 {move || {
                     let pending = pending_updates.get();
@@ -466,6 +495,8 @@ mod tests {
         let html = HeaderStatusIndicator(HeaderStatusIndicatorProps {
             initial_health: Some(healthy),
             initial_catalog: Some(catalog),
+            catalog: None,
+            card_open: None,
             latch: None,
             dot_class: None,
             ratio_text: None,

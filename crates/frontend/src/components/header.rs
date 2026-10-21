@@ -4,6 +4,7 @@ pub mod nav;
 pub mod search;
 pub mod status;
 pub mod status_format;
+pub mod tri_dot;
 
 pub use brand::*;
 pub use dropdown::*;
