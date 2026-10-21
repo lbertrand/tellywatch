@@ -1,7 +1,8 @@
 //! Root application shell and tab router.
 
 pub use crate::components::header::{
-    Header, HeaderNav, IconMark, NavTab, SearchDropdown, SearchFetcher, SearchInput,
+    compute_lane_views, Header, HeaderNav, HeaderStatusIndicator, IconMark, LaneView, NavTab,
+    SearchDropdown, SearchFetcher, SearchInput, StatusHysteresisLatch, TriDotIndicator,
 };
 pub use crate::components::router::{get_document_title, sync_document_title};
 pub use crate::components::schedule::{ScheduleCard, ScheduleSkeleton, ScheduleView};
@@ -10,7 +11,7 @@ pub use crate::components::settings::{
     ProviderToggleGrid, SettingsView,
 };
 pub use crate::components::watchlist::WatchlistView;
-pub use crate::components::App;
+pub use crate::components::{App, AppProps};
 pub use crate::pages::show_detail::hero::{
     request_add_to_watchlist, request_remove_from_watchlist, resolve_backdrop_url, BbfcBadge,
     HeroBanner, ProviderLauncher, WatchlistToggle,
@@ -20,3 +21,83 @@ pub use crate::pages::show_detail::seasons::{
 };
 pub use crate::pages::show_detail::trailer::{format_youtube_nocookie_embed_url, TrailerModal};
 pub use crate::pages::show_detail::ShowDetailPage;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use leptos::prelude::*;
+
+    fn init_test_runtime() {
+        let _ = any_spawner::Executor::init_tokio();
+    }
+
+    #[tokio::test]
+    async fn app_reexports_telemetry_and_mounts_root_shell() {
+        init_test_runtime();
+        let local_set = tokio::task::LocalSet::new();
+        local_set
+            .run_until(async move {
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                // Verify telemetry indicator re-exports from header
+                let _ = HeaderStatusIndicator;
+                let _ = TriDotIndicator;
+                let lanes: [LaneView; 3] = compute_lane_views("dot-connected", None);
+                assert_eq!(lanes.len(), 3);
+                assert_eq!(lanes[0].name, "Metadata");
+                assert_eq!(lanes[1].name, "Images");
+                assert_eq!(lanes[2].name, "Episodes");
+
+                let html = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: Some("discover".to_string()),
+                    active_tab: None,
+                    show_settings: None,
+                    is_configured: None,
+                    search_query: None,
+                    on_search: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("app-shell"));
+                assert!(html.contains("midnight-header"));
+                assert!(html.contains("tri-dot-indicator"));
+                assert!(html.contains("Track UK TV Without Compromise"));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn app_renders_show_detail_page_when_route_is_show_id() {
+        init_test_runtime();
+        let local_set = tokio::task::LocalSet::new();
+        local_set
+            .run_until(async move {
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let tab = RwSignal::new("shows/slow-horses".to_string());
+                let html = App(AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: None,
+                    active_tab: Some(tab),
+                    show_settings: None,
+                    is_configured: None,
+                    search_query: None,
+                    on_search: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("app-shell"));
+                assert!(html.contains("show-detail-container"));
+                assert!(html.contains("slow-horses"));
+            })
+            .await;
+    }
+}
+
