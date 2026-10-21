@@ -857,7 +857,7 @@
             {
               "id": "T05",
               "title": "Closed-Loop Assembly, Playwright E2E & Walkthrough Verification",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "depends_on": [
                 "T02",
                 "T04"
