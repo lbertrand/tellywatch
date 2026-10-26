@@ -1,4 +1,4 @@
-use engine::sqlite::SqliteEngine;
+use engine::sqlite::{SqliteEngine, SqliteMigrator};
 use engine::traits::{ShowDetailStore, ShowSyncStatus, StorageEngine, WatchlistStore};
 use shared::models::{
     EngineError, EpisodeRecord, EpisodeSyncStatus, NextEpisodeAirInfo, ProviderDeepLink,
@@ -435,3 +435,36 @@ async fn given_edge_cases_and_re_upserts_when_executed_then_handles_nulls_fallba
         })
     );
 }
+
+#[tokio::test]
+async fn given_migration_0018_applied_when_inspecting_sqlite_index_info_then_idx_shows_needs_update_exists_with_partial_predicate(
+) {
+    let (_dir, engine) = init_test_engine().await;
+    let pool = engine.pool().await.expect("pool initialized");
+
+    assert!(
+        SqliteMigrator::has_migration(18),
+        "SqliteMigrator should register migration 0018"
+    );
+
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_shows_needs_update'",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("query sqlite_master for idx_shows_needs_update");
+
+    assert_eq!(rows.len(), 1, "idx_shows_needs_update index must exist");
+    let (name, sql) = &rows[0];
+    assert_eq!(name, "idx_shows_needs_update");
+    let norm_sql = sql.to_uppercase();
+    assert!(
+        norm_sql.contains("WHERE NEEDS_UPDATE = 1"),
+        "Expected partial index predicate WHERE needs_update = 1, got {sql}"
+    );
+    assert!(
+        norm_sql.contains("PRIORITY DESC") && norm_sql.contains("POPULARITY DESC"),
+        "Expected composite pacing order priority DESC, popularity DESC, got {sql}"
+    );
+}
+
