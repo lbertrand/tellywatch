@@ -1,8 +1,9 @@
 //! Root application shell and tab router.
 
 pub use crate::components::header::{
-    compute_lane_views, Header, HeaderNav, HeaderStatusIndicator, IconMark, LaneView, NavTab,
-    SearchDropdown, SearchFetcher, SearchInput, StatusHysteresisLatch, TriDotIndicator,
+    compute_lane_views, AmbientStatusDot, Header, HeaderNav, HeaderStatusIndicator, IconMark,
+    LaneView, NavTab, SearchDropdown, SearchFetcher, SearchInput, StatusHysteresisLatch,
+    TriDotIndicator,
 };
 pub use crate::components::router::{get_document_title, sync_document_title};
 pub use crate::components::schedule::{ScheduleCard, ScheduleSkeleton, ScheduleView};
@@ -64,7 +65,9 @@ mod tests {
 
                 assert!(html.contains("app-shell"));
                 assert!(html.contains("midnight-header"));
-                assert!(html.contains("tri-dot-indicator"));
+                assert!(
+                    html.contains("ambient-status-dot") || html.contains("ambient-dot-indicator")
+                );
                 assert!(html.contains("Track UK TV Without Compromise"));
             })
             .await;

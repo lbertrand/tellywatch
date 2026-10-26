@@ -295,10 +295,13 @@ pub fn HeaderStatusIndicator(
     let ratio_text = ratio_text.unwrap_or_else(|| RwSignal::new(initial_ratio));
     let tooltip_text = tooltip_text.unwrap_or_else(|| RwSignal::new(initial_tooltip));
     let pending_updates = pending_updates.unwrap_or_else(|| RwSignal::new(initial_pending));
+    let _ = (&ratio_text, &tooltip_text, &pending_updates);
     let catalog = catalog.unwrap_or_else(|| RwSignal::new(initial_catalog.clone()));
     let card_open = card_open.unwrap_or_else(|| RwSignal::new(false));
-    let lanes =
+    let _lanes =
         Signal::derive(move || compute_lane_views(&dot_class.get(), catalog.get().as_ref()));
+    let pipelines =
+        Signal::derive(move || compute_pipeline_views(&dot_class.get(), catalog.get().as_ref()));
     let last_synced_at = Signal::derive(move || catalog.get().and_then(|c| c.last_synced_at));
 
     #[cfg(target_arch = "wasm32")]
@@ -347,22 +350,14 @@ pub fn HeaderStatusIndicator(
     }
 
     view! {
-        <div class="header-status-pill" role="status" aria-live="polite">
-            <div class="status-pill-inner" title=move || tooltip_text.get()>
-                <TriDotIndicator lanes=lanes last_synced_at=last_synced_at card_open=card_open />
-                <span class="status-counts">{move || ratio_text.get()}</span>
-                {move || {
-                    let pending = pending_updates.get();
-                    if pending > 0 {
-                        view! {
-                            <span class="status-updating-badge updating-badge">
-                                {format_updating_badge(pending)}
-                            </span>
-                        }.into_any()
-                    } else {
-                        view! { <span class="no-updates" /> }.into_any()
-                    }
-                }}
+        <div class="header-status-pill ambient-status-pill" role="status" aria-live="polite">
+            <div class="status-pill-inner">
+                <AmbientStatusDot
+                    dot_class=dot_class
+                    pipelines=pipelines
+                    last_synced_at=last_synced_at
+                    card_open=card_open
+                />
             </div>
         </div>
     }
@@ -431,9 +426,7 @@ mod tests {
 
         assert!(html.contains("header-status-pill"));
         assert!(html.contains("dot-connected"));
-        assert!(html.contains("4k meta • 1.8k img / 232k"));
-        assert!(
-            html.contains("4,011 metadata (1.7%) • 1,886 images cached (0.8%) of 232,524 indexed")
-        );
+        assert!(html.contains("ambient-status-dot"));
+        assert!(!html.contains("status-counts"));
     }
 }

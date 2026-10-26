@@ -225,16 +225,11 @@ async fn renders_catalog_status_card_with_defaults() {
 
             assert!(html.contains("catalog-status-card"));
             assert!(html.contains("Catalog Status"));
-            assert!(html.contains("0 shows"));
-            assert!(html.contains("Metadata Enriched"));
-            assert!(html.contains("0 enriched"));
-            assert!(html.contains("Images Cached"));
-            assert!(html.contains("0 cached"));
-            assert!(html.contains("Episodes &amp; Seasons"));
-            assert!(html.contains("0 fetched"));
             assert!(html.contains("Never synced"));
             assert!(html.contains("Re-sync Catalog"));
             assert!(html.contains("btn-sync-now"));
+            assert!(!html.contains("catalog-status-stats"));
+            assert!(!html.contains("catalog-stat-item"));
         })
         .await;
 }
@@ -280,16 +275,11 @@ async fn renders_catalog_status_card_with_populated_signals() {
             .into_view()
             .to_html();
 
-            assert!(html.contains("1,250 shows"));
-            assert!(html.contains("Metadata Enriched"));
-            assert!(html.contains("800 / 1,250 (64%)"));
-            assert!(html.contains("Images Cached"));
-            assert!(html.contains("1,886 / 3,964 (48%)"));
-            assert!(html.contains("Episodes &amp; Seasons"));
-            assert!(html.contains("625 / 1,250 (50%)"));
             assert!(html.contains("2026-09-19 20:00:00 UTC"));
             assert!(html.contains("status-success"));
             assert!(html.contains("Synced"));
+            assert!(!html.contains("catalog-status-stats"));
+            assert!(!html.contains("catalog-stat-item"));
         })
         .await;
 }
@@ -329,10 +319,12 @@ async fn renders_catalog_status_card_episodes_progress_50_percent_bdd_scenario()
             .into_view()
             .to_html();
 
-            // THEN the "Episodes & Seasons" progress bar SHALL display 50% completion
-            assert!(html.contains("Episodes &amp; Seasons"));
-            assert!(html.contains("catalog-stat-episodes"));
-            assert!(html.contains("50 / 100 (50%)"));
+            // THEN the 6-box infrastructure numbers grid SHALL be absent and the Re-sync Catalog button SHALL remain functional
+            assert!(!html.contains("catalog-status-stats"));
+            assert!(!html.contains("catalog-stat-item"));
+            assert!(!html.contains("catalog-stat-episodes"));
+            assert!(html.contains("btn-sync-now"));
+            assert!(html.contains("Re-sync Catalog"));
         })
         .await;
 }
@@ -504,7 +496,7 @@ async fn renders_catalog_status_card_failed_sync_badge_styling() {
 
             let driver = CatalogStatusInteractiveDriver::new(0, None, None);
             let initial_html = driver.render();
-            assert!(initial_html.contains("0 shows"));
+            assert!(!initial_html.contains("catalog-status-stats"));
             assert!(initial_html.contains("Never synced"));
             assert!(initial_html.contains("status-idle"));
             assert!(initial_html.contains("Idle"));
@@ -549,7 +541,7 @@ async fn renders_catalog_status_card_failed_sync_badge_styling() {
 
             // Verify reactive UI update reflects mutated state
             let updated_html = driver.render();
-            assert!(updated_html.contains("350 shows"));
+            assert!(!updated_html.contains("catalog-status-stats"));
             assert!(updated_html.contains("2026-09-18 14:30:00 UTC"));
             assert!(updated_html.contains("catalog-sync-badge status-failed"));
             assert!(updated_html.contains("Failed"));
@@ -678,7 +670,7 @@ async fn bdd_active_sync_polling_updates_stats_and_reenables_button_on_completio
             driver.is_syncing.set(true);
 
             let initial_html = driver.render();
-            assert!(initial_html.contains("100 shows"));
+            assert!(!initial_html.contains("catalog-status-stats"));
             assert!(initial_html.contains("Syncing..."));
             assert!(initial_html.contains("disabled"));
 
@@ -718,7 +710,7 @@ async fn bdd_active_sync_polling_updates_stats_and_reenables_button_on_completio
             assert_eq!(driver.sync_outcome.get(), Some("success".to_string()));
 
             let completed_html = driver.render();
-            assert!(completed_html.contains("2,450 shows"));
+            assert!(!completed_html.contains("catalog-status-stats"));
             assert!(completed_html.contains("2026-09-20 10:15:00 UTC"));
             assert!(completed_html.contains("catalog-sync-badge status-success"));
             assert!(completed_html.contains("Synced"));
@@ -796,7 +788,7 @@ async fn bdd_manual_sync_trigger_conflict_maintains_syncing_and_recovers_via_pol
             assert_eq!(driver.total_shows.get(), 1800);
 
             let restored_html = driver.render();
-            assert!(restored_html.contains("1,800 shows"));
+            assert!(!restored_html.contains("catalog-status-stats"));
             assert!(!restored_html.contains("disabled"));
             assert!(restored_html.contains("Re-sync Catalog"));
         })

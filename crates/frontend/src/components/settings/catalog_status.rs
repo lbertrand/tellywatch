@@ -137,6 +137,14 @@ pub fn CatalogStatusCard(
         );
     };
 
+    let _ = (
+        total_shows,
+        detailed_shows,
+        cached_images,
+        total_images,
+        shows_with_episodes,
+    );
+
     view! {
         <div class="catalog-status-card" aria-label="Catalog Synchronization Status">
             <div class="catalog-status-header">
@@ -164,44 +172,15 @@ pub fn CatalogStatusCard(
                 </div>
             </div>
 
-            <div class="catalog-status-stats">
-                <div class="catalog-stat-item">
-                    <span class="stat-label">"Indexed Shows"</span>
-                    <span class="stat-value catalog-stat-count">
-                        {move || format_catalog_count(total_shows.get())}
-                    </span>
-                </div>
-                <div class="catalog-stat-item">
-                    <span class="stat-label">"Metadata Enriched"</span>
-                    <span class="stat-value catalog-stat-metadata">
-                        {move || format_metadata_progress(detailed_shows.get(), total_shows.get())}
-                    </span>
-                </div>
-                <div class="catalog-stat-item">
-                    <span class="stat-label">"Images Cached"</span>
-                    <span class="stat-value catalog-stat-cached-images">
-                        {move || format_images_cached(cached_images.get(), total_images.get())}
-                    </span>
-                </div>
-                <div class="catalog-stat-item">
-                    <span class="stat-label">"Episodes & Seasons"</span>
-                    <span class="stat-value catalog-stat-episodes">
-                        {move || format_episodes_progress(shows_with_episodes.get(), total_shows.get())}
-                    </span>
-                </div>
-                <div class="catalog-stat-item">
-                    <span class="stat-label">"Last Synced"</span>
-                    <span class="stat-value catalog-stat-last-synced">
-                        {move || format_last_synced(last_synced_at.get().as_deref())}
-                    </span>
-                </div>
-                <div class="catalog-stat-item">
-                    <span class="stat-label">"Sync State"</span>
-                    <span class="stat-value">
-                        {move || {
-                            let (badge_cls, label) = format_sync_outcome_badge(sync_outcome.get().as_deref());
-                            view! { <span class=format!("catalog-sync-badge {badge_cls}")>{label}</span> }
-                        }}
+            <div class="catalog-status-sync-panel catalog-sync-line">
+                <div class="catalog-sync-status-line">
+                    <span class="catalog-status-indicator-label">"Status: "</span>
+                    {move || {
+                        let (badge_cls, label) = format_sync_outcome_badge(sync_outcome.get().as_deref());
+                        view! { <span class=format!("catalog-sync-badge {badge_cls}")>{label}</span> }
+                    }}
+                    <span class="catalog-last-synced-line">
+                        {move || format!(" • Last synced: {}", format_last_synced(last_synced_at.get().as_deref()))}
                     </span>
                 </div>
             </div>

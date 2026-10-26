@@ -1702,6 +1702,35 @@ body {
   align-items: center;
 }
 
+.catalog-status-sync-panel {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1.25rem;
+  background-color: var(--surface-dark);
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.catalog-sync-status-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.catalog-status-indicator-label {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.catalog-last-synced-line {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
 .catalog-status-stats {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
