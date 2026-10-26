@@ -103,7 +103,7 @@ async fn test_execute_hydration_success_unavailable() {
     .await;
 
     assert!(res.is_ok());
-    assert_eq!(res.unwrap(), Some("show-unavailable".to_string()));
+    assert_eq!(res.unwrap(), None);
     assert_eq!(failures, 0);
     assert_eq!(backoff, Duration::from_millis(50));
 }
@@ -138,8 +138,17 @@ async fn test_run_lane1_processes_priority_show_and_recovers_idle() {
     let (tx, rx) = tokio::sync::mpsc::channel(10);
     let priority_rx = Arc::new(tokio::sync::Mutex::new(rx));
     let detail_store = Arc::new(MockShowDetailStore::new());
+    let payload = HydratedShowPayload {
+        detail: RichShowDetail {
+            id: "show-1".to_string(),
+            title: "Test".to_string(),
+            ..Default::default()
+        },
+        seasons: vec![],
+        episodes: vec![],
+    };
     let hydrator = Arc::new(TestHydrator {
-        outcome: Ok(RichHydrationOutcome::Unavailable),
+        outcome: Ok(RichHydrationOutcome::Hydrated(payload)),
     });
     let telemetry = Arc::new(CoordinatorTelemetry::new());
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
@@ -299,8 +308,17 @@ async fn test_run_lane1_priority_channel_closed_breaks_loop() {
     let (tx, rx) = tokio::sync::mpsc::channel(10);
     let priority_rx = Arc::new(tokio::sync::Mutex::new(rx));
     let detail_store = Arc::new(MockShowDetailStore::new());
+    let payload = HydratedShowPayload {
+        detail: RichShowDetail {
+            id: "show-1".to_string(),
+            title: "Test".to_string(),
+            ..Default::default()
+        },
+        seasons: vec![],
+        episodes: vec![],
+    };
     let hydrator = Arc::new(TestHydrator {
-        outcome: Ok(RichHydrationOutcome::Unavailable),
+        outcome: Ok(RichHydrationOutcome::Hydrated(payload)),
     });
     let telemetry = Arc::new(CoordinatorTelemetry::new());
     let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
@@ -329,8 +347,17 @@ async fn test_run_lane1_channel_receive_event_processes_priority_show() {
     let (tx, rx) = tokio::sync::mpsc::channel(10);
     let priority_rx = Arc::new(tokio::sync::Mutex::new(rx));
     let detail_store = Arc::new(MockShowDetailStore::new());
+    let payload = HydratedShowPayload {
+        detail: RichShowDetail {
+            id: "show-1".to_string(),
+            title: "Test".to_string(),
+            ..Default::default()
+        },
+        seasons: vec![],
+        episodes: vec![],
+    };
     let hydrator = Arc::new(TestHydrator {
-        outcome: Ok(RichHydrationOutcome::Unavailable),
+        outcome: Ok(RichHydrationOutcome::Hydrated(payload)),
     });
     let telemetry = Arc::new(CoordinatorTelemetry::new());
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
@@ -440,20 +467,39 @@ impl CatalogEnricher for ConfigurableEnricher {
 #[tokio::test]
 async fn test_run_lane2_processes_enriched_batch_and_throttling_and_error() {
     let catalog_store = Arc::new(MockCatalogStore::new());
+    for i in 1..=5 {
+        catalog_store
+            .upsert_shows(&[shared::models::ShowSearchResult {
+                id: format!("show-{i}"),
+                title: format!("Show {i}"),
+                overview: None,
+                poster_url: None,
+                ..Default::default()
+            }])
+            .await
+            .unwrap();
+    }
+    let detail_store = Arc::new(MockShowDetailStore::new());
     let telemetry = Arc::new(CoordinatorTelemetry::new());
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
-    let enricher = Arc::new(ConfigurableEnricher {
-        outcome: Ok(PrefetchOutcome {
-            shows_enriched: 5,
-            skipped: 0,
-            is_throttled: false,
-        }),
+    let payload = HydratedShowPayload {
+        detail: RichShowDetail {
+            id: "show-1".to_string(),
+            title: "Test".to_string(),
+            ..Default::default()
+        },
+        seasons: vec![],
+        episodes: vec![],
+    };
+    let hydrator = Arc::new(TestHydrator {
+        outcome: Ok(RichHydrationOutcome::Hydrated(payload)),
     });
 
     let lane2_handle = tokio::spawn(run_lane2(
         catalog_store.clone(),
-        enricher,
+        detail_store,
+        hydrator,
         telemetry.clone(),
         4,
         shutdown_rx,
@@ -475,20 +521,30 @@ async fn test_run_lane2_processes_enriched_batch_and_throttling_and_error() {
 #[tokio::test]
 async fn test_run_lane2_handles_throttled_state_and_clean_cancellation() {
     let catalog_store = Arc::new(MockCatalogStore::new());
+    catalog_store
+        .upsert_shows(&[shared::models::ShowSearchResult {
+            id: "show-throttled".to_string(),
+            title: "Throttled Show".to_string(),
+            overview: None,
+            poster_url: None,
+            ..Default::default()
+        }])
+        .await
+        .unwrap();
+    let detail_store = Arc::new(MockShowDetailStore::new());
     let telemetry = Arc::new(CoordinatorTelemetry::new());
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
-    let enricher = Arc::new(ConfigurableEnricher {
-        outcome: Ok(PrefetchOutcome {
-            shows_enriched: 0,
-            skipped: 0,
-            is_throttled: true,
-        }),
+    let hydrator = Arc::new(TestHydrator {
+        outcome: Err(EngineError::ConnectionFailed(
+            "TMDB 429 Rate limit throttled".to_string(),
+        )),
     });
 
     let lane2_handle = tokio::spawn(run_lane2(
         catalog_store,
-        enricher,
+        detail_store,
+        hydrator,
         telemetry.clone(),
         4,
         shutdown_rx,
@@ -513,20 +569,27 @@ async fn test_run_lane2_handles_throttled_state_and_clean_cancellation() {
 #[tokio::test]
 async fn test_run_lane2_handles_idle_and_skipped_and_error() {
     let catalog_store = Arc::new(MockCatalogStore::new());
+    let detail_store = Arc::new(MockShowDetailStore::new());
     let telemetry = Arc::new(CoordinatorTelemetry::new());
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
-    let enricher = Arc::new(ConfigurableEnricher {
-        outcome: Ok(PrefetchOutcome {
-            shows_enriched: 0,
-            skipped: 2,
-            is_throttled: false,
-        }),
+    let payload = HydratedShowPayload {
+        detail: RichShowDetail {
+            id: "show-1".to_string(),
+            title: "Test".to_string(),
+            ..Default::default()
+        },
+        seasons: vec![],
+        episodes: vec![],
+    };
+    let hydrator = Arc::new(TestHydrator {
+        outcome: Ok(RichHydrationOutcome::Hydrated(payload)),
     });
 
     let lane2_handle = tokio::spawn(run_lane2(
         catalog_store.clone(),
-        enricher,
+        detail_store.clone(),
+        hydrator.clone(),
         telemetry.clone(),
         4,
         shutdown_rx,
@@ -545,12 +608,23 @@ async fn test_run_lane2_handles_idle_and_skipped_and_error() {
         .unwrap();
 
     let (shutdown_tx2, shutdown_rx2) = tokio::sync::watch::channel(false);
-    let err_enricher = Arc::new(ConfigurableEnricher {
+    catalog_store
+        .upsert_shows(&[shared::models::ShowSearchResult {
+            id: "show-err".to_string(),
+            title: "Err Show".to_string(),
+            overview: None,
+            poster_url: None,
+            ..Default::default()
+        }])
+        .await
+        .unwrap();
+    let err_hydrator = Arc::new(TestHydrator {
         outcome: Err(EngineError::DatabaseError("disk fail".into())),
     });
     let lane2_err_handle = tokio::spawn(run_lane2(
         catalog_store,
-        err_enricher,
+        detail_store,
+        err_hydrator,
         telemetry.clone(),
         4,
         shutdown_rx2,
@@ -763,8 +837,17 @@ async fn test_lanes_initial_shutdown_exits_immediately() {
     let (_tx, rx) = tokio::sync::mpsc::channel(1);
     let priority_rx = Arc::new(tokio::sync::Mutex::new(rx));
     let detail_store = Arc::new(MockShowDetailStore::new());
+    let payload = HydratedShowPayload {
+        detail: RichShowDetail {
+            id: "show-1".to_string(),
+            title: "Test".to_string(),
+            ..Default::default()
+        },
+        seasons: vec![],
+        episodes: vec![],
+    };
     let hydrator = Arc::new(TestHydrator {
-        outcome: Ok(RichHydrationOutcome::Unavailable),
+        outcome: Ok(RichHydrationOutcome::Hydrated(payload)),
     });
     let telemetry = Arc::new(CoordinatorTelemetry::new());
     let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(true);
@@ -783,12 +866,23 @@ async fn test_lanes_initial_shutdown_exits_immediately() {
 
     // Lane 2
     let catalog_store = Arc::new(MockCatalogStore::new());
-    let enricher = Arc::new(ConfigurableEnricher {
-        outcome: Ok(PrefetchOutcome::default()),
+    let detail_store = Arc::new(MockShowDetailStore::new());
+    let payload = HydratedShowPayload {
+        detail: RichShowDetail {
+            id: "show-1".to_string(),
+            title: "Test".to_string(),
+            ..Default::default()
+        },
+        seasons: vec![],
+        episodes: vec![],
+    };
+    let hydrator = Arc::new(TestHydrator {
+        outcome: Ok(RichHydrationOutcome::Hydrated(payload)),
     });
     run_lane2(
         catalog_store.clone(),
-        enricher.clone(),
+        detail_store,
+        hydrator,
         telemetry.clone(),
         4,
         shutdown_rx.clone(),
@@ -796,6 +890,9 @@ async fn test_lanes_initial_shutdown_exits_immediately() {
     .await;
 
     // Lane 3
+    let enricher = Arc::new(ConfigurableEnricher {
+        outcome: Ok(PrefetchOutcome::default()),
+    });
     let image_store = Arc::new(MockImageStore::new());
     run_lane3(
         catalog_store,
@@ -809,4 +906,85 @@ async fn test_lanes_initial_shutdown_exits_immediately() {
 
     // Summary logger
     run_summary_logger(telemetry, Duration::from_millis(50), shutdown_rx).await;
+}
+
+#[tokio::test]
+async fn test_run_lane2_catalog_query_error_records_error_and_handles_shutdown() {
+    let catalog_store = Arc::new(MockCatalogStore::new().with_query_error());
+    let detail_store = Arc::new(MockShowDetailStore::new());
+    let telemetry = Arc::new(CoordinatorTelemetry::new());
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+
+    let hydrator = Arc::new(TestHydrator {
+        outcome: Ok(RichHydrationOutcome::Unavailable),
+    });
+
+    let lane2_handle = tokio::spawn(run_lane2(
+        catalog_store,
+        detail_store,
+        hydrator,
+        telemetry.clone(),
+        4,
+        shutdown_rx,
+    ));
+
+    let mut attempts = 0;
+    while telemetry.metadata.error_count() == 0 && attempts < 50 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        attempts += 1;
+    }
+    assert!(telemetry.metadata.error_count() >= 1);
+
+    shutdown_tx.send(true).unwrap();
+    let res = tokio::time::timeout(Duration::from_millis(500), lane2_handle).await;
+    assert!(
+        res.is_ok(),
+        "Lane 2 must exit error sleep immediately on shutdown"
+    );
+}
+
+#[tokio::test]
+async fn test_run_lane2_handles_unhydrated_shows_returning_unavailable() {
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    catalog_store
+        .upsert_shows(&[shared::models::ShowSearchResult {
+            id: "show-unavail".to_string(),
+            title: "Unavailable Show".to_string(),
+            overview: None,
+            poster_url: None,
+            ..Default::default()
+        }])
+        .await
+        .unwrap();
+    let detail_store = Arc::new(MockShowDetailStore::new());
+    let telemetry = Arc::new(CoordinatorTelemetry::new());
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+
+    let hydrator = Arc::new(TestHydrator {
+        outcome: Ok(RichHydrationOutcome::Unavailable),
+    });
+
+    let lane2_handle = tokio::spawn(run_lane2(
+        catalog_store,
+        detail_store,
+        hydrator,
+        telemetry.clone(),
+        4,
+        shutdown_rx,
+    ));
+
+    let mut attempts = 0;
+    while telemetry.metadata.state_str() != "idle" && attempts < 50 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        attempts += 1;
+    }
+    assert_eq!(telemetry.metadata.state_str(), "idle");
+    assert_eq!(telemetry.metadata.processed_count(), 0);
+
+    shutdown_tx.send(true).unwrap();
+    let res = tokio::time::timeout(Duration::from_millis(500), lane2_handle).await;
+    assert!(
+        res.is_ok(),
+        "Lane 2 idle sleep should cancel cleanly on shutdown"
+    );
 }

@@ -96,7 +96,7 @@ impl TmdbRichHydrator {
 
     pub fn from_tmdb_client(c: &TmdbClient) -> Self {
         let (client, base_url, api_key) = (c.client.clone(), c.base_url.clone(), c.api_key.clone());
-        let (config_store, max_seasons) = (None, MAX_APPENDED_SEASONS);
+        let (config_store, max_seasons) = (c.config_store.clone(), MAX_APPENDED_SEASONS);
         Self {
             client,
             base_url,

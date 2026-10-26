@@ -132,6 +132,7 @@ async fn episode_prefetch_worker_spawns_and_executes() {
     handle.abort();
 }
 
+#[allow(dead_code)]
 struct BlockingEnricher {
     started_lane2: Arc<tokio::sync::Notify>,
     block_lane2: Arc<tokio::sync::Notify>,
@@ -188,23 +189,56 @@ impl engine::traits::RichShowHydrator for FastHydrator {
     }
 }
 
+struct BlockingLane2Hydrator {
+    started_lane2: Arc<tokio::sync::Notify>,
+    block_lane2: Arc<tokio::sync::Notify>,
+    hydrated: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[async_trait]
+impl engine::traits::RichShowHydrator for BlockingLane2Hydrator {
+    async fn fetch_unified_show_detail(
+        &self,
+        show_id: &str,
+    ) -> Result<engine::tmdb::details::RichHydrationOutcome, EngineError> {
+        if show_id == "show-priority-999" {
+            self.hydrated
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(engine::tmdb::details::RichHydrationOutcome::Unavailable)
+        } else {
+            self.started_lane2.notify_one();
+            self.block_lane2.notified().await;
+            Ok(engine::tmdb::details::RichHydrationOutcome::Unavailable)
+        }
+    }
+}
+
 #[tokio::test]
 async fn coordinator_executes_lane1_concurrently_without_blocking_on_lane2() {
     let started_lane2 = Arc::new(tokio::sync::Notify::new());
     let block_lane2 = Arc::new(tokio::sync::Notify::new());
-    let enricher = Arc::new(BlockingEnricher {
-        started_lane2: started_lane2.clone(),
-        block_lane2: block_lane2.clone(),
-    });
+    let enricher = Arc::new(FailingEnricher);
 
     let hydrated = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let hydrator = Arc::new(FastHydrator {
+    let hydrator = Arc::new(BlockingLane2Hydrator {
+        started_lane2: started_lane2.clone(),
+        block_lane2: block_lane2.clone(),
         hydrated: hydrated.clone(),
     });
 
     let (priority_tx, priority_rx) = tokio::sync::mpsc::channel(10);
     let detail_store = Arc::new(engine::MockShowDetailStore::new());
     let catalog_store = Arc::new(MockCatalogStore::new());
+    catalog_store
+        .upsert_shows(&[shared::models::ShowSearchResult {
+            id: "show-catalog-1".to_string(),
+            title: "Catalog Show 1".to_string(),
+            overview: None,
+            poster_url: None,
+            ..Default::default()
+        }])
+        .await
+        .unwrap();
     let image_store = Arc::new(MockImageStore::new());
 
     let coordinator = WorkerCoordinator::new(
@@ -225,7 +259,7 @@ async fn coordinator_executes_lane1_concurrently_without_blocking_on_lane2() {
         started_lane2.notified(),
     )
     .await
-    .expect("Lane 2 should have started prefetch_metadata and notified");
+    .expect("Lane 2 should have started hydration and notified");
 
     // While Lane 2 is blocked, send priority request to Lane 1:
     priority_tx
@@ -379,13 +413,35 @@ async fn coordinator_60s_summary_log_emits_at_most_once_per_interval() {
     assert!(coordinator.maybe_emit_summary_log());
 }
 
+struct FailingHydrator;
+
+#[async_trait]
+impl engine::traits::RichShowHydrator for FailingHydrator {
+    async fn fetch_unified_show_detail(
+        &self,
+        _show_id: &str,
+    ) -> Result<engine::tmdb::details::RichHydrationOutcome, EngineError> {
+        Err(EngineError::DatabaseError("prefetch failure".to_string()))
+    }
+}
+
 #[tokio::test]
 async fn coordinator_records_errors_and_throttling_immediately() {
     let (_tx, rx) = tokio::sync::mpsc::channel(1);
     let detail_store = Arc::new(engine::MockShowDetailStore::new());
     let catalog_store = Arc::new(MockCatalogStore::new());
+    catalog_store
+        .upsert_shows(&[shared::models::ShowSearchResult {
+            id: "show-fail-lane2".to_string(),
+            title: "Failing Show".to_string(),
+            overview: None,
+            poster_url: None,
+            ..Default::default()
+        }])
+        .await
+        .unwrap();
     let image_store = Arc::new(MockImageStore::new());
-    let hydrator = Arc::new(engine::TmdbClient::new());
+    let hydrator = Arc::new(FailingHydrator);
     let enricher = Arc::new(FailingEnricher);
 
     let mut coordinator = WorkerCoordinator::new(
@@ -397,7 +453,7 @@ async fn coordinator_records_errors_and_throttling_immediately() {
         rx,
     );
 
-    // When running a cycle that hits FailingEnricher in Lane 2
+    // When running a cycle that hits FailingHydrator in Lane 2
     let res = coordinator.run_cycle().await;
     assert!(res.is_err());
 
@@ -430,4 +486,235 @@ fn worker_batch_logs_are_demoted_to_debug_level() {
         ) || worker_src.contains("debug!(\"Background TMDB episode prefetch worker"),
         "Episode prefetch worker batch log must be at debug level"
     );
+}
+
+mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
+    use super::*;
+    use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
+    use shared::models::{EpisodeRecord, RichShowDetail, SeasonSummary};
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn given_valid_tmdb_key_in_config_store_when_client_calls_tmdb_then_request_authenticates(
+    ) {
+        use axum::http::StatusCode;
+        use axum::response::IntoResponse;
+        use axum::routing::get;
+        use axum::Router;
+        use tokio::net::TcpListener;
+
+        let app = Router::new().route(
+            "/3/tv/123",
+            get(|headers: axum::http::HeaderMap| async move {
+                let auth = headers.get("authorization").and_then(|v| v.to_str().ok());
+                if auth == Some("Bearer eyJhbGciOiJIUzI1NiJ9.test_token") {
+                    (
+                        StatusCode::OK,
+                        r#"{"id":123,"name":"Test TV","overview":"Overview"}"#,
+                    )
+                        .into_response()
+                } else {
+                    (
+                        StatusCode::UNAUTHORIZED,
+                        r#"{"status_code":7,"status_message":"Unauthorized"}"#,
+                    )
+                        .into_response()
+                }
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let config_store = Arc::new(engine::config::MockConfigStore::with_key(
+            "eyJhbGciOiJIUzI1NiJ9.test_token",
+        ));
+        let client = engine::TmdbClient::new()
+            .with_base_url(format!("http://{addr}"))
+            .with_config_store(config_store);
+
+        let outcome = client.fetch_unified_show_detail("123").await;
+        assert!(
+            outcome.is_ok(),
+            "Request must authenticate using key from ConfigStore, got: {:?}",
+            outcome.err()
+        );
+    }
+
+    #[tokio::test]
+    async fn given_unhydrated_shows_in_sqlite_when_lane2_sweeps_then_hydrates_metadata_and_episodes_in_one_call(
+    ) {
+        use engine::StorageEngine;
+
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("lane2_test.db");
+        let sqlite_engine = Arc::new(engine::SqliteEngine::new(db_path));
+        sqlite_engine.initialize().await.unwrap();
+
+        sqlite_engine
+            .upsert_shows(&[shared::models::ShowSearchResult {
+                id: "999".to_string(),
+                title: "Unhydrated Show".to_string(),
+                overview: None,
+                poster_url: None,
+                popularity: Some(100.0),
+                ..Default::default()
+            }])
+            .await
+            .unwrap();
+
+        let pool = sqlite_engine.pool().await.unwrap();
+        let row: (i64, i64) =
+            sqlx::query_as("SELECT metadata_status, episodes_status FROM shows WHERE id = '999'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(row.0, 0, "Initial metadata_status must be 0 (Pending)");
+        assert_eq!(row.1, 0, "Initial episodes_status must be 0 (Pending)");
+
+        struct UnifiedMockHydrator;
+        #[async_trait]
+        impl engine::traits::RichShowHydrator for UnifiedMockHydrator {
+            async fn fetch_unified_show_detail(
+                &self,
+                show_id: &str,
+            ) -> Result<RichHydrationOutcome, EngineError> {
+                let detail = RichShowDetail {
+                    id: show_id.to_string(),
+                    title: "Hydrated Title".to_string(),
+                    overview: Some("Rich Overview".to_string()),
+                    poster_url: Some("https://image.tmdb.org/t/p/w500/poster.jpg".to_string()),
+                    release_year: Some(2024),
+                    ..Default::default()
+                };
+                let seasons = vec![SeasonSummary {
+                    season_number: 1,
+                    episode_count: 1,
+                    name: "Season 1".to_string(),
+                }];
+                let episodes = vec![EpisodeRecord {
+                    show_id: show_id.to_string(),
+                    season_number: 1,
+                    episode_number: 1,
+                    name: "Pilot".to_string(),
+                    overview: Some("Pilot episode overview".to_string()),
+                    ..Default::default()
+                }];
+                Ok(RichHydrationOutcome::Hydrated(HydratedShowPayload {
+                    detail,
+                    seasons,
+                    episodes,
+                }))
+            }
+        }
+
+        let (_priority_tx, priority_rx) = tokio::sync::mpsc::channel(1);
+        let coordinator = WorkerCoordinator::new(
+            sqlite_engine.clone(),
+            sqlite_engine.clone(),
+            Arc::new(MockImageStore::new()),
+            Arc::new(UnifiedMockHydrator),
+            Arc::new(FailingEnricher),
+            priority_rx,
+        )
+        .with_lane_concurrency(4, 4);
+        let telemetry = coordinator.telemetry();
+        let handle = coordinator.clone().spawn();
+
+        let mut attempts = 0;
+        while telemetry.metadata.processed_count() < 1 && attempts < 50 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            attempts += 1;
+        }
+        coordinator.shutdown();
+        let _ = handle.await;
+
+        assert_eq!(telemetry.metadata.processed_count(), 1);
+
+        let after_row: (i64, i64, Option<String>) = sqlx::query_as(
+            "SELECT metadata_status, episodes_status, overview FROM shows WHERE id = '999'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            engine::traits::ShowSyncStatus::from_db_value(after_row.0),
+            engine::traits::ShowSyncStatus::Completed,
+            "metadata_status must transition to Completed"
+        );
+        assert_eq!(
+            shared::models::EpisodeSyncStatus::from_db_value(after_row.1),
+            shared::models::EpisodeSyncStatus::Completed,
+            "episodes_status must transition to Completed"
+        );
+        assert_eq!(after_row.2, Some("Rich Overview".to_string()));
+
+        let ep_count: (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM episodes WHERE show_id = '999'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            ep_count.0, 1,
+            "Episodes table must be populated by unified 1-call hydration"
+        );
+    }
+
+    #[tokio::test]
+    async fn given_401_unauthorized_when_lane2_sweeps_then_logs_error_and_backs_off_without_crashing(
+    ) {
+        struct AuthFailingHydrator;
+        #[async_trait]
+        impl engine::traits::RichShowHydrator for AuthFailingHydrator {
+            async fn fetch_unified_show_detail(
+                &self,
+                _show_id: &str,
+            ) -> Result<RichHydrationOutcome, EngineError> {
+                Err(EngineError::ConnectionFailed(
+                    "TMDB rich hydration failed (HTTP 401: 401 Unauthorized)".to_string(),
+                ))
+            }
+        }
+
+        let catalog_store = Arc::new(MockCatalogStore::new());
+        catalog_store
+            .upsert_shows(&[shared::models::ShowSearchResult {
+                id: "401-show".to_string(),
+                title: "Show 401".to_string(),
+                overview: None,
+                poster_url: None,
+                ..Default::default()
+            }])
+            .await
+            .unwrap();
+
+        let detail_store = Arc::new(engine::MockShowDetailStore::new());
+        let (_priority_tx, priority_rx) = tokio::sync::mpsc::channel(1);
+        let coordinator = WorkerCoordinator::new(
+            detail_store,
+            catalog_store,
+            Arc::new(MockImageStore::new()),
+            Arc::new(AuthFailingHydrator),
+            Arc::new(FailingEnricher),
+            priority_rx,
+        );
+        let telemetry = coordinator.telemetry();
+        let handle = coordinator.clone().spawn();
+
+        let mut attempts = 0;
+        while telemetry.metadata.error_count() == 0 && attempts < 50 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            attempts += 1;
+        }
+
+        assert!(telemetry.metadata.error_count() >= 1);
+        coordinator.shutdown();
+        let res = tokio::time::timeout(Duration::from_secs(1), handle).await;
+        assert!(
+            res.is_ok(),
+            "Coordinator must shut down cleanly without crashing"
+        );
+    }
 }
