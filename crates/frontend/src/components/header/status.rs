@@ -217,25 +217,11 @@ pub fn HeaderStatusIndicator(
     #[prop(optional)] card_open: Option<RwSignal<bool>>,
     #[prop(optional)] latch: Option<RwSignal<StatusHysteresisLatch>>,
     #[prop(optional)] dot_class: Option<RwSignal<String>>,
-    #[prop(optional)] ratio_text: Option<RwSignal<String>>,
-    #[prop(optional)] tooltip_text: Option<RwSignal<String>>,
-    #[prop(optional)] pending_updates: Option<RwSignal<u64>>,
 ) -> impl IntoView {
     let initial_healthy = initial_health
         .as_ref()
         .map(|h| h.status == HealthStatus::Ok && h.database == DbStatus::Connected)
         .unwrap_or(false);
-
-    let initial_pending = initial_catalog
-        .as_ref()
-        .map(|c| {
-            if c.pending_updates > 0 {
-                c.pending_updates
-            } else {
-                c.stats.pending_updates
-            }
-        })
-        .unwrap_or(0);
 
     let latch = latch
         .unwrap_or_else(|| RwSignal::new(StatusHysteresisLatch::with_initial(3, initial_healthy)));
@@ -247,65 +233,19 @@ pub fn HeaderStatusIndicator(
         Some(&latch.get_untracked()),
     );
 
-    let initial_ratio = initial_catalog
-        .as_ref()
-        .map(|c| {
-            format_header_status(
-                c.stats.detailed_shows,
-                c.stats.cached_images,
-                c.stats.total_shows,
-            )
-        })
-        .unwrap_or_else(|| {
-            if initial_health.is_some() {
-                "Ready".to_string()
-            } else {
-                "Connecting...".to_string()
-            }
-        });
-
-    let initial_tooltip = initial_catalog
-        .as_ref()
-        .map(|c| {
-            let detailed = c.stats.detailed_shows;
-            let images = c.stats.cached_images;
-            let total = c.stats.total_shows;
-            let meta_pct = if total > 0 {
-                (detailed as f64 / total as f64) * 100.0
-            } else {
-                0.0
-            };
-            let img_pct = if total > 0 {
-                (images as f64 / total as f64) * 100.0
-            } else {
-                0.0
-            };
-            format!(
-                "{} metadata ({:.1}%) • {} images cached ({:.1}%) of {} indexed • SQLite WAL Connected",
-                format_number(detailed),
-                meta_pct,
-                format_number(images),
-                img_pct,
-                format_number(total),
-            )
-        })
-        .unwrap_or_else(|| "Connecting to local engine...".to_string());
-
     let dot_class = dot_class.unwrap_or_else(|| RwSignal::new(initial_dot.to_string()));
-    let ratio_text = ratio_text.unwrap_or_else(|| RwSignal::new(initial_ratio));
-    let tooltip_text = tooltip_text.unwrap_or_else(|| RwSignal::new(initial_tooltip));
-    let pending_updates = pending_updates.unwrap_or_else(|| RwSignal::new(initial_pending));
-    let _ = (&ratio_text, &tooltip_text, &pending_updates);
     let catalog = catalog.unwrap_or_else(|| RwSignal::new(initial_catalog.clone()));
     let card_open = card_open.unwrap_or_else(|| RwSignal::new(false));
-    let _lanes =
-        Signal::derive(move || compute_lane_views(&dot_class.get(), catalog.get().as_ref()));
     let pipelines =
         Signal::derive(move || compute_pipeline_views(&dot_class.get(), catalog.get().as_ref()));
     let last_synced_at = Signal::derive(move || catalog.get().and_then(|c| c.last_synced_at));
 
     #[cfg(target_arch = "wasm32")]
     {
+        let ratio_text = RwSignal::new(String::new());
+        let tooltip_text = RwSignal::new(String::new());
+        let pending_updates = RwSignal::new(0);
+
         let fetch_status = move || {
             leptos::task::spawn_local(async move {
                 let health = match Request::get("/api/v1/health").send().await {
@@ -417,9 +357,6 @@ mod tests {
             card_open: None,
             latch: None,
             dot_class: None,
-            ratio_text: None,
-            tooltip_text: None,
-            pending_updates: None,
         })
         .into_view()
         .to_html();

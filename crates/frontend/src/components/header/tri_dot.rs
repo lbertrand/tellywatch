@@ -111,20 +111,20 @@ pub fn compute_pipeline_views(
     let is_syncing = catalog.is_some_and(|c| c.is_syncing);
 
     // Pipeline 0: Catalog Data
-    let worker_cat = catalog.and_then(|c| {
+    let catalog_worker = catalog.and_then(|c| {
         c.worker_lanes
             .iter()
             .find(|w| w.name == "Catalog Data" || w.name == "Metadata")
     });
-    let dot_cat = if disconnected {
+    let catalog_dot_class = if disconnected {
         disconnected_class
     } else {
-        lane_dot_class(worker_cat, is_syncing)
+        lane_dot_class(catalog_worker, is_syncing)
     };
-    let state_cat = if disconnected {
+    let catalog_state = if disconnected {
         "offline".to_string()
     } else {
-        worker_cat.map_or_else(
+        catalog_worker.map_or_else(
             || {
                 if is_syncing {
                     "working".to_string()
@@ -137,20 +137,20 @@ pub fn compute_pipeline_views(
     };
 
     // Pipeline 1: Poster Cache
-    let worker_img = catalog.and_then(|c| {
+    let poster_worker = catalog.and_then(|c| {
         c.worker_lanes
             .iter()
             .find(|w| w.name == "Poster Cache" || w.name == "Images")
     });
-    let dot_img = if disconnected {
+    let poster_dot_class = if disconnected {
         disconnected_class
     } else {
-        lane_dot_class(worker_img, is_syncing)
+        lane_dot_class(poster_worker, is_syncing)
     };
-    let state_img = if disconnected {
+    let poster_state = if disconnected {
         "offline".to_string()
     } else {
-        worker_img.map_or_else(
+        poster_worker.map_or_else(
             || {
                 if is_syncing {
                     "working".to_string()
@@ -165,15 +165,15 @@ pub fn compute_pipeline_views(
     [
         PipelineView {
             name: PIPELINE_NAMES[0].to_string(),
-            dot_class: dot_cat,
-            state: state_cat,
+            dot_class: catalog_dot_class,
+            state: catalog_state,
             percent: percent_of(detailed_shows, total_shows),
             pending: total_shows.saturating_sub(detailed_shows),
         },
         PipelineView {
             name: PIPELINE_NAMES[1].to_string(),
-            dot_class: dot_img,
-            state: state_img,
+            dot_class: poster_dot_class,
+            state: poster_state,
             percent: percent_of(cached_images, total_images),
             pending: total_images.saturating_sub(cached_images),
         },
@@ -233,83 +233,6 @@ pub fn AmbientStatusDot(
                                                 </span>
                                                 <span class="telemetry-lane-pending">
                                                     {format!("{} pending", pipeline.pending)}
-                                                </span>
-                                            </div>
-                                        }
-                                    })
-                                    .collect_view()}
-                                <div class="telemetry-last-sync">
-                                    {format!(
-                                        "Last sync: {}",
-                                        format_last_synced(last_synced_at.get().as_deref()),
-                                    )}
-                                </div>
-                            </div>
-                        }
-                    })
-            }}
-        </div>
-    }
-}
-
-/// Backwards-compatible three-dot component.
-#[component]
-pub fn TriDotIndicator(
-    lanes: Signal<[LaneView; 3]>,
-    last_synced_at: Signal<Option<String>>,
-    card_open: RwSignal<bool>,
-) -> impl IntoView {
-    view! {
-        <div
-            class="tri-dot-indicator"
-            tabindex="0"
-            aria-describedby="lane-telemetry"
-            on:mouseenter=move |_| set_card_open(card_open, true)
-            on:mouseleave=move |_| set_card_open(card_open, false)
-            on:focusin=move |_| set_card_open(card_open, true)
-            on:focusout=move |_| set_card_open(card_open, false)
-        >
-            <div class="tri-dots">
-                {move || {
-                    lanes
-                        .get()
-                        .into_iter()
-                        .map(|lane| {
-                            view! {
-                                <span
-                                    class=format!("status-dot tri-dot {}", lane.dot_class)
-                                    data-lane=lane.name.clone()
-                                    aria-label=format!("{}: {}", lane.name, lane.state)
-                                />
-                            }
-                        })
-                        .collect_view()
-                }}
-            </div>
-            {move || {
-                card_open
-                    .get()
-                    .then(|| {
-                        view! {
-                            <div
-                                class="telemetry-card"
-                                id="lane-telemetry"
-                                role="tooltip"
-                            >
-                                {lanes
-                                    .get()
-                                    .into_iter()
-                                    .map(|lane| {
-                                        view! {
-                                            <div class="telemetry-lane">
-                                                <span class=format!("status-dot {}", lane.dot_class) />
-                                                <span class="telemetry-lane-name">{lane.name.clone()}</span>
-                                                <span class="telemetry-lane-state">{lane.state.clone()}</span>
-                                                <span class="telemetry-lane-percent">
-                                                    {format!("{:.1}%", lane.percent)}
-                                                </span>
-                                                <span class="telemetry-lane-pending">
-                                                    {format!("{} pending", lane.pending)}
                                                 </span>
                                             </div>
                                         }

@@ -25,16 +25,18 @@ pub fn SettingsModalView(
     #[prop(optional)] on_provider_toggle: Option<Callback<String>>,
 ) -> impl IntoView {
     let total_shows = total_shows.unwrap_or_else(|| RwSignal::new(0));
-    let detailed_shows = detailed_shows.unwrap_or_else(|| RwSignal::new(0));
     let last_synced_at = last_synced_at.unwrap_or_else(|| RwSignal::new(None::<String>));
     let sync_outcome = sync_outcome.unwrap_or_else(|| RwSignal::new(None::<String>));
     let is_syncing_signal = is_syncing.unwrap_or_else(|| RwSignal::new(false));
     let sync_error = sync_error.unwrap_or_else(|| RwSignal::new(None::<String>));
-    let cached_images = cached_images.unwrap_or_else(|| RwSignal::new(0));
-    let total_images = total_images.unwrap_or_else(|| RwSignal::new(0));
-    let shows_with_episodes = shows_with_episodes.unwrap_or_else(|| RwSignal::new(0));
     let providers_signal =
         providers.unwrap_or_else(|| RwSignal::new(super::grid::default_uk_providers()));
+    let _ = (
+        detailed_shows,
+        cached_images,
+        total_images,
+        shows_with_episodes,
+    );
 
     let on_backdrop_click = move |event: leptos::web_sys::MouseEvent| {
         // If the user clicked directly on the overlay backdrop
@@ -81,21 +83,13 @@ pub fn SettingsModalView(
 
                 {super::catalog_status::CatalogStatusCard(super::catalog_status::CatalogStatusCardProps {
                     initial_total_shows: None,
-                    initial_detailed_shows: None,
                     initial_last_synced_at: None,
                     initial_outcome: None,
-                    initial_cached_images: None,
-                    initial_total_images: None,
-                    initial_shows_with_episodes: None,
                     is_syncing: Some(is_syncing_signal),
                     total_shows: Some(total_shows),
-                    detailed_shows: Some(detailed_shows),
                     last_synced_at: Some(last_synced_at),
                     sync_outcome: Some(sync_outcome),
                     sync_error: Some(sync_error),
-                    cached_images: Some(cached_images),
-                    total_images: Some(total_images),
-                    shows_with_episodes: Some(shows_with_episodes),
                     on_sync_now,
                 })}
 

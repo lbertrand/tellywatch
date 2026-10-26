@@ -214,3 +214,120 @@ async fn bdd_ambient_status_dot_keyboard_focus_toggles_card() {
         })
         .await;
 }
+
+#[test]
+fn compute_pipeline_views_handles_offline_and_loading_states() {
+    let offline_views = compute_pipeline_views("dot-error", None);
+    assert_eq!(offline_views[0].dot_class, "dot-error");
+    assert_eq!(offline_views[0].state, "offline");
+    assert_eq!(offline_views[0].percent, 0.0);
+    assert_eq!(offline_views[0].pending, 0);
+
+    assert_eq!(offline_views[1].dot_class, "dot-error");
+    assert_eq!(offline_views[1].state, "offline");
+    assert_eq!(offline_views[1].percent, 0.0);
+    assert_eq!(offline_views[1].pending, 0);
+
+    let loading_views = compute_pipeline_views("dot-loading", None);
+    assert_eq!(loading_views[0].dot_class, "dot-loading");
+    assert_eq!(loading_views[0].state, "offline");
+    assert_eq!(loading_views[1].dot_class, "dot-loading");
+    assert_eq!(loading_views[1].state, "offline");
+}
+
+#[test]
+fn compute_pipeline_views_handles_syncing_without_workers_and_zero_totals() {
+    let mut catalog = CatalogStatusResponse::default();
+    catalog.is_syncing = true;
+    catalog.stats.total_shows = 50;
+    catalog.stats.detailed_shows = 25;
+    catalog.stats.total_images = 0; // Triggers fallback to total_shows
+    catalog.stats.cached_images = 10;
+
+    let views = compute_pipeline_views("dot-connected", Some(&catalog));
+    assert_eq!(views[0].name, "Catalog Data");
+    assert_eq!(views[0].dot_class, "dot-syncing");
+    assert_eq!(views[0].state, "working");
+    assert_eq!(views[0].percent, 50.0);
+    assert_eq!(views[0].pending, 25);
+
+    assert_eq!(views[1].name, "Poster Cache");
+    assert_eq!(views[1].dot_class, "dot-syncing");
+    assert_eq!(views[1].state, "working");
+    assert_eq!(views[1].percent, 20.0);
+    assert_eq!(views[1].pending, 40);
+
+    // Idle without workers
+    catalog.is_syncing = false;
+    let idle_views = compute_pipeline_views("dot-connected", Some(&catalog));
+    assert_eq!(idle_views[0].state, "idle");
+    assert_eq!(idle_views[0].dot_class, "dot-connected");
+    assert_eq!(idle_views[1].state, "idle");
+    assert_eq!(idle_views[1].dot_class, "dot-connected");
+}
+
+#[test]
+fn compute_pipeline_views_handles_degraded_and_syncing_workers() {
+    let catalog = CatalogStatusResponse {
+        total_shows: 100,
+        last_synced_at: None,
+        sync_metadata: None,
+        stats: CatalogStats {
+            total_shows: 100,
+            detailed_shows: 50,
+            last_synced_at: None,
+            cached_images: 20,
+            total_images: 50,
+            shows_with_episodes: 0,
+            pending_updates: 0,
+        },
+        is_syncing: false,
+        pending_updates: 0,
+        worker_lanes: vec![
+            WorkerLaneStatus {
+                name: "Catalog Data".into(),
+                state: "prefetching".into(),
+                processed_count: 50,
+                error_count: 2,
+                is_throttled: false,
+            },
+            WorkerLaneStatus {
+                name: "Poster Cache".into(),
+                state: "downloading".into(),
+                processed_count: 20,
+                error_count: 0,
+                is_throttled: true,
+            },
+        ],
+    };
+
+    let views = compute_pipeline_views("dot-connected", Some(&catalog));
+    assert_eq!(views[0].dot_class, "dot-degraded");
+    assert_eq!(views[0].state, "prefetching");
+    assert_eq!(views[1].dot_class, "dot-degraded");
+    assert_eq!(views[1].state, "downloading");
+
+    // Worker with state != idle but error_count == 0 and not throttled
+    let active_catalog = CatalogStatusResponse {
+        worker_lanes: vec![
+            WorkerLaneStatus {
+                name: "Catalog Data".into(),
+                state: "prefetching".into(),
+                processed_count: 50,
+                error_count: 0,
+                is_throttled: false,
+            },
+            WorkerLaneStatus {
+                name: "Poster Cache".into(),
+                state: "downloading".into(),
+                processed_count: 20,
+                error_count: 0,
+                is_throttled: false,
+            },
+        ],
+        ..catalog
+    };
+    let active_views = compute_pipeline_views("dot-connected", Some(&active_catalog));
+    assert_eq!(active_views[0].dot_class, "dot-syncing");
+    assert_eq!(active_views[1].dot_class, "dot-syncing");
+}

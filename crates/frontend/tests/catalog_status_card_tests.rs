@@ -70,21 +70,13 @@ impl CatalogStatusInteractiveDriver {
     pub fn render(&self) -> String {
         CatalogStatusCard(CatalogStatusCardProps {
             initial_total_shows: None,
-            initial_detailed_shows: None,
             initial_last_synced_at: None,
             initial_outcome: None,
-            initial_cached_images: None,
-            initial_total_images: None,
-            initial_shows_with_episodes: None,
             is_syncing: Some(self.is_syncing),
             total_shows: Some(self.total_shows),
-            detailed_shows: Some(self.detailed_shows),
             last_synced_at: Some(self.last_synced_at),
             sync_outcome: Some(self.sync_outcome),
             sync_error: Some(self.sync_error),
-            cached_images: Some(self.cached_images),
-            total_images: Some(self.total_images),
-            shows_with_episodes: Some(self.shows_with_episodes),
             on_sync_now: Some(self.on_sync_now),
         })
         .into_view()
@@ -203,21 +195,13 @@ async fn renders_catalog_status_card_with_defaults() {
 
             let html = CatalogStatusCard(CatalogStatusCardProps {
                 initial_total_shows: None,
-                initial_detailed_shows: None,
                 initial_last_synced_at: None,
                 initial_outcome: None,
-                initial_cached_images: None,
-                initial_total_images: None,
                 is_syncing: None,
                 total_shows: None,
-                detailed_shows: None,
                 last_synced_at: None,
                 sync_outcome: None,
                 sync_error: None,
-                cached_images: None,
-                total_images: None,
-                initial_shows_with_episodes: None,
-                shows_with_episodes: None,
                 on_sync_now: None,
             })
             .into_view()
@@ -244,32 +228,20 @@ async fn renders_catalog_status_card_with_populated_signals() {
             _owner.set();
 
             let total_shows = RwSignal::new(1250);
-            let detailed_shows = RwSignal::new(800);
             let last_synced_at = RwSignal::new(Some("2026-09-19T20:00:00Z".to_string()));
             let sync_outcome = RwSignal::new(Some("success".to_string()));
             let is_syncing = RwSignal::new(false);
             let sync_error = RwSignal::new(None::<String>);
-            let cached_images = RwSignal::new(1886);
-            let total_images = RwSignal::new(3964);
-            let shows_with_episodes = RwSignal::new(625);
 
             let html = CatalogStatusCard(CatalogStatusCardProps {
                 initial_total_shows: Some(1250),
-                initial_detailed_shows: Some(800),
                 initial_last_synced_at: Some("2026-09-19T20:00:00Z".to_string()),
                 initial_outcome: Some("success".to_string()),
-                initial_cached_images: Some(1886),
-                initial_total_images: Some(3964),
-                initial_shows_with_episodes: Some(625),
                 is_syncing: Some(is_syncing),
                 total_shows: Some(total_shows),
-                detailed_shows: Some(detailed_shows),
                 last_synced_at: Some(last_synced_at),
                 sync_outcome: Some(sync_outcome),
                 sync_error: Some(sync_error),
-                cached_images: Some(cached_images),
-                total_images: Some(total_images),
-                shows_with_episodes: Some(shows_with_episodes),
                 on_sync_now: None,
             })
             .into_view()
@@ -295,25 +267,16 @@ async fn renders_catalog_status_card_episodes_progress_50_percent_bdd_scenario()
 
             // GIVEN the Settings modal is opened WHEN catalog status loads with 50 out of 100 shows having episodes
             let total_shows = RwSignal::new(100);
-            let shows_with_episodes = RwSignal::new(50);
 
             let html = CatalogStatusCard(CatalogStatusCardProps {
                 initial_total_shows: Some(100),
-                initial_detailed_shows: None,
                 initial_last_synced_at: None,
                 initial_outcome: None,
-                initial_cached_images: None,
-                initial_total_images: None,
-                initial_shows_with_episodes: Some(50),
                 is_syncing: None,
                 total_shows: Some(total_shows),
-                detailed_shows: None,
                 last_synced_at: None,
                 sync_outcome: None,
                 sync_error: None,
-                cached_images: None,
-                total_images: None,
-                shows_with_episodes: Some(shows_with_episodes),
                 on_sync_now: None,
             })
             .into_view()
@@ -342,21 +305,13 @@ async fn renders_catalog_status_card_syncing_state() {
 
             let html = CatalogStatusCard(CatalogStatusCardProps {
                 initial_total_shows: None,
-                initial_detailed_shows: None,
                 initial_last_synced_at: None,
                 initial_outcome: None,
-                initial_cached_images: None,
-                initial_total_images: None,
-                initial_shows_with_episodes: None,
                 is_syncing: Some(is_syncing),
                 total_shows: None,
-                detailed_shows: None,
                 last_synced_at: None,
                 sync_outcome: None,
                 sync_error: None,
-                cached_images: None,
-                total_images: None,
-                shows_with_episodes: None,
                 on_sync_now: None,
             })
             .into_view()
@@ -381,21 +336,13 @@ async fn renders_catalog_status_card_error_state() {
 
             let html = CatalogStatusCard(CatalogStatusCardProps {
                 initial_total_shows: None,
-                initial_detailed_shows: None,
                 initial_last_synced_at: None,
                 initial_outcome: None,
-                initial_cached_images: None,
-                initial_total_images: None,
-                initial_shows_with_episodes: None,
                 is_syncing: None,
                 total_shows: None,
-                detailed_shows: None,
                 last_synced_at: None,
                 sync_outcome: None,
                 sync_error: Some(sync_error),
-                cached_images: None,
-                total_images: None,
-                shows_with_episodes: None,
                 on_sync_now: None,
             })
             .into_view()
@@ -1179,26 +1126,17 @@ async fn bdd_given_settings_page_when_rendered_then_clean_resync_button_without_
             // GIVEN catalog status with unavailable shows
             // (where unavailable shows are accounted for in detailed_shows per storage engine)
             let total_shows = RwSignal::new(100);
-            let detailed_shows = RwSignal::new(100);
 
             // WHEN settings status renders
             let html = CatalogStatusCard(CatalogStatusCardProps {
                 initial_total_shows: Some(100),
-                initial_detailed_shows: Some(100),
                 initial_last_synced_at: None,
                 initial_outcome: None,
-                initial_cached_images: None,
-                initial_total_images: None,
-                initial_shows_with_episodes: None,
                 is_syncing: None,
                 total_shows: Some(total_shows),
-                detailed_shows: Some(detailed_shows),
                 last_synced_at: None,
                 sync_outcome: None,
                 sync_error: None,
-                cached_images: None,
-                total_images: None,
-                shows_with_episodes: None,
                 on_sync_now: None,
             })
             .into_view()

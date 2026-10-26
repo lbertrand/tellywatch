@@ -3,7 +3,6 @@
 pub use crate::components::header::{
     compute_lane_views, AmbientStatusDot, Header, HeaderNav, HeaderStatusIndicator, IconMark,
     LaneView, NavTab, SearchDropdown, SearchFetcher, SearchInput, StatusHysteresisLatch,
-    TriDotIndicator,
 };
 pub use crate::components::router::{get_document_title, sync_document_title};
 pub use crate::components::schedule::{ScheduleCard, ScheduleSkeleton, ScheduleView};
@@ -43,7 +42,7 @@ mod tests {
 
                 // Verify telemetry indicator re-exports from header
                 let _ = HeaderStatusIndicator;
-                let _ = TriDotIndicator;
+                let _ = AmbientStatusDot;
                 let lanes: [LaneView; 3] = compute_lane_views("dot-connected", None);
                 assert_eq!(lanes.len(), 3);
                 assert_eq!(lanes[0].name, "Metadata");

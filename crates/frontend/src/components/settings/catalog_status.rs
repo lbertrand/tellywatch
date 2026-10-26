@@ -63,53 +63,33 @@ pub fn update_catalog_signals_full(
 #[component]
 pub fn CatalogStatusCard(
     #[prop(optional)] initial_total_shows: Option<u64>,
-    #[prop(optional)] initial_detailed_shows: Option<u64>,
     #[prop(optional)] initial_last_synced_at: Option<String>,
     #[prop(optional)] initial_outcome: Option<String>,
-    #[prop(optional)] initial_cached_images: Option<u64>,
-    #[prop(optional)] initial_total_images: Option<u64>,
-    #[prop(optional)] initial_shows_with_episodes: Option<u64>,
     #[prop(optional)] is_syncing: Option<RwSignal<bool>>,
     #[prop(optional)] total_shows: Option<RwSignal<u64>>,
-    #[prop(optional)] detailed_shows: Option<RwSignal<u64>>,
     #[prop(optional)] last_synced_at: Option<RwSignal<Option<String>>>,
     #[prop(optional)] sync_outcome: Option<RwSignal<Option<String>>>,
     #[prop(optional)] sync_error: Option<RwSignal<Option<String>>>,
-    #[prop(optional)] cached_images: Option<RwSignal<u64>>,
-    #[prop(optional)] total_images: Option<RwSignal<u64>>,
-    #[prop(optional)] shows_with_episodes: Option<RwSignal<u64>>,
     #[prop(optional)] on_sync_now: Option<Callback<()>>,
 ) -> impl IntoView {
     let is_syncing = is_syncing.unwrap_or_else(|| RwSignal::new(false));
     let total_shows =
         total_shows.unwrap_or_else(|| RwSignal::new(initial_total_shows.unwrap_or(0)));
-    let detailed_shows =
-        detailed_shows.unwrap_or_else(|| RwSignal::new(initial_detailed_shows.unwrap_or(0)));
     let last_synced_at = last_synced_at.unwrap_or_else(|| RwSignal::new(initial_last_synced_at));
     let sync_outcome = sync_outcome.unwrap_or_else(|| RwSignal::new(initial_outcome));
     let sync_error = sync_error.unwrap_or_else(|| RwSignal::new(None::<String>));
-    let cached_images =
-        cached_images.unwrap_or_else(|| RwSignal::new(initial_cached_images.unwrap_or(0)));
-    let total_images =
-        total_images.unwrap_or_else(|| RwSignal::new(initial_total_images.unwrap_or(0)));
-    let shows_with_episodes = shows_with_episodes
-        .unwrap_or_else(|| RwSignal::new(initial_shows_with_episodes.unwrap_or(0)));
 
     #[cfg(target_arch = "wasm32")]
     {
         let fetch_fn = move || {
             leptos::task::spawn_local(async move {
                 if let Ok(status) = fetch_catalog_status().await {
-                    update_catalog_signals_full(
+                    update_catalog_signals_from_status(
                         &status,
                         total_shows,
-                        detailed_shows,
                         last_synced_at,
                         sync_outcome,
                         is_syncing,
-                        cached_images,
-                        total_images,
-                        shows_with_episodes,
                     );
                 }
             });
@@ -136,14 +116,6 @@ pub fn CatalogStatusCard(
             sync_error,
         );
     };
-
-    let _ = (
-        total_shows,
-        detailed_shows,
-        cached_images,
-        total_images,
-        shows_with_episodes,
-    );
 
     view! {
         <div class="catalog-status-card" aria-label="Catalog Synchronization Status">
