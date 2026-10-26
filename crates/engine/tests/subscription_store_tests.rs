@@ -1161,7 +1161,7 @@ mod when_querying_providers_ordered_alphabetically {
 
         assert!(!names.is_empty());
         let mut sorted_names = names.clone();
-        sorted_names.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+        sorted_names.sort_by_key(|a| a.to_lowercase());
         assert_eq!(names, sorted_names);
     }
 

@@ -211,6 +211,7 @@ mod when_migration_0017_executes_on_cold_database_boot {
             ("show_videos", "PRAGMA foreign_key_list(show_videos)"),
             ("show_providers", "PRAGMA foreign_key_list(show_providers)"),
         ] {
+            #[allow(clippy::type_complexity)]
             let fks: Vec<(i64, i64, String, String, String, String, String, String)> =
                 sqlx::query_as(pragma_sql)
                     .fetch_all(&pool)
