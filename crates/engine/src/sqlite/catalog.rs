@@ -182,7 +182,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                 (SELECT COUNT(*) FROM shows WHERE metadata_status IN (1, -1)),
                 (SELECT COUNT(*) FROM shows WHERE poster_status = 1),
                 (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_episodes_pacing WHERE episodes_status = 2),
-                (SELECT COUNT(*) FROM shows WHERE needs_update = 1)
+                (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_needs_update WHERE needs_update = 1)
             "#,
         )
         .fetch_one(&pool)
