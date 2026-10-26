@@ -82,6 +82,55 @@ pub async fn request_mark_season_watched(
     }
 }
 
+/// Sends a request to remove a show from the user's watchlist.
+pub async fn request_remove_from_watchlist(show_id: &str) -> Result<(), String> {
+    let url = format!("/api/v1/watchlist/{show_id}");
+    let response = Request::delete(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Network error: {e}"))?;
+    if response.ok() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Remove from watchlist failed with status {}",
+            response.status()
+        ))
+    }
+}
+
+/// Dispatches watchlist untick removal: filters the show from the signal, invokes optional callbacks,
+/// and fires the HTTP DELETE request.
+pub fn execute_watchlist_untick(
+    entries_signal: RwSignal<Vec<WatchlistEntry>>,
+    show_id: &str,
+    on_toggle: Option<&Callback<WatchlistAction>>,
+) -> bool {
+    let before_len = entries_signal.with(|list| list.len());
+    let target = show_id.to_string();
+    entries_signal.update(|list| {
+        list.retain(|e| e.show_id != target);
+    });
+    let after_len = entries_signal.with(|list| list.len());
+    let removed = after_len < before_len;
+
+    if removed {
+        let action = WatchlistAction::Remove(target.clone());
+        if let Some(cb) = on_toggle {
+            cb.run(action);
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let id_async = target;
+            leptos::task::spawn_local(async move {
+                let _ = request_remove_from_watchlist(&id_async).await;
+            });
+        }
+    }
+
+    removed
+}
+
 /// Fetches the user's watchlist entries from the backend API.
 pub async fn fetch_watchlist() -> Result<Vec<WatchlistEntry>, String> {
     let response = Request::get("/api/v1/watchlist")
@@ -240,19 +289,95 @@ pub fn WatchlistView(
 ) -> impl IntoView {
     if let Some(mut entries) = initial_entries {
         sort_watchlist_entries(&mut entries);
-        let is_empty = entries.is_empty();
+        let entries_signal = RwSignal::new(entries);
+
+        let handle_toggle = Callback::new(move |action: WatchlistAction| {
+            if let WatchlistAction::Remove(ref id) = action {
+                execute_watchlist_untick(entries_signal, id, on_watchlist_toggle.as_ref());
+            } else if let Some(cb) = on_watchlist_toggle.as_ref() {
+                cb.run(action);
+            }
+        });
 
         return view! {
             <main class="midnight-main watchlist-container">
-                <section class="watchlist-hero">
-                    <div class="watchlist-hero-content">
-                        <h1 class="hero-title">"Your Watchlist"</h1>
-                        <p class="hero-subtitle">
-                            "Tracked shows, upcoming season premieres, and customized broadcast alerts."
-                        </p>
-                    </div>
-                    <div class="watchlist-content">
-                        {if is_empty {
+                <header class="watchlist-header watchlist-title-row">
+                    <h1 class="watchlist-title hero-title">"Your Watchlist"</h1>
+                </header>
+                <div class="watchlist-content">
+                    {move || {
+                        let current_entries = entries_signal.get();
+                        if current_entries.is_empty() {
+                            view! {
+                                <div class="watchlist-empty-state">
+                                    <p class="empty-title">"Your Watchlist is Empty"</p>
+                                    <p class="empty-desc">
+                                        "Discover UK shows and add them to your watchlist to track upcoming episodes."
+                                    </p>
+                                </div>
+                            }.into_any()
+                        } else {
+                            view! {
+                                <div class="watchlist-grid" aria-label="Your Watchlist Grid">
+                                    {current_entries.into_iter().map(|entry| {
+                                        WatchlistCardItem(WatchlistCardItemProps {
+                                            entry,
+                                            on_reset_progress,
+                                            on_card_click,
+                                            on_watchlist_toggle: Some(handle_toggle),
+                                        })
+                                    }).collect_view()}
+                                </div>
+                            }.into_any()
+                        }
+                    }}
+                </div>
+            </main>
+        }.into_any();
+    }
+
+    let entries_signal = RwSignal::new(None::<Vec<WatchlistEntry>>);
+    let watchlist_resource =
+        LocalResource::new(move || async move { fetch_watchlist().await.unwrap_or_default() });
+
+    let handle_toggle = Callback::new(move |action: WatchlistAction| {
+        if let WatchlistAction::Remove(ref id) = action {
+            let target_id = id.clone();
+            entries_signal.update(|opt| {
+                if let Some(list) = opt.as_mut() {
+                    list.retain(|e| e.show_id != target_id);
+                }
+            });
+            if let Some(cb) = on_watchlist_toggle.as_ref() {
+                cb.run(action);
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                leptos::task::spawn_local(async move {
+                    let _ = request_remove_from_watchlist(&target_id).await;
+                });
+            }
+        } else if let Some(cb) = on_watchlist_toggle.as_ref() {
+            cb.run(action);
+        }
+    });
+
+    view! {
+        <main class="midnight-main watchlist-container">
+            <header class="watchlist-header watchlist-title-row">
+                <h1 class="watchlist-title hero-title">"Your Watchlist"</h1>
+            </header>
+            <div class="watchlist-content">
+                <Suspense fallback=move || view! { <WatchlistSkeletonGrid /> }>
+                    {move || {
+                        if entries_signal.get().is_none() {
+                            if let Some(loaded) = watchlist_resource.get() {
+                                entries_signal.set(Some(loaded));
+                            }
+                        }
+
+                        let entries = entries_signal.get().unwrap_or_else(|| watchlist_resource.get().unwrap_or_default());
+                        if entries.is_empty() {
                             view! {
                                 <div class="watchlist-empty-state">
                                     <p class="empty-title">"Your Watchlist is Empty"</p>
@@ -269,61 +394,15 @@ pub fn WatchlistView(
                                             entry,
                                             on_reset_progress,
                                             on_card_click,
-                                            on_watchlist_toggle,
+                                            on_watchlist_toggle: Some(handle_toggle),
                                         })
                                     }).collect_view()}
                                 </div>
                             }.into_any()
-                        }}
-                    </div>
-                </section>
-            </main>
-        }.into_any();
-    }
-
-    let watchlist_resource =
-        LocalResource::new(move || async move { fetch_watchlist().await.unwrap_or_default() });
-
-    view! {
-        <main class="midnight-main watchlist-container">
-            <section class="watchlist-hero">
-                <div class="watchlist-hero-content">
-                    <h1 class="hero-title">"Your Watchlist"</h1>
-                    <p class="hero-subtitle">
-                        "Tracked shows, upcoming season premieres, and customized broadcast alerts."
-                    </p>
-                </div>
-                <div class="watchlist-content">
-                    <Suspense fallback=move || view! { <WatchlistSkeletonGrid /> }>
-                        {move || {
-                            let entries = watchlist_resource.get().unwrap_or_default();
-                            if entries.is_empty() {
-                                view! {
-                                    <div class="watchlist-empty-state">
-                                        <p class="empty-title">"Your Watchlist is Empty"</p>
-                                        <p class="empty-desc">
-                                            "Discover UK shows and add them to your watchlist to track upcoming episodes."
-                                        </p>
-                                    </div>
-                                }.into_any()
-                            } else {
-                                view! {
-                                    <div class="watchlist-grid" aria-label="Your Watchlist Grid">
-                                        {entries.into_iter().map(|entry| {
-                                            WatchlistCardItem(WatchlistCardItemProps {
-                                                entry,
-                                                on_reset_progress,
-                                                on_card_click,
-                                                on_watchlist_toggle,
-                                            })
-                                        }).collect_view()}
-                                    </div>
-                                }.into_any()
-                            }
-                        }}
-                    </Suspense>
-                </div>
-            </section>
+                        }
+                    }}
+                </Suspense>
+            </div>
         </main>
     }.into_any()
 }
