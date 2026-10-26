@@ -872,7 +872,7 @@
             {
               "id": "T01",
               "title": "SQLite Partial Index & Query Optimization",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "blocks": [
                 "T02",
                 "T05"
