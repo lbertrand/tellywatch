@@ -459,7 +459,7 @@ impl ShowDetailStore for SqliteEngine {
     async fn get_shows_needing_update(&self, limit: usize) -> Result<Vec<String>, EngineError> {
         let pool = self.acquire_details_pool().await?;
         let rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT id FROM shows WHERE needs_update = 1 ORDER BY priority DESC, popularity DESC LIMIT ?"
+            "SELECT id FROM shows INDEXED BY idx_shows_needs_update WHERE needs_update = 1 ORDER BY priority DESC, popularity DESC LIMIT ?"
         )
         .bind(limit as i64)
         .fetch_all(&pool)

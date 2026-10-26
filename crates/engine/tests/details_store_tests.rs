@@ -1,5 +1,7 @@
-use engine::sqlite::SqliteEngine;
-use engine::traits::{ShowDetailStore, ShowSyncStatus, StorageEngine, WatchlistStore};
+use engine::sqlite::{SqliteEngine, SqliteMigrator};
+use engine::traits::{
+    CatalogStore, ShowDetailStore, ShowSyncStatus, StorageEngine, WatchlistStore,
+};
 use shared::models::{
     EngineError, EpisodeRecord, EpisodeSyncStatus, NextEpisodeAirInfo, ProviderDeepLink,
     RichShowDetail, SeasonSummary, TrailerMetadata,
@@ -433,5 +435,236 @@ async fn given_edge_cases_and_re_upserts_when_executed_then_handles_nulls_fallba
             name: "Episode 4".to_string(),
             air_date: "2026-11-01".to_string(),
         })
+    );
+}
+
+#[tokio::test]
+async fn given_migration_0018_applied_when_inspecting_sqlite_index_info_then_idx_shows_needs_update_exists_with_partial_predicate(
+) {
+    let (_dir, engine) = init_test_engine().await;
+    let pool = engine.pool().await.expect("pool initialized");
+
+    assert!(
+        SqliteMigrator::has_migration(18),
+        "SqliteMigrator should register migration 0018"
+    );
+
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_shows_needs_update'",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("query sqlite_master for idx_shows_needs_update");
+
+    assert_eq!(rows.len(), 1, "idx_shows_needs_update index must exist");
+    let (name, sql) = &rows[0];
+    assert_eq!(name, "idx_shows_needs_update");
+    let norm_sql = sql.to_uppercase();
+    assert!(
+        norm_sql.contains("WHERE NEEDS_UPDATE = 1"),
+        "Expected partial index predicate WHERE needs_update = 1, got {sql}"
+    );
+    assert!(
+        norm_sql.contains("PRIORITY DESC") && norm_sql.contains("POPULARITY DESC"),
+        "Expected composite pacing order priority DESC, popularity DESC, got {sql}"
+    );
+}
+
+#[tokio::test]
+async fn given_100k_shows_with_zero_needing_update_when_get_shows_needing_update_runs_then_executes_under_10ms(
+) {
+    let (_dir, engine) = init_test_engine().await;
+    let pool = engine.pool().await.expect("pool initialized");
+
+    // Populate 100,000 rows via CTE Cartesian product with needs_update = 0
+    sqlx::query(
+        r#"
+        WITH
+          d(x) AS (
+            SELECT 0 UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+            UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9
+          ),
+          num(n) AS (
+            SELECT a.x + 10 * b.x + 100 * c.x + 1000 * d.x + 10000 * e.x + 1
+            FROM d a, d b, d c, d d, d e
+          )
+        INSERT INTO shows (id, title, release_year, metadata_status, poster_status, priority, popularity, needs_update)
+        SELECT
+            'perf_show_' || n,
+            'Show ' || n,
+            2020,
+            (n % 2),
+            (n % 2),
+            (n % 5),
+            CAST((n % 100) AS REAL),
+            0
+        FROM num;
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed 100,000 shows");
+
+    // Verify index plan
+    let plan_rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "EXPLAIN QUERY PLAN SELECT id FROM shows INDEXED BY idx_shows_needs_update WHERE needs_update = 1 ORDER BY priority DESC, popularity DESC LIMIT 50",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("explain query plan");
+    assert!(
+        plan_rows
+            .iter()
+            .any(|r| r.3.contains("idx_shows_needs_update")),
+        "Expected query to use idx_shows_needs_update, got: {plan_rows:?}"
+    );
+
+    // Warm-up call
+    let _ = engine.get_shows_needing_update(50).await.unwrap();
+
+    let start = Instant::now();
+    let pending = engine
+        .get_shows_needing_update(50)
+        .await
+        .expect("get_shows_needing_update should succeed");
+    let elapsed = start.elapsed();
+
+    assert!(pending.is_empty(), "Expected 0 shows needing update");
+    assert!(
+        elapsed.as_millis() < 10,
+        "get_shows_needing_update on 100k shows took too long: {elapsed:?}"
+    );
+}
+
+#[tokio::test]
+async fn given_shows_needing_update_when_get_shows_needing_update_runs_then_orders_by_priority_desc_popularity_desc(
+) {
+    let (_dir, engine) = init_test_engine().await;
+    let pool = engine.pool().await.expect("pool initialized");
+
+    sqlx::query(
+        r#"
+        INSERT INTO shows (id, title, priority, popularity, needs_update)
+        VALUES
+            ('show-low-prio-high-pop', 'Low Prio High Pop', 1, 95.0, 1),
+            ('show-high-prio-low-pop', 'High Prio Low Pop', 5, 10.0, 1),
+            ('show-high-prio-high-pop', 'High Prio High Pop', 5, 80.0, 1),
+            ('show-mid-prio', 'Mid Prio', 3, 50.0, 1),
+            ('show-not-needing-update', 'No Update', 10, 100.0, 0)
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed shows");
+
+    let ids = engine
+        .get_shows_needing_update(10)
+        .await
+        .expect("get_shows_needing_update");
+
+    assert_eq!(
+        ids,
+        vec![
+            "show-high-prio-high-pop".to_string(),
+            "show-high-prio-low-pop".to_string(),
+            "show-mid-prio".to_string(),
+            "show-low-prio-high-pop".to_string(),
+        ]
+    );
+
+    // Test limit boundary
+    let limited = engine
+        .get_shows_needing_update(2)
+        .await
+        .expect("get_shows_needing_update with limit 2");
+    assert_eq!(
+        limited,
+        vec![
+            "show-high-prio-high-pop".to_string(),
+            "show-high-prio-low-pop".to_string(),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn given_periodic_catalog_status_polling_when_get_catalog_stats_runs_then_executes_under_100ms_with_accurate_totals(
+) {
+    let (_dir, engine) = init_test_engine().await;
+    let pool = engine.pool().await.expect("pool initialized");
+
+    // Populate 100,000 rows: 50,000 detailed, 50,000 cached images, 25,000 with episodes, 100 needing update
+    sqlx::query(
+        r#"
+        WITH
+          d(x) AS (
+            SELECT 0 UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+            UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9
+          ),
+          num(n) AS (
+            SELECT a.x + 10 * b.x + 100 * c.x + 1000 * d.x + 10000 * e.x + 1
+            FROM d a, d b, d c, d d, d e
+          )
+        INSERT INTO shows (
+            id, title, release_year, metadata_status, poster_status, episodes_status, priority, popularity, needs_update
+        )
+        SELECT
+            'perf_show_' || n,
+            'Show ' || n,
+            2020,
+            (n % 2),
+            (n % 2),
+            CASE WHEN (n % 4) = 0 THEN 2 ELSE 0 END,
+            (n % 5),
+            CAST((n % 100) AS REAL),
+            CASE WHEN n <= 100 THEN 1 ELSE 0 END
+        FROM num;
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed 100,000 shows");
+
+    // Verify EXPLAIN QUERY PLAN shows idx_shows_needs_update is used in scalar subquery 5
+    let explain_rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        r#"
+        EXPLAIN QUERY PLAN
+        SELECT
+            (SELECT COUNT(*) FROM shows),
+            (SELECT COUNT(*) FROM shows WHERE metadata_status IN (1, -1)),
+            (SELECT COUNT(*) FROM shows WHERE poster_status = 1),
+            (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_episodes_pacing WHERE episodes_status = 2),
+            (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_needs_update WHERE needs_update = 1)
+        "#,
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("explain query plan");
+
+    let subquery_needs_update = explain_rows
+        .iter()
+        .find(|r| r.3.contains("idx_shows_needs_update"));
+    assert!(
+        subquery_needs_update.is_some(),
+        "Expected subquery 5 to use covering index idx_shows_needs_update, plan: {explain_rows:?}"
+    );
+
+    // Warm-up query
+    let _ = engine.get_catalog_stats().await.unwrap();
+
+    let start = Instant::now();
+    let stats = engine
+        .get_catalog_stats()
+        .await
+        .expect("get_catalog_stats should succeed");
+    let elapsed = start.elapsed();
+
+    assert_eq!(stats.total_shows, 100_000);
+    assert_eq!(stats.detailed_shows, 50_000);
+    assert_eq!(stats.cached_images, 50_000);
+    assert_eq!(stats.shows_with_episodes, 25_000);
+    assert_eq!(stats.pending_updates, 100);
+    assert!(
+        elapsed.as_millis() < 100,
+        "get_catalog_stats took too long on 100k shows: {elapsed:?}"
     );
 }

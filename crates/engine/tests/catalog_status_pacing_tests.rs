@@ -4,7 +4,7 @@ use engine::traits::{
 };
 
 async fn init_engine(dir: &tempfile::TempDir) -> SqliteEngine {
-    let engine = SqliteEngine::new(&dir.path().join("status_pacing.db"));
+    let engine = SqliteEngine::new(dir.path().join("status_pacing.db"));
     engine.initialize().await.expect("initialize engine");
     engine
 }
