@@ -513,7 +513,9 @@ async fn given_100k_shows_with_zero_needing_update_when_get_shows_needing_update
     .await
     .expect("explain query plan");
     assert!(
-        plan_rows.iter().any(|r| r.3.contains("idx_shows_needs_update")),
+        plan_rows
+            .iter()
+            .any(|r| r.3.contains("idx_shows_needs_update")),
         "Expected query to use idx_shows_needs_update, got: {plan_rows:?}"
     );
 
@@ -666,6 +668,3 @@ async fn given_periodic_catalog_status_polling_when_get_catalog_stats_runs_then_
         "get_catalog_stats took too long on 100k shows: {elapsed:?}"
     );
 }
-
-
-
