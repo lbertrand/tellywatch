@@ -10,12 +10,20 @@ pub struct MockCatalogStore {
     shows: Arc<tokio::sync::RwLock<Vec<ShowSearchResult>>>,
     metadata: Arc<tokio::sync::RwLock<Option<shared::models::CatalogSyncMetadata>>>,
     cached_posters: Arc<tokio::sync::RwLock<std::collections::HashSet<String>>>,
+    query_error: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl MockCatalogStore {
     /// Creates a new empty `MockCatalogStore`.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Sets the mock store to simulate a query failure on `get_shows_needing_metadata`.
+    pub fn with_query_error(self) -> Self {
+        self.query_error
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self
     }
 }
 
@@ -190,6 +198,11 @@ impl CatalogStore for MockCatalogStore {
         &self,
         limit: usize,
     ) -> Result<Vec<ShowSearchResult>, EngineError> {
+        if self.query_error.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(EngineError::DatabaseError(
+                "catalog query failure".to_string(),
+            ));
+        }
         let guard = self.shows.read().await;
         Ok(guard
             .iter()

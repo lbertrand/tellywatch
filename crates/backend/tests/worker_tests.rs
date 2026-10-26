@@ -610,25 +610,26 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
             }
         }
 
-        let telemetry = Arc::new(CoordinatorTelemetry::new());
-        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-
-        let lane2_handle = tokio::spawn(run_lane2(
+        let (_priority_tx, priority_rx) = tokio::sync::mpsc::channel(1);
+        let coordinator = WorkerCoordinator::new(
             sqlite_engine.clone(),
             sqlite_engine.clone(),
+            Arc::new(MockImageStore::new()),
             Arc::new(UnifiedMockHydrator),
-            telemetry.clone(),
-            4,
-            shutdown_rx,
-        ));
+            Arc::new(FailingEnricher),
+            priority_rx,
+        )
+        .with_lane_concurrency(4, 4);
+        let telemetry = coordinator.telemetry();
+        let handle = coordinator.clone().spawn();
 
         let mut attempts = 0;
         while telemetry.metadata.processed_count() < 1 && attempts < 50 {
             tokio::time::sleep(Duration::from_millis(20)).await;
             attempts += 1;
         }
-        shutdown_tx.send(true).unwrap();
-        let _ = lane2_handle.await;
+        coordinator.shutdown();
+        let _ = handle.await;
 
         assert_eq!(telemetry.metadata.processed_count(), 1);
 
@@ -690,17 +691,17 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
             .unwrap();
 
         let detail_store = Arc::new(engine::MockShowDetailStore::new());
-        let telemetry = Arc::new(CoordinatorTelemetry::new());
-        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-
-        let lane2_handle = tokio::spawn(run_lane2(
-            catalog_store,
+        let (_priority_tx, priority_rx) = tokio::sync::mpsc::channel(1);
+        let coordinator = WorkerCoordinator::new(
             detail_store,
+            catalog_store,
+            Arc::new(MockImageStore::new()),
             Arc::new(AuthFailingHydrator),
-            telemetry.clone(),
-            4,
-            shutdown_rx,
-        ));
+            Arc::new(FailingEnricher),
+            priority_rx,
+        );
+        let telemetry = coordinator.telemetry();
+        let handle = coordinator.clone().spawn();
 
         let mut attempts = 0;
         while telemetry.metadata.error_count() == 0 && attempts < 50 {
@@ -709,11 +710,11 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
         }
 
         assert!(telemetry.metadata.error_count() >= 1);
-        shutdown_tx.send(true).unwrap();
-        let res = tokio::time::timeout(Duration::from_secs(1), lane2_handle).await;
+        coordinator.shutdown();
+        let res = tokio::time::timeout(Duration::from_secs(1), handle).await;
         assert!(
             res.is_ok(),
-            "Lane 2 must shut down cleanly without crashing"
+            "Coordinator must shut down cleanly without crashing"
         );
     }
 }

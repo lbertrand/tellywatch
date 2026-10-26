@@ -19,20 +19,16 @@ pub(crate) async fn execute_hydration(
 ) -> Result<Option<String>, EngineError> {
     match hydrator.fetch_unified_show_detail(show_id).await {
         Ok(outcome) => {
-            if let Some(detail) = outcome.detail() {
-                let (seasons, episodes) = match &outcome {
-                    engine::tmdb::details::RichHydrationOutcome::Hydrated(p) => {
-                        (&p.seasons[..], &p.episodes[..])
-                    }
-                    _ => (&[][..], &[][..]),
-                };
-                detail_store
-                    .upsert_rich_show_detail(detail, seasons, episodes)
-                    .await?;
-            }
             *consecutive_failures = 0;
             *current_backoff = initial_backoff;
-            Ok(Some(show_id.to_string()))
+            if let engine::tmdb::details::RichHydrationOutcome::Hydrated(p) = &outcome {
+                detail_store
+                    .upsert_rich_show_detail(&p.detail, &p.seasons, &p.episodes)
+                    .await?;
+                Ok(Some(show_id.to_string()))
+            } else {
+                Ok(None)
+            }
         }
         Err(error) => {
             let _ = detail_store.record_last_attempted(show_id).await;
@@ -194,7 +190,7 @@ pub(crate) async fn run_lane1(
     }
 }
 
-pub async fn run_lane2(
+pub(crate) async fn run_lane2(
     catalog_store: Arc<dyn CatalogStore>,
     detail_store: Arc<dyn ShowDetailStore>,
     hydrator: Arc<dyn RichShowHydrator>,

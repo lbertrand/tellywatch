@@ -411,3 +411,7 @@ impl WorkerCoordinator {
 pub fn spawn_worker_coordinator(coordinator: WorkerCoordinator) -> tokio::task::JoinHandle<()> {
     coordinator.spawn()
 }
+
+#[cfg(test)]
+#[path = "coordinator_tests.rs"]
+mod tests;
