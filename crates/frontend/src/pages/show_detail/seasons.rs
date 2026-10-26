@@ -151,6 +151,67 @@ pub fn EpisodeRow(
     }
 }
 
+/// Dispatches an HTTP request to mark an entire season watched for a show.
+pub async fn request_mark_season_watched(
+    show_id: &str,
+    season_number: u32,
+    watched: bool,
+) -> Result<shared::models::ShowProgress, String> {
+    let payload = serde_json::json!({
+        "show_id": show_id,
+        "season_number": season_number,
+        "watched": watched,
+    });
+
+    let response = Request::post("/api/v1/watch/season")
+        .header("content-type", "application/json")
+        .json(&payload)
+        .map_err(|e| format!("Serialization error: {e}"))?
+        .send()
+        .await
+        .map_err(|e| format!("Network error: {e}"))?;
+
+    if response.ok() {
+        response
+            .json::<shared::models::ShowProgress>()
+            .await
+            .map_err(|e| format!("Failed to parse season progress: {e}"))
+    } else {
+        Err(format!(
+            "Season watch request failed with status {}",
+            response.status()
+        ))
+    }
+}
+
+/// Marks all episodes in the season signal as watched, invokes the callback, and dispatches the HTTP request.
+pub fn execute_mark_season_watched(
+    episodes_signal: RwSignal<Vec<EpisodeDetail>>,
+    show_id: &str,
+    season_number: u32,
+    on_season_watched: Option<&Callback<u32>>,
+) {
+    episodes_signal.update(|episodes| {
+        for ep in episodes.iter_mut() {
+            ep.watched = true;
+        }
+    });
+
+    if let Some(cb) = on_season_watched {
+        cb.run(season_number);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let sid = show_id.to_string();
+        leptos::task::spawn_local(async move {
+            let _ = request_mark_season_watched(&sid, season_number, true).await;
+        });
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = show_id;
+}
+
 /// Expandable accordion item for a single TV series season.
 #[component]
 pub fn SeasonAccordionItem(
@@ -158,35 +219,57 @@ pub fn SeasonAccordionItem(
     season: SeasonDetail,
     #[prop(optional)] is_expanded: Option<RwSignal<bool>>,
     #[prop(optional)] on_episode_toggle: Option<Callback<(u32, u32, bool)>>,
+    #[prop(optional)] on_season_watched: Option<Callback<u32>>,
 ) -> impl IntoView {
     let season_number = season.season_number;
     let season_name = season.name.clone();
     let episode_count = season.episode_count;
     let expanded = is_expanded.unwrap_or_else(|| RwSignal::new(season_number == 1));
 
-    let episodes = season.episodes.clone();
+    let episodes_signal = RwSignal::new(season.episodes.clone());
+
+    let show_id_season = show_id.clone();
+    let handle_mark_season = move |ev: leptos::web_sys::MouseEvent| {
+        ev.stop_propagation();
+        execute_mark_season_watched(
+            episodes_signal,
+            &show_id_season,
+            season_number,
+            on_season_watched.as_ref(),
+        );
+    };
 
     view! {
         <div class="season-accordion-item" data-season=season_number data-season-number=season_number>
-            <button
-                type="button"
-                class="season-accordion-header"
-                aria-expanded=move || expanded.get().to_string()
-                on:click=move |_| expanded.update(|e| *e = !*e)
-            >
-                <div class="season-header-title-group">
-                    <span class="season-name">{season_name}</span>
-                    <span class="season-episode-count-badge">
-                        {format!("{episode_count} Episodes")}
+            <div class="season-accordion-header">
+                <button
+                    type="button"
+                    class="season-header-title-btn"
+                    aria-expanded=move || expanded.get().to_string()
+                    on:click=move |_| expanded.update(|e| *e = !*e)
+                >
+                    <div class="season-header-title-group">
+                        <span class="season-name">{season_name.clone()}</span>
+                        <span class="season-episode-count-badge">
+                            {format!("{episode_count} Episodes")}
+                        </span>
+                    </div>
+                    <span class="season-chevron" aria-hidden="true">
+                        {move || if expanded.get() { "▾" } else { "▸" }}
                     </span>
-                </div>
-                <span class="season-chevron" aria-hidden="true">
-                    {move || if expanded.get() { "▾" } else { "▸" }}
-                </span>
-            </button>
+                </button>
+                <button
+                    type="button"
+                    class="season-mark-watched-btn btn-mark-season-watched"
+                    aria-label=format!("Mark {season_name} Watched")
+                    on:click=handle_mark_season
+                >
+                    "Mark Season Watched"
+                </button>
+            </div>
             {move || {
                 if expanded.get() {
-                    let episodes_list = episodes.clone();
+                    let episodes_list = episodes_signal.get();
                     let target_show_id = show_id.clone();
                     let callback = on_episode_toggle;
                     view! {
@@ -214,6 +297,7 @@ pub fn SeasonAccordion(
     show_id: String,
     seasons: Vec<SeasonDetail>,
     #[prop(optional)] on_episode_toggle: Option<Callback<(u32, u32, bool)>>,
+    #[prop(optional)] on_season_watched: Option<Callback<u32>>,
 ) -> impl IntoView {
     if seasons.is_empty() {
         return view! {
@@ -236,6 +320,7 @@ pub fn SeasonAccordion(
                         season: season_item,
                         is_expanded: None,
                         on_episode_toggle: callback,
+                        on_season_watched,
                     })
                 }).collect_view()}
             </div>

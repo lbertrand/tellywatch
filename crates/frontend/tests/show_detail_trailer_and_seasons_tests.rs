@@ -231,6 +231,7 @@ mod when_rendering_season_accordion {
             show_id: "slow-horses".into(),
             seasons,
             on_episode_toggle: None,
+            on_season_watched: None,
         })
         .into_view()
         .to_html();
@@ -262,6 +263,7 @@ mod when_rendering_season_accordion {
             show_id: "empty-show".into(),
             seasons: vec![],
             on_episode_toggle: None,
+            on_season_watched: None,
         })
         .into_view()
         .to_html();
@@ -828,6 +830,7 @@ mod when_rendering_season_accordion_item_states {
             season,
             is_expanded: Some(expanded_signal),
             on_episode_toggle: None,
+            on_season_watched: None,
         })
         .into_view()
         .to_html();
@@ -864,6 +867,7 @@ mod when_rendering_season_accordion_item_states {
             season,
             is_expanded: Some(collapsed_signal),
             on_episode_toggle: None,
+            on_season_watched: None,
         })
         .into_view()
         .to_html();
@@ -872,6 +876,147 @@ mod when_rendering_season_accordion_item_states {
         assert!(html.contains("aria-expanded=\"false\""));
         assert!(html.contains("▸"));
         assert!(html.contains("season-collapsed-placeholder"));
+    }
+
+    #[test]
+    fn renders_mark_season_watched_button_in_season_header() {
+        let _owner = Owner::new();
+        _owner.set();
+
+        let season = SeasonDetail {
+            season_number: 1,
+            episode_count: 2,
+            name: "Season 1".into(),
+            episodes: vec![
+                EpisodeDetail {
+                    season_number: 1,
+                    episode_number: 1,
+                    name: "Pilot".into(),
+                    air_date: None,
+                    overview: None,
+                    watched: false,
+                },
+                EpisodeDetail {
+                    season_number: 1,
+                    episode_number: 2,
+                    name: "Second".into(),
+                    air_date: None,
+                    overview: None,
+                    watched: false,
+                },
+            ],
+        };
+
+        let html = SeasonAccordionItem(SeasonAccordionItemProps {
+            show_id: "slow-horses".into(),
+            season,
+            is_expanded: None,
+            on_episode_toggle: None,
+            on_season_watched: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("btn-mark-season-watched") || html.contains("season-mark-watched-btn"),
+            "Must render Mark Season Watched button in season header"
+        );
+        assert!(
+            html.contains("Mark Season Watched"),
+            "Button text must include 'Mark Season Watched'"
+        );
+    }
+
+    #[test]
+    fn clicking_mark_season_watched_updates_all_episodes_to_watched_state() {
+        let _owner = Owner::new();
+        _owner.set();
+
+        use frontend::pages::show_detail::seasons::execute_mark_season_watched;
+
+        let episodes = vec![
+            EpisodeDetail {
+                season_number: 1,
+                episode_number: 1,
+                name: "Pilot".into(),
+                air_date: None,
+                overview: None,
+                watched: false,
+            },
+            EpisodeDetail {
+                season_number: 1,
+                episode_number: 2,
+                name: "Work Drinks".into(),
+                air_date: None,
+                overview: None,
+                watched: false,
+            },
+        ];
+
+        let episodes_signal = RwSignal::new(episodes);
+        let captured_season = Arc::new(Mutex::new(None));
+        let captured_clone = captured_season.clone();
+        let on_season_watched = Callback::new(move |s_num: u32| {
+            *captured_clone.lock().unwrap() = Some(s_num);
+        });
+
+        execute_mark_season_watched(episodes_signal, "slow-horses", 1, Some(&on_season_watched));
+
+        assert_eq!(*captured_season.lock().unwrap(), Some(1));
+        assert!(episodes_signal.with(|eps| eps.iter().all(|e| e.watched)));
+    }
+
+    #[test]
+    fn clicking_mark_season_watched_without_callback_updates_all_episodes() {
+        let _owner = Owner::new();
+        _owner.set();
+
+        use frontend::pages::show_detail::seasons::execute_mark_season_watched;
+
+        let episodes = vec![EpisodeDetail {
+            season_number: 2,
+            episode_number: 1,
+            name: "Test Episode".into(),
+            air_date: None,
+            overview: None,
+            watched: false,
+        }];
+        let episodes_signal = RwSignal::new(episodes);
+        execute_mark_season_watched(episodes_signal, "test-show", 2, None);
+        assert!(episodes_signal.with(|eps| eps[0].watched));
+    }
+
+    #[test]
+    fn renders_season_accordion_with_on_season_watched_callback() {
+        let _owner = Owner::new();
+        _owner.set();
+
+        let seasons = vec![SeasonDetail {
+            season_number: 1,
+            episode_count: 1,
+            name: "Season 1".into(),
+            episodes: vec![EpisodeDetail {
+                season_number: 1,
+                episode_number: 1,
+                name: "Pilot".into(),
+                air_date: None,
+                overview: None,
+                watched: false,
+            }],
+        }];
+
+        let on_season_watched = Callback::new(|_: u32| {});
+        let html = SeasonAccordion(SeasonAccordionProps {
+            show_id: "slow-horses".into(),
+            seasons,
+            on_episode_toggle: None,
+            on_season_watched: Some(on_season_watched),
+        })
+        .into_view()
+        .to_html();
+
+        assert!(html.contains("season-accordion-section"));
+        assert!(html.contains("btn-mark-season-watched"));
     }
 }
 

@@ -1,6 +1,7 @@
 use frontend::components::render_app_tab_content;
 use frontend::components::watchlist::{
-    handle_reset_progress, sort_watchlist_entries, WatchlistView, WatchlistViewProps,
+    execute_watchlist_untick, handle_reset_progress, sort_watchlist_entries, WatchlistView,
+    WatchlistViewProps,
 };
 use leptos::prelude::*;
 use shared::models::{ShowProgress, UpNextEpisode, WatchlistEntry};
@@ -269,4 +270,120 @@ fn test_watchlist_card_item_renders_card_and_action_buttons() {
     assert!(html.contains("btn-reset-progress"));
     assert!(html.contains("btn-mark-season-watched"));
     assert!(html.contains("Mark S1 Watched"));
+}
+
+#[test]
+fn test_watchlist_view_renders_compact_header_without_oversized_hero_banner() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let html = WatchlistView(WatchlistViewProps {
+        initial_entries: Some(vec![]),
+        on_reset_progress: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("watchlist-header") || html.contains("watchlist-title-row"),
+        "Must render compact watchlist header / title row"
+    );
+    assert!(
+        html.contains("Your Watchlist"),
+        "Must render title Your Watchlist"
+    );
+    assert!(
+        !html.contains("watchlist-hero-content"),
+        "Must NOT render oversized watchlist-hero-content"
+    );
+    assert!(
+        !html.contains("hero-subtitle"),
+        "Must NOT render oversized hero-subtitle in compact header"
+    );
+}
+
+#[test]
+fn test_execute_watchlist_untick_removes_show_and_dispatches_remove_action() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    use frontend::components::card::WatchlistAction;
+    use frontend::components::watchlist::execute_watchlist_untick;
+
+    let entries = vec![
+        WatchlistEntry {
+            show_id: "show-1".into(),
+            title: "Show One".into(),
+            poster_url: None,
+            progress: ShowProgress::default(),
+            in_watchlist: true,
+        },
+        WatchlistEntry {
+            show_id: "show-2".into(),
+            title: "Show Two".into(),
+            poster_url: None,
+            progress: ShowProgress::default(),
+            in_watchlist: true,
+        },
+    ];
+
+    let entries_signal = RwSignal::new(entries);
+    let captured_action = Arc::new(Mutex::new(None));
+    let captured_clone = captured_action.clone();
+    let on_toggle = Callback::new(move |action: WatchlistAction| {
+        *captured_clone.lock().unwrap() = Some(action);
+    });
+
+    let removed = execute_watchlist_untick(entries_signal, "show-1", Some(&on_toggle));
+    assert!(removed, "Must report successful removal");
+    assert_eq!(entries_signal.with(|list| list.len()), 1);
+    assert_eq!(
+        entries_signal.with(|list| list[0].show_id.clone()),
+        "show-2"
+    );
+    assert_eq!(
+        *captured_action.lock().unwrap(),
+        Some(WatchlistAction::Remove("show-1".to_string()))
+    );
+}
+
+#[test]
+fn test_watchlist_view_untick_transitions_to_empty_state_when_last_show_removed() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let entry = WatchlistEntry {
+        show_id: "show-sole".into(),
+        title: "Sole Show".into(),
+        poster_url: None,
+        progress: ShowProgress::default(),
+        in_watchlist: true,
+    };
+
+    let entries_signal = RwSignal::new(vec![entry]);
+    assert_eq!(entries_signal.with(|l| l.len()), 1);
+
+    let removed = execute_watchlist_untick(entries_signal, "show-sole", None);
+    assert!(removed);
+    assert_eq!(entries_signal.with(|l| l.len()), 0);
+}
+
+#[test]
+fn test_execute_watchlist_untick_returns_false_for_nonexistent_show() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let entries = vec![WatchlistEntry {
+        show_id: "show-1".into(),
+        title: "Show One".into(),
+        poster_url: None,
+        progress: ShowProgress::default(),
+        in_watchlist: true,
+    }];
+    let entries_signal = RwSignal::new(entries);
+    let removed = execute_watchlist_untick(entries_signal, "nonexistent", None);
+    assert!(!removed);
+    assert_eq!(entries_signal.with(|l| l.len()), 1);
 }
