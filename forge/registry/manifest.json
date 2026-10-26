@@ -900,7 +900,7 @@
             {
               "id": "T04",
               "title": "Compact Watchlist Header, Active Untick Removal & Bulk Season Watch Actions",
-              "status": "READY",
+              "status": "IN_PROGRESS",
               "blocks": [
                 "T05"
               ]
