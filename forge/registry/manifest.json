@@ -908,6 +908,7 @@
             {
               "id": "T05",
               "title": "Show Detail 2:3 Poster Card Column, Watchlist Button Sync & Capstone Verification",
+              "status": "READY",
               "depends_on": [
                 "T01",
                 "T02",
