@@ -188,40 +188,95 @@ impl WorkerCoordinator {
 
         // 3. Lane 2 Background Catalog sweep
         self.telemetry.metadata.set_state("active");
-        match self
-            .enricher
-            .prefetch_metadata(&*self.catalog_store, self.lane2_concurrency)
-            .await
-        {
-            Ok(sweep) => {
-                self.telemetry
-                    .metadata
-                    .record_processed(sweep.shows_enriched as u64);
-                if sweep.is_throttled {
-                    self.telemetry.metadata.set_throttled(true);
-                    tracing::warn!("Worker coordinator Lane 2 throttled; backing off");
-                } else {
-                    self.telemetry.metadata.set_throttled(false);
-                    if sweep.shows_enriched == 0 {
-                        self.telemetry.metadata.set_state("idle");
+        let shows = self
+            .catalog_store
+            .get_shows_missing_metadata(self.lane2_concurrency)
+            .await?;
+        if !shows.is_empty() {
+            let mut enriched_count = 0;
+            for show in shows {
+                match execute_hydration(
+                    &show.id,
+                    &*self.detail_store,
+                    &*self.hydrator,
+                    &mut self.current_backoff,
+                    &mut self.consecutive_failures,
+                    self.initial_backoff,
+                    self.max_backoff,
+                )
+                .await
+                {
+                    Ok(Some(_)) => {
+                        enriched_count += 1;
+                        self.telemetry.metadata.record_processed(1);
+                        self.telemetry.metadata.set_throttled(false);
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        self.telemetry.metadata.record_error();
+                        let err_str = e.to_string();
+                        if err_str.contains("401")
+                            || err_str.to_lowercase().contains("unauthorized")
+                        {
+                            tracing::error!(
+                                "TMDB API returned 401 Unauthorized for catalog show {}: please check your TMDB API key in settings or configuration",
+                                show.id
+                            );
+                        } else if err_str.contains("429")
+                            || err_str.to_lowercase().contains("throttl")
+                        {
+                            self.telemetry.metadata.set_throttled(true);
+                            tracing::warn!("Worker coordinator Lane 2 throttled; backing off");
+                        } else {
+                            tracing::warn!(
+                                "Worker coordinator Lane 2 catalog sweep error for {}: {e}",
+                                show.id
+                            );
+                        }
+                        return Err(e);
                     }
                 }
-                if sweep.shows_enriched > 0 || sweep.skipped > 0 {
-                    tracing::debug!(
-                        "Worker coordinator Lane 2 completed batch: enriched={}, skipped={}, throttled={}",
-                        sweep.shows_enriched, sweep.skipped, sweep.is_throttled
-                    );
-                }
-                if sweep.shows_enriched > 0 {
-                    return Ok(CycleOutcome::Lane2BackgroundSweep(sweep.shows_enriched));
-                }
             }
-            Err(e) => {
-                self.telemetry.metadata.record_error();
-                tracing::warn!("Worker coordinator Lane 2 catalog sweep error: {e}");
-                return Err(e);
+            if enriched_count > 0 {
+                return Ok(CycleOutcome::Lane2BackgroundSweep(enriched_count));
+            }
+        } else {
+            match self
+                .enricher
+                .prefetch_metadata(&*self.catalog_store, self.lane2_concurrency)
+                .await
+            {
+                Ok(sweep) => {
+                    self.telemetry
+                        .metadata
+                        .record_processed(sweep.shows_enriched as u64);
+                    if sweep.is_throttled {
+                        self.telemetry.metadata.set_throttled(true);
+                        tracing::warn!("Worker coordinator Lane 2 throttled; backing off");
+                    } else {
+                        self.telemetry.metadata.set_throttled(false);
+                        if sweep.shows_enriched == 0 {
+                            self.telemetry.metadata.set_state("idle");
+                        }
+                    }
+                    if sweep.shows_enriched > 0 || sweep.skipped > 0 {
+                        tracing::debug!(
+                            "Worker coordinator Lane 2 completed batch: enriched={}, skipped={}, throttled={}",
+                            sweep.shows_enriched, sweep.skipped, sweep.is_throttled
+                        );
+                    }
+                    if sweep.shows_enriched > 0 {
+                        return Ok(CycleOutcome::Lane2BackgroundSweep(sweep.shows_enriched));
+                    }
+                }
+                Err(e) => {
+                    self.telemetry.metadata.record_error();
+                    tracing::warn!("Worker coordinator Lane 2 catalog sweep error: {e}");
+                    return Err(e);
+                }
             }
         }
+        self.telemetry.metadata.set_state("idle");
 
         // 4. Lane 3 Image Cache
         self.telemetry.images.set_state("active");
@@ -321,7 +376,8 @@ impl WorkerCoordinator {
         );
         let lane2 = run_lane2(
             self.catalog_store.clone(),
-            self.enricher.clone(),
+            self.detail_store.clone(),
+            self.hydrator.clone(),
             self.telemetry.clone(),
             self.lane2_concurrency,
             self.shutdown_rx.clone(),

@@ -1,17 +1,29 @@
-use crate::traits::TmdbValidator;
+use crate::traits::{ConfigStore, TmdbValidator};
 use async_trait::async_trait;
 use shared::models::ValidatorError;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub const DEFAULT_TMDB_BASE_URL: &str = "https://api.themoviedb.org";
 pub const DEFAULT_TIMEOUT_SECS: u64 = 10;
 
 /// Production TMDB API client implementing `TmdbValidator`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TmdbClient {
     pub(crate) client: reqwest::Client,
     pub(crate) base_url: String,
     pub(crate) api_key: Option<String>,
+    pub(crate) config_store: Option<Arc<dyn ConfigStore>>,
+}
+
+impl std::fmt::Debug for TmdbClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TmdbClient")
+            .field("base_url", &self.base_url)
+            .field("has_api_key", &self.api_key.is_some())
+            .field("has_config_store", &self.config_store.is_some())
+            .finish()
+    }
 }
 
 impl Default for TmdbClient {
@@ -32,7 +44,33 @@ impl TmdbClient {
             client,
             base_url: DEFAULT_TMDB_BASE_URL.to_string(),
             api_key: None,
+            config_store: None,
         }
+    }
+
+    /// Sets an optional dynamic config store to resolve TMDB API key.
+    pub fn with_config_store(mut self, config_store: Arc<dyn ConfigStore>) -> Self {
+        self.config_store = Some(config_store);
+        self
+    }
+
+    /// Dynamically resolves the API key from explicit setting or ConfigStore.
+    pub async fn resolve_api_key(&self) -> Option<String> {
+        let inline = self
+            .api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty());
+        if let Some(k) = inline {
+            return Some(k.to_string());
+        }
+        let key = self
+            .config_store
+            .as_ref()?
+            .get_tmdb_api_key()
+            .await
+            .ok()??;
+        (!key.trim().is_empty()).then(|| key.trim().to_string())
     }
 
     /// Sets a custom base URL for the TMDB API (useful for testing).
@@ -397,6 +435,18 @@ mod tests {
 
             let result = client.validate_key("plain_text_key").await;
             assert_eq!(result, Ok(true));
+        }
+
+        #[tokio::test]
+        async fn dynamically_resolves_api_key_from_config_store() {
+            let config_store = std::sync::Arc::new(crate::config::MockConfigStore::with_key(
+                "dynamic_secret_key",
+            ));
+            let client = TmdbClient::new().with_config_store(config_store);
+            assert_eq!(
+                client.resolve_api_key().await,
+                Some("dynamic_secret_key".to_string())
+            );
         }
     }
 }

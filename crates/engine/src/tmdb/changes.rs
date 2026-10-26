@@ -62,7 +62,7 @@ impl TmdbChangesClient {
             client: tmdb_client.client.clone(),
             base_url: tmdb_client.base_url.clone(),
             api_key: tmdb_client.api_key.clone(),
-            config_store: None,
+            config_store: tmdb_client.config_store.clone(),
             rate_limit_delay: Duration::ZERO,
         }
     }

@@ -92,7 +92,7 @@ where
 
     let config_store = Arc::new(resolve_config_store());
     let tmdb_api_key = config_store.get_tmdb_api_key().await.ok().flatten();
-    let tmdb_client = Arc::new(TmdbClient::new());
+    let tmdb_client = Arc::new(TmdbClient::new().with_config_store(config_store.clone()));
     let tvmaze_client = Arc::new(TvMazeClient::new());
     let tmdb_adapter = Arc::new(TmdbScheduleAdapter::new());
 

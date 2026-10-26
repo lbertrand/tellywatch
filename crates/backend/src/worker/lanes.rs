@@ -37,6 +37,12 @@ pub(crate) async fn execute_hydration(
         Err(error) => {
             let _ = detail_store.record_last_attempted(show_id).await;
             *consecutive_failures += 1;
+            let err_msg = error.to_string();
+            if err_msg.contains("401") || err_msg.to_lowercase().contains("unauthorized") {
+                tracing::error!(
+                    "TMDB API returned 401 Unauthorized for show {show_id}: please check your TMDB API key in settings or configuration"
+                );
+            }
             let multiplier = 2u32.saturating_pow((*consecutive_failures).min(6));
             *current_backoff = (initial_backoff * multiplier).min(max_backoff);
             Err(error)
@@ -188,74 +194,156 @@ pub(crate) async fn run_lane1(
     }
 }
 
-pub(crate) async fn run_lane2(
+pub async fn run_lane2(
     catalog_store: Arc<dyn CatalogStore>,
-    enricher: Arc<dyn CatalogEnricher>,
+    detail_store: Arc<dyn ShowDetailStore>,
+    hydrator: Arc<dyn RichShowHydrator>,
     telemetry: Arc<CoordinatorTelemetry>,
     concurrency: usize,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
-    loop {
+    let mut current_backoff = Duration::from_millis(50);
+    let mut consecutive_failures = 0u32;
+    let initial_backoff = Duration::from_millis(50);
+    let max_backoff = Duration::from_secs(30);
+
+    'lane2_loop: loop {
         if *shutdown_rx.borrow() {
-            break;
+            break 'lane2_loop;
         }
         telemetry.metadata.set_state("active");
-        let sweep_result = tokio::select! {
+
+        let shows_res = tokio::select! {
             _ = shutdown_rx.changed() => {
                 if *shutdown_rx.borrow() {
-                    break;
+                    break 'lane2_loop;
                 }
-                continue;
+                continue 'lane2_loop;
             }
-            res = enricher.prefetch_metadata(&*catalog_store, concurrency) => res,
+            res = catalog_store.get_shows_missing_metadata(concurrency) => res,
         };
 
-        match sweep_result {
-            Ok(outcome) => {
-                telemetry
-                    .metadata
-                    .record_processed(outcome.shows_enriched as u64);
-                if outcome.is_throttled {
-                    telemetry.metadata.set_throttled(true);
-                    tracing::warn!("Worker coordinator Lane 2 throttled; backing off");
+        match shows_res {
+            Ok(shows) if !shows.is_empty() => {
+                let mut processed_count = 0;
+                for show in shows {
+                    if *shutdown_rx.borrow() {
+                        break 'lane2_loop;
+                    }
+                    let hydration_res = tokio::select! {
+                        _ = shutdown_rx.changed() => {
+                            if *shutdown_rx.borrow() {
+                                break 'lane2_loop;
+                            }
+                            continue;
+                        }
+                        res = execute_hydration(
+                            &show.id,
+                            &*detail_store,
+                            &*hydrator,
+                            &mut current_backoff,
+                            &mut consecutive_failures,
+                            initial_backoff,
+                            max_backoff,
+                        ) => res,
+                    };
+
+                    match hydration_res {
+                        Ok(Some(_)) => {
+                            processed_count += 1;
+                            telemetry.metadata.record_processed(1);
+                            telemetry.metadata.set_throttled(false);
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            telemetry.metadata.record_error();
+                            let err_str = e.to_string();
+                            if err_str.contains("401")
+                                || err_str.to_lowercase().contains("unauthorized")
+                            {
+                                tracing::error!(
+                                    "TMDB API returned 401 Unauthorized for catalog show {}: please check your TMDB API key in settings or configuration",
+                                    show.id
+                                );
+                            } else if err_str.contains("429")
+                                || err_str.to_lowercase().contains("throttl")
+                            {
+                                telemetry.metadata.set_throttled(true);
+                                tracing::warn!("Worker coordinator Lane 2 throttled; backing off");
+                            } else {
+                                tracing::warn!(
+                                    "Worker coordinator Lane 2 catalog sweep error for {}: {e}",
+                                    show.id
+                                );
+                            }
+                            if *shutdown_rx.borrow() {
+                                break 'lane2_loop;
+                            }
+                            tokio::select! {
+                                _ = shutdown_rx.changed() => {
+                                    if *shutdown_rx.borrow() {
+                                        break 'lane2_loop;
+                                    }
+                                }
+                                _ = tokio::time::sleep(current_backoff) => {}
+                            }
+                        }
+                    }
+                }
+
+                if *shutdown_rx.borrow() {
+                    break 'lane2_loop;
+                }
+
+                if processed_count > 0 {
                     tokio::select! {
                         _ = shutdown_rx.changed() => {
-                            if *shutdown_rx.borrow() { break; }
+                            if *shutdown_rx.borrow() {
+                                break 'lane2_loop;
+                            }
                         }
-                        _ = tokio::time::sleep(Duration::from_secs(15)) => {}
+                        _ = tokio::time::sleep(Duration::from_millis(10)) => {}
                     }
                 } else {
-                    telemetry.metadata.set_throttled(false);
-                    if outcome.shows_enriched > 0 || outcome.skipped > 0 {
-                        tracing::debug!(
-                            "Worker coordinator Lane 2 completed batch: enriched={}, skipped={}, throttled={}",
-                            outcome.shows_enriched, outcome.skipped, outcome.is_throttled
-                        );
+                    telemetry.metadata.set_state("idle");
+                    if *shutdown_rx.borrow() {
+                        break 'lane2_loop;
                     }
-                    if outcome.shows_enriched > 0 {
-                        tokio::select! {
-                            _ = shutdown_rx.changed() => {
-                                if *shutdown_rx.borrow() { break; }
+                    tokio::select! {
+                        _ = shutdown_rx.changed() => {
+                            if *shutdown_rx.borrow() {
+                                break 'lane2_loop;
                             }
-                            _ = tokio::time::sleep(Duration::from_millis(10)) => {}
                         }
-                    } else {
-                        telemetry.metadata.set_state("idle");
-                        tokio::select! {
-                            _ = shutdown_rx.changed() => {
-                                if *shutdown_rx.borrow() { break; }
-                            }
-                            _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+                        _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+                    }
+                }
+            }
+            Ok(_) => {
+                telemetry.metadata.set_state("idle");
+                if *shutdown_rx.borrow() {
+                    break 'lane2_loop;
+                }
+                tokio::select! {
+                    _ = shutdown_rx.changed() => {
+                        if *shutdown_rx.borrow() {
+                            break 'lane2_loop;
                         }
                     }
+                    _ = tokio::time::sleep(Duration::from_millis(500)) => {}
                 }
             }
             Err(e) => {
                 telemetry.metadata.record_error();
-                tracing::warn!("Worker coordinator Lane 2 catalog sweep error: {e}");
+                tracing::warn!("Worker coordinator Lane 2 catalog query error: {e}");
+                if *shutdown_rx.borrow() {
+                    break 'lane2_loop;
+                }
                 tokio::select! {
                     _ = shutdown_rx.changed() => {
-                        if *shutdown_rx.borrow() { break; }
+                        if *shutdown_rx.borrow() {
+                            break 'lane2_loop;
+                        }
                     }
                     _ = tokio::time::sleep(Duration::from_secs(2)) => {}
                 }
