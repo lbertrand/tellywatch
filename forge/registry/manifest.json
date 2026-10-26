@@ -881,7 +881,7 @@
             {
               "id": "T02",
               "title": "Dynamic TMDB API Key & Lane 2 Unified Hydration Pipeline",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "depends_on": [
                 "T01"
               ],
