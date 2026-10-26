@@ -11,8 +11,9 @@ use shared::models::{RichShowDetail, SeasonDetail};
 
 pub use hero::{
     compute_watchlist_toggle_action, execute_watchlist_toggle, handle_internal_watchlist_toggle,
-    handle_provider_click, request_add_to_watchlist, request_remove_from_watchlist,
-    resolve_backdrop_url, BbfcBadge, HeroBanner, ProviderLauncher, WatchlistToggle,
+    handle_provider_click, request_add_to_watchlist, request_check_in_watchlist,
+    request_remove_from_watchlist, resolve_backdrop_url, BbfcBadge, HeroBanner, ProviderLauncher,
+    ShowDetailPoster, ShowDetailPosterProps, WatchlistToggle,
 };
 pub use seasons::{
     compute_episode_toggle_action, execute_episode_toggle, request_toggle_episode_watch,
@@ -80,11 +81,35 @@ pub fn render_show_detail_content(
     detail_opt: Option<RichShowDetail>,
     seasons_opt: Option<Vec<SeasonDetail>>,
 ) -> impl IntoView {
+    render_show_detail_content_with_watchlist(
+        fallback_id,
+        show_id,
+        detail_opt,
+        seasons_opt,
+        None,
+        None,
+    )
+}
+
+/// Renders the show detail page content with explicit watchlist signal and toggle callback.
+pub fn render_show_detail_content_with_watchlist(
+    fallback_id: &str,
+    show_id: &str,
+    detail_opt: Option<RichShowDetail>,
+    seasons_opt: Option<Vec<SeasonDetail>>,
+    in_watchlist: Option<Signal<bool>>,
+    on_watchlist_toggle: Option<Callback<crate::components::card::WatchlistAction>>,
+) -> impl IntoView {
     match detail_opt {
         Some(detail) => {
             let seasons = seasons_opt.unwrap_or_default();
             view! {
-                <HeroBanner detail=detail />
+                {HeroBanner(hero::HeroBannerProps {
+                    detail,
+                    in_watchlist,
+                    on_watchlist_toggle,
+                    browser_launcher: None,
+                })}
                 <SeasonAccordion show_id=show_id.to_string() seasons=seasons />
             }
             .into_any()
@@ -107,10 +132,26 @@ pub fn ShowDetailPage(
     show_id: String,
     #[prop(optional)] initial_detail: Option<RichShowDetail>,
     #[prop(optional)] initial_seasons: Option<Vec<SeasonDetail>>,
+    #[prop(optional)] initial_in_watchlist: Option<bool>,
 ) -> impl IntoView {
     let show_id_badge = show_id.clone();
     let show_id_nav = show_id.clone();
     let show_id_acc = show_id.clone();
+
+    let in_watchlist_signal = RwSignal::new(initial_in_watchlist.unwrap_or(false));
+    let on_toggle_watchlist =
+        Callback::new(move |_action: crate::components::card::WatchlistAction| {
+            in_watchlist_signal.update(|w| *w = !*w);
+        });
+
+    #[cfg(target_arch = "wasm32")]
+    if initial_in_watchlist.is_none() {
+        let show_id_for_wl = show_id.clone();
+        leptos::task::spawn_local(async move {
+            let is_in = request_check_in_watchlist(&show_id_for_wl).await;
+            in_watchlist_signal.set(is_in);
+        });
+    }
 
     if let Some(detail) = initial_detail.as_ref() {
         if detail.id.is_empty() && detail.title.is_empty() {
@@ -152,7 +193,14 @@ pub fn ShowDetailPage(
                         <span class="show-id-badge">{show_id_nav.clone()}</span>
                     </div>
                 </div>
-                {render_show_detail_content(&show_id_nav, &show_id_acc, Some(detail), Some(seasons))}
+                {render_show_detail_content_with_watchlist(
+                    &show_id_nav,
+                    &show_id_acc,
+                    Some(detail),
+                    Some(seasons),
+                    Some(in_watchlist_signal.into()),
+                    Some(on_toggle_watchlist),
+                )}
             </main>
         }
         .into_any();
@@ -189,7 +237,12 @@ pub fn ShowDetailPage(
                         <span class="show-id-badge">{show_id_nav}</span>
                     </div>
                 </div>
-                <HeroBanner detail=detail />
+                {HeroBanner(hero::HeroBannerProps {
+                    detail,
+                    in_watchlist: Some(in_watchlist_signal.into()),
+                    on_watchlist_toggle: Some(on_toggle_watchlist),
+                    browser_launcher: None,
+                })}
                 <Transition fallback=move || view! { <div class="seasons-loading" /> }>
                     {move || {
                         let seasons = seasons_resource.get().flatten().unwrap_or_default();
@@ -311,11 +364,13 @@ pub fn ShowDetailPage(
                         _ => memoized_seasons.get(),
                     };
 
-                    render_show_detail_content(
+                    render_show_detail_content_with_watchlist(
                         &fallback_id,
                         &show_id_for_acc,
                         active_detail,
                         active_seasons,
+                        Some(in_watchlist_signal.into()),
+                        Some(on_toggle_watchlist),
                     )
                 }}
             </Transition>

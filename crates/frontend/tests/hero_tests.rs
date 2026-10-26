@@ -267,6 +267,7 @@ fn show_detail_page_is_mounted_in_app_shell_and_renders_hero() {
         show_id: "slow-horses".into(),
         initial_detail: Some(detail),
         initial_seasons: None,
+        initial_in_watchlist: None,
     })
     .into_view()
     .to_html();
@@ -278,4 +279,137 @@ fn show_detail_page_is_mounted_in_app_shell_and_renders_hero() {
     assert!(html.contains("bbfc-badge"));
     assert!(html.contains("Apple TV+"));
     assert!(html.contains("Add to Watchlist"));
+}
+
+#[test]
+fn hero_banner_mounts_2_3_poster_card_column_alongside_synopsis() {
+    let _ = Executor::init_tokio();
+    let _owner = Owner::new();
+    _owner.set();
+
+    let detail = RichShowDetail {
+        id: "slow-horses".into(),
+        title: "Slow Horses".into(),
+        overview: Some("British espionage drama following MI5 rejects at Slough House.".into()),
+        poster_url: Some("/slow_horses_poster.jpg".into()),
+        backdrop_url: Some("/slow_horses_bg.jpg".into()),
+        bbfc_rating: Some("15".into()),
+        ..Default::default()
+    };
+
+    let html = HeroBanner(HeroBannerProps {
+        detail: detail.clone(),
+        in_watchlist: None,
+        on_watchlist_toggle: None,
+        browser_launcher: None,
+    })
+    .into_view()
+    .to_html();
+
+    // Verify 2:3 poster column and grid layout are mounted in HeroBanner
+    assert!(
+        html.contains("show-detail-grid"),
+        "HeroBanner must mount .show-detail-grid container: {}",
+        html
+    );
+    assert!(
+        html.contains("show-detail-poster-col"),
+        "HeroBanner must mount .show-detail-poster-col: {}",
+        html
+    );
+    assert!(
+        html.contains("show-detail-poster-wrapper"),
+        "HeroBanner must mount .show-detail-poster-wrapper: {}",
+        html
+    );
+    assert!(
+        html.contains("aspect-[2/3]"),
+        "Poster wrapper must have aspect-[2/3] ratio class: {}",
+        html
+    );
+    assert!(
+        html.contains("show-detail-poster-img"),
+        "Must render poster image when poster_url is present: {}",
+        html
+    );
+    assert!(
+        html.contains("hero-synopsis"),
+        "Synopsis section must be mounted alongside poster: {}",
+        html
+    );
+}
+
+#[test]
+fn hero_banner_renders_fallback_silhouette_when_poster_url_is_none() {
+    let _ = Executor::init_tokio();
+    let _owner = Owner::new();
+    _owner.set();
+
+    let detail = RichShowDetail {
+        id: "unhydrated-show".into(),
+        title: "Unhydrated Show".into(),
+        overview: Some("A show without artwork.".into()),
+        poster_url: None,
+        backdrop_url: None,
+        ..Default::default()
+    };
+
+    let html = HeroBanner(HeroBannerProps {
+        detail,
+        in_watchlist: None,
+        on_watchlist_toggle: None,
+        browser_launcher: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("show-detail-poster-col"),
+        "HeroBanner must mount .show-detail-poster-col even without poster: {}",
+        html
+    );
+    assert!(
+        html.contains("show-detail-poster-fallback"),
+        "Must render fallback silhouette when poster_url is None: {}",
+        html
+    );
+    assert!(
+        html.contains("show-detail-fallback-icon"),
+        "Must render fallback silhouette svg icon: {}",
+        html
+    );
+}
+
+#[test]
+fn show_detail_page_synchronizes_initial_in_watchlist_state() {
+    let _ = Executor::init_tokio();
+    let _owner = Owner::new();
+    _owner.set();
+
+    let detail = RichShowDetail {
+        id: "slow-horses".into(),
+        title: "Slow Horses".into(),
+        overview: Some("British espionage drama following MI5 rejects at Slough House.".into()),
+        ..Default::default()
+    };
+
+    let html = ShowDetailPage(ShowDetailPageProps {
+        show_id: "slow-horses".into(),
+        initial_detail: Some(detail),
+        initial_seasons: None,
+        initial_in_watchlist: Some(true),
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("in-watchlist"),
+        "Must display in-watchlist class when initial_in_watchlist is true: {}",
+        html
+    );
+    assert!(
+        html.contains("In Watchlist"),
+        "Must display 'In Watchlist' text when initial_in_watchlist is true: {}",
+        html
+    );
 }
