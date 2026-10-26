@@ -74,9 +74,6 @@ impl HeaderStatusInteractiveDriver {
             card_open: Some(self.card_open),
             latch: Some(self.latch),
             dot_class: Some(self.dot_class),
-            ratio_text: Some(self.ratio_text),
-            tooltip_text: Some(self.tooltip_text),
-            pending_updates: Some(self.pending_updates),
         })
         .into_view()
         .to_html()

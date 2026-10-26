@@ -1348,16 +1348,13 @@ mod when_verifying_unified_settings_hub {
                 let driver = SettingsModalInteractiveDriver::new();
                 let initial_html = driver.render_modal();
 
-                // Metric grid container and initial structure
-                assert!(initial_html.contains("catalog-status-stats"));
-                assert!(initial_html.contains("catalog-stat-item"));
-                assert!(initial_html.contains("stat-label"));
-                assert!(initial_html.contains("stat-value"));
-                assert!(initial_html.contains("Indexed Shows"));
-                assert!(initial_html.contains("0 shows"));
-                assert!(initial_html.contains("Last Synced"));
+                // Lean synchronization panel is rendered, 6-box infrastructure numbers grid is absent
+                assert!(!initial_html.contains("catalog-status-stats"));
+                assert!(!initial_html.contains("catalog-stat-item"));
+                assert!(!initial_html.contains("stat-label"));
+                assert!(initial_html.contains("catalog-status-sync-panel"));
+                assert!(initial_html.contains("Last synced"));
                 assert!(initial_html.contains("Never synced"));
-                assert!(initial_html.contains("Sync State"));
                 assert!(initial_html.contains("catalog-sync-badge status-idle"));
                 assert!(initial_html.contains("Idle"));
                 assert!(initial_html.contains("btn-sync-now"));
@@ -1403,8 +1400,8 @@ mod when_verifying_unified_settings_hub {
 
                 // Re-render and verify the view reactively reflects the mutated state
                 let updated_html = driver.render_modal();
-                assert!(updated_html.contains("catalog-status-stats"));
-                assert!(updated_html.contains("2,450 shows"));
+                assert!(!updated_html.contains("catalog-status-stats"));
+                assert!(!updated_html.contains("catalog-stat-item"));
                 assert!(updated_html.contains("2026-09-20 10:15:00 UTC"));
                 assert!(updated_html.contains("catalog-sync-badge status-success"));
                 assert!(updated_html.contains("Synced"));
@@ -1463,16 +1460,12 @@ mod when_verifying_unified_settings_hub {
                 .to_html();
 
                 assert!(
-                    html_before.contains("1,200 / 2,000 (60%)"),
-                    "Detailed shows must render bound signal in modal view"
+                    !html_before.contains("catalog-status-stats"),
+                    "6-box metrics grid must be absent from modal view"
                 );
                 assert!(
-                    html_before.contains("950 / 2,000 (48%)"),
-                    "Cached images must render bound signal in modal view"
-                );
-                assert!(
-                    html_before.contains("1,000 / 2,000 (50%)"),
-                    "Shows with episodes must render bound signal in modal view"
+                    !html_before.contains("catalog-stat-item"),
+                    "Individual stat tiles must be absent from modal view"
                 );
 
                 // Execute a polling tick with empty stats during active sync

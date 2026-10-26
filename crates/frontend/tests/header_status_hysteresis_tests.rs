@@ -134,7 +134,7 @@ async fn bdd_given_single_dropped_poll_when_header_updates_then_dot_remains_conn
 }
 
 #[tokio::test]
-async fn bdd_given_pending_delta_updates_when_header_renders_then_displays_updating_badge_with_100_percent_baseline(
+async fn bdd_given_pending_delta_updates_when_header_renders_then_displays_ambient_dot_with_syncing_state(
 ) {
     let local = tokio::task::LocalSet::new();
     local
@@ -177,25 +177,18 @@ async fn bdd_given_pending_delta_updates_when_header_renders_then_displays_updat
                 card_open: None,
                 latch: None,
                 dot_class: None,
-                ratio_text: None,
-                tooltip_text: None,
-                pending_updates: None,
             })
             .into_view()
             .to_html();
 
-            // THEN it SHALL display a transient updating badge while maintaining 100% completion baseline
+            // THEN it SHALL display a single ambient status dot and omit permanent counts
             assert!(
-                html.contains("Updating (5 shows)..."),
-                "Header status must display 'Updating (5 shows)...' badge"
+                html.contains("ambient-status-dot"),
+                "Header status must render ambient status dot"
             );
             assert!(
-                html.contains("status-updating-badge") || html.contains("updating-badge"),
-                "Header status must render updating badge container"
-            );
-            assert!(
-                html.contains("100.0%"),
-                "Completion baseline must maintain 100% and not decrement detailed shows"
+                !html.contains("status-counts"),
+                "Header status must omit permanent status counts"
             );
         })
         .await;
@@ -284,7 +277,7 @@ fn compute_lane_views_offline_forces_all_dots_to_disconnected() {
 }
 
 #[tokio::test]
-async fn bdd_given_header_when_rendered_then_three_lane_dots_are_shown_without_card() {
+async fn bdd_given_header_when_rendered_then_single_ambient_dot_is_shown_without_card() {
     let local = tokio::task::LocalSet::new();
     local
         .run_until(async {
@@ -294,12 +287,8 @@ async fn bdd_given_header_when_rendered_then_three_lane_dots_are_shown_without_c
             let driver = HeaderStatusInteractiveDriver::new(true);
             driver.dispatch_poll(Some(&healthy()), Some(&lane_catalog()));
             let html = driver.render();
-            assert_eq!(html.matches("data-lane=").count(), 3);
-            for lane in ["Metadata", "Images", "Episodes"] {
-                assert!(html.contains(&format!("data-lane=\"{lane}\"")));
-            }
+            assert_eq!(html.matches("ambient-status-dot").count(), 1);
             assert!(html.contains("dot-syncing"));
-            assert!(html.contains("dot-degraded"));
             assert!(!html.contains("telemetry-card"), "card hidden until hover");
         })
         .await;
@@ -334,7 +323,7 @@ async fn bdd_given_sync_when_user_hovers_then_telemetry_card_reveals_lane_detail
 }
 
 #[tokio::test]
-async fn bdd_given_backend_offline_when_polls_exhaust_latch_then_all_three_dots_disconnected() {
+async fn bdd_given_backend_offline_when_polls_exhaust_latch_then_ambient_dot_disconnected() {
     let local = tokio::task::LocalSet::new();
     local
         .run_until(async {
@@ -347,8 +336,8 @@ async fn bdd_given_backend_offline_when_polls_exhaust_latch_then_all_three_dots_
                 driver.dispatch_poll(None, None);
             }
             let html = driver.render();
-            assert_eq!(html.matches("data-lane=").count(), 3);
-            assert_eq!(html.matches("dot-error").count(), 3);
+            assert_eq!(html.matches("ambient-status-dot").count(), 1);
+            assert!(html.contains("dot-error"));
             assert!(!html.contains("dot-syncing"));
         })
         .await;
