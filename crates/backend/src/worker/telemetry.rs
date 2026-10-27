@@ -81,15 +81,13 @@ impl LaneTelemetry {
     }
 }
 
-/// Shared coordinator telemetry encompassing the 3 distinct worker lanes:
-/// 1. Metadata
+/// Shared coordinator telemetry encompassing the 2 unified worker streams:
+/// 1. Catalog Data (consolidating metadata, seasons, and episodes across Lane 1 and Lane 2)
 /// 2. Images
-/// 3. Episodes
 #[derive(Debug)]
 pub struct CoordinatorTelemetry {
-    pub metadata: LaneTelemetry,
+    pub catalog: LaneTelemetry,
     pub images: LaneTelemetry,
-    pub episodes: LaneTelemetry,
     last_summary_log: Mutex<Option<Instant>>,
 }
 
@@ -102,9 +100,8 @@ impl Default for CoordinatorTelemetry {
 impl CoordinatorTelemetry {
     pub fn new() -> Self {
         Self {
-            metadata: LaneTelemetry::new("Metadata"),
+            catalog: LaneTelemetry::new("Catalog Data"),
             images: LaneTelemetry::new("Images"),
-            episodes: LaneTelemetry::new("Episodes"),
             last_summary_log: Mutex::new(None),
         }
     }
@@ -135,10 +132,6 @@ impl CoordinatorTelemetry {
     }
 
     pub fn get_telemetry(&self) -> Vec<WorkerLaneStatus> {
-        vec![
-            self.metadata.to_status(),
-            self.images.to_status(),
-            self.episodes.to_status(),
-        ]
+        vec![self.catalog.to_status(), self.images.to_status()]
     }
 }
