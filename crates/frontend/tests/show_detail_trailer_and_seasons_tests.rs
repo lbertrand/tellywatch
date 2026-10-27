@@ -324,6 +324,7 @@ mod when_rendering_show_detail_page {
             show_id: "slow-horses".into(),
             initial_detail: Some(detail),
             initial_seasons: Some(seasons),
+            initial_in_watchlist: None,
         })
         .into_view()
         .to_html();
@@ -348,6 +349,7 @@ mod when_rendering_show_detail_page {
             show_id: "loading-show".into(),
             initial_detail: None,
             initial_seasons: None,
+            initial_in_watchlist: None,
         })
         .into_view()
         .to_html();
@@ -375,6 +377,7 @@ mod when_rendering_show_detail_page {
             show_id: "missing-show-999".into(),
             initial_detail: Some(RichShowDetail::default()),
             initial_seasons: None,
+            initial_in_watchlist: None,
         })
         .into_view()
         .to_html();
@@ -414,6 +417,7 @@ mod when_rendering_show_detail_page {
             show_id: "slow-horses".into(),
             initial_detail: Some(detail),
             initial_seasons: None,
+            initial_in_watchlist: None,
         })
         .into_view()
         .to_html();

@@ -921,7 +921,7 @@ body {
   pointer-events: none;
 }
 
-.watchlist-toggle-btn {
+.pure-show-card .watchlist-toggle-btn {
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
@@ -943,12 +943,12 @@ body {
 }
 
 .pure-show-card:hover .watchlist-toggle-btn,
-.watchlist-toggle-btn:focus,
-.watchlist-toggle-btn.in-watchlist {
+.pure-show-card .watchlist-toggle-btn:focus,
+.pure-show-card .watchlist-toggle-btn.in-watchlist {
   opacity: 1;
 }
 
-.watchlist-toggle-btn.in-watchlist {
+.pure-show-card .watchlist-toggle-btn.in-watchlist {
   background-color: var(--accent-primary);
   color: #ffffff;
   border-color: var(--accent-primary);
@@ -2671,6 +2671,7 @@ body {
   gap: 1rem;
 }
 
+.hero-actions-row .watchlist-toggle-btn,
 .watchlist-toggle-btn {
   display: inline-flex;
   align-items: center;
@@ -2679,21 +2680,32 @@ body {
   border-radius: 6px;
   font-weight: 600;
   font-size: 0.9rem;
+  line-height: 1.25;
   cursor: pointer;
   transition: all 0.15s ease;
   background-color: var(--accent-primary);
   color: #ffffff;
-  border: none;
+  border: 1px solid transparent;
+  box-sizing: border-box;
 }
 
+.hero-actions-row .watchlist-toggle-btn:hover,
 .watchlist-toggle-btn:hover {
   background-color: var(--accent-primary-hover);
+  transform: translateY(-1px);
 }
 
+.hero-actions-row .watchlist-toggle-btn.in-watchlist,
 .watchlist-toggle-btn.in-watchlist {
   background-color: rgba(16, 185, 129, 0.2);
   color: #10b981;
   border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.hero-actions-row .watchlist-toggle-btn.in-watchlist:hover,
+.watchlist-toggle-btn.in-watchlist:hover {
+  background-color: rgba(16, 185, 129, 0.3);
+  border-color: rgba(16, 185, 129, 0.6);
 }
 
 .provider-launcher {
@@ -2789,6 +2801,7 @@ body {
 }
 
 /* Watch Trailer Button */
+.hero-actions-row .watch-trailer-btn,
 .watch-trailer-btn {
   display: inline-flex;
   align-items: center;
@@ -2797,13 +2810,16 @@ body {
   border-radius: 6px;
   font-weight: 600;
   font-size: 0.9rem;
+  line-height: 1.25;
   cursor: pointer;
   transition: all 0.15s ease;
   background-color: rgba(255, 255, 255, 0.1);
   color: #ffffff;
   border: 1px solid var(--surface-border);
+  box-sizing: border-box;
 }
 
+.hero-actions-row .watch-trailer-btn:hover,
 .watch-trailer-btn:hover {
   background-color: rgba(255, 255, 255, 0.2);
   border-color: var(--accent-primary);

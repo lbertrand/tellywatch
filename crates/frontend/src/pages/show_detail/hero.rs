@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use crate::components::card::WatchlistAction;
 use crate::utils::browser::{BrowserLauncher, SystemBrowserLauncher};
+pub use crate::views::show_detail::{ShowDetailPoster, ShowDetailPosterProps};
 
 /// Resolves a backdrop URL or filename into a fully-qualified local or remote endpoint path.
 /// When given an uncached relative path or TMDB image path, falls back to the remote TMDB CDN.
@@ -58,6 +59,21 @@ pub async fn request_remove_from_watchlist(show_id: &str) -> Result<(), String> 
             "Remove from watchlist failed with status {}",
             response.status()
         ))
+    }
+}
+
+/// Dispatches an HTTP request to query whether a show is in the user's watchlist.
+pub async fn request_check_in_watchlist(show_id: &str) -> bool {
+    let url = "/api/v1/watchlist";
+    match Request::get(url).send().await {
+        Ok(response) if response.ok() => {
+            if let Ok(entries) = response.json::<Vec<shared::models::WatchlistEntry>>().await {
+                entries.iter().any(|entry| entry.show_id == show_id)
+            } else {
+                false
+            }
+        }
+        _ => false,
     }
 }
 
@@ -260,6 +276,15 @@ pub fn HeroBanner(
     let show_id = detail.id.clone();
     let on_toggle_prop = on_watchlist_toggle;
 
+    #[cfg(target_arch = "wasm32")]
+    if in_watchlist.is_none() {
+        let show_id_check = show_id.clone();
+        leptos::task::spawn_local(async move {
+            let is_in = request_check_in_watchlist(&show_id_check).await;
+            internal_watchlist.set(is_in);
+        });
+    }
+
     // Handle internal toggle state sync
     let internal_toggle_cb = Callback::new(move |action: WatchlistAction| {
         handle_internal_watchlist_toggle(internal_watchlist, action, on_toggle_prop.as_ref());
@@ -268,6 +293,7 @@ pub fn HeroBanner(
     let show_trailer_modal = RwSignal::new(false);
     let on_close_trailer = Callback::new(move |()| show_trailer_modal.set(false));
     let trailer_opt = detail.trailer.clone();
+    let poster_url_val = detail.poster_url.clone();
 
     view! {
         <section class="hero-banner" data-show-id=show_id.clone()>
@@ -292,84 +318,94 @@ pub fn HeroBanner(
             }}
 
             <div class="hero-content">
-                <div class="hero-header-line">
-                    <h1 class="hero-title">{title.clone()}</h1>
-                    {BbfcBadge(BbfcBadgeProps {
-                        rating: detail.bbfc_rating.clone(),
-                    })}
-                </div>
-
-                {if let Some(tagline) = detail.tagline.filter(|t| !t.trim().is_empty()) {
-                    view! {
-                        <p class="hero-tagline">{tagline}</p>
-                    }.into_any()
-                } else {
-                    view! { <span class="no-tagline" /> }.into_any()
-                }}
-
-                <div class="hero-actions-row">
-                    {WatchlistToggle(WatchlistToggleProps {
-                        show_id: show_id.clone(),
-                        is_in_watchlist: resolved_watchlist,
-                        on_toggle: Some(internal_toggle_cb),
-                    })}
-                    {if let Some(trailer) = trailer_opt {
-                        view! {
-                            <button
-                                type="button"
-                                class="watch-trailer-btn"
-                                aria-label="Watch Trailer"
-                                on:click=move |_| show_trailer_modal.set(true)
-                            >
-                                <span class="trailer-play-icon" aria-hidden="true">"▶"</span>
-                                " "
-                                <span class="trailer-btn-text">"Watch Trailer"</span>
-                            </button>
-                            {super::trailer::TrailerModal(super::trailer::TrailerModalProps {
-                                trailer,
-                                is_open: Signal::from(show_trailer_modal),
-                                on_close: on_close_trailer,
+                <div class="show-detail-grid">
+                    <div class="show-detail-poster-col">
+                        {ShowDetailPoster(ShowDetailPosterProps {
+                            poster_url: poster_url_val,
+                            title: title.clone(),
+                        })}
+                    </div>
+                    <div class="show-detail-info-col hero-info-col">
+                        <div class="hero-header-line">
+                            <h1 class="hero-title">{title.clone()}</h1>
+                            {BbfcBadge(BbfcBadgeProps {
+                                rating: detail.bbfc_rating.clone(),
                             })}
-                        }.into_any()
-                    } else {
-                        view! {
-                            <span class="trailer-btn-placeholder" style="display: none;" />
-                        }.into_any()
-                    }}
-                </div>
+                        </div>
 
-                {if !detail.provider_links.is_empty() {
-                    view! {
-                        {ProviderLauncher(ProviderLauncherProps {
-                            links: detail.provider_links.clone(),
-                            launcher: browser_launcher.clone(),
-                        })}
-                    }.into_any()
-                } else if !detail.provider_ids.is_empty() {
-                    // Fall back to minimal deep links from provider_ids
-                    let fallback_links = detail.provider_ids.into_iter().map(|provider_id| {
-                        let name = crate::views::show_detail::format_provider_name(&provider_id);
-                        let url = format!("https://www.google.co.uk/search?q={}+watch+online", title);
-                        ProviderDeepLink {
-                            provider_id,
-                            provider_name: name,
-                            icon_slug: None,
-                            url,
-                        }
-                    }).collect();
-                    view! {
-                        {ProviderLauncher(ProviderLauncherProps {
-                            links: fallback_links,
-                            launcher: browser_launcher.clone(),
-                        })}
-                    }.into_any()
-                } else {
-                    view! { <div class="no-providers" /> }.into_any()
-                }}
+                        {if let Some(tagline) = detail.tagline.filter(|t| !t.trim().is_empty()) {
+                            view! {
+                                <p class="hero-tagline">{tagline}</p>
+                            }.into_any()
+                        } else {
+                            view! { <span class="no-tagline" /> }.into_any()
+                        }}
 
-                <div class="hero-synopsis-section">
-                    <h2 class="hero-synopsis-heading">"Overview"</h2>
-                    <p class="hero-synopsis">{overview}</p>
+                        <div class="hero-actions-row">
+                            {WatchlistToggle(WatchlistToggleProps {
+                                show_id: show_id.clone(),
+                                is_in_watchlist: resolved_watchlist,
+                                on_toggle: Some(internal_toggle_cb),
+                            })}
+                            {if let Some(trailer) = trailer_opt {
+                                view! {
+                                    <button
+                                        type="button"
+                                        class="watch-trailer-btn"
+                                        aria-label="Watch Trailer"
+                                        on:click=move |_| show_trailer_modal.set(true)
+                                    >
+                                        <span class="trailer-play-icon" aria-hidden="true">"▶"</span>
+                                        " "
+                                        <span class="trailer-btn-text">"Watch Trailer"</span>
+                                    </button>
+                                    {super::trailer::TrailerModal(super::trailer::TrailerModalProps {
+                                        trailer,
+                                        is_open: Signal::from(show_trailer_modal),
+                                        on_close: on_close_trailer,
+                                    })}
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <span class="trailer-btn-placeholder" style="display: none;" />
+                                }.into_any()
+                            }}
+                        </div>
+
+                        {if !detail.provider_links.is_empty() {
+                            view! {
+                                {ProviderLauncher(ProviderLauncherProps {
+                                    links: detail.provider_links.clone(),
+                                    launcher: browser_launcher.clone(),
+                                })}
+                            }.into_any()
+                        } else if !detail.provider_ids.is_empty() {
+                            // Fall back to minimal deep links from provider_ids
+                            let fallback_links = detail.provider_ids.into_iter().map(|provider_id| {
+                                let name = crate::views::show_detail::format_provider_name(&provider_id);
+                                let url = format!("https://www.google.co.uk/search?q={}+watch+online", title);
+                                ProviderDeepLink {
+                                    provider_id,
+                                    provider_name: name,
+                                    icon_slug: None,
+                                    url,
+                                }
+                            }).collect();
+                            view! {
+                                {ProviderLauncher(ProviderLauncherProps {
+                                    links: fallback_links,
+                                    launcher: browser_launcher.clone(),
+                                })}
+                            }.into_any()
+                        } else {
+                            view! { <div class="no-providers" /> }.into_any()
+                        }}
+
+                        <div class="hero-synopsis-section">
+                            <h2 class="hero-synopsis-heading">"Overview"</h2>
+                            <p class="hero-synopsis">{overview}</p>
+                        </div>
+                    </div>
                 </div>
             </div>
         </section>

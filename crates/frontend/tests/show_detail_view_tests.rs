@@ -357,6 +357,7 @@ mod when_rendering_show_detail_page_transition_stability {
             show_id: "slow-horses".into(),
             initial_detail: Some(detail),
             initial_seasons: None,
+            initial_in_watchlist: None,
         })
         .into_view()
         .to_html();

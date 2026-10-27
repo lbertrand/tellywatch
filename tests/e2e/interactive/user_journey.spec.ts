@@ -458,44 +458,40 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     }
   });
 
-  test('GIVEN the application header, WHEN an automated user hovers over the 3-dot status indicator, THEN the telemetry card displays valid completion metrics for Metadata, Images, and Episodes', async ({ appPage }) => {
-    // Locate the 3-dot indicator in the header
-    const triDot = appPage.locator('.tri-dot-indicator');
-    await expect(triDot).toBeVisible();
+  test('GIVEN the application header, WHEN an automated user hovers over the ambient status dot, THEN the telemetry card displays valid completion metrics for Catalog Data and Poster Cache', async ({ appPage }) => {
+    // Locate the ambient dot indicator in the header
+    const ambientDot = appPage.locator('.ambient-dot-indicator');
+    await expect(ambientDot).toBeVisible();
 
-    // Verify initial dots are attached
-    await expect(triDot.locator('.status-dot.tri-dot')).toHaveCount(3);
-    await expect(triDot.locator('.status-dot.tri-dot[data-lane="Metadata"]')).toBeAttached();
-    await expect(triDot.locator('.status-dot.tri-dot[data-lane="Images"]')).toBeAttached();
-    await expect(triDot.locator('.status-dot.tri-dot[data-lane="Episodes"]')).toBeAttached();
+    // Verify initial ambient dot is attached
+    await expect(ambientDot.locator('.status-dot.ambient-status-dot')).toBeAttached();
 
     // Before hover, the telemetry card should not be visible
     const telemetryCard = appPage.locator('.telemetry-card#lane-telemetry');
     await expect(telemetryCard).toBeHidden();
 
-    // Event: Hover over the 3-dot telemetry indicator
-    await triDot.hover();
+    // Event: Hover over the ambient telemetry indicator
+    await ambientDot.hover();
 
     // Observable Outcome: Telemetry card opens and displays rich completion metrics
     await expect(telemetryCard).toBeVisible();
     const lanes = telemetryCard.locator('.telemetry-lane');
-    await expect(lanes).toHaveCount(3);
+    await expect(lanes).toHaveCount(2);
 
-    // Verify all 3 lanes by name and that percentage and pending counts are present
+    // Verify both pipelines by name and that percentage and pending counts are present
     const laneNames = telemetryCard.locator('.telemetry-lane-name');
-    await expect(laneNames.nth(0)).toHaveText('Metadata');
-    await expect(laneNames.nth(1)).toHaveText('Images');
-    await expect(laneNames.nth(2)).toHaveText('Episodes');
+    await expect(laneNames.nth(0)).toHaveText('Catalog Data');
+    await expect(laneNames.nth(1)).toHaveText('Poster Cache');
 
     const lanePercents = telemetryCard.locator('.telemetry-lane-percent');
-    await expect(lanePercents).toHaveCount(3);
-    for (let i = 0; i < 3; i++) {
+    await expect(lanePercents).toHaveCount(2);
+    for (let i = 0; i < 2; i++) {
       await expect(lanePercents.nth(i)).toHaveText(/\d+(\.\d+)?%/);
     }
 
     const lanePending = telemetryCard.locator('.telemetry-lane-pending');
-    await expect(lanePending).toHaveCount(3);
-    for (let i = 0; i < 3; i++) {
+    await expect(lanePending).toHaveCount(2);
+    for (let i = 0; i < 2; i++) {
       await expect(lanePending.nth(i)).toHaveText(/\d+ pending/);
     }
 
@@ -508,9 +504,9 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     await expect(telemetryCard).toBeHidden();
 
     // Verify keyboard accessibility (focusin / focusout)
-    await triDot.focus();
+    await ambientDot.focus();
     await expect(telemetryCard).toBeVisible();
-    await triDot.blur();
+    await ambientDot.blur();
     await expect(telemetryCard).toBeHidden();
   });
 
