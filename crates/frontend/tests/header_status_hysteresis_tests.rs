@@ -177,6 +177,7 @@ async fn bdd_given_pending_delta_updates_when_header_renders_then_displays_ambie
                 card_open: None,
                 latch: None,
                 dot_class: None,
+                tooltip_text: None,
             })
             .into_view()
             .to_html();

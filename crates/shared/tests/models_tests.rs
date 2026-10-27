@@ -233,6 +233,53 @@ mod when_testing_validator_error {
     }
 }
 
+mod when_testing_canonical_provider_names_and_curated_titles {
+    use super::*;
+
+    #[test]
+    fn tests_is_curated_uk_title_and_canonical_ad_suffixes() {
+        assert!(is_curated_uk_title("BBC iPlayer"));
+        assert!(is_curated_uk_title("ITVX"));
+        assert!(is_curated_uk_title("Channel 4"));
+        assert!(is_curated_uk_title("Channel 5"));
+        assert!(is_curated_uk_title("Sky TV"));
+        assert!(is_curated_uk_title("Netflix UK"));
+        assert!(is_curated_uk_title("Disney+ UK"));
+        assert!(is_curated_uk_title("Apple TV+"));
+        assert!(is_curated_uk_title("Prime Video UK"));
+        assert!(is_curated_uk_title("NOW"));
+        assert!(!is_curated_uk_title("Unknown Service"));
+
+        let clean = |name: &str| {
+            ProviderInfo {
+                id: "test".into(),
+                name: name.into(),
+                provider_type: "subscription".into(),
+                is_enabled: true,
+                icon_slug: None,
+                display_priority: 10,
+            }
+            .clean_title()
+        };
+
+        assert_eq!(clean("Paramount Plus with ads"), "Paramount+");
+        assert_eq!(clean("BBC iPlayer with ads"), "BBC iPlayer");
+        assert_eq!(clean("ITVX with ads"), "ITVX");
+        assert_eq!(clean("Channel 4 with ads"), "Channel 4");
+        assert_eq!(clean("Channel 5 with ads"), "Channel 5");
+        assert_eq!(clean("Sky TV with ads"), "Sky TV");
+        assert_eq!(clean("NOW with ads"), "NOW");
+        assert_eq!(clean("Netflix with ads"), "Netflix UK");
+        assert_eq!(clean("Disney+ with ads"), "Disney+ UK");
+        assert_eq!(clean("Apple TV+ with ads"), "Apple TV+");
+        assert_eq!(clean("Prime Video with ads"), "Prime Video UK");
+        assert_eq!(
+            clean("Unknown Network with ads"),
+            "Unknown Network with ads"
+        );
+    }
+}
+
 mod when_testing_clones_and_equality {
     use super::*;
 

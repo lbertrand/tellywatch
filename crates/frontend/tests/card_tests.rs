@@ -765,5 +765,18 @@ mod when_exercising_card_interactive_driver {
                 vec!["show-sherlock".to_string()]
             );
         }
+
+        #[test]
+        fn test_watchlist_action_constructors_and_inspectors() {
+            let add_act = WatchlistAction::add("show-1");
+            assert_eq!(add_act.show_id(), "show-1");
+            assert!(add_act.is_add());
+            assert!(!add_act.is_remove());
+
+            let rem_act = WatchlistAction::remove("show-2");
+            assert_eq!(rem_act.show_id(), "show-2");
+            assert!(!rem_act.is_add());
+            assert!(rem_act.is_remove());
+        }
     }
 }

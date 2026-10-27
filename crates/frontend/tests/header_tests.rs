@@ -87,7 +87,7 @@ async fn bdd_given_header_when_mounted_then_exactly_one_ambient_dot_visible_with
                 "Header status pill must NOT contain permanent status-counts element"
             );
             assert!(
-                !html.contains("85 meta"),
+                !html.contains("85 meta •"),
                 "Header status pill must NOT render permanent ratio or count strings"
             );
             assert!(
@@ -330,4 +330,493 @@ fn compute_pipeline_views_handles_degraded_and_syncing_workers() {
     let active_views = compute_pipeline_views("dot-connected", Some(&active_catalog));
     assert_eq!(active_views[0].dot_class, "dot-syncing");
     assert_eq!(active_views[1].dot_class, "dot-syncing");
+}
+
+#[tokio::test]
+async fn bdd_given_header_when_rendered_then_status_pill_inner_renders_summary_title() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let driver = HeaderStatusInteractiveDriver::new(true);
+            driver.dispatch_poll(Some(&sample_health()), Some(&sample_catalog()));
+
+            let html = driver.render();
+
+            // GIVEN the application header WHEN rendered
+            // THEN .status-pill-inner SHALL include a title attribute containing metadata and cached image counts
+            assert!(
+                html.contains("status-pill-inner"),
+                "Must render .status-pill-inner container"
+            );
+            assert!(
+                html.contains(
+                    "title=\"85 metadata (85.0%) • 40 images cached (40.0%) of 100 indexed"
+                ),
+                "Expected summary title attribute on .status-pill-inner, got: {}",
+                html
+            );
+        })
+        .await;
+}
+
+#[test]
+fn test_telemetry_card_css_anchoring_and_hover_gap_bridge() {
+    let css = include_str!("../style/main.css");
+
+    // .telemetry-card popover in main.css SHALL be styled with relative right-aligned anchoring
+    // at right: 0; left: auto; top: calc(100% + 0.5rem)
+    assert!(
+        css.contains("top: calc(100% + 0.5rem);"),
+        "CSS must position .telemetry-card with top: calc(100% + 0.5rem)"
+    );
+    assert!(
+        css.contains("right: 0;"),
+        "CSS must position .telemetry-card with right: 0"
+    );
+    assert!(
+        css.contains("left: auto;"),
+        "CSS must position .telemetry-card with left: auto"
+    );
+
+    // .telemetry-card::before pseudo-element bridge for hover gap elimination
+    assert!(
+        css.contains(".telemetry-card::before"),
+        "CSS must define .telemetry-card::before bridge to eliminate hover gap"
+    );
+
+    // .status-pill-inner must have position: relative for correct anchoring
+    assert!(
+        css.contains(".status-pill-inner {\n  position: relative;"),
+        ".status-pill-inner must have position: relative for anchoring"
+    );
+}
+
+#[tokio::test]
+async fn bdd_given_status_pill_when_mouse_enters_then_telemetry_card_opens_and_stays_open_on_card_hover(
+) {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let driver = HeaderStatusInteractiveDriver::new(true);
+            driver.dispatch_poll(Some(&sample_health()), Some(&sample_catalog()));
+
+            // Initially card is closed
+            assert!(!driver.card_open.get_untracked());
+            assert!(!driver.render().contains("telemetry-card"));
+
+            // GIVEN the status pill WHEN mouse enters .status-pill-inner
+            driver.hover();
+            assert!(driver.card_open.get_untracked());
+            let open_html = driver.render();
+            assert!(open_html.contains("telemetry-card"));
+
+            // GIVEN cursor moves into the telemetry card THEN it remains open without dismissing
+            // (card_open remains true while inside telemetry-card)
+            frontend::components::header::tri_dot::set_card_open(driver.card_open, true);
+            assert!(driver.card_open.get_untracked());
+            assert!(driver.render().contains("telemetry-card"));
+
+            // WHEN unhovered completely
+            driver.unhover();
+            assert!(!driver.card_open.get_untracked());
+            assert!(!driver.render().contains("telemetry-card"));
+        })
+        .await;
+}
+
+#[test]
+fn bdd_given_catalog_when_computing_status_tooltip_then_formats_metadata_and_image_counts() {
+    let catalog = sample_catalog();
+    let healthy = sample_health();
+
+    let tooltip = frontend::components::header::status::compute_status_tooltip(
+        Some(&healthy),
+        Some(&catalog),
+        None,
+    );
+    assert_eq!(
+        tooltip,
+        "85 metadata (85.0%) • 40 images cached (40.0%) of 100 indexed • Prefetcher active • SQLite WAL Connected"
+    );
+
+    // Degraded / dropped poll with latch connected
+    let latch = frontend::components::header::status::StatusHysteresisLatch::with_initial(3, true);
+    let cached_tooltip =
+        frontend::components::header::status::compute_status_tooltip(None, None, Some(&latch));
+    assert_eq!(cached_tooltip, "SQLite WAL Connected • Catalog ready");
+
+    // Offline / failed latch
+    let mut dead_latch =
+        frontend::components::header::status::StatusHysteresisLatch::with_initial(3, false);
+    dead_latch.record_poll(false);
+    let offline_tooltip =
+        frontend::components::header::status::compute_status_tooltip(None, None, Some(&dead_latch));
+    assert_eq!(offline_tooltip, "Failed to connect to local engine");
+}
+
+#[tokio::test]
+async fn test_header_status_interactive_driver_offline_initialization() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let driver = HeaderStatusInteractiveDriver::new(false);
+            assert_eq!(driver.dot_class.get_untracked(), "dot-loading");
+            assert!(!driver.card_open.get_untracked());
+        })
+        .await;
+}
+
+#[test]
+fn test_compute_lane_views_dot_loading_fallback() {
+    let views = frontend::components::header::tri_dot::compute_lane_views("dot-loading", None);
+    assert_eq!(views[0].dot_class, "dot-loading");
+
+    let views_err = frontend::components::header::tri_dot::compute_lane_views("dot-error", None);
+    assert_eq!(views_err[0].dot_class, "dot-error");
+    assert_eq!(views_err[0].state, "offline");
+
+    let mut catalog = sample_catalog();
+    let views_conn =
+        frontend::components::header::tri_dot::compute_lane_views("dot-connected", Some(&catalog));
+    assert_eq!(views_conn[0].dot_class, "dot-syncing");
+
+    catalog.is_syncing = false;
+    let views_idle =
+        frontend::components::header::tri_dot::compute_lane_views("dot-connected", Some(&catalog));
+    assert_eq!(views_idle[0].dot_class, "dot-connected");
+}
+
+#[test]
+fn test_compute_status_dot_class_direct() {
+    assert_eq!(
+        frontend::components::header::status::compute_status_dot_class(None, None, true),
+        "dot-loading"
+    );
+    assert_eq!(
+        frontend::components::header::status::compute_status_dot_class(None, None, false),
+        "dot-error"
+    );
+}
+
+#[test]
+fn test_format_updating_badge_reexport() {
+    assert_eq!(
+        frontend::components::header::status::format_updating_badge(5),
+        "Updating (5 shows)..."
+    );
+}
+
+#[test]
+fn test_compute_pipeline_views_all_branches() {
+    let catalog = sample_catalog();
+
+    let views_err =
+        frontend::components::header::tri_dot::compute_pipeline_views("dot-error", Some(&catalog));
+    assert_eq!(views_err[0].dot_class, "dot-error");
+    assert_eq!(views_err[0].state, "offline");
+    assert_eq!(views_err[1].dot_class, "dot-error");
+    assert_eq!(views_err[1].state, "offline");
+
+    let views_loading = frontend::components::header::tri_dot::compute_pipeline_views(
+        "dot-loading",
+        Some(&catalog),
+    );
+    assert_eq!(views_loading[0].dot_class, "dot-loading");
+    assert_eq!(views_loading[0].state, "offline");
+
+    let views_none =
+        frontend::components::header::tri_dot::compute_pipeline_views("dot-connected", None);
+    assert_eq!(views_none[0].state, "idle");
+    assert_eq!(views_none[1].state, "idle");
+}
+
+#[test]
+fn test_status_hysteresis_latch_full_coverage() {
+    let latch_def = frontend::components::header::status::StatusHysteresisLatch::default();
+    assert_eq!(latch_def.failure_threshold(), 3);
+    assert_eq!(latch_def.consecutive_failures(), 0);
+    assert!(!latch_def.is_connected());
+
+    let mut latch_custom = frontend::components::header::status::StatusHysteresisLatch::new(5);
+    assert_eq!(latch_custom.failure_threshold(), 5);
+    assert_eq!(latch_custom.consecutive_failures(), 0);
+    assert!(!latch_custom.is_connected());
+
+    latch_custom.reset_success();
+    assert!(latch_custom.is_connected());
+    assert_eq!(latch_custom.consecutive_failures(), 0);
+}
+
+#[test]
+fn test_compute_status_dot_class_with_latch_all_branches() {
+    let healthy = sample_health();
+    assert_eq!(
+        frontend::components::header::status::compute_status_dot_class_with_latch(
+            Some(&healthy),
+            None,
+            false,
+            None
+        ),
+        "dot-connected"
+    );
+
+    let degraded_health = HealthResponse {
+        status: HealthStatus::Degraded,
+        database: DbStatus::Connected,
+        version: "0.1.0".into(),
+        uptime_seconds: 100,
+    };
+    assert_eq!(
+        frontend::components::header::status::compute_status_dot_class_with_latch(
+            Some(&degraded_health),
+            None,
+            false,
+            None
+        ),
+        "dot-degraded"
+    );
+
+    let disconnected_db = HealthResponse {
+        status: HealthStatus::Ok,
+        database: DbStatus::Disconnected,
+        version: "0.1.0".into(),
+        uptime_seconds: 100,
+    };
+    assert_eq!(
+        frontend::components::header::status::compute_status_dot_class_with_latch(
+            Some(&disconnected_db),
+            None,
+            false,
+            None
+        ),
+        "dot-degraded"
+    );
+
+    let down_health = HealthResponse {
+        status: HealthStatus::Down,
+        database: DbStatus::Connected,
+        version: "0.1.0".into(),
+        uptime_seconds: 100,
+    };
+    assert_eq!(
+        frontend::components::header::status::compute_status_dot_class_with_latch(
+            Some(&down_health),
+            None,
+            false,
+            None
+        ),
+        "dot-error"
+    );
+
+    let latch_connected =
+        frontend::components::header::status::StatusHysteresisLatch::with_initial(3, true);
+    assert_eq!(
+        frontend::components::header::status::compute_status_dot_class_with_latch(
+            None,
+            None,
+            false,
+            Some(&latch_connected)
+        ),
+        "dot-connected"
+    );
+
+    let latch_disconnected =
+        frontend::components::header::status::StatusHysteresisLatch::with_initial(3, false);
+    assert_eq!(
+        frontend::components::header::status::compute_status_dot_class_with_latch(
+            None,
+            None,
+            false,
+            Some(&latch_disconnected)
+        ),
+        "dot-error"
+    );
+
+    assert_eq!(
+        frontend::components::header::status::compute_status_dot_class_with_latch(
+            None, None, false, None
+        ),
+        "dot-error"
+    );
+}
+
+#[test]
+fn test_compute_status_tooltip_handles_all_permutations() {
+    let healthy = sample_health();
+
+    // Total == 0 branch with sync false
+    let mut zero_cat = CatalogStatusResponse::default();
+    zero_cat.stats.total_shows = 0;
+    zero_cat.is_syncing = false;
+    let tooltip_zero = frontend::components::header::status::compute_status_tooltip(
+        Some(&healthy),
+        Some(&zero_cat),
+        None,
+    );
+    assert!(tooltip_zero.contains("0 metadata (0.0%)"));
+    assert!(tooltip_zero.contains("0 images cached (0.0%) of 0 indexed"));
+    assert!(!tooltip_zero.contains("Prefetcher active"));
+
+    // Catalog is None, health is Some
+    let tooltip_health_only =
+        frontend::components::header::status::compute_status_tooltip(Some(&healthy), None, None);
+    assert_eq!(tooltip_health_only, "SQLite WAL Connected • Catalog ready");
+
+    // Catalog is None, health is None, latch is None
+    let tooltip_none =
+        frontend::components::header::status::compute_status_tooltip(None, None, None);
+    assert_eq!(tooltip_none, "Failed to connect to local engine");
+}
+
+#[tokio::test]
+async fn test_update_header_status_from_poll_exercises_all_branches() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let catalog_signal = RwSignal::new(None);
+            let latch = RwSignal::new(
+                frontend::components::header::status::StatusHysteresisLatch::with_initial(3, true),
+            );
+            let dot_class = RwSignal::new("dot-loading".to_string());
+            let ratio_text = RwSignal::new("Connecting...".to_string());
+            let tooltip_text = RwSignal::new("Connecting...".to_string());
+            let pending_updates = RwSignal::new(0);
+
+            let healthy = sample_health();
+
+            // Branch 1: catalog with pending_updates > 0 and total > 0
+            let mut cat1 = CatalogStatusResponse::default();
+            cat1.pending_updates = 12;
+            cat1.stats.total_shows = 100;
+            cat1.stats.detailed_shows = 50;
+            cat1.stats.cached_images = 25;
+            frontend::components::header::status::update_header_status_from_poll(
+                Some(&healthy),
+                Some(&cat1),
+                catalog_signal,
+                latch,
+                dot_class,
+                ratio_text,
+                tooltip_text,
+                pending_updates,
+            );
+            assert_eq!(pending_updates.get(), 12);
+            assert_eq!(ratio_text.get(), "50 meta • 25 img / 100");
+
+            // Branch 2: catalog with pending_updates == 0, using stats.pending_updates
+            let mut cat2 = CatalogStatusResponse::default();
+            cat2.pending_updates = 0;
+            cat2.stats.pending_updates = 7;
+            cat2.stats.total_shows = 100;
+            frontend::components::header::status::update_header_status_from_poll(
+                Some(&healthy),
+                Some(&cat2),
+                catalog_signal,
+                latch,
+                dot_class,
+                ratio_text,
+                tooltip_text,
+                pending_updates,
+            );
+            assert_eq!(pending_updates.get(), 7);
+
+            // Branch 3: catalog with total == 0 and health.is_some() -> "Ready"
+            let mut cat3 = CatalogStatusResponse::default();
+            cat3.stats.total_shows = 0;
+            frontend::components::header::status::update_header_status_from_poll(
+                Some(&healthy),
+                Some(&cat3),
+                catalog_signal,
+                latch,
+                dot_class,
+                ratio_text,
+                tooltip_text,
+                pending_updates,
+            );
+            assert_eq!(ratio_text.get(), "Ready");
+
+            // Branch 4: catalog with total == 0 and health.is_none() -> "Connecting..."
+            frontend::components::header::status::update_header_status_from_poll(
+                None,
+                Some(&cat3),
+                catalog_signal,
+                latch,
+                dot_class,
+                ratio_text,
+                tooltip_text,
+                pending_updates,
+            );
+            assert_eq!(ratio_text.get(), "Connecting...");
+
+            // Branch 5: catalog is None and health.is_some() -> "Ready" and catalog ready tooltip
+            frontend::components::header::status::update_header_status_from_poll(
+                Some(&healthy),
+                None,
+                catalog_signal,
+                latch,
+                dot_class,
+                ratio_text,
+                tooltip_text,
+                pending_updates,
+            );
+            assert_eq!(ratio_text.get(), "Ready");
+            assert_eq!(tooltip_text.get(), "SQLite WAL Connected • Catalog ready");
+
+            // Branch 6: transient dropped poll with latch still connected
+            ratio_text.set("Sticky Ratio".to_string());
+            frontend::components::header::status::update_header_status_from_poll(
+                None,
+                None,
+                catalog_signal,
+                latch,
+                dot_class,
+                ratio_text,
+                tooltip_text,
+                pending_updates,
+            );
+            // Hysteresis latch failure count is now 1 (out of 3), so latch is still connected
+            assert_eq!(ratio_text.get(), "Sticky Ratio");
+
+            // Branch 7: dropped polls until latch is disconnected -> dot-error, Offline
+            frontend::components::header::status::update_header_status_from_poll(
+                None,
+                None,
+                catalog_signal,
+                latch,
+                dot_class,
+                ratio_text,
+                tooltip_text,
+                pending_updates,
+            ); // failure 2
+            frontend::components::header::status::update_header_status_from_poll(
+                None,
+                None,
+                catalog_signal,
+                latch,
+                dot_class,
+                ratio_text,
+                tooltip_text,
+                pending_updates,
+            ); // failure 3 -> disconnects latch!
+            assert_eq!(dot_class.get(), "dot-error");
+            assert_eq!(ratio_text.get(), "Offline");
+            assert_eq!(tooltip_text.get(), "Failed to connect to local engine");
+        })
+        .await;
 }
