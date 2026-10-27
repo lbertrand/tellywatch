@@ -925,7 +925,7 @@
             {
               "id": "T01",
               "title": "Unified Lane 2 Catalog Data Telemetry & Coordinator Status Consolidation",
-              "status": "READY",
+              "status": "IN_PROGRESS",
               "blocks": [
                 "T02"
               ]
