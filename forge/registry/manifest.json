@@ -933,6 +933,7 @@
             {
               "id": "T02",
               "title": "Header Ambient Status Relative Popover, CSS Alignment & Native Tooltip Restoration",
+              "status": "READY",
               "depends_on": [
                 "T01"
               ]
