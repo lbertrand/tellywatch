@@ -74,11 +74,6 @@ impl StatusHysteresisLatch {
     }
 }
 
-/// Formats transient updating badge text for pending delta updates.
-pub fn format_updating_badge(pending: u64) -> String {
-    format!("Updating ({} shows)...", format_number(pending))
-}
-
 /// Computes the dot status class ('dot-connected', 'dot-syncing', 'dot-degraded', 'dot-error', 'dot-loading')
 /// taking hysteresis latch into account on dropped polls.
 pub fn compute_status_dot_class_with_latch(
@@ -128,11 +123,11 @@ pub fn compute_status_tooltip(
     catalog: Option<&CatalogStatusResponse>,
     latch: Option<&StatusHysteresisLatch>,
 ) -> String {
-    if let Some(c) = catalog {
-        let detailed = c.stats.detailed_shows;
-        let images = c.stats.cached_images;
-        let total = c.stats.total_shows;
-        let is_syncing = c.is_syncing;
+    if let Some(catalog_status) = catalog {
+        let detailed = catalog_status.stats.detailed_shows;
+        let images = catalog_status.stats.cached_images;
+        let total = catalog_status.stats.total_shows;
+        let is_syncing = catalog_status.is_syncing;
 
         let meta_pct = if total > 0 {
             (detailed as f64 / total as f64) * 100.0
@@ -161,7 +156,7 @@ pub fn compute_status_tooltip(
         )
     } else if health.is_some() {
         "SQLite WAL Connected • Catalog ready".to_string()
-    } else if latch.is_some_and(|l| l.is_connected()) {
+    } else if latch.is_some_and(|latch| latch.is_connected()) {
         "SQLite WAL Connected • Catalog ready".to_string()
     } else {
         "Failed to connect to local engine".to_string()
@@ -185,26 +180,26 @@ pub fn update_header_status_from_poll(
         .map(|h| h.status == HealthStatus::Ok && h.database == DbStatus::Connected)
         .unwrap_or(false);
 
-    latch.update(|l| {
-        l.record_poll(health_ok);
+    latch.update(|latch| {
+        latch.record_poll(health_ok);
     });
     let current_latch = latch.get_untracked();
 
     let new_dot = compute_status_dot_class_with_latch(health, catalog, false, Some(&current_latch));
     dot_class.set(new_dot.to_string());
 
-    if let Some(c) = catalog {
-        catalog_signal.set(Some(c.clone()));
-        let pending = if c.pending_updates > 0 {
-            c.pending_updates
+    if let Some(catalog_resp) = catalog {
+        catalog_signal.set(Some(catalog_resp.clone()));
+        let pending = if catalog_resp.pending_updates > 0 {
+            catalog_resp.pending_updates
         } else {
-            c.stats.pending_updates
+            catalog_resp.stats.pending_updates
         };
         pending_updates.set(pending);
 
-        let detailed = c.stats.detailed_shows;
-        let images = c.stats.cached_images;
-        let total = c.stats.total_shows;
+        let detailed = catalog_resp.stats.detailed_shows;
+        let images = catalog_resp.stats.cached_images;
+        let total = catalog_resp.stats.total_shows;
 
         let new_ratio = if total > 0 {
             format_header_status(detailed, images, total)
@@ -215,7 +210,7 @@ pub fn update_header_status_from_poll(
         };
         ratio_text.set(new_ratio);
 
-        let tooltip = compute_status_tooltip(health, Some(c), Some(&current_latch));
+        let tooltip = compute_status_tooltip(health, Some(catalog_resp), Some(&current_latch));
         tooltip_text.set(tooltip);
     } else if health.is_some() {
         ratio_text.set("Ready".to_string());
@@ -268,17 +263,12 @@ pub fn HeaderStatusIndicator(
 
     let pipelines =
         Signal::derive(move || compute_pipeline_views(&dot_class.get(), catalog.get().as_ref()));
-    let last_synced_at = Signal::derive(move || catalog.get().and_then(|c| c.last_synced_at));
-    let current_tooltip = Signal::derive(move || {
-        let current_text = tooltip_text.get();
-        if !current_text.is_empty() {
-            current_text
-        } else if let Some(cat) = catalog.get() {
-            compute_status_tooltip(None, Some(&cat), Some(&latch.get()))
-        } else {
-            compute_status_tooltip(None, None, Some(&latch.get()))
-        }
+    let last_synced_at = Signal::derive(move || {
+        catalog
+            .get()
+            .and_then(|catalog_resp| catalog_resp.last_synced_at)
     });
+    let current_tooltip = Signal::derive(move || tooltip_text.get());
 
     #[cfg(target_arch = "wasm32")]
     {
