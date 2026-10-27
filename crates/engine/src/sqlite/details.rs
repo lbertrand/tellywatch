@@ -144,13 +144,22 @@ async fn upsert_show_base_and_details(
 
     sqlx::query(
         r#"INSERT INTO show_details (
-            show_id, backdrop_url, tagline, status, bbfc_rating, genres,
+            show_id, backdrop_url, backdrop_status, tagline, status, bbfc_rating, genres,
             episode_run_time, vote_average, next_episode_to_air,
             next_episode_season, next_episode_number, next_episode_name, next_episode_air_date,
             updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ) VALUES (
+            ?, ?,
+            CASE WHEN ? IS NULL OR ? = '' OR ? = 'none' THEN 2 ELSE 0 END,
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP
+        )
         ON CONFLICT(show_id) DO UPDATE SET
             backdrop_url = excluded.backdrop_url,
+            backdrop_status = CASE
+                WHEN excluded.backdrop_url IS NULL OR excluded.backdrop_url = '' OR excluded.backdrop_url = 'none' THEN 2
+                WHEN show_details.backdrop_url != excluded.backdrop_url THEN 0
+                ELSE show_details.backdrop_status
+            END,
             tagline = excluded.tagline,
             status = excluded.status,
             bbfc_rating = excluded.bbfc_rating,
@@ -165,6 +174,9 @@ async fn upsert_show_base_and_details(
             updated_at = CURRENT_TIMESTAMP"#,
     )
     .bind(&detail.id)
+    .bind(&detail.backdrop_url)
+    .bind(&detail.backdrop_url)
+    .bind(&detail.backdrop_url)
     .bind(&detail.backdrop_url)
     .bind(&detail.tagline)
     .bind(&detail.status)
@@ -476,6 +488,18 @@ impl ShowDetailStore for SqliteEngine {
             .execute(&pool)
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn mark_show_unavailable(&self, show_id: &str) -> Result<(), EngineError> {
+        let pool = self.acquire_details_pool().await?;
+        sqlx::query(
+            "UPDATE shows SET metadata_status = 2, episodes_status = 2, last_attempted_at = CURRENT_TIMESTAMP WHERE id = ?",
+        )
+        .bind(show_id)
+        .execute(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
         Ok(())
     }
 }

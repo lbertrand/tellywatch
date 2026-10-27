@@ -394,6 +394,7 @@ pub struct MockShowDetailStore {
     shows: Arc<RwLock<HashMap<String, shared::models::RichShowDetail>>>,
     stale_shows: Arc<RwLock<HashSet<String>>>,
     attempted: Arc<RwLock<HashSet<String>>>,
+    pub unavailable: Arc<RwLock<HashSet<String>>>,
 }
 
 impl MockShowDetailStore {
@@ -410,6 +411,7 @@ impl MockShowDetailStore {
             shows: Arc::new(RwLock::new(map)),
             stale_shows: Arc::new(RwLock::new(HashSet::new())),
             attempted: Arc::new(RwLock::new(HashSet::new())),
+            unavailable: Arc::new(RwLock::new(HashSet::new())),
         }
     }
 
@@ -456,6 +458,11 @@ impl crate::traits::ShowDetailStore for MockShowDetailStore {
 
     async fn record_last_attempted(&self, show_id: &str) -> Result<(), EngineError> {
         self.attempted.write().await.insert(show_id.to_string());
+        Ok(())
+    }
+
+    async fn mark_show_unavailable(&self, show_id: &str) -> Result<(), EngineError> {
+        self.unavailable.write().await.insert(show_id.to_string());
         Ok(())
     }
 }

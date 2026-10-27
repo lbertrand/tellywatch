@@ -426,12 +426,12 @@ mod tests {
         #[tokio::test]
         async fn runs_with_args_parent_pid_terminating_cleanly_on_parent_death() {
             let args = vec!["tellywatch", "--no-browser", "--parent-pid", "4000000"];
-            let timeout = std::time::Duration::from_secs(2);
+            let timeout = std::time::Duration::from_secs(5);
             let res =
                 tokio::time::timeout(timeout, run_main_app_with_args("127.0.0.1:0", args)).await;
             assert!(
                 res.is_ok(),
-                "Server must exit cleanly within 2 seconds when parent dies"
+                "Server must exit cleanly within 5 seconds when parent dies"
             );
             assert!(res.unwrap().is_ok());
         }

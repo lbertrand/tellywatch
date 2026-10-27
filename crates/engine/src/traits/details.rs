@@ -39,4 +39,9 @@ pub trait ShowDetailStore: Send + Sync {
     async fn record_last_attempted(&self, _show_id: &str) -> Result<(), EngineError> {
         Ok(())
     }
+
+    /// Marks a show as unavailable (`metadata_status = 2`, `episodes_status = 2`).
+    async fn mark_show_unavailable(&self, _show_id: &str) -> Result<(), EngineError> {
+        Ok(())
+    }
 }

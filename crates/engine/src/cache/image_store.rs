@@ -63,6 +63,46 @@ impl LocalImageStore {
         let clean_name = Self::sanitize_filename(filename);
         self.base_dir.join(clean_name)
     }
+
+    /// Resolves the base directory for cached show backdrops.
+    pub fn backdrop_dir(&self) -> PathBuf {
+        if self.base_dir.ends_with("posters") {
+            self.base_dir
+                .parent()
+                .unwrap_or(&self.base_dir)
+                .join("backdrops")
+        } else {
+            self.base_dir.join("backdrops")
+        }
+    }
+
+    /// Sanitizes an input backdrop filename or URL path.
+    pub fn sanitize_backdrop_filename(filename: &str) -> String {
+        let stripped = filename
+            .trim()
+            .trim_start_matches("/api/v1/images/backdrops/")
+            .trim_start_matches("api/v1/images/backdrops/");
+
+        let cleaned = Path::new(stripped)
+            .file_name()
+            .and_then(|f| f.to_str())
+            .unwrap_or(stripped)
+            .trim();
+
+        if cleaned.is_empty() {
+            "unnamed.jpg".to_string()
+        } else if !cleaned.contains('.') {
+            format!("{cleaned}.jpg")
+        } else {
+            cleaned.to_string()
+        }
+    }
+
+    /// Resolves the full filesystem path for the given backdrop filename.
+    pub fn backdrop_path(&self, filename: &str) -> PathBuf {
+        let clean_name = Self::sanitize_backdrop_filename(filename);
+        self.backdrop_dir().join(clean_name)
+    }
 }
 
 #[async_trait]
@@ -99,6 +139,46 @@ impl ImageCacheStore for LocalImageStore {
 
     async fn has_poster(&self, filename: &str) -> Result<bool, EngineError> {
         let file_path = self.poster_path(filename);
+        Ok(file_path.exists())
+    }
+
+    async fn get_backdrop_bytes(&self, filename: &str) -> Result<Option<Vec<u8>>, EngineError> {
+        let file_path = self.backdrop_path(filename);
+        if !file_path.exists() {
+            return Ok(None);
+        }
+
+        let bytes = tokio::fs::read(&file_path).await.map_err(|error| {
+            EngineError::DatabaseError(format!("Failed to read backdrop image: {error}"))
+        })?;
+
+        Ok(Some(bytes))
+    }
+
+    async fn save_backdrop_bytes(
+        &self,
+        filename: &str,
+        data: &[u8],
+    ) -> Result<String, EngineError> {
+        let dir = self.backdrop_dir();
+        tokio::fs::create_dir_all(&dir).await.map_err(|error| {
+            EngineError::DatabaseError(format!(
+                "Failed to create backdrop cache directory: {error}"
+            ))
+        })?;
+
+        let clean_name = Self::sanitize_backdrop_filename(filename);
+        let file_path = dir.join(&clean_name);
+
+        tokio::fs::write(&file_path, data).await.map_err(|error| {
+            EngineError::DatabaseError(format!("Failed to write backdrop image: {error}"))
+        })?;
+
+        Ok(format!("/api/v1/images/backdrops/{clean_name}"))
+    }
+
+    async fn has_backdrop(&self, filename: &str) -> Result<bool, EngineError> {
+        let file_path = self.backdrop_path(filename);
         Ok(file_path.exists())
     }
 }

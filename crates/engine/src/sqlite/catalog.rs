@@ -6,7 +6,9 @@ use sqlx::{Pool, Sqlite};
 
 use crate::pure::fts_query::FtsQuerySanitizer;
 use crate::sqlite::catalog_mapping::{map_show_tuple, ShowRowTuple};
-use crate::traits::{CatalogStore, PosterStatus, ShowMetadataUpdate, ShowSyncStatus};
+use crate::traits::{
+    CatalogStore, PosterStatus, ShowArtworkTarget, ShowMetadataUpdate, ShowSyncStatus,
+};
 
 impl crate::sqlite::SqliteEngine {
     async fn acquire_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
@@ -321,6 +323,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             WHERE (metadata_status = 0 OR episodes_status = 0)
               AND metadata_status != 2
               AND episodes_status != 2
+              AND (last_attempted_at IS NULL OR last_attempted_at < datetime('now', '-15 minutes'))
             ORDER BY popularity DESC, rowid ASC
             LIMIT ?
             "#,
@@ -360,6 +363,74 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
         Ok(rows.into_iter().map(map_show_tuple).collect())
+    }
+
+    async fn get_shows_needing_artwork_cache(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<ShowArtworkTarget>, EngineError> {
+        let pool = self.acquire_pool().await?;
+        let rows: Vec<(String, Option<String>, i64, Option<String>, i64)> = sqlx::query_as(
+            r#"
+            SELECT
+                s.id,
+                s.poster_url,
+                s.poster_status,
+                d.backdrop_url,
+                COALESCE(d.backdrop_status, 2) AS backdrop_status
+            FROM shows s
+            LEFT JOIN show_details d ON s.id = d.show_id
+            WHERE
+                (s.poster_status = 0 AND s.poster_url IS NOT NULL AND s.poster_url != 'none')
+                OR
+                (d.backdrop_status = 0 AND d.backdrop_url IS NOT NULL AND d.backdrop_url != 'none')
+            ORDER BY s.popularity DESC, s.rowid ASC
+            LIMIT ?
+            "#,
+        )
+        .bind(limit as i64)
+        .fetch_all(&pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(rows
+            .into_iter()
+            .map(
+                |(id, poster_url, poster_status, backdrop_url, backdrop_status)| {
+                    ShowArtworkTarget {
+                        id,
+                        poster_url,
+                        poster_status,
+                        backdrop_url,
+                        backdrop_status,
+                    }
+                },
+            )
+            .collect())
+    }
+
+    async fn mark_backdrop_cached(&self, show_id: &str) -> Result<(), EngineError> {
+        let pool = self.acquire_pool().await?;
+        sqlx::query(
+            "UPDATE show_details SET backdrop_status = 1, updated_at = CURRENT_TIMESTAMP WHERE show_id = ?",
+        )
+        .bind(show_id)
+        .execute(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn mark_backdrop_unavailable(&self, show_id: &str) -> Result<(), EngineError> {
+        let pool = self.acquire_pool().await?;
+        sqlx::query(
+            "UPDATE show_details SET backdrop_status = 2, updated_at = CURRENT_TIMESTAMP WHERE show_id = ?",
+        )
+        .bind(show_id)
+        .execute(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        Ok(())
     }
 
     async fn update_show_metadata(
@@ -477,6 +548,19 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         let pool = self.acquire_pool().await?;
         let row: Option<(Option<String>,)> =
             sqlx::query_as("SELECT poster_url FROM shows WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&pool)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        Ok(row
+            .and_then(|(u,)| u)
+            .filter(|u| !u.trim().is_empty() && u.trim() != "none"))
+    }
+
+    async fn get_raw_backdrop_url(&self, id: &str) -> Result<Option<String>, EngineError> {
+        let pool = self.acquire_pool().await?;
+        let row: Option<(Option<String>,)> =
+            sqlx::query_as("SELECT backdrop_url FROM show_details WHERE show_id = ?")
                 .bind(id)
                 .fetch_optional(&pool)
                 .await

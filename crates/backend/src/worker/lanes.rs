@@ -21,13 +21,17 @@ pub(crate) async fn execute_hydration(
         Ok(outcome) => {
             *consecutive_failures = 0;
             *current_backoff = initial_backoff;
-            if let engine::tmdb::details::RichHydrationOutcome::Hydrated(p) = &outcome {
-                detail_store
-                    .upsert_rich_show_detail(&p.detail, &p.seasons, &p.episodes)
-                    .await?;
-                Ok(Some(show_id.to_string()))
-            } else {
-                Ok(None)
+            match outcome {
+                engine::tmdb::details::RichHydrationOutcome::Hydrated(p) => {
+                    detail_store
+                        .upsert_rich_show_detail(&p.detail, &p.seasons, &p.episodes)
+                        .await?;
+                    Ok(Some(show_id.to_string()))
+                }
+                engine::tmdb::details::RichHydrationOutcome::Unavailable => {
+                    detail_store.mark_show_unavailable(show_id).await?;
+                    Ok(None)
+                }
             }
         }
         Err(error) => {
@@ -39,8 +43,23 @@ pub(crate) async fn execute_hydration(
                     "TMDB API returned 401 Unauthorized for show {show_id}: please check your TMDB API key in settings or configuration"
                 );
             }
-            let multiplier = 2u32.saturating_pow((*consecutive_failures).min(6));
-            *current_backoff = (initial_backoff * multiplier).min(max_backoff);
+            let is_upstream_overload = err_msg.contains("500")
+                || err_msg.contains("502")
+                || err_msg.contains("503")
+                || err_msg.contains("504")
+                || err_msg.contains("network request failed")
+                || err_msg.contains("error sending request")
+                || err_msg.contains("timed out")
+                || err_msg.contains("429");
+
+            if is_upstream_overload {
+                let multiplier =
+                    2u32.saturating_pow((*consecutive_failures).saturating_sub(1).min(4));
+                *current_backoff = (Duration::from_secs(3) * multiplier).min(max_backoff);
+            } else {
+                let multiplier = 2u32.saturating_pow((*consecutive_failures).min(6));
+                *current_backoff = (initial_backoff * multiplier).min(max_backoff);
+            }
             Err(error)
         }
     }

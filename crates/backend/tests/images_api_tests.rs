@@ -84,6 +84,7 @@ mod when_serving_cached_poster_images {
             let state = backend::routes::ImageState {
                 image_store,
                 catalog_store: None,
+                detail_store: None,
             };
             let response = get_poster_handler(
                 axum::extract::State(state),
@@ -424,5 +425,75 @@ mod when_searching_shows_with_hybrid_enrichment {
                 "Artwork should be downloaded to disk asynchronously"
             );
         }
+    }
+}
+
+mod when_serving_cached_backdrop_images {
+    use super::*;
+
+    #[tokio::test]
+    async fn streams_backdrop_bytes_from_local_disk() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let cache_dir = temp_dir.path().join("posters");
+        let local_store = Arc::new(LocalImageStore::new(&cache_dir));
+
+        let dummy_jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0xAA, 0xBB, 0xCC, 0xDD];
+        local_store
+            .save_backdrop_bytes("5001.jpg", &dummy_jpeg)
+            .await
+            .expect("Failed to seed backdrop image");
+
+        let mock_engine = Arc::new(engine::MockStorageEngine::new());
+        let state = ServerState::with_engine(mock_engine).with_image_store(local_store);
+        let app = create_router(state);
+
+        let request = Request::builder()
+            .uri("/api/v1/images/backdrops/5001.jpg")
+            .method("GET")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "image/jpeg"
+        );
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(body.to_vec(), dummy_jpeg);
+    }
+
+    #[tokio::test]
+    async fn redirects_to_remote_backdrop_url_when_uncached() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let cache_dir = temp_dir.path().join("posters");
+        let local_store = Arc::new(LocalImageStore::new(&cache_dir));
+
+        let mock_engine = Arc::new(engine::MockStorageEngine::new());
+        let rich_detail = shared::models::RichShowDetail {
+            id: "5002".to_string(),
+            title: "Test Show".to_string(),
+            backdrop_url: Some("https://image.tmdb.org/t/p/w1280/remote_bg.jpg".to_string()),
+            ..Default::default()
+        };
+        let detail_store = Arc::new(engine::MockShowDetailStore::with_shows(vec![rich_detail]));
+
+        let state = ServerState::with_engine(mock_engine)
+            .with_image_store(local_store)
+            .with_show_detail_store(detail_store);
+        let app = create_router(state);
+
+        let request = Request::builder()
+            .uri("/api/v1/images/backdrops/5002.jpg")
+            .method("GET")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(
+            response.headers().get(header::LOCATION).unwrap(),
+            "https://image.tmdb.org/t/p/w1280/remote_bg.jpg"
+        );
     }
 }

@@ -233,6 +233,34 @@ pub trait CatalogStore: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Returns shows needing artwork caching (poster and/or backdrop) up to the limit.
+    async fn get_shows_needing_artwork_cache(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<ShowArtworkTarget>, EngineError> {
+        let shows = self.get_shows_needing_image_cache(limit).await?;
+        Ok(shows
+            .into_iter()
+            .map(|s| ShowArtworkTarget {
+                id: s.id,
+                poster_url: s.poster_url,
+                poster_status: 0,
+                backdrop_url: None,
+                backdrop_status: 2,
+            })
+            .collect())
+    }
+
+    /// Marks a show's backdrop as cached (backdrop_status = 1).
+    async fn mark_backdrop_cached(&self, _show_id: &str) -> Result<(), EngineError> {
+        Ok(())
+    }
+
+    /// Marks a show's backdrop as unavailable (backdrop_status = 2).
+    async fn mark_backdrop_unavailable(&self, _show_id: &str) -> Result<(), EngineError> {
+        Ok(())
+    }
+
     /// Updates show metadata (poster_url, release_year, overview, imdb_id, tvdb_id) in the catalog store.
     async fn update_show_metadata(
         &self,
@@ -278,6 +306,11 @@ pub trait CatalogStore: Send + Sync {
     async fn get_raw_poster_url(&self, id: &str) -> Result<Option<String>, EngineError> {
         let show = self.get_show_by_id(id).await?;
         Ok(show.and_then(|s| s.poster_url))
+    }
+
+    /// Returns the raw remote backdrop URL for a show if known.
+    async fn get_raw_backdrop_url(&self, _id: &str) -> Result<Option<String>, EngineError> {
+        Ok(None)
     }
 
     /// Returns a mapping of existing show identifiers to titles.
@@ -413,6 +446,16 @@ pub struct ShowMetadataUpdate {
     pub metadata_status: Option<ShowSyncStatus>,
 }
 
+/// Target show for artwork caching (poster and/or backdrop).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShowArtworkTarget {
+    pub id: String,
+    pub poster_url: Option<String>,
+    pub poster_status: i64,
+    pub backdrop_url: Option<String>,
+    pub backdrop_status: i64,
+}
+
 /// TMDB catalog seeder interface for background synchronization of TMDB cumulative snapshots.
 #[async_trait]
 pub trait TmdbSeeder: Send + Sync {
@@ -441,6 +484,25 @@ pub trait ImageCacheStore: Send + Sync {
 
     /// Checks if a poster image is already cached on local disk.
     async fn has_poster(&self, filename: &str) -> Result<bool, EngineError>;
+
+    /// Retrieves cached backdrop image bytes from local disk, returning `Ok(None)` if not found.
+    async fn get_backdrop_bytes(&self, _filename: &str) -> Result<Option<Vec<u8>>, EngineError> {
+        Ok(None)
+    }
+
+    /// Persists backdrop image bytes to local disk cache, returning the local URL path.
+    async fn save_backdrop_bytes(
+        &self,
+        _filename: &str,
+        _data: &[u8],
+    ) -> Result<String, EngineError> {
+        Ok(String::new())
+    }
+
+    /// Checks if a backdrop image is already cached on local disk.
+    async fn has_backdrop(&self, _filename: &str) -> Result<bool, EngineError> {
+        Ok(false)
+    }
 }
 
 /// TMDB prefetch worker interface for background catalog enrichment and poster prefetching.

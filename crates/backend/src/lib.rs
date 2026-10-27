@@ -16,9 +16,9 @@ pub use launcher::{
     NoopBrowserLauncher, OsProcessLivenessChecker, ProcessLivenessChecker, SystemBrowserLauncher,
 };
 pub use routes::{
-    add_to_watchlist_handler, catalog_status_handler, get_catalog_status_handler,
-    get_config_handler, get_poster_handler, get_schedule_handler, get_show_detail,
-    get_show_handler, get_show_progress_handler, get_show_seasons_handler,
+    add_to_watchlist_handler, catalog_status_handler, get_backdrop_handler,
+    get_catalog_status_handler, get_config_handler, get_poster_handler, get_schedule_handler,
+    get_show_detail, get_show_handler, get_show_progress_handler, get_show_seasons_handler,
     get_subscriptions_handler, get_watchlist_handler, health_handler,
     remove_from_watchlist_handler, reset_watch_handler, search_handler, search_shows_handler,
     set_config_handler, sync_catalog_handler, sync_schedule_handler, sync_uk_schedule,
@@ -63,6 +63,10 @@ pub fn create_router(state: ServerState) -> Router {
             axum::routing::post(sync_catalog_handler),
         )
         .route("/api/v1/images/posters/{filename}", get(get_poster_handler))
+        .route(
+            "/api/v1/images/backdrops/{filename}",
+            get(get_backdrop_handler),
+        )
         .route("/api/v1/watchlist", get(get_watchlist_handler))
         .route(
             "/api/v1/watchlist/{id}",

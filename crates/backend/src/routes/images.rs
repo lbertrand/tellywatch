@@ -43,6 +43,52 @@ pub async fn get_poster_handler(
     }
 }
 
+/// Serves cached backdrop images from local disk, or redirects to remote TMDB if not yet cached.
+pub async fn get_backdrop_handler(
+    State(state): State<ImageState>,
+    Path(filename): Path<String>,
+) -> Result<Response, (StatusCode, String)> {
+    match state.image_store.get_backdrop_bytes(&filename).await {
+        Ok(Some(bytes)) => Ok(serve_image_bytes(&filename, bytes)),
+        Ok(None) => {
+            let id = filename
+                .trim_end_matches(".jpg")
+                .trim_end_matches(".jpeg")
+                .trim_end_matches(".png")
+                .trim_end_matches(".webp");
+
+            let mut maybe_url = None;
+            if let Some(ref catalog_store) = state.catalog_store {
+                maybe_url = catalog_store.get_raw_backdrop_url(id).await.unwrap_or(None);
+            }
+            if maybe_url.is_none() {
+                if let Some(ref detail_store) = state.detail_store {
+                    maybe_url = detail_store
+                        .get_show_detail(id)
+                        .await
+                        .ok()
+                        .flatten()
+                        .and_then(|d| d.backdrop_url);
+                }
+            }
+
+            if let Some(remote_url) = maybe_url {
+                if remote_url.starts_with("http://") || remote_url.starts_with("https://") {
+                    return Ok(Redirect::temporary(&remote_url).into_response());
+                }
+            }
+            Err((
+                StatusCode::NOT_FOUND,
+                "Backdrop image not found".to_string(),
+            ))
+        }
+        Err(error) => Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to retrieve backdrop image: {error}"),
+        )),
+    }
+}
+
 fn serve_image_bytes(filename: &str, bytes: Vec<u8>) -> Response {
     let mime = mime_guess::from_path(filename)
         .first_raw()
