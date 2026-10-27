@@ -216,7 +216,7 @@ pub(crate) async fn run_lane2(
                 }
                 continue 'lane2_loop;
             }
-            res = catalog_store.get_shows_missing_metadata(concurrency) => res,
+            res = catalog_store.get_shows_needing_hydration(concurrency) => res,
         };
 
         match shows_res {

@@ -925,9 +925,8 @@ mod when_testing_watchlist_models {
     fn serializes_and_deserializes_episode_sync_status() {
         for (status, expected_json, expected_db) in [
             (EpisodeSyncStatus::Pending, r#""pending""#, 0),
-            (EpisodeSyncStatus::InProgress, r#""in_progress""#, 1),
-            (EpisodeSyncStatus::Completed, r#""completed""#, 2),
-            (EpisodeSyncStatus::Unavailable, r#""unavailable""#, 3),
+            (EpisodeSyncStatus::Completed, r#""completed""#, 1),
+            (EpisodeSyncStatus::Unavailable, r#""unavailable""#, 2),
         ] {
             let json = serde_json::to_string(&status).unwrap();
             assert_eq!(json, expected_json);

@@ -181,7 +181,7 @@ impl WorkerCoordinator {
         self.telemetry.catalog.set_state("active");
         let shows = self
             .catalog_store
-            .get_shows_missing_metadata(self.lane2_concurrency)
+            .get_shows_needing_hydration(self.lane2_concurrency)
             .await?;
         if !shows.is_empty() {
             let mut enriched_count = 0;

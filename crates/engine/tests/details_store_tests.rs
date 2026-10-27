@@ -613,7 +613,7 @@ async fn given_periodic_catalog_status_polling_when_get_catalog_stats_runs_then_
             2020,
             (n % 2),
             (n % 2),
-            CASE WHEN (n % 4) = 0 THEN 2 ELSE 0 END,
+            CASE WHEN (n % 4) = 0 THEN 1 ELSE 0 END,
             (n % 5),
             CAST((n % 100) AS REAL),
             CASE WHEN n <= 100 THEN 1 ELSE 0 END
@@ -630,9 +630,9 @@ async fn given_periodic_catalog_status_polling_when_get_catalog_stats_runs_then_
         EXPLAIN QUERY PLAN
         SELECT
             (SELECT COUNT(*) FROM shows),
-            (SELECT COUNT(*) FROM shows WHERE metadata_status IN (1, -1)),
+            (SELECT COUNT(*) FROM shows WHERE metadata_status IN (1, 2)),
             (SELECT COUNT(*) FROM shows WHERE poster_status = 1),
-            (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_episodes_pacing WHERE episodes_status = 2),
+            (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_episodes_pacing WHERE episodes_status IN (1, 2)),
             (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_needs_update WHERE needs_update = 1)
         "#,
     )

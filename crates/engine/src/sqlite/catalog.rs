@@ -179,9 +179,9 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             r#"
             SELECT
                 (SELECT COUNT(*) FROM shows),
-                (SELECT COUNT(*) FROM shows WHERE metadata_status IN (1, -1)),
+                (SELECT COUNT(*) FROM shows WHERE metadata_status IN (1, 2)),
                 (SELECT COUNT(*) FROM shows WHERE poster_status = 1),
-                (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_episodes_pacing WHERE episodes_status = 2),
+                (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_episodes_pacing WHERE episodes_status IN (1, 2)),
                 (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_needs_update WHERE needs_update = 1)
             "#,
         )
@@ -297,6 +297,30 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id
             FROM shows
             WHERE metadata_status = 0
+            ORDER BY popularity DESC, rowid ASC
+            LIMIT ?
+            "#,
+        )
+        .bind(limit as i64)
+        .fetch_all(&pool)
+        .await
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        Ok(rows.into_iter().map(map_show_tuple).collect())
+    }
+
+    async fn get_shows_needing_hydration(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<ShowSearchResult>, EngineError> {
+        let pool = self.acquire_pool().await?;
+        let rows: Vec<ShowRowTuple> = sqlx::query_as(
+            r#"
+            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id
+            FROM shows
+            WHERE (metadata_status = 0 OR episodes_status = 0)
+              AND metadata_status != 2
+              AND episodes_status != 2
             ORDER BY popularity DESC, rowid ASC
             LIMIT ?
             "#,

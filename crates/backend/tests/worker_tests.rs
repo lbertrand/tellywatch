@@ -491,6 +491,7 @@ fn worker_batch_logs_are_demoted_to_debug_level() {
 mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
     use super::*;
     use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
+    use engine::StorageEngine;
     use shared::models::{EpisodeRecord, RichShowDetail, SeasonSummary};
     use std::time::Duration;
 
@@ -659,6 +660,115 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
         assert_eq!(
             ep_count.0, 1,
             "Episodes table must be populated by unified 1-call hydration"
+        );
+    }
+
+    #[tokio::test]
+    async fn given_show_with_metadata_but_missing_episodes_when_lane2_sweeps_then_hydrates_episodes(
+    ) {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("lane2_episodes_test.db");
+        let sqlite_engine = Arc::new(engine::SqliteEngine::new(db_path));
+        sqlite_engine.initialize().await.unwrap();
+
+        // Show already has metadata (status = 1), but missing episodes (status = 0)
+        let pool = sqlite_engine.pool().await.unwrap();
+        sqlx::query(
+            r#"INSERT INTO shows (id, title, popularity, metadata_status, episodes_status, needs_update)
+               VALUES ('show_missing_episodes', 'Has Meta No Ep', 90.0, 1, 0, 0)"#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Verify get_shows_needing_hydration picks it up
+        let needing = sqlite_engine.get_shows_needing_hydration(10).await.unwrap();
+        assert_eq!(needing.len(), 1);
+        assert_eq!(needing[0].id, "show_missing_episodes");
+
+        struct EpMockHydrator;
+        #[async_trait]
+        impl engine::traits::RichShowHydrator for EpMockHydrator {
+            async fn fetch_unified_show_detail(
+                &self,
+                show_id: &str,
+            ) -> Result<RichHydrationOutcome, EngineError> {
+                let detail = RichShowDetail {
+                    id: show_id.to_string(),
+                    title: "Has Meta No Ep".to_string(),
+                    ..Default::default()
+                };
+                let seasons = vec![SeasonSummary {
+                    season_number: 1,
+                    episode_count: 2,
+                    name: "Season 1".to_string(),
+                }];
+                let episodes = vec![
+                    EpisodeRecord {
+                        show_id: show_id.to_string(),
+                        season_number: 1,
+                        episode_number: 1,
+                        name: "Ep 1".to_string(),
+                        ..Default::default()
+                    },
+                    EpisodeRecord {
+                        show_id: show_id.to_string(),
+                        season_number: 1,
+                        episode_number: 2,
+                        name: "Ep 2".to_string(),
+                        ..Default::default()
+                    },
+                ];
+                Ok(RichHydrationOutcome::Hydrated(HydratedShowPayload {
+                    detail,
+                    seasons,
+                    episodes,
+                }))
+            }
+        }
+
+        let (_priority_tx, priority_rx) = tokio::sync::mpsc::channel(1);
+        let coordinator = WorkerCoordinator::new(
+            sqlite_engine.clone(),
+            sqlite_engine.clone(),
+            Arc::new(MockImageStore::new()),
+            Arc::new(EpMockHydrator),
+            Arc::new(FailingEnricher),
+            priority_rx,
+        )
+        .with_lane_concurrency(4, 4);
+
+        let telemetry = coordinator.telemetry();
+        let handle = coordinator.clone().spawn();
+
+        let mut attempts = 0;
+        while telemetry.catalog.processed_count() < 1 && attempts < 50 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            attempts += 1;
+        }
+        coordinator.shutdown();
+        let _ = handle.await;
+
+        assert_eq!(telemetry.catalog.processed_count(), 1);
+
+        let after_row: (i64, i64) = sqlx::query_as(
+            "SELECT metadata_status, episodes_status FROM shows WHERE id = 'show_missing_episodes'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(after_row.0, 1, "metadata_status must remain Completed");
+        assert_eq!(
+            after_row.1, 1,
+            "episodes_status must transition to Completed (1)"
+        );
+
+        // Now get_shows_needing_hydration should return empty
+        let needing_after = sqlite_engine.get_shows_needing_hydration(10).await.unwrap();
+        assert!(
+            needing_after.is_empty(),
+            "Hydrated show must no longer need hydration"
         );
     }
 

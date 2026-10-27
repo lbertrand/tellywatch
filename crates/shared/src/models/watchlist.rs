@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum EpisodeSyncStatus {
     Pending,
-    InProgress,
     Completed,
     Unavailable,
 }
@@ -15,18 +14,16 @@ impl EpisodeSyncStatus {
     pub const fn as_db_value(self) -> i64 {
         match self {
             EpisodeSyncStatus::Pending => 0,
-            EpisodeSyncStatus::InProgress => 1,
-            EpisodeSyncStatus::Completed => 2,
-            EpisodeSyncStatus::Unavailable => 3,
+            EpisodeSyncStatus::Completed => 1,
+            EpisodeSyncStatus::Unavailable => 2,
         }
     }
 
     /// Convert from database integer representation.
     pub const fn from_db_value(val: i64) -> Self {
         match val {
-            1 => EpisodeSyncStatus::InProgress,
-            2 => EpisodeSyncStatus::Completed,
-            3 => EpisodeSyncStatus::Unavailable,
+            1 => EpisodeSyncStatus::Completed,
+            2 => EpisodeSyncStatus::Unavailable,
             _ => EpisodeSyncStatus::Pending,
         }
     }

@@ -266,4 +266,31 @@ fn test_sync_status_and_poster_status_conversions() {
         PosterStatus::from(ShowSyncStatus::Unavailable),
         PosterStatus::Unavailable
     );
+
+    use shared::models::EpisodeSyncStatus;
+    assert_eq!(
+        ShowSyncStatus::from(EpisodeSyncStatus::Pending),
+        ShowSyncStatus::Pending
+    );
+    assert_eq!(
+        ShowSyncStatus::from(EpisodeSyncStatus::Completed),
+        ShowSyncStatus::Completed
+    );
+    assert_eq!(
+        ShowSyncStatus::from(EpisodeSyncStatus::Unavailable),
+        ShowSyncStatus::Unavailable
+    );
+
+    assert_eq!(
+        EpisodeSyncStatus::from(ShowSyncStatus::Pending),
+        EpisodeSyncStatus::Pending
+    );
+    assert_eq!(
+        EpisodeSyncStatus::from(ShowSyncStatus::Completed),
+        EpisodeSyncStatus::Completed
+    );
+    assert_eq!(
+        EpisodeSyncStatus::from(ShowSyncStatus::Unavailable),
+        EpisodeSyncStatus::Unavailable
+    );
 }

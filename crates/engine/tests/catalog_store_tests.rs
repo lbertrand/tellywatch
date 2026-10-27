@@ -797,10 +797,10 @@ async fn test_get_catalog_stats_episodes_telemetry() {
     assert_eq!(empty_stats.total_shows, 0);
     assert_eq!(empty_stats.shows_with_episodes, 0);
 
-    // GIVEN a SQLite database with 10 shows where 4 have episodes_status = 2
+    // GIVEN a SQLite database with 10 shows where 4 have episodes_status = 1
     let pool = engine.pool().await.expect("Failed to acquire pool");
     for i in 1..=10 {
-        let ep_status = if i <= 4 { 2 } else { 0 };
+        let ep_status = if i <= 4 { 1 } else { 0 };
         sqlx::query(
             "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ($1, $2, $3, $4)",
         )

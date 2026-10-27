@@ -99,6 +99,8 @@ pub fn compute_pipeline_views(
     let stats = catalog.map(|c| &c.stats);
     let total_shows = stats.map_or(0, |s| s.total_shows);
     let detailed_shows = stats.map_or(0, |s| s.detailed_shows);
+    let shows_with_episodes = stats.map_or(0, |s| s.shows_with_episodes);
+    let catalog_done = detailed_shows.min(shows_with_episodes);
     let cached_images = stats.map_or(0, |s| s.cached_images);
     let total_images = stats.map_or(0, |s| {
         if s.total_images > 0 {
@@ -167,8 +169,8 @@ pub fn compute_pipeline_views(
             name: PIPELINE_NAMES[0].to_string(),
             dot_class: catalog_dot_class,
             state: catalog_state,
-            percent: percent_of(detailed_shows, total_shows),
-            pending: total_shows.saturating_sub(detailed_shows),
+            percent: percent_of(catalog_done, total_shows),
+            pending: total_shows.saturating_sub(catalog_done),
         },
         PipelineView {
             name: PIPELINE_NAMES[1].to_string(),

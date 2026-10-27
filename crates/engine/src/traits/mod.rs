@@ -217,6 +217,14 @@ pub trait CatalogStore: Send + Sync {
         self.get_shows_needing_metadata(limit).await
     }
 
+    /// Returns shows needing full catalog hydration (missing metadata or missing episodes) up to the limit.
+    async fn get_shows_needing_hydration(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
+        self.get_shows_missing_metadata(limit).await
+    }
+
     /// Returns shows with remote poster URLs needing local caching up to the limit.
     async fn get_shows_needing_image_cache(
         &self,
@@ -368,6 +376,26 @@ impl From<ShowSyncStatus> for PosterStatus {
             ShowSyncStatus::Pending => PosterStatus::Remote,
             ShowSyncStatus::Completed => PosterStatus::Cached,
             ShowSyncStatus::Unavailable => PosterStatus::Unavailable,
+        }
+    }
+}
+
+impl From<shared::models::EpisodeSyncStatus> for ShowSyncStatus {
+    fn from(status: shared::models::EpisodeSyncStatus) -> Self {
+        match status {
+            shared::models::EpisodeSyncStatus::Pending => ShowSyncStatus::Pending,
+            shared::models::EpisodeSyncStatus::Completed => ShowSyncStatus::Completed,
+            shared::models::EpisodeSyncStatus::Unavailable => ShowSyncStatus::Unavailable,
+        }
+    }
+}
+
+impl From<ShowSyncStatus> for shared::models::EpisodeSyncStatus {
+    fn from(status: ShowSyncStatus) -> Self {
+        match status {
+            ShowSyncStatus::Pending => shared::models::EpisodeSyncStatus::Pending,
+            ShowSyncStatus::Completed => shared::models::EpisodeSyncStatus::Completed,
+            ShowSyncStatus::Unavailable => shared::models::EpisodeSyncStatus::Unavailable,
         }
     }
 }

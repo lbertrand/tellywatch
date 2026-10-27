@@ -114,7 +114,7 @@ async fn test_get_shows_missing_episodes() {
     let pool = engine.pool().await.unwrap();
 
     // Insert shows with varying episodes_status and popularity
-    // episodes_status: 0 = Pending, 2 = Completed
+    // episodes_status: 0 = Pending, 1 = Completed
     sqlx::query("INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('s1', 'Show 1', 10.0, 0)")
         .execute(&pool)
         .await
@@ -123,7 +123,7 @@ async fn test_get_shows_missing_episodes() {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('s3', 'Show 3', 30.0, 2)")
+    sqlx::query("INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('s3', 'Show 3', 30.0, 1)")
         .execute(&pool)
         .await
         .unwrap();
@@ -409,17 +409,6 @@ async fn test_mark_episodes_status() {
     // Verify initial status is Pending
     let missing = engine.get_shows_missing_episodes(10).await.unwrap();
     assert!(missing.contains(&"show-50".to_string()));
-
-    // Mark status as InProgress
-    engine
-        .mark_episodes_status("show-50", EpisodeSyncStatus::InProgress)
-        .await
-        .unwrap();
-    let row: (i64,) = sqlx::query_as("SELECT episodes_status FROM shows WHERE id = 'show-50'")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(row.0, EpisodeSyncStatus::InProgress.as_db_value());
 
     // Mark status as Completed
     engine

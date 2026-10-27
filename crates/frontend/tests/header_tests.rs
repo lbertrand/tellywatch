@@ -241,6 +241,7 @@ fn compute_pipeline_views_handles_syncing_without_workers_and_zero_totals() {
     catalog.is_syncing = true;
     catalog.stats.total_shows = 50;
     catalog.stats.detailed_shows = 25;
+    catalog.stats.shows_with_episodes = 25;
     catalog.stats.total_images = 0; // Triggers fallback to total_shows
     catalog.stats.cached_images = 10;
 
@@ -264,6 +265,22 @@ fn compute_pipeline_views_handles_syncing_without_workers_and_zero_totals() {
     assert_eq!(idle_views[0].dot_class, "dot-connected");
     assert_eq!(idle_views[1].state, "idle");
     assert_eq!(idle_views[1].dot_class, "dot-connected");
+}
+
+#[test]
+fn compute_pipeline_views_catalog_data_requires_both_metadata_and_episodes() {
+    let mut catalog = CatalogStatusResponse::default();
+    catalog.stats.total_shows = 100;
+    catalog.stats.detailed_shows = 100; // 100% metadata
+    catalog.stats.shows_with_episodes = 40; // only 40% episodes
+    catalog.stats.total_images = 100;
+    catalog.stats.cached_images = 100;
+
+    let views = compute_pipeline_views("dot-connected", Some(&catalog));
+    assert_eq!(views[0].name, "Catalog Data");
+    // Catalog Data progress should not prematurely report 100% while episodes are pending
+    assert_eq!(views[0].percent, 40.0);
+    assert_eq!(views[0].pending, 60);
 }
 
 #[test]

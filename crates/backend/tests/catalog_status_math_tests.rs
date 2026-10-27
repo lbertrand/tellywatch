@@ -19,13 +19,13 @@ async fn given_unavailable_shows_when_stats_queried_then_detailed_shows_includes
 
     let pool = engine.pool().await.unwrap();
 
-    // Insert 3 shows: one detailed (1), one unavailable (-1), one pending (0)
+    // Insert 3 shows: one detailed (1), one unavailable (2), one pending (0)
     sqlx::query(
         r#"
         INSERT INTO shows (id, title, metadata_status, poster_status, needs_update)
         VALUES
             ('show_detailed', 'Show Detailed', 1, 0, 0),
-            ('show_unavailable', 'Show Unavailable 404', -1, 0, 0),
+            ('show_unavailable', 'Show Unavailable 404', 2, 0, 0),
             ('show_pending', 'Show Pending', 0, 0, 0)
         "#,
     )
@@ -35,10 +35,10 @@ async fn given_unavailable_shows_when_stats_queried_then_detailed_shows_includes
 
     let stats = engine.get_catalog_stats().await.unwrap();
     assert_eq!(stats.total_shows, 3);
-    // Shows with metadata_status = 1 AND metadata_status = -1 must both count as detailed_shows
+    // Shows with metadata_status = 1 AND metadata_status = 2 (Unavailable) must both count as detailed_shows
     assert_eq!(
         stats.detailed_shows, 2,
-        "detailed_shows must count both metadata_status 1 and -1"
+        "detailed_shows must count both metadata_status 1 and 2"
     );
 }
 
@@ -90,7 +90,7 @@ async fn given_pending_updates_and_unavailable_shows_when_status_requested_then_
         INSERT INTO shows (id, title, metadata_status, poster_status, needs_update)
         VALUES
             ('show_detailed', 'Detailed Show', 1, 1, 0),
-            ('show_404', 'Unavailable Show', -1, 0, 1),
+            ('show_404', 'Unavailable Show', 2, 0, 1),
             ('show_normal', 'Normal Show', 0, 0, 0)
         "#,
     )
