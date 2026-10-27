@@ -5,9 +5,9 @@ use gloo_net::http::Request;
 use leptos::prelude::*;
 use shared::models::{CatalogStatusResponse, DbStatus, HealthResponse, HealthStatus};
 
+pub use super::ambient_dot::*;
 pub use super::status_driver::*;
 pub use super::status_format::*;
-pub use super::tri_dot::*;
 
 /// Hysteresis latch for header health status indicator.
 /// Debounces transient poll failures and prevents rapid red/green flickering.

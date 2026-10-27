@@ -1,3 +1,4 @@
+pub mod ambient_dot;
 pub mod brand;
 pub mod dropdown;
 pub mod nav;
@@ -5,7 +6,7 @@ pub mod search;
 pub mod status;
 pub mod status_driver;
 pub mod status_format;
-pub mod tri_dot;
+pub use ambient_dot as tri_dot;
 
 pub use brand::*;
 pub use dropdown::*;

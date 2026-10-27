@@ -418,7 +418,7 @@ async fn bdd_given_status_pill_when_mouse_enters_then_telemetry_card_opens_and_s
 
             // GIVEN cursor moves into the telemetry card THEN it remains open without dismissing
             // (card_open remains true while inside telemetry-card)
-            frontend::components::header::tri_dot::set_card_open(driver.card_open, true);
+            frontend::components::header::ambient_dot::set_card_open(driver.card_open, true);
             assert!(driver.card_open.get_untracked());
             assert!(driver.render().contains("telemetry-card"));
 
@@ -478,21 +478,26 @@ async fn test_header_status_interactive_driver_offline_initialization() {
 
 #[test]
 fn test_compute_lane_views_dot_loading_fallback() {
-    let views = frontend::components::header::tri_dot::compute_lane_views("dot-loading", None);
+    let views = frontend::components::header::ambient_dot::compute_lane_views("dot-loading", None);
     assert_eq!(views[0].dot_class, "dot-loading");
 
-    let views_err = frontend::components::header::tri_dot::compute_lane_views("dot-error", None);
+    let views_err =
+        frontend::components::header::ambient_dot::compute_lane_views("dot-error", None);
     assert_eq!(views_err[0].dot_class, "dot-error");
     assert_eq!(views_err[0].state, "offline");
 
     let mut catalog = sample_catalog();
-    let views_conn =
-        frontend::components::header::tri_dot::compute_lane_views("dot-connected", Some(&catalog));
+    let views_conn = frontend::components::header::ambient_dot::compute_lane_views(
+        "dot-connected",
+        Some(&catalog),
+    );
     assert_eq!(views_conn[0].dot_class, "dot-syncing");
 
     catalog.is_syncing = false;
-    let views_idle =
-        frontend::components::header::tri_dot::compute_lane_views("dot-connected", Some(&catalog));
+    let views_idle = frontend::components::header::ambient_dot::compute_lane_views(
+        "dot-connected",
+        Some(&catalog),
+    );
     assert_eq!(views_idle[0].dot_class, "dot-connected");
 }
 
@@ -520,14 +525,16 @@ fn test_format_updating_badge_reexport() {
 fn test_compute_pipeline_views_all_branches() {
     let catalog = sample_catalog();
 
-    let views_err =
-        frontend::components::header::tri_dot::compute_pipeline_views("dot-error", Some(&catalog));
+    let views_err = frontend::components::header::ambient_dot::compute_pipeline_views(
+        "dot-error",
+        Some(&catalog),
+    );
     assert_eq!(views_err[0].dot_class, "dot-error");
     assert_eq!(views_err[0].state, "offline");
     assert_eq!(views_err[1].dot_class, "dot-error");
     assert_eq!(views_err[1].state, "offline");
 
-    let views_loading = frontend::components::header::tri_dot::compute_pipeline_views(
+    let views_loading = frontend::components::header::ambient_dot::compute_pipeline_views(
         "dot-loading",
         Some(&catalog),
     );
@@ -535,7 +542,7 @@ fn test_compute_pipeline_views_all_branches() {
     assert_eq!(views_loading[0].state, "offline");
 
     let views_none =
-        frontend::components::header::tri_dot::compute_pipeline_views("dot-connected", None);
+        frontend::components::header::ambient_dot::compute_pipeline_views("dot-connected", None);
     assert_eq!(views_none[0].state, "idle");
     assert_eq!(views_none[1].state, "idle");
 }
