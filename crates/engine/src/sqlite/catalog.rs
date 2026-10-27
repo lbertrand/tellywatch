@@ -326,15 +326,32 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         let rows: Vec<ShowRowTuple> = sqlx::query_as(
             r#"
             SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id
-            FROM shows
-            WHERE (metadata_status = 0 OR episodes_status = 0)
-              AND metadata_status != 2
-              AND episodes_status != 2
-              AND (last_attempted_at IS NULL OR last_attempted_at < datetime('now', '-15 minutes'))
-            ORDER BY popularity DESC, rowid ASC
+            FROM (
+                SELECT * FROM (
+                    SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id, rowid AS r_id
+                    FROM shows
+                    WHERE metadata_status = 0
+                      AND (last_attempted_at IS NULL OR last_attempted_at < datetime('now', '-15 minutes'))
+                    ORDER BY popularity DESC, rowid ASC
+                    LIMIT ?
+                )
+                UNION
+                SELECT * FROM (
+                    SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id, rowid AS r_id
+                    FROM shows
+                    WHERE episodes_status = 0
+                      AND metadata_status != 2
+                      AND (last_attempted_at IS NULL OR last_attempted_at < datetime('now', '-15 minutes'))
+                    ORDER BY popularity DESC, rowid ASC
+                    LIMIT ?
+                )
+            )
+            ORDER BY popularity DESC, r_id ASC
             LIMIT ?
             "#,
         )
+        .bind(limit as i64)
+        .bind(limit as i64)
         .bind(limit as i64)
         .fetch_all(&pool)
         .await
@@ -379,22 +396,46 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         let pool = self.acquire_pool().await?;
         let rows: Vec<(String, Option<String>, i64, Option<String>, i64)> = sqlx::query_as(
             r#"
-            SELECT
-                s.id,
-                s.poster_url,
-                s.poster_status,
-                d.backdrop_url,
-                COALESCE(d.backdrop_status, 2) AS backdrop_status
-            FROM shows s
-            LEFT JOIN show_details d ON s.id = d.show_id
-            WHERE
-                (s.poster_status = 0 AND s.poster_url IS NOT NULL AND s.poster_url != 'none')
-                OR
-                (d.backdrop_status = 0 AND d.backdrop_url IS NOT NULL AND d.backdrop_url != 'none')
-            ORDER BY s.popularity DESC, s.rowid ASC
+            SELECT id, poster_url, poster_status, backdrop_url, backdrop_status
+            FROM (
+                SELECT * FROM (
+                    SELECT
+                        s.id,
+                        s.poster_url,
+                        s.poster_status,
+                        d.backdrop_url,
+                        COALESCE(d.backdrop_status, 2) AS backdrop_status,
+                        s.popularity,
+                        s.rowid AS r_id
+                    FROM shows s INDEXED BY idx_shows_poster_status
+                    LEFT JOIN show_details d ON s.id = d.show_id
+                    WHERE s.poster_status = 0 AND s.poster_url IS NOT NULL AND s.poster_url != 'none'
+                    ORDER BY s.popularity DESC, s.rowid ASC
+                    LIMIT ?
+                )
+                UNION
+                SELECT * FROM (
+                    SELECT
+                        s.id,
+                        s.poster_url,
+                        s.poster_status,
+                        d.backdrop_url,
+                        d.backdrop_status,
+                        s.popularity,
+                        s.rowid AS r_id
+                    FROM show_details d INDEXED BY idx_show_details_backdrop_pacing
+                    JOIN shows s ON d.show_id = s.id
+                    WHERE d.backdrop_status = 0 AND d.backdrop_url IS NOT NULL AND d.backdrop_url != 'none'
+                    ORDER BY s.popularity DESC, s.rowid ASC
+                    LIMIT ?
+                )
+            )
+            ORDER BY popularity DESC, r_id ASC
             LIMIT ?
             "#,
         )
+        .bind(limit as i64)
+        .bind(limit as i64)
         .bind(limit as i64)
         .fetch_all(&pool)
         .await
