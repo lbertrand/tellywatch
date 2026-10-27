@@ -177,14 +177,15 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
     async fn get_catalog_stats(&self) -> Result<CatalogStats, EngineError> {
         let pool = self.acquire_pool().await?;
 
-        let count_row: (i64, i64, i64, i64, i64) = sqlx::query_as(
+        let count_row: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             r#"
             SELECT
                 (SELECT COUNT(*) FROM shows),
                 (SELECT COUNT(*) FROM shows WHERE metadata_status IN (1, 2)),
                 (SELECT COUNT(*) FROM shows WHERE poster_status = 1),
                 (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_episodes_pacing WHERE episodes_status IN (1, 2)),
-                (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_needs_update WHERE needs_update = 1)
+                (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_needs_update WHERE needs_update = 1),
+                (SELECT COUNT(*) FROM show_details INDEXED BY idx_show_details_backdrop_pacing WHERE backdrop_status = 1)
             "#,
         )
         .fetch_one(&pool)
@@ -197,12 +198,18 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                 .await
                 .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
+        let total_shows = count_row.0 as u64;
+        let cached_posters = count_row.2 as u64;
+        let cached_backdrops = count_row.5 as u64;
+        let cached_images = cached_posters + cached_backdrops;
+        let total_images = total_shows * 2;
+
         Ok(CatalogStats {
-            total_shows: count_row.0 as u64,
+            total_shows,
             detailed_shows: count_row.1 as u64,
             last_synced_at: meta_row.map(|(ts,)| ts),
-            cached_images: count_row.2 as u64,
-            total_images: count_row.0 as u64,
+            cached_images,
+            total_images,
             shows_with_episodes: count_row.3 as u64,
             pending_updates: count_row.4 as u64,
         })

@@ -118,3 +118,47 @@ async fn given_pending_updates_and_unavailable_shows_when_status_requested_then_
     assert_eq!(status.stats.pending_updates, 1);
     assert_eq!(status.stats.detailed_shows, 2);
 }
+
+#[tokio::test]
+async fn given_shows_with_posters_and_backdrops_when_stats_queried_then_cached_images_and_total_images_include_backdrops(
+) {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_catalog_artwork_stats.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    let pool = engine.pool().await.unwrap();
+
+    // 2 shows: show_1 has cached poster (1) and cached backdrop (1).
+    // show_2 has remote poster (0) and remote backdrop (0).
+    sqlx::query(
+        r#"
+        INSERT INTO shows (id, title, metadata_status, poster_status, needs_update)
+        VALUES
+            ('show_1', 'Show 1', 1, 1, 0),
+            ('show_2', 'Show 2', 1, 0, 0)
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        r#"
+        INSERT INTO show_details (show_id, backdrop_url, backdrop_status)
+        VALUES
+            ('show_1', 'https://image.tmdb.org/t/p/original/back1.jpg', 1),
+            ('show_2', 'https://image.tmdb.org/t/p/original/back2.jpg', 0)
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let stats = engine.get_catalog_stats().await.unwrap();
+    assert_eq!(stats.total_shows, 2);
+    // 2 shows * 2 artwork targets per show = 4 total images
+    assert_eq!(stats.total_images, 4);
+    // 1 cached poster + 1 cached backdrop = 2 cached images
+    assert_eq!(stats.cached_images, 2);
+}

@@ -90,7 +90,7 @@ impl CatalogStore for MockCatalogStore {
                     .unwrap_or(false)
             })
             .count() as u64;
-        let total_images = guard.len() as u64;
+        let total_images = (guard.len() * 2) as u64;
         let meta_guard = self.metadata.read().await;
         Ok(shared::models::CatalogStats {
             total_shows: guard.len() as u64,
