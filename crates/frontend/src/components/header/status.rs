@@ -260,6 +260,7 @@ pub fn HeaderStatusIndicator(
         Some(&latch.get_untracked()),
     );
     let tooltip_text = tooltip_text.unwrap_or_else(|| RwSignal::new(initial_tooltip));
+    let _ = &tooltip_text;
 
     let pipelines =
         Signal::derive(move || compute_pipeline_views(&dot_class.get(), catalog.get().as_ref()));
@@ -268,7 +269,6 @@ pub fn HeaderStatusIndicator(
             .get()
             .and_then(|catalog_resp| catalog_resp.last_synced_at)
     });
-    let current_tooltip = Signal::derive(move || tooltip_text.get());
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -323,7 +323,6 @@ pub fn HeaderStatusIndicator(
             <div
                 class="status-pill-inner"
                 tabindex="0"
-                title=move || current_tooltip.get()
                 on:mouseenter=move |_| set_card_open(card_open, true)
                 on:mouseleave=move |_| set_card_open(card_open, false)
                 on:focusin=move |_| set_card_open(card_open, true)
@@ -403,6 +402,6 @@ mod tests {
         assert!(html.contains("dot-connected"));
         assert!(html.contains("ambient-status-dot"));
         assert!(!html.contains("status-counts"));
-        assert!(html.contains("title=\"4,011 metadata"));
+        assert!(!html.contains("title="));
     }
 }

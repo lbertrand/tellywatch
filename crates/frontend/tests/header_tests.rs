@@ -333,7 +333,7 @@ fn compute_pipeline_views_handles_degraded_and_syncing_workers() {
 }
 
 #[tokio::test]
-async fn bdd_given_header_when_rendered_then_status_pill_inner_renders_summary_title() {
+async fn bdd_given_header_when_rendered_then_status_pill_inner_does_not_render_native_title() {
     let local = tokio::task::LocalSet::new();
     local
         .run_until(async {
@@ -347,16 +347,14 @@ async fn bdd_given_header_when_rendered_then_status_pill_inner_renders_summary_t
             let html = driver.render();
 
             // GIVEN the application header WHEN rendered
-            // THEN .status-pill-inner SHALL include a title attribute containing metadata and cached image counts
+            // THEN .status-pill-inner SHALL NOT include a native title attribute to prevent duplicate browser popups
             assert!(
                 html.contains("status-pill-inner"),
                 "Must render .status-pill-inner container"
             );
             assert!(
-                html.contains(
-                    "title=\"85 metadata (85.0%) • 40 images cached (40.0%) of 100 indexed"
-                ),
-                "Expected summary title attribute on .status-pill-inner, got: {}",
+                !html.contains("title="),
+                "Expected no native summary title attribute on .status-pill-inner, got: {}",
                 html
             );
         })
