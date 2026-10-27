@@ -218,6 +218,8 @@ pub fn AmbientStatusDot(
                                 class="telemetry-card"
                                 id="lane-telemetry"
                                 role="tooltip"
+                                on:mouseenter=move |_| set_card_open(card_open, true)
+                                on:mouseleave=move |_| set_card_open(card_open, false)
                             >
                                 {pipelines
                                     .get()

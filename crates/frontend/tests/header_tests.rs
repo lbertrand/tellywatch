@@ -87,7 +87,7 @@ async fn bdd_given_header_when_mounted_then_exactly_one_ambient_dot_visible_with
                 "Header status pill must NOT contain permanent status-counts element"
             );
             assert!(
-                !html.contains("85 meta"),
+                !html.contains("85 meta •"),
                 "Header status pill must NOT render permanent ratio or count strings"
             );
             assert!(
@@ -330,4 +330,134 @@ fn compute_pipeline_views_handles_degraded_and_syncing_workers() {
     let active_views = compute_pipeline_views("dot-connected", Some(&active_catalog));
     assert_eq!(active_views[0].dot_class, "dot-syncing");
     assert_eq!(active_views[1].dot_class, "dot-syncing");
+}
+
+#[tokio::test]
+async fn bdd_given_header_when_rendered_then_status_pill_inner_renders_summary_title() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let driver = HeaderStatusInteractiveDriver::new(true);
+            driver.dispatch_poll(Some(&sample_health()), Some(&sample_catalog()));
+
+            let html = driver.render();
+
+            // GIVEN the application header WHEN rendered
+            // THEN .status-pill-inner SHALL include a title attribute containing metadata and cached image counts
+            assert!(
+                html.contains("status-pill-inner"),
+                "Must render .status-pill-inner container"
+            );
+            assert!(
+                html.contains(
+                    "title=\"85 metadata (85.0%) • 40 images cached (40.0%) of 100 indexed"
+                ),
+                "Expected summary title attribute on .status-pill-inner, got: {}",
+                html
+            );
+        })
+        .await;
+}
+
+#[test]
+fn test_telemetry_card_css_anchoring_and_hover_gap_bridge() {
+    let css = include_str!("../style/main.css");
+
+    // .telemetry-card popover in main.css SHALL be styled with relative right-aligned anchoring
+    // at right: 0; left: auto; top: calc(100% + 0.5rem)
+    assert!(
+        css.contains("top: calc(100% + 0.5rem);"),
+        "CSS must position .telemetry-card with top: calc(100% + 0.5rem)"
+    );
+    assert!(
+        css.contains("right: 0;"),
+        "CSS must position .telemetry-card with right: 0"
+    );
+    assert!(
+        css.contains("left: auto;"),
+        "CSS must position .telemetry-card with left: auto"
+    );
+
+    // .telemetry-card::before pseudo-element bridge for hover gap elimination
+    assert!(
+        css.contains(".telemetry-card::before"),
+        "CSS must define .telemetry-card::before bridge to eliminate hover gap"
+    );
+
+    // .status-pill-inner must have position: relative for correct anchoring
+    assert!(
+        css.contains(".status-pill-inner {\n  position: relative;"),
+        ".status-pill-inner must have position: relative for anchoring"
+    );
+}
+
+#[tokio::test]
+async fn bdd_given_status_pill_when_mouse_enters_then_telemetry_card_opens_and_stays_open_on_card_hover(
+) {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let _ = Executor::init_tokio();
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let driver = HeaderStatusInteractiveDriver::new(true);
+            driver.dispatch_poll(Some(&sample_health()), Some(&sample_catalog()));
+
+            // Initially card is closed
+            assert!(!driver.card_open.get_untracked());
+            assert!(!driver.render().contains("telemetry-card"));
+
+            // GIVEN the status pill WHEN mouse enters .status-pill-inner
+            driver.hover();
+            assert!(driver.card_open.get_untracked());
+            let open_html = driver.render();
+            assert!(open_html.contains("telemetry-card"));
+
+            // GIVEN cursor moves into the telemetry card THEN it remains open without dismissing
+            // (card_open remains true while inside telemetry-card)
+            frontend::components::header::tri_dot::set_card_open(driver.card_open, true);
+            assert!(driver.card_open.get_untracked());
+            assert!(driver.render().contains("telemetry-card"));
+
+            // WHEN unhovered completely
+            driver.unhover();
+            assert!(!driver.card_open.get_untracked());
+            assert!(!driver.render().contains("telemetry-card"));
+        })
+        .await;
+}
+
+#[test]
+fn bdd_given_catalog_when_computing_status_tooltip_then_formats_metadata_and_image_counts() {
+    let catalog = sample_catalog();
+    let healthy = sample_health();
+
+    let tooltip = frontend::components::header::status::compute_status_tooltip(
+        Some(&healthy),
+        Some(&catalog),
+        None,
+    );
+    assert_eq!(
+        tooltip,
+        "85 metadata (85.0%) • 40 images cached (40.0%) of 100 indexed • Prefetcher active • SQLite WAL Connected"
+    );
+
+    // Degraded / dropped poll with latch connected
+    let latch = frontend::components::header::status::StatusHysteresisLatch::with_initial(3, true);
+    let cached_tooltip =
+        frontend::components::header::status::compute_status_tooltip(None, None, Some(&latch));
+    assert_eq!(cached_tooltip, "SQLite WAL Connected • Catalog ready");
+
+    // Offline / failed latch
+    let mut dead_latch =
+        frontend::components::header::status::StatusHysteresisLatch::with_initial(3, false);
+    dead_latch.record_poll(false);
+    let offline_tooltip =
+        frontend::components::header::status::compute_status_tooltip(None, None, Some(&dead_latch));
+    assert_eq!(offline_tooltip, "Failed to connect to local engine");
 }

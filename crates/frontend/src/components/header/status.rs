@@ -122,6 +122,52 @@ pub fn compute_status_dot_class(
     compute_status_dot_class_with_latch(health, catalog, is_fetching, None)
 }
 
+/// Computes the native summary tooltip text for the header status pill.
+pub fn compute_status_tooltip(
+    health: Option<&HealthResponse>,
+    catalog: Option<&CatalogStatusResponse>,
+    latch: Option<&StatusHysteresisLatch>,
+) -> String {
+    if let Some(c) = catalog {
+        let detailed = c.stats.detailed_shows;
+        let images = c.stats.cached_images;
+        let total = c.stats.total_shows;
+        let is_syncing = c.is_syncing;
+
+        let meta_pct = if total > 0 {
+            (detailed as f64 / total as f64) * 100.0
+        } else {
+            0.0
+        };
+        let img_pct = if total > 0 {
+            (images as f64 / total as f64) * 100.0
+        } else {
+            0.0
+        };
+
+        let sync_label = if is_syncing {
+            " • Prefetcher active"
+        } else {
+            ""
+        };
+
+        format!(
+            "{} metadata ({:.1}%) • {} images cached ({:.1}%) of {} indexed{sync_label} • SQLite WAL Connected",
+            format_number(detailed),
+            meta_pct,
+            format_number(images),
+            img_pct,
+            format_number(total),
+        )
+    } else if health.is_some() {
+        "SQLite WAL Connected • Catalog ready".to_string()
+    } else if latch.is_some_and(|l| l.is_connected()) {
+        "SQLite WAL Connected • Catalog ready".to_string()
+    } else {
+        "Failed to connect to local engine".to_string()
+    }
+}
+
 /// Updates header status signals from a health and catalog poll result using hysteresis.
 #[allow(clippy::too_many_arguments)]
 pub fn update_header_status_from_poll(
@@ -159,7 +205,6 @@ pub fn update_header_status_from_poll(
         let detailed = c.stats.detailed_shows;
         let images = c.stats.cached_images;
         let total = c.stats.total_shows;
-        let is_syncing = c.is_syncing;
 
         let new_ratio = if total > 0 {
             format_header_status(detailed, images, total)
@@ -170,41 +215,17 @@ pub fn update_header_status_from_poll(
         };
         ratio_text.set(new_ratio);
 
-        let meta_pct = if total > 0 {
-            (detailed as f64 / total as f64) * 100.0
-        } else {
-            0.0
-        };
-        let img_pct = if total > 0 {
-            (images as f64 / total as f64) * 100.0
-        } else {
-            0.0
-        };
-
-        let sync_label = if is_syncing {
-            " • Prefetcher active"
-        } else {
-            ""
-        };
-
-        let tooltip = format!(
-            "{} metadata ({:.1}%) • {} images cached ({:.1}%) of {} indexed{sync_label} • SQLite WAL Connected",
-            format_number(detailed),
-            meta_pct,
-            format_number(images),
-            img_pct,
-            format_number(total),
-        );
+        let tooltip = compute_status_tooltip(health, Some(c), Some(&current_latch));
         tooltip_text.set(tooltip);
     } else if health.is_some() {
         ratio_text.set("Ready".to_string());
-        tooltip_text.set("SQLite WAL Connected • Catalog ready".to_string());
+        tooltip_text.set(compute_status_tooltip(health, None, Some(&current_latch)));
     } else if current_latch.is_connected() {
         // Transient dropped poll: retain current ratio_text and tooltip_text without flickering red/offline
     } else {
         dot_class.set("dot-error".to_string());
         ratio_text.set("Offline".to_string());
-        tooltip_text.set("Failed to connect to local engine".to_string());
+        tooltip_text.set(compute_status_tooltip(None, None, Some(&current_latch)));
     }
 }
 
@@ -217,6 +238,7 @@ pub fn HeaderStatusIndicator(
     #[prop(optional)] card_open: Option<RwSignal<bool>>,
     #[prop(optional)] latch: Option<RwSignal<StatusHysteresisLatch>>,
     #[prop(optional)] dot_class: Option<RwSignal<String>>,
+    #[prop(optional)] tooltip_text: Option<RwSignal<String>>,
 ) -> impl IntoView {
     let initial_healthy = initial_health
         .as_ref()
@@ -236,14 +258,31 @@ pub fn HeaderStatusIndicator(
     let dot_class = dot_class.unwrap_or_else(|| RwSignal::new(initial_dot.to_string()));
     let catalog = catalog.unwrap_or_else(|| RwSignal::new(initial_catalog.clone()));
     let card_open = card_open.unwrap_or_else(|| RwSignal::new(false));
+
+    let initial_tooltip = compute_status_tooltip(
+        initial_health.as_ref(),
+        initial_catalog.as_ref(),
+        Some(&latch.get_untracked()),
+    );
+    let tooltip_text = tooltip_text.unwrap_or_else(|| RwSignal::new(initial_tooltip));
+
     let pipelines =
         Signal::derive(move || compute_pipeline_views(&dot_class.get(), catalog.get().as_ref()));
     let last_synced_at = Signal::derive(move || catalog.get().and_then(|c| c.last_synced_at));
+    let current_tooltip = Signal::derive(move || {
+        let current_text = tooltip_text.get();
+        if !current_text.is_empty() {
+            current_text
+        } else if let Some(cat) = catalog.get() {
+            compute_status_tooltip(None, Some(&cat), Some(&latch.get()))
+        } else {
+            compute_status_tooltip(None, None, Some(&latch.get()))
+        }
+    });
 
     #[cfg(target_arch = "wasm32")]
     {
         let ratio_text = RwSignal::new(String::new());
-        let tooltip_text = RwSignal::new(String::new());
         let pending_updates = RwSignal::new(0);
 
         let fetch_status = move || {
@@ -291,7 +330,15 @@ pub fn HeaderStatusIndicator(
 
     view! {
         <div class="header-status-pill ambient-status-pill" role="status" aria-live="polite">
-            <div class="status-pill-inner">
+            <div
+                class="status-pill-inner"
+                tabindex="0"
+                title=move || current_tooltip.get()
+                on:mouseenter=move |_| set_card_open(card_open, true)
+                on:mouseleave=move |_| set_card_open(card_open, false)
+                on:focusin=move |_| set_card_open(card_open, true)
+                on:focusout=move |_| set_card_open(card_open, false)
+            >
                 <AmbientStatusDot
                     dot_class=dot_class
                     pipelines=pipelines
@@ -357,6 +404,7 @@ mod tests {
             card_open: None,
             latch: None,
             dot_class: None,
+            tooltip_text: None,
         })
         .into_view()
         .to_html();
@@ -365,5 +413,6 @@ mod tests {
         assert!(html.contains("dot-connected"));
         assert!(html.contains("ambient-status-dot"));
         assert!(!html.contains("status-counts"));
+        assert!(html.contains("title=\"4,011 metadata"));
     }
 }
