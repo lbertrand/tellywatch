@@ -219,17 +219,11 @@ body {
   }
 }
 
-.tri-dot-indicator {
+.ambient-dot-indicator {
   position: relative;
   display: inline-flex;
   align-items: center;
   outline: none;
-}
-
-.tri-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
 }
 
 .telemetry-card {
