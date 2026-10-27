@@ -103,7 +103,7 @@ async fn test_run_cycle_priority_channel() {
         outcome,
         CycleOutcome::Lane1Priority("priority-show".to_string())
     );
-    assert_eq!(coordinator.telemetry().episodes.processed_count(), 1);
+    assert_eq!(coordinator.telemetry().catalog.processed_count(), 1);
 }
 
 #[tokio::test]
@@ -211,7 +211,7 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_success_and_unavailable()
 
     let outcome = coordinator.run_cycle().await.unwrap();
     assert_eq!(outcome, CycleOutcome::Lane2BackgroundSweep(1));
-    assert_eq!(coordinator.telemetry().metadata.processed_count(), 1);
+    assert_eq!(coordinator.telemetry().catalog.processed_count(), 1);
 
     // Unavailable show test (returns Ok(None))
     catalog_store
@@ -278,7 +278,7 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_errors() {
     );
     let res1 = coord1.run_cycle().await;
     assert!(res1.is_err());
-    assert_eq!(coord1.telemetry().metadata.error_count(), 1);
+    assert_eq!(coord1.telemetry().catalog.error_count(), 1);
 
     // 2. 429 Throttled
     let hydrator_429 = Arc::new(MockHydrator {
@@ -297,7 +297,7 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_errors() {
     );
     let res2 = coord2.run_cycle().await;
     assert!(res2.is_err());
-    assert!(coord2.telemetry().metadata.is_throttled());
+    assert!(coord2.telemetry().catalog.is_throttled());
 
     // 3. Generic Error
     let hydrator_generic = Arc::new(MockHydrator {
@@ -344,7 +344,7 @@ async fn test_run_cycle_fallback_prefetch_and_image_cache_branches() {
         rx1,
     );
     let _ = coord1.run_cycle().await;
-    assert!(coord1.telemetry().metadata.is_throttled());
+    assert!(coord1.telemetry().catalog.is_throttled());
 
     // 2. Fallback prefetch error
     let enricher_meta_err = Arc::new(MockEnricher {
@@ -362,7 +362,7 @@ async fn test_run_cycle_fallback_prefetch_and_image_cache_branches() {
     );
     let res2 = coord2.run_cycle().await;
     assert!(res2.is_err());
-    assert_eq!(coord2.telemetry().metadata.error_count(), 1);
+    assert_eq!(coord2.telemetry().catalog.error_count(), 1);
 
     // 3. Fallback image cache throttled
     let enricher_img_throttled = Arc::new(MockEnricher {

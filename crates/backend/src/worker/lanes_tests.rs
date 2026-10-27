@@ -166,12 +166,12 @@ async fn test_run_lane1_processes_priority_show_and_recovers_idle() {
     ));
 
     let mut attempts = 0;
-    while telemetry.episodes.processed_count() == 0 && attempts < 50 {
+    while telemetry.catalog.processed_count() == 0 && attempts < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         attempts += 1;
     }
-    assert_eq!(telemetry.episodes.processed_count(), 1);
-    assert_eq!(telemetry.episodes.state_str(), "idle");
+    assert_eq!(telemetry.catalog.processed_count(), 1);
+    assert_eq!(telemetry.catalog.state_str(), "idle");
 
     shutdown_tx.send(true).unwrap();
     let _ = tokio::time::timeout(Duration::from_secs(1), lane1_handle)
@@ -203,12 +203,12 @@ async fn test_run_lane1_priority_show_error_updates_telemetry() {
     ));
 
     let mut attempts = 0;
-    while telemetry.episodes.error_count() == 0 && attempts < 50 {
+    while telemetry.catalog.error_count() == 0 && attempts < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         attempts += 1;
     }
-    assert_eq!(telemetry.episodes.error_count(), 1);
-    assert_eq!(telemetry.episodes.state_str(), "error");
+    assert_eq!(telemetry.catalog.error_count(), 1);
+    assert_eq!(telemetry.catalog.state_str(), "error");
 
     shutdown_tx.send(true).unwrap();
     let _ = tokio::time::timeout(Duration::from_secs(1), lane1_handle)
@@ -252,11 +252,11 @@ async fn test_run_lane1_processes_delta_shows_and_handles_delta_error() {
     ));
 
     let mut attempts = 0;
-    while telemetry.episodes.processed_count() == 0 && attempts < 50 {
+    while telemetry.catalog.processed_count() == 0 && attempts < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         attempts += 1;
     }
-    assert_eq!(telemetry.episodes.processed_count(), 1);
+    assert_eq!(telemetry.catalog.processed_count(), 1);
 
     shutdown_tx.send(true).unwrap();
     let _ = tokio::time::timeout(Duration::from_secs(1), lane1_handle)
@@ -291,11 +291,11 @@ async fn test_run_lane1_delta_show_error_increments_error_count() {
     ));
 
     let mut attempts = 0;
-    while telemetry.episodes.error_count() == 0 && attempts < 50 {
+    while telemetry.catalog.error_count() == 0 && attempts < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         attempts += 1;
     }
-    assert_eq!(telemetry.episodes.error_count(), 1);
+    assert_eq!(telemetry.catalog.error_count(), 1);
 
     shutdown_tx.send(true).unwrap();
     let _ = tokio::time::timeout(Duration::from_secs(1), lane1_handle)
@@ -376,11 +376,11 @@ async fn test_run_lane1_channel_receive_event_processes_priority_show() {
     tx.send("select-priority-show".to_string()).await.unwrap();
 
     let mut attempts = 0;
-    while telemetry.episodes.processed_count() == 0 && attempts < 50 {
+    while telemetry.catalog.processed_count() == 0 && attempts < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         attempts += 1;
     }
-    assert_eq!(telemetry.episodes.processed_count(), 1);
+    assert_eq!(telemetry.catalog.processed_count(), 1);
 
     shutdown_tx.send(true).unwrap();
     let _ = tokio::time::timeout(Duration::from_secs(1), lane1_handle)
@@ -413,11 +413,11 @@ async fn test_run_lane1_channel_receive_error_event_increments_error_count() {
     tx.send("select-err-show".to_string()).await.unwrap();
 
     let mut attempts = 0;
-    while telemetry.episodes.error_count() == 0 && attempts < 50 {
+    while telemetry.catalog.error_count() == 0 && attempts < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         attempts += 1;
     }
-    assert_eq!(telemetry.episodes.error_count(), 1);
+    assert_eq!(telemetry.catalog.error_count(), 1);
 
     shutdown_tx.send(true).unwrap();
     let _ = tokio::time::timeout(Duration::from_secs(1), lane1_handle)
@@ -506,11 +506,11 @@ async fn test_run_lane2_processes_enriched_batch_and_throttling_and_error() {
     ));
 
     let mut attempts = 0;
-    while telemetry.metadata.processed_count() < 5 && attempts < 50 {
+    while telemetry.catalog.processed_count() < 5 && attempts < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         attempts += 1;
     }
-    assert!(telemetry.metadata.processed_count() >= 5);
+    assert!(telemetry.catalog.processed_count() >= 5);
 
     shutdown_tx.send(true).unwrap();
     let _ = tokio::time::timeout(Duration::from_secs(1), lane2_handle)
@@ -551,12 +551,12 @@ async fn test_run_lane2_handles_throttled_state_and_clean_cancellation() {
     ));
 
     let mut attempts = 0;
-    while !telemetry.metadata.is_throttled() && attempts < 50 {
+    while !telemetry.catalog.is_throttled() && attempts < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         attempts += 1;
     }
-    assert!(telemetry.metadata.is_throttled());
-    assert_eq!(telemetry.metadata.state_str(), "throttled");
+    assert!(telemetry.catalog.is_throttled());
+    assert_eq!(telemetry.catalog.state_str(), "throttled");
 
     shutdown_tx.send(true).unwrap();
     let res = tokio::time::timeout(Duration::from_millis(500), lane2_handle).await;
@@ -596,11 +596,11 @@ async fn test_run_lane2_handles_idle_and_skipped_and_error() {
     ));
 
     let mut attempts = 0;
-    while telemetry.metadata.state_str() != "idle" && attempts < 50 {
+    while telemetry.catalog.state_str() != "idle" && attempts < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         attempts += 1;
     }
-    assert_eq!(telemetry.metadata.state_str(), "idle");
+    assert_eq!(telemetry.catalog.state_str(), "idle");
 
     shutdown_tx.send(true).unwrap();
     let _ = tokio::time::timeout(Duration::from_secs(1), lane2_handle)
@@ -631,11 +631,11 @@ async fn test_run_lane2_handles_idle_and_skipped_and_error() {
     ));
 
     let mut attempts = 0;
-    while telemetry.metadata.error_count() == 0 && attempts < 50 {
+    while telemetry.catalog.error_count() == 0 && attempts < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         attempts += 1;
     }
-    assert_eq!(telemetry.metadata.error_count(), 1);
+    assert_eq!(telemetry.catalog.error_count(), 1);
 
     shutdown_tx2.send(true).unwrap();
     let res = tokio::time::timeout(Duration::from_millis(500), lane2_err_handle).await;
@@ -929,11 +929,11 @@ async fn test_run_lane2_catalog_query_error_records_error_and_handles_shutdown()
     ));
 
     let mut attempts = 0;
-    while telemetry.metadata.error_count() == 0 && attempts < 50 {
+    while telemetry.catalog.error_count() == 0 && attempts < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         attempts += 1;
     }
-    assert!(telemetry.metadata.error_count() >= 1);
+    assert!(telemetry.catalog.error_count() >= 1);
 
     shutdown_tx.send(true).unwrap();
     let res = tokio::time::timeout(Duration::from_millis(500), lane2_handle).await;
@@ -974,12 +974,12 @@ async fn test_run_lane2_handles_unhydrated_shows_returning_unavailable() {
     ));
 
     let mut attempts = 0;
-    while telemetry.metadata.state_str() != "idle" && attempts < 50 {
+    while telemetry.catalog.state_str() != "idle" && attempts < 50 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         attempts += 1;
     }
-    assert_eq!(telemetry.metadata.state_str(), "idle");
-    assert_eq!(telemetry.metadata.processed_count(), 0);
+    assert_eq!(telemetry.catalog.state_str(), "idle");
+    assert_eq!(telemetry.catalog.processed_count(), 0);
 
     shutdown_tx.send(true).unwrap();
     let res = tokio::time::timeout(Duration::from_millis(500), lane2_handle).await;

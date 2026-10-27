@@ -277,10 +277,9 @@ mod when_getting_catalog_status {
             let meta = status.sync_metadata.unwrap();
             assert_eq!(meta.outcome, SyncOutcome::Success);
             assert_eq!(meta.total_synced, 1);
-            assert_eq!(status.worker_lanes.len(), 3);
-            assert_eq!(status.worker_lanes[0].name, "Metadata");
+            assert_eq!(status.worker_lanes.len(), 2);
+            assert_eq!(status.worker_lanes[0].name, "Catalog Data");
             assert_eq!(status.worker_lanes[1].name, "Images");
-            assert_eq!(status.worker_lanes[2].name, "Episodes");
         }
 
         #[tokio::test]
@@ -308,10 +307,9 @@ mod when_getting_catalog_status {
             assert_eq!(status.total_shows, 0);
             assert!(status.last_synced_at.is_none());
             assert!(status.sync_metadata.is_none());
-            assert_eq!(status.worker_lanes.len(), 3);
-            assert_eq!(status.worker_lanes[0].name, "Metadata");
+            assert_eq!(status.worker_lanes.len(), 2);
+            assert_eq!(status.worker_lanes[0].name, "Catalog Data");
             assert_eq!(status.worker_lanes[1].name, "Images");
-            assert_eq!(status.worker_lanes[2].name, "Episodes");
         }
 
         #[tokio::test]
@@ -337,12 +335,10 @@ mod when_getting_catalog_status {
                 priority_rx,
             ));
 
-            coordinator.telemetry().metadata.record_processed(15);
-            coordinator.telemetry().metadata.set_state("active");
+            coordinator.telemetry().catalog.record_processed(15);
+            coordinator.telemetry().catalog.set_state("active");
             coordinator.telemetry().images.record_processed(7);
             coordinator.telemetry().images.set_state("idle");
-            coordinator.telemetry().episodes.record_processed(3);
-            coordinator.telemetry().episodes.set_throttled(true);
 
             let state = ServerState::with_engine(sqlite_engine.clone())
                 .with_catalog_store(sqlite_engine)
@@ -360,14 +356,14 @@ mod when_getting_catalog_status {
 
             let body = response.into_body().collect().await.unwrap().to_bytes();
             let status: CatalogStatusResponse = serde_json::from_slice(&body).unwrap();
-            assert_eq!(status.worker_lanes.len(), 3);
+            assert_eq!(status.worker_lanes.len(), 2);
 
-            let meta = &status.worker_lanes[0];
-            assert_eq!(meta.name, "Metadata");
-            assert_eq!(meta.state, "active");
-            assert_eq!(meta.processed_count, 15);
-            assert_eq!(meta.error_count, 0);
-            assert!(!meta.is_throttled);
+            let cat = &status.worker_lanes[0];
+            assert_eq!(cat.name, "Catalog Data");
+            assert_eq!(cat.state, "active");
+            assert_eq!(cat.processed_count, 15);
+            assert_eq!(cat.error_count, 0);
+            assert!(!cat.is_throttled);
 
             let img = &status.worker_lanes[1];
             assert_eq!(img.name, "Images");
@@ -375,12 +371,6 @@ mod when_getting_catalog_status {
             assert_eq!(img.processed_count, 7);
             assert_eq!(img.error_count, 0);
             assert!(!img.is_throttled);
-
-            let ep = &status.worker_lanes[2];
-            assert_eq!(ep.name, "Episodes");
-            assert_eq!(ep.state, "throttled");
-            assert_eq!(ep.processed_count, 3);
-            assert!(ep.is_throttled);
         }
     }
 }

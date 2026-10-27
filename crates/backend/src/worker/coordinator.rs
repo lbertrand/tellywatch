@@ -115,7 +115,7 @@ impl WorkerCoordinator {
     pub fn default_telemetry() -> Vec<WorkerLaneStatus> {
         vec![
             WorkerLaneStatus {
-                name: "Metadata".to_string(),
+                name: "Catalog Data".to_string(),
                 state: "idle".to_string(),
                 processed_count: 0,
                 error_count: 0,
@@ -128,26 +128,17 @@ impl WorkerCoordinator {
                 error_count: 0,
                 is_throttled: false,
             },
-            WorkerLaneStatus {
-                name: "Episodes".to_string(),
-                state: "idle".to_string(),
-                processed_count: 0,
-                error_count: 0,
-                is_throttled: false,
-            },
         ]
     }
 
     pub fn emit_summary_log(&self) {
         let telemetry = self.get_telemetry();
-        let meta = &telemetry[0];
+        let cat = &telemetry[0];
         let img = &telemetry[1];
-        let ep = &telemetry[2];
         tracing::info!(
-            "Worker coordinator 60s summary: Metadata: [state={}, processed={}, errors={}, throttled={}]; Images: [state={}, processed={}, errors={}, throttled={}]; Episodes: [state={}, processed={}, errors={}, throttled={}]",
-            meta.state, meta.processed_count, meta.error_count, meta.is_throttled,
+            "Worker coordinator 60s summary: Catalog Data: [state={}, processed={}, errors={}, throttled={}]; Images: [state={}, processed={}, errors={}, throttled={}]",
+            cat.state, cat.processed_count, cat.error_count, cat.is_throttled,
             img.state, img.processed_count, img.error_count, img.is_throttled,
-            ep.state, ep.processed_count, ep.error_count, ep.is_throttled,
         );
     }
 
@@ -187,7 +178,7 @@ impl WorkerCoordinator {
         }
 
         // 3. Lane 2 Background Catalog sweep
-        self.telemetry.metadata.set_state("active");
+        self.telemetry.catalog.set_state("active");
         let shows = self
             .catalog_store
             .get_shows_missing_metadata(self.lane2_concurrency)
@@ -208,12 +199,12 @@ impl WorkerCoordinator {
                 {
                     Ok(Some(_)) => {
                         enriched_count += 1;
-                        self.telemetry.metadata.record_processed(1);
-                        self.telemetry.metadata.set_throttled(false);
+                        self.telemetry.catalog.record_processed(1);
+                        self.telemetry.catalog.set_throttled(false);
                     }
                     Ok(None) => {}
                     Err(e) => {
-                        self.telemetry.metadata.record_error();
+                        self.telemetry.catalog.record_error();
                         let err_str = e.to_string();
                         if err_str.contains("401")
                             || err_str.to_lowercase().contains("unauthorized")
@@ -225,7 +216,7 @@ impl WorkerCoordinator {
                         } else if err_str.contains("429")
                             || err_str.to_lowercase().contains("throttl")
                         {
-                            self.telemetry.metadata.set_throttled(true);
+                            self.telemetry.catalog.set_throttled(true);
                             tracing::warn!("Worker coordinator Lane 2 throttled; backing off");
                         } else {
                             tracing::warn!(
@@ -248,15 +239,15 @@ impl WorkerCoordinator {
             {
                 Ok(sweep) => {
                     self.telemetry
-                        .metadata
+                        .catalog
                         .record_processed(sweep.shows_enriched as u64);
                     if sweep.is_throttled {
-                        self.telemetry.metadata.set_throttled(true);
+                        self.telemetry.catalog.set_throttled(true);
                         tracing::warn!("Worker coordinator Lane 2 throttled; backing off");
                     } else {
-                        self.telemetry.metadata.set_throttled(false);
+                        self.telemetry.catalog.set_throttled(false);
                         if sweep.shows_enriched == 0 {
-                            self.telemetry.metadata.set_state("idle");
+                            self.telemetry.catalog.set_state("idle");
                         }
                     }
                     if sweep.shows_enriched > 0 || sweep.skipped > 0 {
@@ -270,13 +261,13 @@ impl WorkerCoordinator {
                     }
                 }
                 Err(e) => {
-                    self.telemetry.metadata.record_error();
+                    self.telemetry.catalog.record_error();
                     tracing::warn!("Worker coordinator Lane 2 catalog sweep error: {e}");
                     return Err(e);
                 }
             }
         }
-        self.telemetry.metadata.set_state("idle");
+        self.telemetry.catalog.set_state("idle");
 
         // 4. Lane 3 Image Cache
         self.telemetry.images.set_state("active");
@@ -319,7 +310,6 @@ impl WorkerCoordinator {
             }
         }
 
-        self.telemetry.episodes.set_state("idle");
         Ok(CycleOutcome::Idle)
     }
 
@@ -328,7 +318,7 @@ impl WorkerCoordinator {
         show_id: &str,
         is_priority: bool,
     ) -> Result<CycleOutcome, EngineError> {
-        self.telemetry.episodes.set_state("active");
+        self.telemetry.catalog.set_state("active");
         match execute_hydration(
             show_id,
             &*self.detail_store,
@@ -341,8 +331,8 @@ impl WorkerCoordinator {
         .await
         {
             Ok(_) => {
-                self.telemetry.episodes.record_processed(1);
-                self.telemetry.episodes.set_state("idle");
+                self.telemetry.catalog.record_processed(1);
+                self.telemetry.catalog.set_state("idle");
                 tracing::debug!("Worker coordinator Lane 1 processed show: {show_id}");
                 if is_priority {
                     Ok(CycleOutcome::Lane1Priority(show_id.to_string()))
@@ -351,7 +341,7 @@ impl WorkerCoordinator {
                 }
             }
             Err(error) => {
-                self.telemetry.episodes.record_error();
+                self.telemetry.catalog.record_error();
                 tracing::warn!("Worker coordinator Lane 1 hydration error for {show_id}: {error}");
                 let backoff_ms = self.current_backoff.as_millis() as u64;
                 Ok(CycleOutcome::TransientFailure {

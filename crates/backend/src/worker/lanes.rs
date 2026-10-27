@@ -69,7 +69,7 @@ pub(crate) async fn run_lane1(
             None
         };
         if let Some(show_id) = maybe_show {
-            telemetry.episodes.set_state("active");
+            telemetry.catalog.set_state("active");
             match execute_hydration(
                 &show_id,
                 &*detail_store,
@@ -82,12 +82,12 @@ pub(crate) async fn run_lane1(
             .await
             {
                 Ok(_) => {
-                    telemetry.episodes.record_processed(1);
-                    telemetry.episodes.set_state("idle");
+                    telemetry.catalog.record_processed(1);
+                    telemetry.catalog.set_state("idle");
                     tracing::debug!("Worker coordinator Lane 1 processed priority show: {show_id}");
                 }
                 Err(e) => {
-                    telemetry.episodes.record_error();
+                    telemetry.catalog.record_error();
                     tracing::warn!(
                         "Worker coordinator Lane 1 priority hydration error for {show_id}: {e}"
                     );
@@ -105,7 +105,7 @@ pub(crate) async fn run_lane1(
         // Check delta queue
         if let Ok(delta_shows) = detail_store.get_shows_needing_update(1).await {
             if let Some(show_id) = delta_shows.into_iter().next() {
-                telemetry.episodes.set_state("active");
+                telemetry.catalog.set_state("active");
                 match execute_hydration(
                     &show_id,
                     &*detail_store,
@@ -118,14 +118,14 @@ pub(crate) async fn run_lane1(
                 .await
                 {
                     Ok(_) => {
-                        telemetry.episodes.record_processed(1);
-                        telemetry.episodes.set_state("idle");
+                        telemetry.catalog.record_processed(1);
+                        telemetry.catalog.set_state("idle");
                         tracing::debug!(
                             "Worker coordinator Lane 1 processed delta show: {show_id}"
                         );
                     }
                     Err(e) => {
-                        telemetry.episodes.record_error();
+                        telemetry.catalog.record_error();
                         tracing::warn!(
                             "Worker coordinator Lane 1 delta hydration error for {show_id}: {e}"
                         );
@@ -155,7 +155,7 @@ pub(crate) async fn run_lane1(
             maybe_show = recv_fut => {
                 match maybe_show {
                     Some(show_id) => {
-                        telemetry.episodes.set_state("active");
+                        telemetry.catalog.set_state("active");
                         match execute_hydration(
                             &show_id,
                             &*detail_store,
@@ -166,12 +166,12 @@ pub(crate) async fn run_lane1(
                             max_backoff,
                         ).await {
                             Ok(_) => {
-                                telemetry.episodes.record_processed(1);
-                                telemetry.episodes.set_state("idle");
+                                telemetry.catalog.record_processed(1);
+                                telemetry.catalog.set_state("idle");
                                 tracing::debug!("Worker coordinator Lane 1 processed priority show: {show_id}");
                             }
                             Err(e) => {
-                                telemetry.episodes.record_error();
+                                telemetry.catalog.record_error();
                                 tracing::warn!("Worker coordinator Lane 1 priority hydration error for {show_id}: {e}");
                                 tokio::select! {
                                     _ = shutdown_rx.changed() => {
@@ -207,7 +207,7 @@ pub(crate) async fn run_lane2(
         if *shutdown_rx.borrow() {
             break 'lane2_loop;
         }
-        telemetry.metadata.set_state("active");
+        telemetry.catalog.set_state("active");
 
         let shows_res = tokio::select! {
             _ = shutdown_rx.changed() => {
@@ -247,12 +247,12 @@ pub(crate) async fn run_lane2(
                     match hydration_res {
                         Ok(Some(_)) => {
                             processed_count += 1;
-                            telemetry.metadata.record_processed(1);
-                            telemetry.metadata.set_throttled(false);
+                            telemetry.catalog.record_processed(1);
+                            telemetry.catalog.set_throttled(false);
                         }
                         Ok(None) => {}
                         Err(e) => {
-                            telemetry.metadata.record_error();
+                            telemetry.catalog.record_error();
                             let err_str = e.to_string();
                             if err_str.contains("401")
                                 || err_str.to_lowercase().contains("unauthorized")
@@ -264,7 +264,7 @@ pub(crate) async fn run_lane2(
                             } else if err_str.contains("429")
                                 || err_str.to_lowercase().contains("throttl")
                             {
-                                telemetry.metadata.set_throttled(true);
+                                telemetry.catalog.set_throttled(true);
                                 tracing::warn!("Worker coordinator Lane 2 throttled; backing off");
                             } else {
                                 tracing::warn!(
@@ -301,7 +301,7 @@ pub(crate) async fn run_lane2(
                         _ = tokio::time::sleep(Duration::from_millis(10)) => {}
                     }
                 } else {
-                    telemetry.metadata.set_state("idle");
+                    telemetry.catalog.set_state("idle");
                     if *shutdown_rx.borrow() {
                         break 'lane2_loop;
                     }
@@ -316,7 +316,7 @@ pub(crate) async fn run_lane2(
                 }
             }
             Ok(_) => {
-                telemetry.metadata.set_state("idle");
+                telemetry.catalog.set_state("idle");
                 if *shutdown_rx.borrow() {
                     break 'lane2_loop;
                 }
@@ -330,7 +330,7 @@ pub(crate) async fn run_lane2(
                 }
             }
             Err(e) => {
-                telemetry.metadata.record_error();
+                telemetry.catalog.record_error();
                 tracing::warn!("Worker coordinator Lane 2 catalog query error: {e}");
                 if *shutdown_rx.borrow() {
                     break 'lane2_loop;
@@ -443,14 +443,12 @@ pub(crate) async fn run_summary_logger(
                 }
             }
             _ = ticker.tick() => {
-                let meta = telemetry.metadata.to_status();
+                let cat = telemetry.catalog.to_status();
                 let img = telemetry.images.to_status();
-                let ep = telemetry.episodes.to_status();
                 tracing::info!(
-                    "Worker coordinator 60s summary: Metadata: [state={}, processed={}, errors={}, throttled={}]; Images: [state={}, processed={}, errors={}, throttled={}]; Episodes: [state={}, processed={}, errors={}, throttled={}]",
-                    meta.state, meta.processed_count, meta.error_count, meta.is_throttled,
+                    "Worker coordinator 60s summary: Catalog Data: [state={}, processed={}, errors={}, throttled={}]; Images: [state={}, processed={}, errors={}, throttled={}]",
+                    cat.state, cat.processed_count, cat.error_count, cat.is_throttled,
                     img.state, img.processed_count, img.error_count, img.is_throttled,
-                    ep.state, ep.processed_count, ep.error_count, ep.is_throttled,
                 );
                 telemetry.record_summary_log(Instant::now());
             }

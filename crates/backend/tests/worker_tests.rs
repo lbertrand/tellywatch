@@ -458,10 +458,10 @@ async fn coordinator_records_errors_and_throttling_immediately() {
     assert!(res.is_err());
 
     let telemetry = coordinator.get_telemetry();
-    let meta = &telemetry[0];
-    assert_eq!(meta.name, "Metadata");
-    assert_eq!(meta.state, "error");
-    assert_eq!(meta.error_count, 1);
+    let cat = &telemetry[0];
+    assert_eq!(cat.name, "Catalog Data");
+    assert_eq!(cat.state, "error");
+    assert_eq!(cat.error_count, 1);
 }
 
 #[test]
@@ -624,14 +624,14 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
         let handle = coordinator.clone().spawn();
 
         let mut attempts = 0;
-        while telemetry.metadata.processed_count() < 1 && attempts < 50 {
+        while telemetry.catalog.processed_count() < 1 && attempts < 50 {
             tokio::time::sleep(Duration::from_millis(20)).await;
             attempts += 1;
         }
         coordinator.shutdown();
         let _ = handle.await;
 
-        assert_eq!(telemetry.metadata.processed_count(), 1);
+        assert_eq!(telemetry.catalog.processed_count(), 1);
 
         let after_row: (i64, i64, Option<String>) = sqlx::query_as(
             "SELECT metadata_status, episodes_status, overview FROM shows WHERE id = '999'",
@@ -704,17 +704,151 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
         let handle = coordinator.clone().spawn();
 
         let mut attempts = 0;
-        while telemetry.metadata.error_count() == 0 && attempts < 50 {
+        while telemetry.catalog.error_count() == 0 && attempts < 50 {
             tokio::time::sleep(Duration::from_millis(20)).await;
             attempts += 1;
         }
 
-        assert!(telemetry.metadata.error_count() >= 1);
+        assert!(telemetry.catalog.error_count() >= 1);
         coordinator.shutdown();
         let res = tokio::time::timeout(Duration::from_secs(1), handle).await;
         assert!(
             res.is_ok(),
             "Coordinator must shut down cleanly without crashing"
         );
+    }
+}
+
+mod bdd_unified_lane2_catalog_data_telemetry {
+    use super::*;
+    use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
+    use engine::StorageEngine;
+    use shared::models::{EpisodeRecord, RichShowDetail, SeasonSummary};
+    use std::time::Duration;
+
+    struct SuccessMockHydrator;
+
+    #[async_trait]
+    impl engine::traits::RichShowHydrator for SuccessMockHydrator {
+        async fn fetch_unified_show_detail(
+            &self,
+            show_id: &str,
+        ) -> Result<RichHydrationOutcome, EngineError> {
+            Ok(RichHydrationOutcome::Hydrated(HydratedShowPayload {
+                detail: RichShowDetail {
+                    id: show_id.to_string(),
+                    title: "Show Title".to_string(),
+                    ..Default::default()
+                },
+                seasons: vec![SeasonSummary {
+                    season_number: 1,
+                    episode_count: 1,
+                    name: "Season 1".to_string(),
+                }],
+                episodes: vec![EpisodeRecord {
+                    show_id: show_id.to_string(),
+                    season_number: 1,
+                    episode_number: 1,
+                    name: "Episode 1".to_string(),
+                    ..Default::default()
+                }],
+            }))
+        }
+    }
+
+    #[tokio::test]
+    async fn given_show_hydrated_in_lane2_sweep_when_execute_hydration_completes_then_unified_catalog_data_counter_increments(
+    ) {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("lane2_unified_test.db");
+        let sqlite_engine = Arc::new(engine::SqliteEngine::new(db_path));
+        sqlite_engine.initialize().await.unwrap();
+
+        sqlite_engine
+            .upsert_shows(&[shared::models::ShowSearchResult {
+                id: "show-lane2".to_string(),
+                title: "Lane 2 Show".to_string(),
+                ..Default::default()
+            }])
+            .await
+            .unwrap();
+
+        let (_priority_tx, priority_rx) = tokio::sync::mpsc::channel(1);
+        let coordinator = WorkerCoordinator::new(
+            sqlite_engine.clone(),
+            sqlite_engine.clone(),
+            Arc::new(MockImageStore::new()),
+            Arc::new(SuccessMockHydrator),
+            Arc::new(FailingEnricher),
+            priority_rx,
+        );
+        let telemetry = coordinator.telemetry();
+        let handle = coordinator.clone().spawn();
+
+        let mut attempts = 0;
+        while telemetry.catalog.processed_count() < 1 && attempts < 50 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            attempts += 1;
+        }
+        coordinator.shutdown();
+        let _ = handle.await;
+
+        assert_eq!(telemetry.catalog.processed_count(), 1);
+        assert_eq!(telemetry.catalog.name(), "Catalog Data");
+    }
+
+    #[tokio::test]
+    async fn given_show_hydrated_in_lane1_priority_when_execute_hydration_completes_then_unified_catalog_data_counter_increments(
+    ) {
+        let catalog_store = Arc::new(MockCatalogStore::new());
+        let detail_store = Arc::new(engine::MockShowDetailStore::new());
+        let (priority_tx, priority_rx) = tokio::sync::mpsc::channel(10);
+        let coordinator = WorkerCoordinator::new(
+            detail_store,
+            catalog_store,
+            Arc::new(MockImageStore::new()),
+            Arc::new(SuccessMockHydrator),
+            Arc::new(FailingEnricher),
+            priority_rx,
+        );
+        let telemetry = coordinator.telemetry();
+        let handle = coordinator.clone().spawn();
+
+        priority_tx.send("show-lane1".to_string()).await.unwrap();
+
+        let mut attempts = 0;
+        while telemetry.catalog.processed_count() < 1 && attempts < 50 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            attempts += 1;
+        }
+        coordinator.shutdown();
+        let _ = handle.await;
+
+        assert_eq!(telemetry.catalog.processed_count(), 1);
+    }
+
+    #[tokio::test]
+    async fn given_worker_coordinator_when_querying_telemetry_then_catalog_data_stream_accurately_reflects_active_and_processed(
+    ) {
+        let catalog_store = Arc::new(MockCatalogStore::new());
+        let detail_store = Arc::new(engine::MockShowDetailStore::new());
+        let (_priority_tx, priority_rx) = tokio::sync::mpsc::channel(1);
+        let coordinator = WorkerCoordinator::new(
+            detail_store,
+            catalog_store,
+            Arc::new(MockImageStore::new()),
+            Arc::new(SuccessMockHydrator),
+            Arc::new(FailingEnricher),
+            priority_rx,
+        );
+
+        let telemetry_list = coordinator.get_telemetry();
+        assert_eq!(
+            telemetry_list.len(),
+            2,
+            "Telemetry should contain exactly 2 streams: Catalog Data and Images"
+        );
+        assert_eq!(telemetry_list[0].name, "Catalog Data");
+        assert_eq!(telemetry_list[1].name, "Images");
     }
 }
