@@ -952,25 +952,27 @@
           "tasks": [
             {
               "id": "T01",
-              "title": "14-Day Upcoming Drops Aggregator & Pure Deduplication Engine (Core)",
+              "title": "Upcoming Drops Pure Deduplicator (Core & DTOs)",
               "status": "READY",
               "blocks": [
-                "T03"
+                "T02",
+                "T04"
               ]
             },
             {
               "id": "T02",
-              "title": "Watchlist Cross-Referencer & Returning Series Delta Sweeper (Engine)",
-              "status": "READY",
+              "title": "Watchlist Cross-Referencer & SQLite Drops Store (Engine)",
+              "depends_on": [
+                "T01"
+              ],
               "blocks": [
                 "T03"
               ]
             },
             {
               "id": "T03",
-              "title": "Trending in UK Aggregator & REST Endpoint GET /api/v1/dashboard (Backend)",
+              "title": "Trending Background Refresh & GET /api/v1/dashboard (Backend)",
               "depends_on": [
-                "T01",
                 "T02"
               ],
               "blocks": [
@@ -980,7 +982,9 @@
             {
               "id": "T04",
               "title": "Living HomeView Component & Horizontal Scroll Containers (UI)",
-              "status": "READY",
+              "depends_on": [
+                "T01"
+              ],
               "blocks": [
                 "T05"
               ]
