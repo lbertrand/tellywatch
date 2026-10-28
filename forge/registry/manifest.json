@@ -993,7 +993,7 @@
             },
             {
               "id": "T05",
-              "title": "Next Episode Airing Banner & Returning Show Subtitle (UI)",
+              "title": "Show Detail Media Hub Polish, Next Episode Countdown & Smart Season Accordions (UI)",
               "depends_on": [
                 "T01"
               ],
