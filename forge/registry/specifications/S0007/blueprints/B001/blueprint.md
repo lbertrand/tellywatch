@@ -2,68 +2,78 @@
 
 ## 1. OBJECTIVE
 - INTENT: Deliver a unified, local-first living Home Dashboard structured around "Up Next", deduplicated "Upcoming Drops", and "Trending in UK", while permanently decommissioning the linear broadcast EPG and static marketing splash page, satisfying Specification S0007.
-- GOAL: Provide an immediate, calm, and relevant dashboard the moment the user opens the app, answering what to watch next and what drops soon on their active subscriptions, functioning resiliently offline.
+- GOAL: Provide an immediate, calm, and relevant dashboard the moment the user opens the app, answering what to watch next and what drops soon on their active subscriptions, reading from SQLite in under 10ms and functioning resiliently offline.
 
 ## 2. TECHNICAL DESIGN (RE-28, RE-29)
 
 ### 2.1 Architecture Overview
 The blueprint decomposes S0007 into modular vertical slices respecting single responsibility (<500 lines per file per RE-28):
-- Pure Core (`crates/engine/src/pure/drops.rs`): Enforces strict single-card deduplication for series with multiple upcoming drops across the 14-day window, resolving the earliest upcoming drop date subtitle.
-- Upcoming Drops & Delta Sweeper (`crates/engine/src/schedule/aggregator.rs`): Aggregates 14-day lookahead releases from TVMaze GB and TMDB UK Discover (`air_date.gte`/`air_date.lte`), cross-referencing user's `watchlist` to highlight tracked drops. Checks daily TMDB `/3/tv/changes` for returning series.
-- Trending in UK Aggregator (`crates/engine/src/tmdb/trending.rs`): Queries `GET /3/discover/tv?watch_region=GB&with_watch_providers=...` filtered to user-enabled UK providers, caching 24h in SQLite.
-- REST Routing (`crates/backend/src/routes/dashboard.rs`): Provides `GET /api/v1/dashboard`, combining Up Next, upcoming drops, and trending discovery into a single atomic JSON payload.
-- Living Home View (`crates/frontend/src/pages/home.rs`): Renders three horizontal scroll rows of `PureShowCard` components, with graceful collapse of "Up Next" for new users with zero tracked titles.
-- EPG Decommissioning: Completely removes `ScheduleView` linear grid and `MainContainer` splash hero from frontend routing and shell.
+- Pure Core (`crates/engine/src/pure/drops.rs`): Enforces strict single-card deduplication for series with multiple upcoming drops across the 14-day lookahead window, formatting human-readable earliest drop subtitles (e.g. "Drops Friday", "15 Nov").
+- SQLite Dashboard & Drops Store (`crates/engine/src/sqlite/dashboard.rs`): Joins `schedule_items`, `user_subscriptions` (`is_enabled = 1`), and `watchlist` to retrieve upcoming releases within 14 days, prioritizing tracked titles and returning data in <10ms without network access.
+- Trending Aggregator & Background Refresh (`crates/engine/src/tmdb/trending.rs`): Reads cached UK trending titles from SQLite for immediate UI rendering, while an asynchronous background refresher synchronizes with TMDB Discover weekly trending.
+- REST Routing (`crates/backend/src/routes/dashboard.rs`): Provides `GET /api/v1/dashboard`, assembling Up Next, deduplicated upcoming drops, and trending titles into an atomic `DashboardData` JSON payload.
+- Living Home View (`crates/frontend/src/pages/home.rs`): Renders three horizontal scroll carousels of `PureShowCard` components with four-state surface handling (Empty, Loading, Populated, Error). Gracefully collapses "Up Next" for new users with zero tracked titles.
+- Decommissioning & Shell Mounting (`crates/frontend/src/app.rs`): Replaces legacy linear `ScheduleView` and static `MainContainer` splash hero with `HomeView` as root route `/` and `#/home`, and sets `[Home]` as primary header tab.
 
 ### 2.2 Interface Contracts (RE-29)
-- `DashboardAggregator` Trait (`crates/engine/src/traits.rs`):
-  - `async fn get_dashboard(&self, force_refresh: bool) -> Result<DashboardData, EngineError>`
-  - `async fn get_upcoming_drops(&self, days_ahead: u32) -> Result<Vec<UpcomingDropCard>, EngineError>`
-  - `async fn get_trending(&self) -> Result<Vec<TrendingShowCard>, EngineError>`
+- `DashboardStore` Trait (`crates/engine/src/traits.rs`):
+  - `async fn get_dashboard_data(&self) -> Result<DashboardData, EngineError>`
+  - `async fn get_upcoming_drops(&self, lookahead_days: u32) -> Result<Vec<UpcomingDropCard>, EngineError>`
+  - `async fn get_cached_trending(&self) -> Result<Vec<TrendingShowCard>, EngineError>`
+  - `async fn update_trending_cache(&self, items: &[TrendingShowCard]) -> Result<(), EngineError>`
+- `TrendingProvider` Trait (`crates/engine/src/traits.rs`):
+  - `async fn fetch_trending_uk(&self) -> Result<Vec<TrendingShowCard>, EngineError>`
 - DTOs (in `crates/shared/src/models.rs`):
   - `pub struct DashboardData { pub up_next: Vec<WatchlistEntry>, pub upcoming_drops: Vec<UpcomingDropCard>, pub trending_in_uk: Vec<TrendingShowCard> }`
-  - `pub struct UpcomingDropCard { pub show_id: String, pub title: String, pub poster_url: Option<String>, pub earliest_air_date: String, pub drop_subtitle: String, pub provider_name: Option<String> }`
-  - `pub struct TrendingShowCard { pub show_id: String, pub title: String, pub poster_url: Option<String>, pub release_year: Option<u32>, pub overview: Option<String> }`
+  - `pub struct UpcomingDropCard { pub show_id: String, pub title: String, pub poster_url: Option<String>, pub earliest_air_date: String, pub drop_subtitle: String, pub provider_name: Option<String>, pub is_watchlist_priority: bool }`
+  - `pub struct TrendingShowCard { pub show_id: String, pub title: String, pub poster_url: Option<String>, pub release_year: Option<u32>, pub overview: Option<String>, pub provider_ids: Vec<String> }`
 
 ### 2.3 I/O Boundary & Trait Abstractions (RE-28, RE-26)
-- Database I/O: Trait: `DashboardStore` | Real impl: `engine/src/sqlite/dashboard.rs` | Test double: `engine/src/mock_dashboard.rs`
-- Schedule I/O: Trait: `ScheduleClient` | Real impl: `engine/src/schedule/client.rs` | Test double: `engine/src/schedule/mock_schedule.rs`
+- Database I/O: Trait: `DashboardStore` | Real impl: `crates/engine/src/sqlite/dashboard.rs` | Test double: `MockDashboardStore`
+- Trending Remote API: Trait: `TrendingProvider` | Real impl: `crates/engine/src/tmdb/trending.rs` | Test double: `MockTrendingProvider`
 
 ### 2.4 Integration, Mounting & Routing Architecture (RE-81, RE-82, RE-83, RE-84)
 - REST Dashboard Endpoint:
-  - Parent Mount File: `crates/backend/src/lib.rs` (mounted at `/api/v1/dashboard` via `crates/backend/src/routes/dashboard.rs` and `crates/backend/src/state.rs`)
+  - Parent Mount File: `crates/backend/src/lib.rs` (mounted at `/api/v1/dashboard` via `crates/backend/src/routes/dashboard.rs` and `crates/backend/src/routes/mod.rs`)
   - Mount Point / Shell: Axum Router
-  - Call-Chain Trace: `Axum App Router -> routes::dashboard::get_dashboard -> DashboardAggregator -> SQLite / Remote Feeds`
-  - Event / Trigger: Client app boot or clicking header `[Home]` tab.
+  - Route / Command: `GET /api/v1/dashboard`
+  - Call-Chain Trace: `Axum App Router -> routes::dashboard::get_dashboard_handler -> DashboardStore::get_dashboard_data -> SQLite / Pure Deduplicator -> JSON Response`
+  - Event / Trigger: Client app cold boot or clicking header `[Home]` tab.
+  - Visual Mock Reference: Section 2.3 of Specification S0007 (ASCII Wireframe with 3 horizontal rows).
 - Home Dashboard View:
-  - Parent Mount File: `crates/frontend/src/app.rs` (mounted as default route `/` and `#/home`)
+  - Parent Mount File: `crates/frontend/src/app.rs` (mounted as default root view `/` and `#/home`)
   - Mount Point / Shell: Main Content Shell
-  - Call-Chain Trace: `App Shell Router -> HomeView -> GET /api/v1/dashboard -> 3 Horizontal Scroll Rows`
+  - Route / Command: `/` and `#/home`
+  - Call-Chain Trace: `App Shell Router -> render_app_tab_content ("home" / default) -> HomeView -> GET /api/v1/dashboard -> 3 Horizontal Scroll Rows`
   - Event / Trigger: App cold boot or header `[Home]` navigation.
+  - Visual Mock Reference: Section 2.3 of Specification S0007 (ASCII Wireframe: Up Next, Upcoming Drops, Trending in UK).
 
 ### 2.5 Hyrum's Law Awareness
 - Horizontal scroll rows support keyboard arrow navigation and mouse-drag scrolling without layout shifts.
 - If the user has zero tracked shows, the "Up Next" row collapses cleanly, elevating "Upcoming Drops" and "Trending in UK".
+- Navigating to Home reads strictly from SQLite in <10ms; background trending updates never cause layout thrash or pop-in shifts.
 
 ### 2.6 External Dependencies (RE-35)
-- Standard library and existing workspace dependencies (`sqlx`, `reqwest`, `leptos`). No new unapproved external dependencies are introduced.
+- Standard library and existing workspace dependencies (`sqlx`, `reqwest`, `leptos`, `serde`). Zero new unapproved external dependencies are introduced.
 
 ## 3. BDD SCENARIOS (RE-20)
 
 ### 3.1 Edge Case Catalog
-- [Strict Drop Deduplication]: GIVEN a series with 4 episodes airing over the next 14 days, WHEN upcoming drops are evaluated, THEN exactly 1 card for that series SHALL appear showing the earliest drop date.
-- [Linear EPG Decommissioning]: GIVEN the application shell, WHEN inspecting routing and components, THEN the old `ScheduleView` linear EPG grid and marketing splash hero SHALL be completely removed.
-- [Zero-Tracked Shows Graceful Collapse]: GIVEN a brand new user with 0 tracked shows, WHEN Home loads, THEN "Up Next" row SHALL collapse cleanly and "Upcoming Drops" and "Trending in UK" be displayed prominently.
-- [Offline Dashboard Continuity]: GIVEN network disconnected, WHEN Home Dashboard mounts, THEN all 3 rows SHALL populate from local SQLite storage without errors.
-- [Watchlist Drop Cross-Referencing]: GIVEN a show on the user's Watchlist with an announced season drop, WHEN upcoming drops evaluate, THEN it SHALL be prioritized and clearly indicated.
+- [Strict Drop Deduplication]: GIVEN a series with 4 episodes airing over the next 14 days WHEN upcoming drops are evaluated THEN exactly 1 card for that series SHALL appear showing the earliest drop date.
+- [Linear EPG Decommissioning]: GIVEN the application shell WHEN inspecting routing and components THEN the old `ScheduleView` linear EPG grid and marketing splash hero SHALL be completely removed.
+- [Zero-Tracked Shows Graceful Collapse]: GIVEN a brand new user with 0 tracked shows WHEN Home loads THEN "Up Next" row SHALL collapse cleanly and "Upcoming Drops" and "Trending in UK" be displayed prominently.
+- [Offline Dashboard Continuity]: GIVEN network disconnected WHEN Home Dashboard mounts THEN all 3 rows SHALL populate from local SQLite storage without errors.
+- [Watchlist Drop Cross-Referencing]: GIVEN a show on the user's Watchlist with an announced season drop WHEN upcoming drops evaluate THEN it SHALL be prioritized and clearly indicated.
+- [Trending Background Refresh]: GIVEN cached trending in SQLite WHEN background refresh executes THEN SQLite cache SHALL update with latest TMDB trending titles without blocking the UI.
 
 ### 3.2 Provable Properties (Invariants)
 - P-1 (Upcoming Drops Uniqueness): The list of series in Upcoming Drops SHALL contain zero duplicate show IDs.
 - P-2 (Subscription Filtering Invariant): All items in Upcoming Drops and Trending SHALL match at least one user-enabled UK provider.
-- P-3 (Offline Continuity): The Home Dashboard SHALL render from local SQLite when disconnected from the internet without crashing or blank screens.
+- P-3 (Zero-Network UI Invariant): Rendering and navigating the Home Dashboard SHALL read exclusively from local SQLite in <10ms without initiating external HTTP requests.
 
 ## 4. SUCCESS CRITERIA
 - Home dashboard renders Up Next, Upcoming Drops (deduplicated), and Trending rows cleanly.
 - Old Schedule tab and marketing splash screen are completely eradicated.
-- Dashboard renders locally and offline from SQLite.
+- Dashboard renders locally and offline from SQLite in under 10ms.
+- Background worker refreshes trending cache into SQLite asynchronously.
 - All quality gates pass cleanly.
