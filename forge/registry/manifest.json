@@ -963,7 +963,7 @@
             {
               "id": "T02",
               "title": "Watchlist Cross-Referencer & SQLite Drops Store (Engine)",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "depends_on": [
                 "T01"
               ],
