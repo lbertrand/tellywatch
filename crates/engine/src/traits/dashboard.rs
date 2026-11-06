@@ -43,7 +43,10 @@ pub trait DashboardStore: Send + Sync {
     }
 
     /// Retrieves atomic dashboard data payload referencing a specific start date for drops lookahead.
-    async fn get_dashboard_data_from(&self, start_date: &str) -> Result<DashboardData, EngineError> {
+    async fn get_dashboard_data_from(
+        &self,
+        start_date: &str,
+    ) -> Result<DashboardData, EngineError> {
         let upcoming_drops = self.get_upcoming_drops_from(start_date).await?;
         let trending_shows = self.get_trending_shows().await?;
         let continue_watching = self.get_continue_watching().await?;

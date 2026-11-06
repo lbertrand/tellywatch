@@ -636,10 +636,12 @@ mod when_querying_trending_shows_and_dashboard_data {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("UPDATE user_subscriptions SET is_enabled = 1 WHERE provider_id = 'apple_tv_plus'")
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE user_subscriptions SET is_enabled = 1 WHERE provider_id = 'apple_tv_plus'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
 
         // 2. Add slow horses to shows and watchlist
         sqlx::query("INSERT INTO shows (id, title) VALUES ('100', 'Slow Horses')")
@@ -739,7 +741,10 @@ mod when_querying_trending_shows_and_dashboard_data {
         );
 
         // THEN: up_next is empty array
-        assert!(data.up_next.is_empty(), "No watch history means up_next must be empty");
+        assert!(
+            data.up_next.is_empty(),
+            "No watch history means up_next must be empty"
+        );
         assert_eq!(data.trending_shows.len(), 1);
     }
 
@@ -759,7 +764,7 @@ mod when_querying_trending_shows_and_dashboard_data {
 
         // 2. Insert season and 2 episodes for Severance
         sqlx::query(
-            "INSERT INTO seasons (show_id, season_number, name) VALUES ('show-1', 1, 'Season 1')"
+            "INSERT INTO seasons (show_id, season_number, name) VALUES ('show-1', 1, 'Season 1')",
         )
         .execute(&pool)
         .await

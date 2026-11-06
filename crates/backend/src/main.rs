@@ -177,9 +177,8 @@ where
         spawn_worker_coordinator((*coordinator_to_spawn).clone());
     });
 
-    let trending_provider = Arc::new(
-        TrendingProvider::new().with_config_store(config_store.clone()),
-    );
+    let trending_provider =
+        Arc::new(TrendingProvider::new().with_config_store(config_store.clone()));
     spawn_trending_refresh_worker(
         trending_provider,
         engine.clone(),

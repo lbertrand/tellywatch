@@ -80,7 +80,9 @@ impl StorageEngine for MockStorageEngine {
 
 #[async_trait]
 impl crate::traits::DashboardStore for MockStorageEngine {
-    async fn get_upcoming_drops(&self) -> Result<Vec<shared::models::UpcomingDropCard>, EngineError> {
+    async fn get_upcoming_drops(
+        &self,
+    ) -> Result<Vec<shared::models::UpcomingDropCard>, EngineError> {
         Ok(Vec::new())
     }
 }

@@ -7,7 +7,7 @@ use backend::{create_router, DashboardRouter, ServerState};
 use engine::{MockDashboardStore, SqliteEngine, StorageEngine};
 use http_body_util::BodyExt;
 use shared::models::{
-    DashboardData, ShowProgress, TrendingShowCard, UpcomingDropCard, UpNextEpisode, WatchlistEntry,
+    DashboardData, ShowProgress, TrendingShowCard, UpNextEpisode, UpcomingDropCard, WatchlistEntry,
 };
 use tower::ServiceExt;
 
@@ -285,14 +285,12 @@ async fn test_spawn_trending_refresh_worker_updates_cache_in_background() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     handle.abort();
 
-    let cached: Vec<(String, String)> =
-        sqlx::query_as("SELECT id, title FROM trending_shows")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+    let cached: Vec<(String, String)> = sqlx::query_as("SELECT id, title FROM trending_shows")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
 
     assert_eq!(cached.len(), 1);
     assert_eq!(cached[0].0, "100");
     assert_eq!(cached[0].1, "Slow Horses");
 }
-

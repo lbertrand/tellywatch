@@ -124,10 +124,7 @@ impl TrendingProvider {
     ) -> Result<Vec<TrendingShowCard>, EngineError> {
         let url = format!("{}/3/trending/tv/week", self.base_url.trim_end_matches('/'));
 
-        let mut request = self
-            .client
-            .get(&url)
-            .header(ACCEPT, "application/json");
+        let mut request = self.client.get(&url).header(ACCEPT, "application/json");
 
         let trimmed_key = api_key.trim();
         if trimmed_key.starts_with("eyJ") {
@@ -139,10 +136,9 @@ impl TrendingProvider {
             request = request.query(&[("api_key", trimmed_key)]);
         }
 
-        let response = request
-            .send()
-            .await
-            .map_err(|e| EngineError::ConnectionFailed(format!("Failed to query TMDB trending: {e}")))?;
+        let response = request.send().await.map_err(|e| {
+            EngineError::ConnectionFailed(format!("Failed to query TMDB trending: {e}"))
+        })?;
 
         if !response.status().is_success() {
             return Err(EngineError::ConnectionFailed(format!(
@@ -151,10 +147,9 @@ impl TrendingProvider {
             )));
         }
 
-        let parsed: TmdbTrendingResponse = response
-            .json()
-            .await
-            .map_err(|e| EngineError::ConnectionFailed(format!("Failed to parse TMDB trending response: {e}")))?;
+        let parsed: TmdbTrendingResponse = response.json().await.map_err(|e| {
+            EngineError::ConnectionFailed(format!("Failed to parse TMDB trending response: {e}"))
+        })?;
 
         let cards = parsed
             .results
@@ -241,13 +236,12 @@ impl TrendingProvider {
                 }
 
                 if card.provider_ids.is_empty() {
-                    let p_rows: Vec<(String,)> = sqlx::query_as(
-                        "SELECT provider_id FROM show_providers WHERE show_id = ?",
-                    )
-                    .bind(&card.id)
-                    .fetch_all(pool)
-                    .await
-                    .unwrap_or_default();
+                    let p_rows: Vec<(String,)> =
+                        sqlx::query_as("SELECT provider_id FROM show_providers WHERE show_id = ?")
+                            .bind(&card.id)
+                            .fetch_all(pool)
+                            .await
+                            .unwrap_or_default();
 
                     card.provider_ids = p_rows.into_iter().map(|(p,)| p).collect();
                 }

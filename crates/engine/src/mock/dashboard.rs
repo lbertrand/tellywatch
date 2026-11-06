@@ -41,28 +41,36 @@ impl MockDashboardStore {
 impl DashboardStore for MockDashboardStore {
     async fn get_upcoming_drops(&self) -> Result<Vec<UpcomingDropCard>, EngineError> {
         if self.fail_query.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(EngineError::DatabaseError("Mock dashboard error".to_string()));
+            return Err(EngineError::DatabaseError(
+                "Mock dashboard error".to_string(),
+            ));
         }
         Ok(self.upcoming_drops.read().await.clone())
     }
 
     async fn get_trending_shows(&self) -> Result<Vec<TrendingShowCard>, EngineError> {
         if self.fail_query.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(EngineError::DatabaseError("Mock dashboard error".to_string()));
+            return Err(EngineError::DatabaseError(
+                "Mock dashboard error".to_string(),
+            ));
         }
         Ok(self.trending_shows.read().await.clone())
     }
 
     async fn get_continue_watching(&self) -> Result<Vec<WatchlistEntry>, EngineError> {
         if self.fail_query.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(EngineError::DatabaseError("Mock dashboard error".to_string()));
+            return Err(EngineError::DatabaseError(
+                "Mock dashboard error".to_string(),
+            ));
         }
         Ok(self.continue_watching.read().await.clone())
     }
 
     async fn get_dashboard_data(&self) -> Result<DashboardData, EngineError> {
         if self.fail_query.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(EngineError::DatabaseError("Mock dashboard error".to_string()));
+            return Err(EngineError::DatabaseError(
+                "Mock dashboard error".to_string(),
+            ));
         }
         let drops = self.upcoming_drops.read().await.clone();
         let trending = self.trending_shows.read().await.clone();

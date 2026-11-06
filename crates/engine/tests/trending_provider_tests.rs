@@ -37,11 +37,17 @@ async fn test_fetch_weekly_trending_normalizes_fields() {
         .with_base_url(format!("http://{addr}"))
         .with_api_key("test_api_key");
 
-    let shows = provider.fetch_weekly_trending("test_api_key").await.unwrap();
+    let shows = provider
+        .fetch_weekly_trending("test_api_key")
+        .await
+        .unwrap();
     assert_eq!(shows.len(), 1);
     assert_eq!(shows[0].id, "100");
     assert_eq!(shows[0].title, "Slow Horses");
-    assert_eq!(shows[0].overview.as_deref(), Some("British espionage drama."));
+    assert_eq!(
+        shows[0].overview.as_deref(),
+        Some("British espionage drama.")
+    );
     assert_eq!(shows[0].popularity, Some(85.5));
     assert_eq!(
         shows[0].poster_url.as_deref(),
@@ -57,7 +63,9 @@ async fn test_fetch_weekly_trending_normalizes_fields() {
 async fn test_refresh_trending_cache_filters_to_enabled_providers_and_persists() {
     let temp_file = tempfile::NamedTempFile::new().unwrap();
     let engine = engine::sqlite::SqliteEngine::new(temp_file.path());
-    engine::traits::StorageEngine::initialize(&engine).await.unwrap();
+    engine::traits::StorageEngine::initialize(&engine)
+        .await
+        .unwrap();
     let pool = engine.pool().await.unwrap();
 
     // Seed enabled subscriptions
@@ -133,7 +141,9 @@ async fn test_refresh_trending_cache_filters_to_enabled_providers_and_persists()
 async fn test_refresh_trending_cache_with_zero_enabled_providers_clears_cache() {
     let temp_file = tempfile::NamedTempFile::new().unwrap();
     let engine = engine::sqlite::SqliteEngine::new(temp_file.path());
-    engine::traits::StorageEngine::initialize(&engine).await.unwrap();
+    engine::traits::StorageEngine::initialize(&engine)
+        .await
+        .unwrap();
     let pool = engine.pool().await.unwrap();
 
     // Disable all subscriptions
@@ -143,12 +153,10 @@ async fn test_refresh_trending_cache_with_zero_enabled_providers_clears_cache() 
         .unwrap();
 
     // Pre-populate trending_shows
-    sqlx::query(
-        "INSERT INTO trending_shows (id, title, rank) VALUES ('old-1', 'Old Show', 1)"
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    sqlx::query("INSERT INTO trending_shows (id, title, rank) VALUES ('old-1', 'Old Show', 1)")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     let app = Router::new().route(
         "/3/trending/tv/week",
@@ -178,21 +186,29 @@ async fn test_refresh_trending_cache_with_zero_enabled_providers_clears_cache() 
         .with_base_url(format!("http://{addr}"))
         .with_api_key("test_api_key");
 
-    let count = provider.refresh_trending_cache(&pool, "test_api_key").await.unwrap();
+    let count = provider
+        .refresh_trending_cache(&pool, "test_api_key")
+        .await
+        .unwrap();
     assert_eq!(count, 0);
 
     let cached: Vec<(String,)> = sqlx::query_as("SELECT id FROM trending_shows")
         .fetch_all(&pool)
         .await
         .unwrap();
-    assert!(cached.is_empty(), "trending_shows must be cleared when no providers enabled");
+    assert!(
+        cached.is_empty(),
+        "trending_shows must be cleared when no providers enabled"
+    );
 }
 
 #[tokio::test]
 async fn test_refresh_trending_resolves_providers_from_shows_and_show_providers() {
     let temp_file = tempfile::NamedTempFile::new().unwrap();
     let engine = engine::sqlite::SqliteEngine::new(temp_file.path());
-    engine::traits::StorageEngine::initialize(&engine).await.unwrap();
+    engine::traits::StorageEngine::initialize(&engine)
+        .await
+        .unwrap();
     let pool = engine.pool().await.unwrap();
 
     sqlx::query(
@@ -211,15 +227,13 @@ async fn test_refresh_trending_resolves_providers_from_shows_and_show_providers(
     .unwrap();
 
     // Show 300 in shows and has entry in show_providers table
-    sqlx::query(
-        "INSERT INTO shows (id, title) VALUES ('300', 'Gangs of London')"
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    sqlx::query("INSERT INTO shows (id, title) VALUES ('300', 'Gangs of London')")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     sqlx::query(
-        "INSERT INTO show_providers (show_id, provider_id, region) VALUES ('300', 'sky_tv', 'GB')"
+        "INSERT INTO show_providers (show_id, provider_id, region) VALUES ('300', 'sky_tv', 'GB')",
     )
     .execute(&pool)
     .await
@@ -260,7 +274,10 @@ async fn test_refresh_trending_resolves_providers_from_shows_and_show_providers(
         .with_base_url(format!("http://{addr}"))
         .with_api_key("test_api_key");
 
-    let count = provider.refresh_trending_cache(&pool, "test_api_key").await.unwrap();
+    let count = provider
+        .refresh_trending_cache(&pool, "test_api_key")
+        .await
+        .unwrap();
     assert_eq!(count, 2);
 
     let cached: Vec<(String, String)> =
@@ -272,5 +289,3 @@ async fn test_refresh_trending_resolves_providers_from_shows_and_show_providers(
     assert_eq!(cached[0].0, "100");
     assert_eq!(cached[1].0, "300");
 }
-
-

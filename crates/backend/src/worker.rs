@@ -239,7 +239,9 @@ pub fn spawn_trending_refresh_worker(
             if let Some(key) = trending_provider.resolve_api_key().await {
                 match trending_provider.refresh_trending_cache(&pool, &key).await {
                     Ok(count) => {
-                        info!("Background TMDB trending refresh worker updated cache: {count} shows");
+                        info!(
+                            "Background TMDB trending refresh worker updated cache: {count} shows"
+                        );
                     }
                     Err(error) => {
                         tracing::warn!("Background TMDB trending refresh worker error: {error}");
