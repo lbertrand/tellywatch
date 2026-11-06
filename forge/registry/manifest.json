@@ -974,6 +974,7 @@
             {
               "id": "T03",
               "title": "Trending Background Refresh & GET /api/v1/dashboard (Backend)",
+              "status": "READY",
               "depends_on": [
                 "T02"
               ],
