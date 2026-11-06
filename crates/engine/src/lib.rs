@@ -12,8 +12,8 @@ pub use cache::{ImageCacheStore, LocalImageStore, MockImageStore};
 pub use config::fs::FsConfigStore;
 pub use config::mock::MockConfigStore;
 pub use mock::{
-    MockCatalogStore, MockScheduleStore, MockShowDetailStore, MockStorageEngine,
-    MockSubscriptionStore, MockTmdbSeeder, MockWatchlistStore,
+    MockCatalogStore, MockDashboardStore, MockScheduleStore, MockShowDetailStore,
+    MockStorageEngine, MockSubscriptionStore, MockTmdbSeeder, MockWatchlistStore,
 };
 
 pub use pure::{

@@ -603,6 +603,7 @@ mod when_building_dashboard_data {
                 in_watchlist: true,
             }],
             continue_watching: vec![],
+            up_next: vec![],
         };
 
         let json = serde_json::to_string(&dashboard).expect("serialize");

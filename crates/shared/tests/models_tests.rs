@@ -1198,6 +1198,7 @@ mod when_testing_worker_lane_telemetry_models {
             upcoming_drops: vec![card],
             trending_shows: vec![trending],
             continue_watching: vec![],
+            up_next: vec![],
         };
         let dash_json = serde_json::to_string(&dashboard_data).unwrap();
         let parsed_dash: DashboardData = serde_json::from_str(&dash_json).unwrap();
