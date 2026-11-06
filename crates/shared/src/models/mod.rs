@@ -1,8 +1,10 @@
 pub mod common;
+pub mod dashboard;
 pub mod details;
 pub mod watchlist;
 
 pub use common::*;
+pub use dashboard::*;
 pub use details::*;
 pub use watchlist::*;
 
