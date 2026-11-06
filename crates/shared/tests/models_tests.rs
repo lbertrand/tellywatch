@@ -1110,4 +1110,97 @@ mod when_testing_worker_lane_telemetry_models {
         let legacy: CatalogStatusResponse = serde_json::from_str(legacy_json).unwrap();
         assert!(legacy.worker_lanes.is_empty());
     }
+
+    #[test]
+    fn test_dashboard_models_serialization_and_methods() {
+        use shared::models::{
+            DashboardData, RawScheduleDrop, ScheduleItem, TrendingShowCard, UpcomingDropCard,
+        };
+
+        let item = ScheduleItem {
+            id: "sched-1".into(),
+            show_id: Some("show-1".into()),
+            show_title: "Slow Horses".into(),
+            episode_title: "Bad Dates".into(),
+            season_number: 1,
+            episode_number: 2,
+            air_date: "2026-11-10".into(),
+            air_time: "20:00".into(),
+            provider_id: "apple_tv_plus".into(),
+            provider_name: "Apple TV+".into(),
+            network_name: Some("Apple TV+".into()),
+            poster_url: Some("https://example.com/poster.jpg".into()),
+            is_free_to_air: false,
+            deep_link: None,
+            description: None,
+        };
+
+        let raw_owned: RawScheduleDrop = item.clone().into();
+        assert_eq!(raw_owned.show_title, "Slow Horses");
+        assert_eq!(raw_owned.air_time, Some("20:00".into()));
+
+        let raw_borrowed: RawScheduleDrop = (&item).into();
+        assert_eq!(raw_borrowed.show_title, "Slow Horses");
+        assert_eq!(raw_borrowed.air_time, Some("20:00".into()));
+
+        let empty_time_item = ScheduleItem {
+            air_time: "   ".into(),
+            ..item.clone()
+        };
+        let raw_empty: RawScheduleDrop = empty_time_item.into();
+        assert_eq!(raw_empty.air_time, None);
+
+        let mut card = UpcomingDropCard {
+            show_id: Some("show-1".into()),
+            show_title: "Slow Horses".into(),
+            episode_title: "Bad Dates".into(),
+            season_number: 1,
+            episode_number: 2,
+            air_date: "2026-11-10".into(),
+            air_time: Some("20:00".into()),
+            provider_id: "apple_tv_plus".into(),
+            provider_name: "Apple TV+".into(),
+            network_name: None,
+            poster_url: None,
+            drop_subtitle: "Tue, 10 Nov".into(),
+            total_episodes_in_window: 1,
+            in_watchlist: false,
+            is_priority: false,
+            watchlist_priority: false,
+        };
+        assert!(!card.is_prioritized());
+
+        card.mark_watchlist_priority();
+        assert!(card.is_prioritized());
+        assert!(card.in_watchlist);
+        assert!(card.is_priority);
+        assert!(card.watchlist_priority);
+
+        let card_json = serde_json::to_string(&card).unwrap();
+        let parsed_card: UpcomingDropCard = serde_json::from_str(&card_json).unwrap();
+        assert_eq!(parsed_card, card);
+
+        let trending = TrendingShowCard {
+            id: "show-1".into(),
+            title: "Slow Horses".into(),
+            poster_url: None,
+            backdrop_url: None,
+            provider_ids: vec!["apple_tv_plus".into()],
+            popularity: Some(99.5),
+            overview: Some("British intelligence agents...".into()),
+            in_watchlist: true,
+        };
+        let trending_json = serde_json::to_string(&trending).unwrap();
+        let parsed_trending: TrendingShowCard = serde_json::from_str(&trending_json).unwrap();
+        assert_eq!(parsed_trending, trending);
+
+        let dashboard_data = DashboardData {
+            upcoming_drops: vec![card],
+            trending_shows: vec![trending],
+            continue_watching: vec![],
+        };
+        let dash_json = serde_json::to_string(&dashboard_data).unwrap();
+        let parsed_dash: DashboardData = serde_json::from_str(&dash_json).unwrap();
+        assert_eq!(parsed_dash, dashboard_data);
+    }
 }

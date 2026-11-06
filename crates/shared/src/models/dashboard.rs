@@ -91,6 +91,29 @@ pub struct UpcomingDropCard {
     pub drop_subtitle: String,
     #[serde(default)]
     pub total_episodes_in_window: usize,
+    /// Indicates whether this series is in the user's active watchlist.
+    #[serde(default)]
+    pub in_watchlist: bool,
+    /// General priority flag used for sorting and badge display in UI components.
+    #[serde(default)]
+    pub is_priority: bool,
+    /// Specific priority flag indicating the priority was derived from watchlist cross-referencing.
+    #[serde(default)]
+    pub watchlist_priority: bool,
+}
+
+impl UpcomingDropCard {
+    /// Atomically marks the card with watchlist priority status across all priority indicators.
+    pub fn mark_watchlist_priority(&mut self) {
+        self.in_watchlist = true;
+        self.is_priority = true;
+        self.watchlist_priority = true;
+    }
+
+    /// Returns true if the drop card has any priority indicator set.
+    pub fn is_prioritized(&self) -> bool {
+        self.is_priority || self.watchlist_priority || self.in_watchlist
+    }
 }
 
 /// Trending show card for dashboard display.

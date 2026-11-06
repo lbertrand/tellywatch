@@ -95,6 +95,9 @@ impl DropDeduplicator {
                 poster_url,
                 drop_subtitle,
                 total_episodes_in_window: total_episodes,
+                in_watchlist: false,
+                is_priority: false,
+                watchlist_priority: false,
             });
         }
 
