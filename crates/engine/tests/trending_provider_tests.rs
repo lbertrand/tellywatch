@@ -171,10 +171,12 @@ mod when_refreshing_trending_cache {
                 .unwrap();
 
             // Pre-populate trending_shows
-            sqlx::query("INSERT INTO trending_shows (id, title, rank) VALUES ('old-1', 'Old Show', 1)")
-                .execute(&pool)
-                .await
-                .unwrap();
+            sqlx::query(
+                "INSERT INTO trending_shows (id, title, rank) VALUES ('old-1', 'Old Show', 1)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
 
             let app = Router::new().route(
                 "/3/trending/tv/week",
