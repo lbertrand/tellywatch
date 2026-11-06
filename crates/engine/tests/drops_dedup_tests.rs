@@ -616,4 +616,100 @@ mod when_building_dashboard_data {
         assert_eq!(deserialized.trending_shows[0].title, "Rivals");
         assert_eq!(deserialized.trending_shows[0].id, "show-1");
     }
+
+    mod when_exercising_all_date_and_formatting_branches {
+        use super::*;
+        use engine::pure::drops::{format_drop_subtitle, is_within_window};
+
+        #[test]
+        fn then_covers_all_calendar_months_and_weekdays() {
+            let dates = [
+                ("2026-01-01", "Drops Thu, 1 Jan"),
+                ("2026-02-01", "Drops Sun, 1 Feb"),
+                ("2026-03-01", "Drops Sun, 1 Mar"),
+                ("2026-04-01", "Drops Wed, 1 Apr"),
+                ("2026-05-01", "Drops Fri, 1 May"),
+                ("2026-06-01", "Drops Mon, 1 Jun"),
+                ("2026-07-01", "Drops Wed, 1 Jul"),
+                ("2026-08-01", "Drops Sat, 1 Aug"),
+                ("2026-09-01", "Drops Tue, 1 Sep"),
+                ("2026-10-01", "Drops Thu, 1 Oct"),
+                ("2026-11-01", "Drops Sun, 1 Nov"),
+                ("2026-12-01", "Drops Tue, 1 Dec"),
+                ("2026-11-06", "Drops Fri, 6 Nov"),
+                ("2026-11-07", "Drops Sat, 7 Nov"),
+                ("2026-11-09", "Drops Mon, 9 Nov"),
+                ("2026-11-10", "Drops Tue, 10 Nov"),
+                ("2026-11-11", "Drops Wed, 11 Nov"),
+            ];
+            for (date, expected) in dates {
+                assert_eq!(format_drop_subtitle(date), expected);
+            }
+            assert_eq!(format_drop_subtitle("not-a-date"), "Drops not-a-date");
+        }
+
+        #[test]
+        fn then_validates_window_boundaries_and_invalid_date_branches() {
+            assert!(is_within_window("2024-02-29", "2024-02-20", 14));
+            assert!(!is_within_window("invalid", "2026-11-10", 14));
+            assert!(!is_within_window("2026-11-10", "invalid", 14));
+            assert!(!is_within_window("2026-02-29", "2026-02-20", 14)); // 2026 not leap
+            assert!(!is_within_window("1900-02-29", "1900-02-20", 14)); // 1900 not leap
+            assert!(!is_within_window("2026-04-31", "2026-04-20", 14)); // Apr has 30 days
+            assert!(!is_within_window("2026-00-10", "2026-01-01", 14)); // month 0
+            assert!(!is_within_window("2026-13-10", "2026-01-01", 14)); // month 13
+            assert!(!is_within_window("2026-01-00", "2026-01-01", 14)); // day 0
+            assert!(!is_within_window("2026-01-32", "2026-01-01", 14)); // day 32
+            assert!(!is_within_window("0000-01-01", "2026-01-01", 14)); // year 0
+            assert!(!is_within_window("10000-01-01", "2026-01-01", 14)); // year 10000
+            assert!(!is_within_window("not-three-parts", "2026-01-01", 14));
+            assert!(!is_within_window("aa-bb-cc", "2026-01-01", 14));
+        }
+
+        #[test]
+        fn then_backfills_missing_metadata_from_group_drops() {
+            let drops = vec![
+                RawScheduleDrop {
+                    id: "ep1".into(),
+                    show_id: None,
+                    show_title: "Backfill Show".into(),
+                    episode_title: "Ep 1".into(),
+                    season_number: 1,
+                    episode_number: 1,
+                    air_date: "2026-11-10".into(),
+                    air_time: None,
+                    provider_id: "p1".into(),
+                    provider_name: "P1".into(),
+                    network_name: None,
+                    poster_url: None,
+                    is_free_to_air: false,
+                },
+                RawScheduleDrop {
+                    id: "ep2".into(),
+                    show_id: Some("show-bf".into()),
+                    show_title: "Backfill Show".into(),
+                    episode_title: "Ep 2".into(),
+                    season_number: 1,
+                    episode_number: 2,
+                    air_date: "2026-11-17".into(),
+                    air_time: Some("20:00".into()),
+                    provider_id: "p1".into(),
+                    provider_name: "P1".into(),
+                    network_name: Some("Network X".into()),
+                    poster_url: Some("https://example.com/poster.jpg".into()),
+                    is_free_to_air: false,
+                },
+            ];
+            let enabled = HashSet::from(["p1".to_string()]);
+            let cards = DropDeduplicator::deduplicate_drops(&drops, &enabled, "2026-11-10");
+            assert_eq!(cards.len(), 1);
+            assert_eq!(cards[0].show_id, Some("show-bf".into()));
+            assert_eq!(cards[0].network_name, Some("Network X".into()));
+            assert_eq!(
+                cards[0].poster_url,
+                Some("https://example.com/poster.jpg".into())
+            );
+            assert_eq!(cards[0].total_episodes_in_window, 2);
+        }
+    }
 }

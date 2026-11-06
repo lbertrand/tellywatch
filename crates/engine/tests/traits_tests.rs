@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use engine::traits::{
-    CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore, ShowMetadataUpdate,
+    CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore, ShowDetailStore,
+    ShowMetadataUpdate,
 };
 use shared::models::{
     CatalogStats, CatalogSyncMetadata, ConfigError, EngineError, ShowSearchResult,
@@ -144,6 +145,20 @@ async fn test_catalog_store_default_methods() {
 
     assert!(store.mark_posters_cached(&["show1".into()]).await.is_ok());
     assert!(store.mark_posters_uncached(&["show1".into()]).await.is_ok());
+
+    let missing_meta = store.get_shows_missing_metadata(10).await.unwrap();
+    assert_eq!(missing_meta.len(), 1);
+
+    let needing_hydration = store.get_shows_needing_hydration(10).await.unwrap();
+    assert_eq!(needing_hydration.len(), 1);
+
+    let artwork = store.get_shows_needing_artwork_cache(10).await.unwrap();
+    assert!(artwork.is_empty());
+
+    assert!(store.mark_backdrop_cached("show1").await.is_ok());
+    assert!(store.mark_backdrop_unavailable("show1").await.is_ok());
+    assert_eq!(store.get_show_id_by_imdb("tt123456").await.unwrap(), None);
+    assert_eq!(store.get_raw_backdrop_url("show1").await.unwrap(), None);
 }
 
 struct MinimalCatalogEnricher;
@@ -293,4 +308,102 @@ fn test_sync_status_and_poster_status_conversions() {
         EpisodeSyncStatus::from(ShowSyncStatus::Unavailable),
         EpisodeSyncStatus::Unavailable
     );
+
+    assert_eq!(PosterStatus::Remote.as_db_value(), 0);
+    assert_eq!(PosterStatus::Cached.as_db_value(), 1);
+    assert_eq!(PosterStatus::Unavailable.as_db_value(), 2);
+    assert_eq!(PosterStatus::from_db_value(0), PosterStatus::Remote);
+    assert_eq!(PosterStatus::from_db_value(1), PosterStatus::Cached);
+    assert_eq!(PosterStatus::from_db_value(2), PosterStatus::Unavailable);
+    assert_eq!(PosterStatus::from_db_value(999), PosterStatus::Remote);
+
+    assert_eq!(ShowSyncStatus::Pending.as_db_value(), 0);
+    assert_eq!(ShowSyncStatus::Completed.as_db_value(), 1);
+    assert_eq!(ShowSyncStatus::Unavailable.as_db_value(), 2);
+    assert_eq!(ShowSyncStatus::from_db_value(0), ShowSyncStatus::Pending);
+    assert_eq!(ShowSyncStatus::from_db_value(1), ShowSyncStatus::Completed);
+    assert_eq!(
+        ShowSyncStatus::from_db_value(2),
+        ShowSyncStatus::Unavailable
+    );
+    assert_eq!(ShowSyncStatus::from_db_value(999), ShowSyncStatus::Pending);
+
+    let artwork_target = engine::traits::ShowArtworkTarget {
+        id: "show1".into(),
+        poster_url: Some("url".into()),
+        poster_status: 1,
+        backdrop_url: Some("bd".into()),
+        backdrop_status: 1,
+    };
+    assert_eq!(artwork_target.clone(), artwork_target);
+    let def_artwork = engine::traits::ShowArtworkTarget::default();
+    assert_eq!(def_artwork.id, "");
+}
+
+struct MinimalImageCacheStore;
+
+#[async_trait]
+impl ImageCacheStore for MinimalImageCacheStore {
+    async fn get_poster_bytes(&self, _filename: &str) -> Result<Option<Vec<u8>>, EngineError> {
+        Ok(None)
+    }
+
+    async fn save_poster_bytes(
+        &self,
+        _filename: &str,
+        _data: &[u8],
+    ) -> Result<String, EngineError> {
+        Ok(String::new())
+    }
+
+    async fn has_poster(&self, _filename: &str) -> Result<bool, EngineError> {
+        Ok(false)
+    }
+}
+
+#[tokio::test]
+async fn test_image_cache_store_default_methods() {
+    let store = MinimalImageCacheStore;
+    assert_eq!(store.get_backdrop_bytes("file.jpg").await.unwrap(), None);
+    assert_eq!(
+        store
+            .save_backdrop_bytes("file.jpg", b"bytes")
+            .await
+            .unwrap(),
+        ""
+    );
+    assert_eq!(store.has_backdrop("file.jpg").await.unwrap(), false);
+}
+
+struct MinimalShowDetailStore;
+
+#[async_trait]
+impl engine::traits::ShowDetailStore for MinimalShowDetailStore {
+    async fn get_show_detail(
+        &self,
+        _show_id: &str,
+    ) -> Result<Option<shared::models::RichShowDetail>, EngineError> {
+        Ok(None)
+    }
+
+    async fn upsert_rich_show_detail(
+        &self,
+        _detail: &shared::models::RichShowDetail,
+        _seasons: &[shared::models::SeasonSummary],
+        _episodes: &[shared::models::EpisodeRecord],
+    ) -> Result<(), EngineError> {
+        Ok(())
+    }
+
+    async fn mark_show_stale_for_delta(&self, _show_ids: &[String]) -> Result<(), EngineError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn test_show_detail_store_default_methods() {
+    let store = MinimalShowDetailStore;
+    assert!(store.get_shows_needing_update(10).await.unwrap().is_empty());
+    assert!(store.record_last_attempted("show-1").await.is_ok());
+    assert!(store.mark_show_unavailable("show-1").await.is_ok());
 }

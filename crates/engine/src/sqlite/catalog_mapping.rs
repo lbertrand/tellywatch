@@ -63,3 +63,101 @@ pub(crate) fn map_show_tuple(row: ShowRowTuple) -> ShowSearchResult {
         tvdb_id,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_map_show_tuple_variations() {
+        let row1 = (
+            "1".into(),
+            "Title".into(),
+            Some(2020),
+            None,
+            Some("url".into()),
+            "[]".into(),
+            None,
+            Some(POSTER_STATUS_NONE),
+            None,
+            None,
+        );
+        let res1 = map_show_tuple(row1);
+        assert_eq!(res1.poster_url, None);
+
+        let row2 = (
+            "2".into(),
+            "Title".into(),
+            None,
+            None,
+            Some("  none  ".into()),
+            "[]".into(),
+            None,
+            None,
+            None,
+            None,
+        );
+        let res2 = map_show_tuple(row2);
+        assert_eq!(res2.poster_url, None);
+
+        let row3 = (
+            "3".into(),
+            "Title".into(),
+            None,
+            None,
+            Some("/custom/path.jpg".into()),
+            "[]".into(),
+            None,
+            None,
+            None,
+            None,
+        );
+        let res3 = map_show_tuple(row3);
+        assert_eq!(res3.poster_url, Some("/custom/path.jpg".into()));
+
+        let row4 = (
+            "4".into(),
+            "Title".into(),
+            None,
+            None,
+            Some("http://example.com/p.jpg".into()),
+            "[]".into(),
+            None,
+            Some(POSTER_STATUS_CACHED),
+            None,
+            None,
+        );
+        let res4 = map_show_tuple(row4);
+        assert_eq!(res4.poster_url, Some("/api/v1/images/posters/4.jpg".into()));
+
+        let row5 = (
+            "5".into(),
+            "Title".into(),
+            None,
+            None,
+            None,
+            "[]".into(),
+            None,
+            Some(POSTER_STATUS_CACHED),
+            None,
+            None,
+        );
+        let res5 = map_show_tuple(row5);
+        assert_eq!(res5.poster_url, Some("/api/v1/images/posters/5.jpg".into()));
+
+        let row6 = (
+            "6".into(),
+            "Title".into(),
+            None,
+            None,
+            None,
+            "invalid json".into(),
+            None,
+            None,
+            None,
+            None,
+        );
+        let res6 = map_show_tuple(row6);
+        assert!(res6.provider_ids.is_empty());
+    }
+}

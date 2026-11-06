@@ -865,4 +865,52 @@ mod when_enriching_search_queries {
             server.abort();
         }
     }
+
+    mod when_caching_and_retrieving_backdrops {
+        use super::*;
+
+        #[tokio::test]
+        async fn then_saves_and_retrieves_backdrop_bytes_and_verifies_existence() {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let cache_dir = temp_dir.path().join("posters");
+            let image_store = LocalImageStore::new(&cache_dir);
+
+            assert_eq!(image_store.has_backdrop("test.jpg").await.unwrap(), false);
+            assert_eq!(
+                image_store.get_backdrop_bytes("test.jpg").await.unwrap(),
+                None
+            );
+
+            let data = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+            let url = image_store
+                .save_backdrop_bytes("backdrop_1.png", &data)
+                .await
+                .unwrap();
+            assert_eq!(url, "/api/v1/images/backdrops/backdrop_1.png");
+
+            assert_eq!(
+                image_store.has_backdrop("backdrop_1.png").await.unwrap(),
+                true
+            );
+            let retrieved = image_store
+                .get_backdrop_bytes("backdrop_1.png")
+                .await
+                .unwrap();
+            assert_eq!(retrieved, Some(data));
+
+            // Test backdrop sanitization
+            assert_eq!(
+                LocalImageStore::sanitize_backdrop_filename("/api/v1/images/backdrops/hero.jpg"),
+                "hero.jpg"
+            );
+            assert_eq!(
+                LocalImageStore::sanitize_backdrop_filename("hero"),
+                "hero.jpg"
+            );
+            assert_eq!(
+                LocalImageStore::sanitize_backdrop_filename("   "),
+                "unnamed.jpg"
+            );
+        }
+    }
 }

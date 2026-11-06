@@ -201,3 +201,24 @@ async fn test_uninitialized_sqlite_engine_schedule_methods_return_connection_fai
         other => panic!("Expected ConnectionFailed, got {:?}", other),
     }
 }
+
+#[tokio::test]
+async fn test_schedule_store_database_error_when_tables_dropped() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("dropped_sched.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    let pool = engine.pool().await.unwrap();
+    sqlx::query("DROP TABLE schedule_items")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    match engine.get_filtered_schedule().await {
+        Err(shared::models::EngineError::DatabaseError(msg)) => {
+            assert!(msg.contains("no such table"));
+        }
+        other => panic!("Expected DatabaseError, got {:?}", other),
+    }
+}

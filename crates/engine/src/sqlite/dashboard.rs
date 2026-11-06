@@ -178,9 +178,7 @@ impl DashboardStore for SqliteEngine {
             let matches_title = watchlist_titles.contains(&card.show_title.trim().to_lowercase());
 
             if matches_id || matches_title {
-                card.in_watchlist = true;
-                card.is_priority = true;
-                card.watchlist_priority = true;
+                card.mark_watchlist_priority();
             }
         }
 

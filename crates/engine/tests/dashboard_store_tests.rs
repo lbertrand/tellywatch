@@ -498,4 +498,127 @@ mod when_querying_upcoming_drops {
             assert_eq!(drops[0].show_title, "Mock Title");
         }
     }
+
+    mod given_database_failures_and_query_branches {
+        use super::*;
+
+        #[tokio::test]
+        async fn then_get_upcoming_drops_returns_database_error_on_closed_pool() {
+            let temp_dir = tempfile::tempdir().expect("Failed to create tempdir");
+            let db_path = temp_dir.path().join("test.db");
+            let engine = SqliteEngine::new(&db_path);
+            engine
+                .initialize()
+                .await
+                .expect("Failed to initialize engine");
+
+            let pool = engine.pool().await.expect("Pool should exist");
+            pool.close().await;
+
+            let result = engine.get_upcoming_drops().await;
+            match result {
+                Err(EngineError::DatabaseError(_)) => {}
+                other => panic!("Expected DatabaseError on closed pool, got: {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn then_get_upcoming_drops_from_returns_database_error_on_closed_pool() {
+            let temp_dir = tempfile::tempdir().expect("Failed to create tempdir");
+            let db_path = temp_dir.path().join("test.db");
+            let engine = SqliteEngine::new(&db_path);
+            engine
+                .initialize()
+                .await
+                .expect("Failed to initialize engine");
+
+            let pool = engine.pool().await.expect("Pool should exist");
+            pool.close().await;
+
+            let result = engine.get_upcoming_drops_from("2026-11-06").await;
+            match result {
+                Err(EngineError::DatabaseError(_)) => {}
+                other => panic!("Expected DatabaseError on closed pool, got: {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn then_get_upcoming_drops_from_returns_database_error_when_schedule_query_fails() {
+            let (engine, pool, _temp) = setup_test_engine().await;
+
+            sqlx::query("DROP TABLE schedule_items")
+                .execute(&pool)
+                .await
+                .expect("Failed to drop table");
+
+            let result = engine.get_upcoming_drops_from("2026-11-06").await;
+            match result {
+                Err(EngineError::DatabaseError(_)) => {}
+                other => panic!("Expected DatabaseError on dropped schedule table, got: {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn then_get_upcoming_drops_from_returns_database_error_when_watchlist_query_fails() {
+            let (engine, pool, _temp) = setup_test_engine().await;
+
+            sqlx::query(
+                r#"
+                INSERT INTO schedule_items (
+                    id, show_id, show_title, episode_title, season_number, episode_number,
+                    air_date, air_time, provider_id, is_free_to_air, poster_url
+                ) VALUES (
+                    'sched-1', 'show-1', 'Test Show', 'Ep 1', 1, 1,
+                    '2026-11-08', '', 'apple_tv_plus', 0, NULL
+                )
+                "#,
+            )
+            .execute(&pool)
+            .await
+            .expect("Failed to insert schedule item");
+
+            sqlx::query("DROP TABLE watchlist")
+                .execute(&pool)
+                .await
+                .expect("Failed to drop watchlist table");
+
+            let result = engine.get_upcoming_drops_from("2026-11-06").await;
+            match result {
+                Err(EngineError::DatabaseError(_)) => {}
+                other => {
+                    panic!("Expected DatabaseError on dropped watchlist table, got: {other:?}")
+                }
+            }
+        }
+
+        #[tokio::test]
+        async fn then_whitespace_or_empty_air_time_normalizes_to_none() {
+            let (engine, pool, _temp) = setup_test_engine().await;
+
+            sqlx::query(
+                r#"
+                INSERT INTO schedule_items (
+                    id, show_id, show_title, episode_title, season_number, episode_number,
+                    air_date, air_time, provider_id, is_free_to_air, poster_url
+                ) VALUES (
+                    'sched-empty-time', 'show-empty-time', 'Empty Air Time Show', 'Ep 1', 1, 1,
+                    '2026-11-08', '   ', 'apple_tv_plus', 0, NULL
+                )
+                "#,
+            )
+            .execute(&pool)
+            .await
+            .expect("Failed to insert schedule item");
+
+            let drops = engine
+                .get_upcoming_drops_from("2026-11-06")
+                .await
+                .expect("Should return drops");
+            assert_eq!(drops.len(), 1);
+            assert_eq!(
+                drops[0].air_time, None,
+                "Air time with only whitespace must normalize to None"
+            );
+        }
+    }
 }
