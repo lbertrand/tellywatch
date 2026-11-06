@@ -112,12 +112,6 @@ pub struct TrendingShowCard {
     pub in_watchlist: bool,
 }
 
-impl TrendingShowCard {
-    pub fn show_id(&self) -> &str {
-        &self.id
-    }
-}
-
 /// Dashboard data payload combining upcoming drops, trending shows, and continue watching items.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct DashboardData {

@@ -17,9 +17,10 @@ pub use mock::{
 };
 
 pub use pure::{
-    extract_bbfc_rating, merge_schedules, parse_bbfc_rating, sanitize_fts_query, BbfcRating,
-    CanonicalProvider, DailyExportParser, FtsQuerySanitizer, GroupedProvider, ProviderNormalizer,
-    RawProviderVariant, ScheduleMerger, UpNextEngine,
+    extract_bbfc_rating, format_drop_subtitle, merge_schedules, parse_bbfc_rating,
+    sanitize_fts_query, BbfcRating, CanonicalProvider, DailyExportParser, DropDeduplicator,
+    FtsQuerySanitizer, GroupedProvider, ProviderNormalizer, RawProviderVariant, ScheduleMerger,
+    UpNextEngine, DEFAULT_LOOKAHEAD_DAYS,
 };
 pub use shell::{MockMetadataProvider, TmdbScheduleAdapter, TmdbWatchProvider};
 pub use sqlite::SqliteEngine;
