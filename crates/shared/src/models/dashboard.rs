@@ -91,6 +91,12 @@ pub struct UpcomingDropCard {
     pub drop_subtitle: String,
     #[serde(default)]
     pub total_episodes_in_window: usize,
+    #[serde(default)]
+    pub in_watchlist: bool,
+    #[serde(default)]
+    pub is_priority: bool,
+    #[serde(default)]
+    pub watchlist_priority: bool,
 }
 
 /// Trending show card for dashboard display.

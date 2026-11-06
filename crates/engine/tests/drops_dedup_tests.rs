@@ -588,6 +588,9 @@ mod when_building_dashboard_data {
                 poster_url: Some("/poster.jpg".into()),
                 drop_subtitle: "Drops Tue, 10 Nov".into(),
                 total_episodes_in_window: 1,
+                in_watchlist: false,
+                is_priority: false,
+                watchlist_priority: false,
             }],
             trending_shows: vec![TrendingShowCard {
                 id: "show-1".into(),

@@ -557,3 +557,5 @@ pub use crate::tmdb::details::{
 };
 pub mod watchlist;
 pub use watchlist::WatchlistStore;
+pub mod dashboard;
+pub use dashboard::DashboardStore;
