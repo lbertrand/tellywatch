@@ -104,9 +104,9 @@ impl TrendingProvider {
             .api_key
             .as_deref()
             .map(str::trim)
-            .filter(|k| !k.is_empty());
-        if let Some(k) = inline {
-            return Some(k.to_string());
+            .filter(|key| !key.is_empty());
+        if let Some(key) = inline {
+            return Some(key.to_string());
         }
         let key = self
             .config_store
@@ -161,18 +161,18 @@ impl TrendingProvider {
                     other => other.to_string(),
                 };
                 let title = item.name.unwrap_or_else(|| "Unknown".to_string());
-                let poster_url = item.poster_path.map(|p| {
-                    if p.starts_with("http://") || p.starts_with("https://") {
-                        p
+                let poster_url = item.poster_path.map(|path| {
+                    if path.starts_with("http://") || path.starts_with("https://") {
+                        path
                     } else {
-                        format!("{}{}", DEFAULT_TMDB_POSTER_BASE_URL, p)
+                        format!("{}{}", DEFAULT_TMDB_POSTER_BASE_URL, path)
                     }
                 });
-                let backdrop_url = item.backdrop_path.map(|p| {
-                    if p.starts_with("http://") || p.starts_with("https://") {
-                        p
+                let backdrop_url = item.backdrop_path.map(|path| {
+                    if path.starts_with("http://") || path.starts_with("https://") {
+                        path
                     } else {
-                        format!("{}{}", DEFAULT_TMDB_BACKDROP_BASE_URL, p)
+                        format!("{}{}", DEFAULT_TMDB_BACKDROP_BASE_URL, path)
                     }
                 });
 
@@ -230,20 +230,23 @@ impl TrendingProvider {
                         .unwrap_or(None);
 
                 if let Some((json,)) = row {
-                    if let Ok(p_ids) = serde_json::from_str::<Vec<String>>(&json) {
-                        card.provider_ids = p_ids;
+                    if let Ok(provider_ids) = serde_json::from_str::<Vec<String>>(&json) {
+                        card.provider_ids = provider_ids;
                     }
                 }
 
                 if card.provider_ids.is_empty() {
-                    let p_rows: Vec<(String,)> =
+                    let provider_rows: Vec<(String,)> =
                         sqlx::query_as("SELECT provider_id FROM show_providers WHERE show_id = ?")
                             .bind(&card.id)
                             .fetch_all(pool)
                             .await
                             .unwrap_or_default();
 
-                    card.provider_ids = p_rows.into_iter().map(|(p,)| p).collect();
+                    card.provider_ids = provider_rows
+                        .into_iter()
+                        .map(|(provider_id,)| provider_id)
+                        .collect();
                 }
             }
         }
@@ -251,7 +254,12 @@ impl TrendingProvider {
         // 3. Filter to shows matching at least one enabled provider
         let filtered: Vec<TrendingShowCard> = cards
             .into_iter()
-            .filter(|c| c.provider_ids.iter().any(|p| enabled_providers.contains(p)))
+            .filter(|show_card| {
+                show_card
+                    .provider_ids
+                    .iter()
+                    .any(|provider_id| enabled_providers.contains(provider_id))
+            })
             .collect();
 
         // 4. Update SQLite trending_shows cache
@@ -265,10 +273,10 @@ impl TrendingProvider {
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        for (idx, card) in filtered.iter().enumerate() {
+        for (ranking_index, card) in filtered.iter().enumerate() {
             let provider_ids_json =
                 serde_json::to_string(&card.provider_ids).unwrap_or_else(|_| "[]".to_string());
-            let rank = (idx + 1) as i64;
+            let rank = (ranking_index + 1) as i64;
 
             sqlx::query(
                 r#"

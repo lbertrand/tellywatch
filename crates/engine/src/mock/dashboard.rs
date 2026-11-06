@@ -74,12 +74,12 @@ impl DashboardStore for MockDashboardStore {
         }
         let drops = self.upcoming_drops.read().await.clone();
         let trending = self.trending_shows.read().await.clone();
-        let cw = self.continue_watching.read().await.clone();
+        let continue_watching = self.continue_watching.read().await.clone();
         Ok(DashboardData {
             upcoming_drops: drops,
             trending_shows: trending,
-            continue_watching: cw.clone(),
-            up_next: cw,
+            continue_watching: continue_watching.clone(),
+            up_next: continue_watching,
         })
     }
 }
