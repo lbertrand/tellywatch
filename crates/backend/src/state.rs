@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use engine::{
-    CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore, MetadataProvider,
+    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, ImageCacheStore, MetadataProvider,
     ScheduleProvider, ScheduleStore, ShowDetailStore, StorageEngine, SubscriptionStore, TmdbSeeder,
     TmdbValidator, WatchlistStore,
 };
@@ -16,6 +16,7 @@ pub struct ServerState {
     pub catalog_store: Arc<dyn CatalogStore>,
     pub watchlist_store: Arc<dyn WatchlistStore>,
     pub show_detail_store: Arc<dyn ShowDetailStore>,
+    pub dashboard_store: Arc<dyn DashboardStore>,
     pub config_store: Arc<dyn ConfigStore>,
     pub tmdb_validator: Arc<dyn TmdbValidator>,
     pub schedule_provider: Arc<dyn ScheduleProvider>,
@@ -45,6 +46,7 @@ impl ServerState {
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
             watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
             show_detail_store: Arc::new(engine::MockShowDetailStore::new()),
+            dashboard_store: Arc::new(engine::MockDashboardStore::new()),
             config_store,
             tmdb_validator,
             schedule_provider,
@@ -77,6 +79,7 @@ impl ServerState {
             catalog_store,
             watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
             show_detail_store: Arc::new(engine::MockShowDetailStore::new()),
+            dashboard_store: Arc::new(engine::MockDashboardStore::new()),
             config_store,
             tmdb_validator,
             schedule_provider,
@@ -98,6 +101,7 @@ impl ServerState {
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
             watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
             show_detail_store: Arc::new(engine::MockShowDetailStore::new()),
+            dashboard_store: Arc::new(engine::MockDashboardStore::new()),
             config_store: Arc::new(engine::MockConfigStore::new()),
             tmdb_validator: Arc::new(engine::MockTmdbValidator::new(true)),
             schedule_provider: Arc::new(engine::MockScheduleProvider::new()),
@@ -122,6 +126,7 @@ impl ServerState {
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
             watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
             show_detail_store: Arc::new(engine::MockShowDetailStore::new()),
+            dashboard_store: Arc::new(engine::MockDashboardStore::new()),
             config_store: Arc::new(engine::MockConfigStore::new()),
             tmdb_validator: Arc::new(engine::MockTmdbValidator::new(true)),
             schedule_provider: Arc::new(engine::MockScheduleProvider::new()),
@@ -147,6 +152,11 @@ impl ServerState {
 
     pub fn with_show_detail_store(mut self, show_detail_store: Arc<dyn ShowDetailStore>) -> Self {
         self.show_detail_store = show_detail_store;
+        self
+    }
+
+    pub fn with_dashboard_store(mut self, dashboard_store: Arc<dyn DashboardStore>) -> Self {
+        self.dashboard_store = dashboard_store;
         self
     }
 
@@ -315,6 +325,20 @@ impl axum::extract::FromRef<ServerState> for ShowsState {
             show_detail_store: state.show_detail_store.clone(),
             catalog_store: state.catalog_store.clone(),
             priority_tx: state.priority_tx.clone(),
+        }
+    }
+}
+
+/// Extractor state for dashboard endpoint.
+#[derive(Clone)]
+pub struct DashboardState {
+    pub dashboard_store: Arc<dyn DashboardStore>,
+}
+
+impl axum::extract::FromRef<ServerState> for DashboardState {
+    fn from_ref(state: &ServerState) -> Self {
+        Self {
+            dashboard_store: state.dashboard_store.clone(),
         }
     }
 }
