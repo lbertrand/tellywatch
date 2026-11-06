@@ -150,6 +150,7 @@ where
     )
     .with_watchlist_store(engine.clone())
     .with_show_detail_store(engine.clone())
+    .with_dashboard_store(engine.clone())
     .with_image_store(image_store.clone())
     .with_catalog_enricher(meta_prefetcher.clone())
     .with_paired_priority_channel(1024);
