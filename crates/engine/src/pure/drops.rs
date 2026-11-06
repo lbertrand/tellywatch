@@ -155,7 +155,7 @@ pub fn format_drop_subtitle(air_date: &str) -> String {
 
 /// Parses a date string in YYYY-MM-DD format into validated (year, month, day).
 /// Validates month bounds (1..=12), leap-year February (28/29 days), and month lengths (30/31 days).
-pub fn parse_ymd(s: &str) -> Option<(i32, u32, u32)> {
+fn parse_ymd(s: &str) -> Option<(i32, u32, u32)> {
     let parts: Vec<&str> = s.split('-').collect();
     if parts.len() != 3 {
         return None;
@@ -190,7 +190,7 @@ pub fn parse_ymd(s: &str) -> Option<(i32, u32, u32)> {
 }
 
 /// Calculates the number of days since epoch (1970-01-01) for a Gregorian civil calendar date.
-pub fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
     let mut y = y as i64;
     let m = m as i64;
     let d = d as i64;
@@ -225,66 +225,78 @@ pub fn is_within_window(air_date: &str, start_date: &str, window_days: u32) -> b
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_parse_ymd_calendar_validations() {
-        assert_eq!(parse_ymd("2026-11-10"), Some((2026, 11, 10)));
-        assert_eq!(parse_ymd("2024-02-29"), Some((2024, 2, 29)));
-        assert_eq!(parse_ymd("2000-02-29"), Some((2000, 2, 29))); // Leap century (400)
-        assert_eq!(parse_ymd("2026-04-30"), Some((2026, 4, 30)));
-        assert_eq!(parse_ymd("2026-01-31"), Some((2026, 1, 31)));
+    mod when_validating_and_parsing_dates {
+        use super::*;
 
-        // Non-numeric components
-        assert_eq!(parse_ymd("abcd-11-10"), None);
-        assert_eq!(parse_ymd("2026-xx-10"), None);
-        assert_eq!(parse_ymd("2026-11-yy"), None);
-        assert_eq!(parse_ymd("invalid"), None);
+        #[test]
+        fn then_validates_calendar_bounds_and_leap_years() {
+            assert_eq!(parse_ymd("2026-11-10"), Some((2026, 11, 10)));
+            assert_eq!(parse_ymd("2024-02-29"), Some((2024, 2, 29)));
+            assert_eq!(parse_ymd("2000-02-29"), Some((2000, 2, 29))); // Leap century (400)
+            assert_eq!(parse_ymd("2026-04-30"), Some((2026, 4, 30)));
+            assert_eq!(parse_ymd("2026-01-31"), Some((2026, 1, 31)));
 
-        // Invalid calendar dates
-        assert_eq!(parse_ymd("2026-02-29"), None); // Non-leap year Feb 29
-        assert_eq!(parse_ymd("2026-02-31"), None); // Impossible Feb 31
-        assert_eq!(parse_ymd("1900-02-29"), None); // Non-leap century (100)
-        assert_eq!(parse_ymd("2026-04-31"), None); // April only has 30 days
-        assert_eq!(parse_ymd("2026-01-32"), None); // Day > 31
-        assert_eq!(parse_ymd("2026-11-00"), None); // Day 0
-        assert_eq!(parse_ymd("2026-00-10"), None); // Month 0
-        assert_eq!(parse_ymd("2026-13-10"), None); // Month 13
-        assert_eq!(parse_ymd("0000-01-01"), None); // Year < 1
-        assert_eq!(parse_ymd("10000-01-01"), None); // Year > 9999
+            // Non-numeric components
+            assert_eq!(parse_ymd("abcd-11-10"), None);
+            assert_eq!(parse_ymd("2026-xx-10"), None);
+            assert_eq!(parse_ymd("2026-11-yy"), None);
+            assert_eq!(parse_ymd("invalid"), None);
+
+            // Invalid calendar dates
+            assert_eq!(parse_ymd("2026-02-29"), None); // Non-leap year Feb 29
+            assert_eq!(parse_ymd("2026-02-31"), None); // Impossible Feb 31
+            assert_eq!(parse_ymd("1900-02-29"), None); // Non-leap century (100)
+            assert_eq!(parse_ymd("2026-04-31"), None); // April only has 30 days
+            assert_eq!(parse_ymd("2026-01-32"), None); // Day > 31
+            assert_eq!(parse_ymd("2026-11-00"), None); // Day 0
+            assert_eq!(parse_ymd("2026-00-10"), None); // Month 0
+            assert_eq!(parse_ymd("2026-13-10"), None); // Month 13
+            assert_eq!(parse_ymd("0000-01-01"), None); // Year < 1
+            assert_eq!(parse_ymd("10000-01-01"), None); // Year > 9999
+        }
     }
 
-    #[test]
-    fn test_format_drop_subtitle_all_branches() {
-        assert_eq!(format_drop_subtitle("2026-11-08"), "Drops Sun, 8 Nov");
-        assert_eq!(format_drop_subtitle("2026-11-09"), "Drops Mon, 9 Nov");
-        assert_eq!(format_drop_subtitle("2026-11-10"), "Drops Tue, 10 Nov");
-        assert_eq!(format_drop_subtitle("2026-11-11"), "Drops Wed, 11 Nov");
-        assert_eq!(format_drop_subtitle("2026-11-12"), "Drops Thu, 12 Nov");
-        assert_eq!(format_drop_subtitle("2026-11-13"), "Drops Fri, 13 Nov");
-        assert_eq!(format_drop_subtitle("2026-11-14"), "Drops Sat, 14 Nov");
+    mod when_formatting_subtitles {
+        use super::*;
 
-        // Months
-        assert_eq!(format_drop_subtitle("2026-01-01"), "Drops Thu, 1 Jan");
-        assert_eq!(format_drop_subtitle("2026-02-01"), "Drops Sun, 1 Feb");
-        assert_eq!(format_drop_subtitle("2026-03-01"), "Drops Sun, 1 Mar");
-        assert_eq!(format_drop_subtitle("2026-04-01"), "Drops Wed, 1 Apr");
-        assert_eq!(format_drop_subtitle("2026-05-01"), "Drops Fri, 1 May");
-        assert_eq!(format_drop_subtitle("2026-06-01"), "Drops Mon, 1 Jun");
-        assert_eq!(format_drop_subtitle("2026-07-01"), "Drops Wed, 1 Jul");
-        assert_eq!(format_drop_subtitle("2026-08-01"), "Drops Sat, 1 Aug");
-        assert_eq!(format_drop_subtitle("2026-09-01"), "Drops Tue, 1 Sep");
-        assert_eq!(format_drop_subtitle("2026-10-01"), "Drops Thu, 1 Oct");
-        assert_eq!(format_drop_subtitle("2026-12-01"), "Drops Tue, 1 Dec");
+        #[test]
+        fn then_formats_all_weekdays_and_months_with_fallback() {
+            assert_eq!(format_drop_subtitle("2026-11-08"), "Drops Sun, 8 Nov");
+            assert_eq!(format_drop_subtitle("2026-11-09"), "Drops Mon, 9 Nov");
+            assert_eq!(format_drop_subtitle("2026-11-10"), "Drops Tue, 10 Nov");
+            assert_eq!(format_drop_subtitle("2026-11-11"), "Drops Wed, 11 Nov");
+            assert_eq!(format_drop_subtitle("2026-11-12"), "Drops Thu, 12 Nov");
+            assert_eq!(format_drop_subtitle("2026-11-13"), "Drops Fri, 13 Nov");
+            assert_eq!(format_drop_subtitle("2026-11-14"), "Drops Sat, 14 Nov");
 
-        // Unparseable fallback
-        assert_eq!(format_drop_subtitle("invalid-date"), "Drops invalid-date");
+            // Months
+            assert_eq!(format_drop_subtitle("2026-01-01"), "Drops Thu, 1 Jan");
+            assert_eq!(format_drop_subtitle("2026-02-01"), "Drops Sun, 1 Feb");
+            assert_eq!(format_drop_subtitle("2026-03-01"), "Drops Sun, 1 Mar");
+            assert_eq!(format_drop_subtitle("2026-04-01"), "Drops Wed, 1 Apr");
+            assert_eq!(format_drop_subtitle("2026-05-01"), "Drops Fri, 1 May");
+            assert_eq!(format_drop_subtitle("2026-06-01"), "Drops Mon, 1 Jun");
+            assert_eq!(format_drop_subtitle("2026-07-01"), "Drops Wed, 1 Jul");
+            assert_eq!(format_drop_subtitle("2026-08-01"), "Drops Sat, 1 Aug");
+            assert_eq!(format_drop_subtitle("2026-09-01"), "Drops Tue, 1 Sep");
+            assert_eq!(format_drop_subtitle("2026-10-01"), "Drops Thu, 1 Oct");
+            assert_eq!(format_drop_subtitle("2026-12-01"), "Drops Tue, 1 Dec");
+
+            // Unparseable fallback
+            assert_eq!(format_drop_subtitle("invalid-date"), "Drops invalid-date");
+        }
     }
 
-    #[test]
-    fn test_days_from_civil_months_and_leap() {
-        assert_eq!(days_from_civil(1970, 1, 1), 0);
-        assert_eq!(days_from_civil(1970, 1, 2), 1);
-        let feb_leap = days_from_civil(2024, 2, 29);
-        let mar_leap = days_from_civil(2024, 3, 1);
-        assert_eq!(mar_leap - feb_leap, 1);
+    mod when_calculating_civil_days {
+        use super::*;
+
+        #[test]
+        fn then_correctly_computes_epoch_offsets_and_leap_differences() {
+            assert_eq!(days_from_civil(1970, 1, 1), 0);
+            assert_eq!(days_from_civil(1970, 1, 2), 1);
+            let feb_leap = days_from_civil(2024, 2, 29);
+            let mar_leap = days_from_civil(2024, 3, 1);
+            assert_eq!(mar_leap - feb_leap, 1);
+        }
     }
 }
