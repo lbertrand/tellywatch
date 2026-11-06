@@ -34,12 +34,14 @@ pub use tmdb::mock::MockTmdbValidator;
 pub use tmdb::mock_enricher::MockCatalogEnricher;
 pub use tmdb::prefetch::TmdbPrefetcher;
 pub use tmdb::seeder::TmdbExportSeeder;
+pub use tmdb::trending::TrendingProvider;
 
 pub use traits::{
-    CatalogEnricher, CatalogStore, ConfigStore, ExternalProviderSource, MetadataProvider,
-    PosterStatus, RichShowHydrator, ScheduleProvider, ScheduleStore, ShowArtworkTarget,
-    ShowDetailStore, ShowMetadataUpdate, ShowSyncStatus, StorageEngine, SubscriptionStore,
-    TmdbChangesProvider, TmdbSeeder, TmdbValidator, ValidatorError, WatchlistStore,
+    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, ExternalProviderSource,
+    MetadataProvider, PosterStatus, RichShowHydrator, ScheduleProvider, ScheduleStore,
+    ShowArtworkTarget, ShowDetailStore, ShowMetadataUpdate, ShowSyncStatus, StorageEngine,
+    SubscriptionStore, TmdbChangesProvider, TmdbSeeder, TmdbValidator, ValidatorError,
+    WatchlistStore,
 };
 
 pub use tvmaze::{MockScheduleProvider, TvMazeClient};
