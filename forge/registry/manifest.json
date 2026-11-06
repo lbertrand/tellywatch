@@ -995,6 +995,7 @@
             {
               "id": "T05",
               "title": "Show Detail Media Hub Polish, Next Episode Countdown & Smart Season Accordions (UI)",
+              "status": "READY",
               "depends_on": [
                 "T01"
               ],
