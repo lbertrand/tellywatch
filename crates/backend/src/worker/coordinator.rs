@@ -3,9 +3,12 @@ use std::time::Duration;
 
 use engine::traits::{
     CatalogEnricher, CatalogStore, ImageCacheStore, RichShowHydrator, ShowDetailStore,
+    TmdbChangesProvider,
 };
 use shared::models::{EngineError, WorkerLaneStatus};
 
+use super::delta::run_delta_sweeper;
+pub use super::delta::{calculate_24h_date_window, sweep_delta_changes};
 use super::lanes::{execute_hydration, run_lane1, run_lane2, run_lane3, run_summary_logger};
 use super::telemetry::CoordinatorTelemetry;
 
@@ -35,6 +38,7 @@ pub struct WorkerCoordinator {
     image_store: Arc<dyn ImageCacheStore>,
     hydrator: Arc<dyn RichShowHydrator>,
     enricher: Arc<dyn CatalogEnricher>,
+    changes_provider: Arc<dyn TmdbChangesProvider>,
     priority_rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<String>>>,
     telemetry: Arc<CoordinatorTelemetry>,
     current_backoff: Duration,
@@ -44,6 +48,7 @@ pub struct WorkerCoordinator {
     lane2_concurrency: usize,
     lane3_concurrency: usize,
     summary_interval: Duration,
+    delta_sweep_interval: Duration,
     shutdown_tx: tokio::sync::watch::Sender<bool>,
     shutdown_rx: tokio::sync::watch::Receiver<bool>,
 }
@@ -64,6 +69,7 @@ impl WorkerCoordinator {
             image_store,
             hydrator,
             enricher,
+            changes_provider: Arc::new(engine::tmdb::changes::TmdbChangesClient::new()),
             priority_rx: Arc::new(tokio::sync::Mutex::new(priority_rx)),
             telemetry: Arc::new(CoordinatorTelemetry::new()),
             current_backoff: Duration::from_millis(50),
@@ -73,6 +79,7 @@ impl WorkerCoordinator {
             lane2_concurrency: 8,
             lane3_concurrency: 4,
             summary_interval: Duration::from_secs(60),
+            delta_sweep_interval: Duration::from_secs(24 * 60 * 60),
             shutdown_tx,
             shutdown_rx,
         }
@@ -102,6 +109,29 @@ impl WorkerCoordinator {
     pub fn with_summary_interval(mut self, interval: Duration) -> Self {
         self.summary_interval = interval;
         self
+    }
+
+    pub fn with_changes_provider(mut self, provider: Arc<dyn TmdbChangesProvider>) -> Self {
+        self.changes_provider = provider;
+        self
+    }
+
+    pub fn with_changes_client(mut self, client: engine::tmdb::changes::TmdbChangesClient) -> Self {
+        self.changes_provider = Arc::new(client);
+        self
+    }
+
+    pub fn with_delta_sweep_interval(mut self, interval: Duration) -> Self {
+        self.delta_sweep_interval = interval;
+        self
+    }
+
+    pub fn delta_sweep_interval(&self) -> Duration {
+        self.delta_sweep_interval
+    }
+
+    pub async fn run_delta_sweeper(&self) -> Result<Vec<String>, EngineError> {
+        sweep_delta_changes(&*self.detail_store, &*self.changes_provider).await
     }
 
     pub fn telemetry(&self) -> Arc<CoordinatorTelemetry> {
@@ -385,8 +415,14 @@ impl WorkerCoordinator {
             self.summary_interval,
             self.shutdown_rx.clone(),
         );
+        let sweeper = run_delta_sweeper(
+            self.detail_store.clone(),
+            self.changes_provider.clone(),
+            self.delta_sweep_interval,
+            self.shutdown_rx.clone(),
+        );
 
-        tokio::join!(lane1, lane2, lane3, summary);
+        tokio::join!(lane1, lane2, lane3, summary, sweeper);
     }
 
     /// Spawns the coordinator loop as a background Tokio task.

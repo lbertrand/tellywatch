@@ -440,3 +440,218 @@ async fn test_coordinator_shutdown_receiver_and_spawn_function() {
         "Spawned coordinator should exit cleanly on shutdown"
     );
 }
+
+struct MockChangesProvider {
+    show_ids: Result<Vec<String>, EngineError>,
+    recorded_calls: Arc<tokio::sync::Mutex<Vec<(String, String)>>>,
+}
+
+#[async_trait]
+impl engine::traits::TmdbChangesProvider for MockChangesProvider {
+    async fn fetch_changed_show_ids(
+        &self,
+        start_date: &str,
+        end_date: &str,
+    ) -> Result<Vec<String>, EngineError> {
+        self.recorded_calls
+            .lock()
+            .await
+            .push((start_date.to_string(), end_date.to_string()));
+        match &self.show_ids {
+            Ok(ids) => Ok(ids.clone()),
+            Err(e) => Err(EngineError::ConnectionFailed(e.to_string())),
+        }
+    }
+}
+
+#[tokio::test]
+async fn test_run_delta_sweeper_passes_changed_ids_to_mark_show_stale_for_delta() {
+    let detail_store = Arc::new(MockShowDetailStore::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+    let hydrator = Arc::new(MockHydrator {
+        outcome: Ok(RichHydrationOutcome::Unavailable),
+    });
+    let enricher = Arc::new(MockEnricher {
+        meta_outcome: Ok(PrefetchOutcome::default()),
+        image_outcome: Ok(PrefetchOutcome::default()),
+    });
+    let (_tx, rx) = tokio::sync::mpsc::channel(5);
+
+    let recorded_calls = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+    let changes_provider = Arc::new(MockChangesProvider {
+        show_ids: Ok(vec!["tmdb-show-42".to_string(), "tmdb-show-99".to_string()]),
+        recorded_calls: recorded_calls.clone(),
+    });
+
+    let coordinator = WorkerCoordinator::new(
+        detail_store.clone(),
+        catalog_store,
+        image_store,
+        hydrator,
+        enricher,
+        rx,
+    )
+    .with_changes_provider(changes_provider);
+
+    let swept_ids = coordinator.run_delta_sweeper().await.unwrap();
+    assert_eq!(
+        swept_ids,
+        vec!["tmdb-show-42".to_string(), "tmdb-show-99".to_string()]
+    );
+
+    let calls = recorded_calls.lock().await;
+    assert_eq!(calls.len(), 1);
+    let (start_date, end_date) = &calls[0];
+    assert!(!start_date.is_empty());
+    assert!(!end_date.is_empty());
+
+    let needing_update = detail_store.get_shows_needing_update(10).await.unwrap();
+    assert!(needing_update.contains(&"tmdb-show-42".to_string()));
+    assert!(needing_update.contains(&"tmdb-show-99".to_string()));
+}
+
+#[tokio::test]
+async fn test_lane1_prioritizes_delta_rehydration_after_sweeper_flags_shows() {
+    let detail_store = Arc::new(MockShowDetailStore::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+    let hydrator = Arc::new(MockHydrator {
+        outcome: Ok(RichHydrationOutcome::Hydrated(sample_payload())),
+    });
+    let enricher = Arc::new(MockEnricher {
+        meta_outcome: Ok(PrefetchOutcome::default()),
+        image_outcome: Ok(PrefetchOutcome::default()),
+    });
+    let (_tx, rx) = tokio::sync::mpsc::channel(5);
+
+    let recorded_calls = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+    let changes_provider = Arc::new(MockChangesProvider {
+        show_ids: Ok(vec!["returning-show-77".to_string()]),
+        recorded_calls,
+    });
+
+    let mut coordinator = WorkerCoordinator::new(
+        detail_store.clone(),
+        catalog_store,
+        image_store,
+        hydrator,
+        enricher,
+        rx,
+    )
+    .with_changes_provider(changes_provider);
+
+    // 1. Run delta sweeper
+    let swept = coordinator.run_delta_sweeper().await.unwrap();
+    assert_eq!(swept, vec!["returning-show-77".to_string()]);
+
+    // 2. Next coordinator cycle must prioritize Lane 1 delta re-hydration
+    let outcome = coordinator.run_cycle().await.unwrap();
+    assert_eq!(
+        outcome,
+        CycleOutcome::Lane1Delta("returning-show-77".to_string())
+    );
+    assert_eq!(coordinator.telemetry().catalog.processed_count(), 1);
+}
+
+#[tokio::test]
+async fn test_run_delta_sweeper_handles_network_disconnected_error_gracefully() {
+    let detail_store = Arc::new(MockShowDetailStore::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+    let hydrator = Arc::new(MockHydrator {
+        outcome: Ok(RichHydrationOutcome::Unavailable),
+    });
+    let enricher = Arc::new(MockEnricher {
+        meta_outcome: Ok(PrefetchOutcome::default()),
+        image_outcome: Ok(PrefetchOutcome::default()),
+    });
+    let (_tx, rx) = tokio::sync::mpsc::channel(5);
+
+    let recorded_calls = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+    let changes_provider = Arc::new(MockChangesProvider {
+        show_ids: Err(EngineError::ConnectionFailed(
+            "Offline: Network unreachable".to_string(),
+        )),
+        recorded_calls,
+    });
+
+    let coordinator = WorkerCoordinator::new(
+        detail_store.clone(),
+        catalog_store,
+        image_store,
+        hydrator,
+        enricher,
+        rx,
+    )
+    .with_changes_provider(changes_provider);
+
+    // Calling run_delta_sweeper directly returns the network error gracefully as Result::Err
+    let res = coordinator.run_delta_sweeper().await;
+    assert!(res.is_err());
+    let err_msg = res.unwrap_err().to_string();
+    assert!(err_msg.contains("Offline: Network unreachable"));
+
+    // State remains uncorrupted
+    let needing_update = detail_store.get_shows_needing_update(10).await.unwrap();
+    assert!(needing_update.is_empty());
+}
+
+#[tokio::test]
+async fn test_spawn_worker_coordinator_executes_mounted_delta_sweeper_loop() {
+    let detail_store = Arc::new(MockShowDetailStore::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let image_store = Arc::new(MockImageStore::new());
+    let hydrator = Arc::new(MockHydrator {
+        outcome: Ok(RichHydrationOutcome::Unavailable),
+    });
+    let enricher = Arc::new(MockEnricher {
+        meta_outcome: Ok(PrefetchOutcome::default()),
+        image_outcome: Ok(PrefetchOutcome::default()),
+    });
+    let (_tx, rx) = tokio::sync::mpsc::channel(5);
+
+    let recorded_calls = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+    let changes_provider = Arc::new(MockChangesProvider {
+        show_ids: Ok(vec!["supervisor-swept-show-101".to_string()]),
+        recorded_calls: recorded_calls.clone(),
+    });
+
+    let coordinator = WorkerCoordinator::new(
+        detail_store.clone(),
+        catalog_store,
+        image_store,
+        hydrator,
+        enricher,
+        rx,
+    )
+    .with_changes_provider(changes_provider)
+    .with_delta_sweep_interval(Duration::from_millis(20));
+
+    assert_eq!(
+        coordinator.delta_sweep_interval(),
+        Duration::from_millis(20)
+    );
+
+    let handle = spawn_worker_coordinator(coordinator.clone());
+
+    // Allow the 20ms interval to fire
+    let mut flagged = false;
+    for _ in 0..25 {
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        let needing = detail_store.get_shows_needing_update(10).await.unwrap();
+        if needing.contains(&"supervisor-swept-show-101".to_string()) {
+            flagged = true;
+            break;
+        }
+    }
+    assert!(
+        flagged,
+        "Mounted delta sweeper must flag series when interval triggers"
+    );
+
+    // Clean supervisor shutdown
+    coordinator.shutdown();
+    let res = tokio::time::timeout(Duration::from_millis(500), handle).await;
+    assert!(res.is_ok(), "Supervisor must exit cleanly on shutdown");
+}

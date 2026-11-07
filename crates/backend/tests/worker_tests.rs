@@ -962,3 +962,100 @@ mod bdd_unified_lane2_catalog_data_telemetry {
         assert_eq!(telemetry_list[1].name, "Images");
     }
 }
+
+mod bdd_automated_24h_tmdb_delta_sweeper {
+    use super::*;
+    use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
+    use engine::traits::{RichShowHydrator, TmdbChangesProvider};
+    use shared::models::{EpisodeRecord, RichShowDetail, SeasonSummary};
+    use std::time::Duration;
+
+    struct DeltaTestHydrator;
+
+    #[async_trait]
+    impl RichShowHydrator for DeltaTestHydrator {
+        async fn fetch_unified_show_detail(
+            &self,
+            show_id: &str,
+        ) -> Result<RichHydrationOutcome, EngineError> {
+            Ok(RichHydrationOutcome::Hydrated(HydratedShowPayload {
+                detail: RichShowDetail {
+                    id: show_id.to_string(),
+                    title: "Swept Show".to_string(),
+                    ..Default::default()
+                },
+                seasons: vec![SeasonSummary {
+                    season_number: 1,
+                    episode_count: 1,
+                    name: "Season 1".to_string(),
+                }],
+                episodes: vec![EpisodeRecord {
+                    show_id: show_id.to_string(),
+                    season_number: 1,
+                    episode_number: 1,
+                    name: "Pilot".to_string(),
+                    air_date: None,
+                    overview: None,
+                }],
+            }))
+        }
+    }
+
+    struct MockDeltaChangesProvider {
+        changed: Vec<String>,
+    }
+
+    #[async_trait]
+    impl TmdbChangesProvider for MockDeltaChangesProvider {
+        async fn fetch_changed_show_ids(
+            &self,
+            _start_date: &str,
+            _end_date: &str,
+        ) -> Result<Vec<String>, EngineError> {
+            Ok(self.changed.clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn given_24h_timer_trigger_when_delta_sweeper_runs_then_flags_shows_and_lane1_rehydrates()
+    {
+        let catalog_store = Arc::new(MockCatalogStore::new());
+        let detail_store = Arc::new(engine::MockShowDetailStore::new());
+        let (_priority_tx, priority_rx) = tokio::sync::mpsc::channel(1);
+
+        let provider = Arc::new(MockDeltaChangesProvider {
+            changed: vec!["tmdb-delta-100".to_string()],
+        });
+
+        let coordinator = WorkerCoordinator::new(
+            detail_store.clone(),
+            catalog_store,
+            Arc::new(MockImageStore::new()),
+            Arc::new(DeltaTestHydrator),
+            Arc::new(FailingEnricher),
+            priority_rx,
+        )
+        .with_changes_provider(provider)
+        .with_delta_sweep_interval(Duration::from_millis(15));
+
+        let handle = spawn_worker_coordinator(coordinator.clone());
+
+        // Wait for delta sweeper to flag and Lane 1 to re-hydrate
+        let mut rehydrated = false;
+        for _ in 0..50 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            if coordinator.telemetry().catalog.processed_count() >= 1 {
+                rehydrated = true;
+                break;
+            }
+        }
+
+        coordinator.shutdown();
+        let _ = handle.await;
+
+        assert!(
+            rehydrated,
+            "Lane 1 must rehydrate show flagged by automated delta sweeper"
+        );
+    }
+}
