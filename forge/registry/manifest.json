@@ -1019,6 +1019,7 @@
             {
               "id": "T07",
               "title": "Legacy EPG Decommissioning, Shell Mounting & Capstone Walkthrough (Closed Loop)",
+              "status": "READY",
               "depends_on": [
                 "T03",
                 "T04",
