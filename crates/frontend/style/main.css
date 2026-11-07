@@ -3201,3 +3201,138 @@ body {
 }
 
 
+
+/* HomeView and Horizontal Scroll Rows */
+.home-view {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5rem;
+  padding: 1.5rem 0 3rem 0;
+  width: 100%;
+}
+
+.horizontal-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  position: relative;
+}
+
+.horizontal-row .row-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.5rem;
+}
+
+.horizontal-row .row-title {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+.horizontal-row .row-controls {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.horizontal-row .scroll-btn {
+  background: var(--surface-dark);
+  border: 1px solid var(--surface-border);
+  color: var(--text-secondary);
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 1.25rem;
+  line-height: 1;
+  transition: all 0.15s ease;
+}
+
+.horizontal-row .scroll-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  border-color: var(--text-secondary);
+}
+
+.horizontal-row .scroll-container {
+  display: flex;
+  gap: 1.25rem;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  padding: 0.5rem 0.25rem 1rem 0.25rem;
+  -webkit-overflow-scrolling: touch;
+  outline: none;
+}
+
+.horizontal-row .scroll-container:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.horizontal-row .scroll-container::-webkit-scrollbar {
+  height: 6px;
+}
+
+.horizontal-row .scroll-container::-webkit-scrollbar-track {
+  background: rgba(17, 24, 39, 0.5);
+  border-radius: 4px;
+}
+
+.horizontal-row .scroll-container::-webkit-scrollbar-thumb {
+  background: var(--surface-border);
+  border-radius: 4px;
+}
+
+.horizontal-row .scroll-container::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-primary);
+}
+
+.horizontal-row .scroll-card-wrapper {
+  flex: 0 0 160px;
+  width: 160px;
+}
+
+@media (min-width: 640px) {
+  .horizontal-row .scroll-card-wrapper {
+    flex: 0 0 180px;
+    width: 180px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .horizontal-row .scroll-card-wrapper {
+    flex: 0 0 200px;
+    width: 200px;
+  }
+}
+
+.home-loading-state,
+.home-populated-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5rem;
+  width: 100%;
+}
+
+.home-error-state {
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 8px;
+  padding: 1.5rem;
+  color: #ef4444;
+  margin: 1rem 0;
+}
+
+.home-empty-state {
+  text-align: center;
+  padding: 3rem 1rem;
+  color: var(--text-secondary);
+}

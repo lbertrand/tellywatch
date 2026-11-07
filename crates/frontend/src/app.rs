@@ -12,6 +12,7 @@ pub use crate::components::settings::{
 };
 pub use crate::components::watchlist::WatchlistView;
 pub use crate::components::{App, AppProps};
+pub use crate::pages::home::{DashboardState, HomeView, HomeViewProps, HorizontalRow};
 pub use crate::pages::show_detail::hero::{
     request_add_to_watchlist, request_check_in_watchlist, request_remove_from_watchlist,
     resolve_backdrop_url, BbfcBadge, HeroBanner, ProviderLauncher, ShowDetailPoster,

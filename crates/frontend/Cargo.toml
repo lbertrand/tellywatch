@@ -29,6 +29,9 @@ web-sys = { version = "0.3", features = [
     "Location",
     "History",
     "HashChangeEvent",
+    "Element",
+    "HtmlElement",
+    "HtmlDivElement",
 ] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
