@@ -1008,7 +1008,7 @@
             {
               "id": "T06",
               "title": "Living HomeView Component & Horizontal Scroll Rows (UI)",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "depends_on": [
                 "T01"
               ],
