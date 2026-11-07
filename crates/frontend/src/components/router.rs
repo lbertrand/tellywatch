@@ -15,6 +15,7 @@ pub fn parse_tab_from_hash(hash: &str) -> String {
         return clean;
     }
     match clean.as_str() {
+        "home" => "home".to_string(),
         "schedule" => "schedule".to_string(),
         "watchlist" => "watchlist".to_string(),
         "settings" => "settings".to_string(),

@@ -235,6 +235,71 @@ pub fn handle_scroll_pointer_leave(drag_state: RwSignal<DragScrollState>) -> boo
     was_dragging
 }
 
+/// Context wrapper for drag-scroll click suppression latch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DragClickSuppression(pub RwSignal<bool>);
+
+/// Consumes the drag click suppression flag, resetting it to false and returning whether suppression was active.
+pub fn consume_drag_click_suppression(suppress_signal: RwSignal<bool>) -> bool {
+    let should_suppress = suppress_signal.get_untracked();
+    if should_suppress {
+        suppress_signal.set(false);
+    }
+    should_suppress
+}
+
+/// Pure helper for keydown event handling on the row container.
+pub fn handle_row_keydown_event(container: &NodeRef<leptos::html::Div>, key: &str) -> bool {
+    handle_scroll_keydown(container, key).is_some()
+}
+
+/// Helper handling pointer down on the row scroll container.
+pub fn handle_row_mousedown(
+    drag_state: RwSignal<DragScrollState>,
+    suppress_next_click: RwSignal<bool>,
+    container: &NodeRef<leptos::html::Div>,
+    client_x: f64,
+) {
+    suppress_next_click.set(false);
+    handle_scroll_pointer_down(drag_state, client_x, get_container_scroll_left(container));
+}
+
+/// Helper handling pointer move on the row scroll container.
+pub fn handle_row_mousemove(
+    drag_state: RwSignal<DragScrollState>,
+    container: &NodeRef<leptos::html::Div>,
+    client_x: f64,
+) -> Option<f64> {
+    handle_scroll_pointer_move(drag_state, container, client_x)
+}
+
+/// Helper handling pointer up on the row scroll container.
+pub fn handle_row_mouseup(
+    drag_state: RwSignal<DragScrollState>,
+    suppress_next_click: RwSignal<bool>,
+) -> bool {
+    let was_dragging = handle_scroll_pointer_up(drag_state);
+    if was_dragging {
+        suppress_next_click.set(true);
+    }
+    was_dragging
+}
+
+/// Helper handling pointer leave on the row scroll container.
+pub fn handle_row_mouseleave(
+    drag_state: RwSignal<DragScrollState>,
+    suppress_next_click: RwSignal<bool>,
+) -> bool {
+    let was_dragging = handle_scroll_pointer_leave(drag_state);
+    suppress_next_click.set(false);
+    was_dragging
+}
+
+/// Helper handling container click to consume suppression.
+pub fn handle_row_click(suppress_next_click: RwSignal<bool>) -> bool {
+    consume_drag_click_suppression(suppress_next_click)
+}
+
 /// Horizontal scroll row component displaying pure cards or skeleton placeholders.
 #[component]
 pub fn HorizontalRow(
@@ -242,6 +307,7 @@ pub fn HorizontalRow(
     #[prop(into, optional)] row_id: Option<String>,
     #[prop(optional)] is_loading: bool,
     #[prop(default = 5)] skeleton_count: usize,
+    #[prop(optional)] suppress_next_click: Option<RwSignal<bool>>,
     #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
     let row_dom_id = compute_row_dom_id(&title, row_id.as_deref());
@@ -251,29 +317,63 @@ pub fn HorizontalRow(
 
     let scroll_container_ref = NodeRef::<leptos::html::Div>::new();
     let drag_state = RwSignal::new(DragScrollState::new());
+    let suppress_next_click = suppress_next_click.unwrap_or_else(|| RwSignal::new(false));
+
+    provide_context(DragClickSuppression(suppress_next_click));
 
     let on_prev_click = move |_| handle_scroll_prev(&scroll_container_ref);
     let on_next_click = move |_| handle_scroll_next(&scroll_container_ref);
     let on_keydown = move |ev: leptos::web_sys::KeyboardEvent| {
-        if handle_scroll_keydown(&scroll_container_ref, &ev.key()).is_some() {
+        if handle_row_keydown_event(&scroll_container_ref, &ev.key()) {
             ev.prevent_default();
         }
     };
     let on_mousedown = move |ev: leptos::web_sys::MouseEvent| {
-        handle_scroll_pointer_down(
+        handle_row_mousedown(
             drag_state,
+            suppress_next_click,
+            &scroll_container_ref,
             ev.client_x() as f64,
-            get_container_scroll_left(&scroll_container_ref),
         );
     };
     let on_mousemove = move |ev: leptos::web_sys::MouseEvent| {
-        let _ = handle_scroll_pointer_move(drag_state, &scroll_container_ref, ev.client_x() as f64);
+        let _ = handle_row_mousemove(drag_state, &scroll_container_ref, ev.client_x() as f64);
     };
     let on_mouseup = move |_| {
-        let _ = handle_scroll_pointer_up(drag_state);
+        let _ = handle_row_mouseup(drag_state, suppress_next_click);
     };
     let on_mouseleave = move |_| {
-        let _ = handle_scroll_pointer_leave(drag_state);
+        let _ = handle_row_mouseleave(drag_state, suppress_next_click);
+    };
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        Effect::new(move |_| {
+            if let Some(el) = scroll_container_ref.get() {
+                use leptos::wasm_bindgen::closure::Closure;
+                use leptos::wasm_bindgen::JsCast;
+                let listener = Closure::<dyn FnMut(leptos::web_sys::MouseEvent)>::new(
+                    move |ev: leptos::web_sys::MouseEvent| {
+                        if consume_drag_click_suppression(suppress_next_click) {
+                            ev.stop_immediate_propagation();
+                            ev.prevent_default();
+                        }
+                    },
+                );
+                let _ = el.add_event_listener_with_callback_and_bool(
+                    "click",
+                    listener.as_ref().unchecked_ref(),
+                    true,
+                );
+                listener.forget();
+            }
+        });
+    }
+
+    let on_container_click = move |ev: leptos::web_sys::MouseEvent| {
+        if handle_row_click(suppress_next_click) {
+            ev.stop_propagation();
+        }
     };
 
     view! {
@@ -317,6 +417,7 @@ pub fn HorizontalRow(
                 on:mousemove=on_mousemove
                 on:mouseup=on_mouseup
                 on:mouseleave=on_mouseleave
+                on:click=on_container_click
             >
                 {if is_loading {
                     view! {

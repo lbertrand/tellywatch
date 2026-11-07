@@ -5,12 +5,13 @@ pub mod row;
 
 pub use row::{
     calculate_drag_scroll_position, calculate_scroll_step, compute_row_dom_id,
-    compute_scroll_container_aria_label, get_container_scroll_left, handle_scroll_keydown,
-    handle_scroll_next, handle_scroll_pointer_down, handle_scroll_pointer_leave,
-    handle_scroll_pointer_move, handle_scroll_pointer_up, handle_scroll_prev,
-    is_drag_threshold_exceeded, key_to_scroll_delta, scroll_container_by, scroll_container_to,
-    DragScrollState, HorizontalRow, HorizontalRowProps, ScrollDirection, DEFAULT_SCROLL_STEP,
-    DRAG_THRESHOLD,
+    compute_scroll_container_aria_label, consume_drag_click_suppression, get_container_scroll_left,
+    handle_row_click, handle_row_keydown_event, handle_row_mousedown, handle_row_mouseleave,
+    handle_row_mousemove, handle_row_mouseup, handle_scroll_keydown, handle_scroll_next,
+    handle_scroll_pointer_down, handle_scroll_pointer_leave, handle_scroll_pointer_move,
+    handle_scroll_pointer_up, handle_scroll_prev, is_drag_threshold_exceeded, key_to_scroll_delta,
+    scroll_container_by, scroll_container_to, DragClickSuppression, DragScrollState, HorizontalRow,
+    HorizontalRowProps, ScrollDirection, DEFAULT_SCROLL_STEP, DRAG_THRESHOLD,
 };
 
 use crate::components::card::{PureShowCard, PureShowCardProps, WatchlistAction};
@@ -82,9 +83,11 @@ pub fn dispatch_card_navigation(
     crate::components::sync_url_hash(&nav_target);
 }
 
-/// Dispatches retry recovery transitioning the state to Loading and notifying on_retry callback.
+/// Dispatches retry recovery transitioning the state to Loading, fetching dashboard data,
+/// and notifying the on_retry callback.
 pub fn handle_home_retry(state_signal: RwSignal<DashboardState>, on_retry: Option<&Callback<()>>) {
     state_signal.set(DashboardState::Loading);
+    fetch_dashboard_data(state_signal);
     if let Some(cb) = on_retry {
         cb.run(());
     }
@@ -191,21 +194,119 @@ pub fn fetch_dashboard_data(state_signal: RwSignal<DashboardState>) {
     });
 }
 
+/// Helper creating a click callback for a show card with drag suppression check.
+pub fn make_card_click_handler(
+    id: String,
+    row_suppress: RwSignal<bool>,
+    on_card_click: Option<Callback<String>>,
+    active_tab: Option<RwSignal<String>>,
+) -> Callback<String> {
+    Callback::new(move |_| {
+        if consume_drag_click_suppression(row_suppress) {
+            return;
+        }
+        dispatch_card_navigation(&id, on_card_click.as_ref(), active_tab);
+    })
+}
+
+/// Helper creating a watchlist toggle callback with drag suppression check.
+pub fn make_watchlist_toggle_handler(
+    row_suppress: RwSignal<bool>,
+    on_watchlist_toggle: Option<Callback<WatchlistAction>>,
+    state_signal: RwSignal<DashboardState>,
+) -> Callback<WatchlistAction> {
+    Callback::new(move |action: WatchlistAction| {
+        if consume_drag_click_suppression(row_suppress) {
+            return;
+        }
+        dispatch_watchlist_action(action, on_watchlist_toggle.as_ref(), Some(state_signal));
+    })
+}
+
+/// Interactive test driver for simulating UI actions and state transitions on HomeView.
+#[derive(Clone, Copy, Debug)]
+pub struct HomeInteractiveDriver {
+    pub state: RwSignal<DashboardState>,
+    pub active_tab: Option<RwSignal<String>>,
+}
+
+impl HomeInteractiveDriver {
+    pub fn new(state: RwSignal<DashboardState>, active_tab: Option<RwSignal<String>>) -> Self {
+        Self { state, active_tab }
+    }
+
+    pub fn retry(&self, on_retry: Option<&Callback<()>>) {
+        handle_home_retry(self.state, on_retry);
+    }
+}
+
+/// Interactive test driver for simulating UI actions on HorizontalRow.
+#[derive(Clone, Copy, Debug)]
+pub struct HorizontalRowDriver {
+    pub container_ref: NodeRef<leptos::html::Div>,
+    pub drag_state: RwSignal<DragScrollState>,
+    pub suppress_next_click: RwSignal<bool>,
+}
+
+impl HorizontalRowDriver {
+    pub fn new(suppress_next_click: RwSignal<bool>) -> Self {
+        Self {
+            container_ref: NodeRef::new(),
+            drag_state: RwSignal::new(DragScrollState::new()),
+            suppress_next_click,
+        }
+    }
+    pub fn click_prev(&self) {
+        handle_scroll_prev(&self.container_ref);
+    }
+    pub fn click_next(&self) {
+        handle_scroll_next(&self.container_ref);
+    }
+    pub fn keydown(&self, key: &str) -> bool {
+        handle_row_keydown_event(&self.container_ref, key)
+    }
+    pub fn pointer_down(&self, client_x: f64) {
+        handle_row_mousedown(
+            self.drag_state,
+            self.suppress_next_click,
+            &self.container_ref,
+            client_x,
+        );
+    }
+    pub fn pointer_move(&self, client_x: f64) -> Option<f64> {
+        handle_row_mousemove(self.drag_state, &self.container_ref, client_x)
+    }
+    pub fn pointer_up(&self) -> bool {
+        handle_row_mouseup(self.drag_state, self.suppress_next_click)
+    }
+    pub fn pointer_leave(&self) -> bool {
+        handle_row_mouseleave(self.drag_state, self.suppress_next_click)
+    }
+    pub fn click_container(&self) -> bool {
+        handle_row_click(self.suppress_next_click)
+    }
+}
+
 /// Living Home dashboard view component.
 #[component]
 pub fn HomeView(
     #[prop(optional)] initial_state: Option<DashboardState>,
+    #[prop(optional)] state: Option<RwSignal<DashboardState>>,
     #[prop(optional)] on_card_click: Option<Callback<String>>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
     #[prop(optional)] active_tab: Option<RwSignal<String>>,
     #[prop(optional)] on_retry: Option<Callback<()>>,
 ) -> impl IntoView {
-    let state_signal = RwSignal::new(initial_state.clone().unwrap_or(DashboardState::Loading));
+    let state_signal = state
+        .unwrap_or_else(|| RwSignal::new(initial_state.clone().unwrap_or(DashboardState::Loading)));
 
     #[cfg(target_arch = "wasm32")]
-    if initial_state.is_none() {
+    if initial_state.is_none() && state.is_none() {
         fetch_dashboard_data(state_signal);
     }
+
+    let active_tab =
+        active_tab.or_else(|| use_context::<crate::components::ActiveTabContext>().map(|c| c.0));
 
     let on_retry_stored = StoredValue::new(on_retry);
     let on_card_click_stored = StoredValue::new(on_card_click);
@@ -214,15 +315,22 @@ pub fn HomeView(
     let handle_retry = move || {
         handle_home_retry(state_signal, on_retry_stored.get_value().as_ref());
     };
-    let handle_card_nav = move |id: String| {
-        dispatch_card_navigation(&id, on_card_click_stored.get_value().as_ref(), active_tab);
+
+    let make_card_click = move |id: String, row_suppress: RwSignal<bool>| {
+        make_card_click_handler(
+            id,
+            row_suppress,
+            on_card_click_stored.get_value(),
+            active_tab,
+        )
     };
-    let handle_watchlist_toggle_action = move |action: WatchlistAction| {
-        dispatch_watchlist_action(
-            action,
-            on_watchlist_toggle_stored.get_value().as_ref(),
-            Some(state_signal),
-        );
+
+    let make_watchlist_toggle = move |row_suppress: RwSignal<bool>| {
+        make_watchlist_toggle_handler(
+            row_suppress,
+            on_watchlist_toggle_stored.get_value(),
+            state_signal,
+        )
     };
 
     view! {
@@ -268,12 +376,19 @@ pub fn HomeView(
                         };
 
                         let has_tracked_shows = !up_next_entries.is_empty();
+                        let up_next_suppress = RwSignal::new(false);
+                        let drops_suppress = RwSignal::new(false);
+                        let trending_suppress = RwSignal::new(false);
 
                         view! {
                             <div class="home-populated-feed">
                                 {if has_tracked_shows {
                                     view! {
-                                        <HorizontalRow title="Up Next".to_string() row_id="up-next-row".to_string()>
+                                        <HorizontalRow
+                                            title="Up Next".to_string()
+                                            row_id="up-next-row".to_string()
+                                            suppress_next_click=up_next_suppress
+                                        >
                                             {up_next_entries.into_iter().map(|entry| {
                                                 let id_clone = entry.show_id.clone();
                                                 let card_view = PureShowCard(PureShowCardProps {
@@ -287,8 +402,8 @@ pub fn HomeView(
                                                     upcoming_drop: None,
                                                     progress_percentage: Some(entry.progress.percentage),
                                                     in_watchlist: Some(entry.in_watchlist),
-                                                    on_watchlist_toggle: Some(Callback::new(handle_watchlist_toggle_action)),
-                                                    on_click: Some(Callback::new(move |_| handle_card_nav(id_clone.clone()))),
+                                                    on_watchlist_toggle: Some(make_watchlist_toggle(up_next_suppress)),
+                                                    on_click: Some(make_card_click(id_clone.clone(), up_next_suppress)),
                                                 });
                                                 view! {
                                                     <div class="scroll-card-wrapper" data-show-id=entry.show_id.clone()>
@@ -304,7 +419,11 @@ pub fn HomeView(
 
                                 {if !data.upcoming_drops.is_empty() {
                                     view! {
-                                        <HorizontalRow title="Upcoming Drops".to_string() row_id="upcoming-drops-row".to_string()>
+                                        <HorizontalRow
+                                            title="Upcoming Drops".to_string()
+                                            row_id="upcoming-drops-row".to_string()
+                                            suppress_next_click=drops_suppress
+                                        >
                                             {data.upcoming_drops.into_iter().map(|drop| {
                                                 let show_id = drop.show_id.clone().unwrap_or_else(|| drop.show_title.clone());
                                                 let id_clone = show_id.clone();
@@ -319,8 +438,8 @@ pub fn HomeView(
                                                     upcoming_drop: Some(drop.drop_subtitle.clone()),
                                                     progress_percentage: None,
                                                     in_watchlist: Some(drop.in_watchlist),
-                                                    on_watchlist_toggle: Some(Callback::new(handle_watchlist_toggle_action)),
-                                                    on_click: Some(Callback::new(move |_| handle_card_nav(id_clone.clone()))),
+                                                    on_watchlist_toggle: Some(make_watchlist_toggle(drops_suppress)),
+                                                    on_click: Some(make_card_click(id_clone.clone(), drops_suppress)),
                                                 });
                                                 view! {
                                                     <div class="scroll-card-wrapper" data-show-id=show_id.clone()>
@@ -336,7 +455,11 @@ pub fn HomeView(
 
                                 {if !data.trending_shows.is_empty() {
                                     view! {
-                                        <HorizontalRow title="Trending in UK".to_string() row_id="trending-shows-row".to_string()>
+                                        <HorizontalRow
+                                            title="Trending in UK".to_string()
+                                            row_id="trending-shows-row".to_string()
+                                            suppress_next_click=trending_suppress
+                                        >
                                             {data.trending_shows.into_iter().map(|trend| {
                                                 let id_clone = trend.id.clone();
                                                 let provider_id = trend.provider_ids.first().cloned();
@@ -351,8 +474,8 @@ pub fn HomeView(
                                                     upcoming_drop: None,
                                                     progress_percentage: None,
                                                     in_watchlist: Some(trend.in_watchlist),
-                                                    on_watchlist_toggle: Some(Callback::new(handle_watchlist_toggle_action)),
-                                                    on_click: Some(Callback::new(move |_| handle_card_nav(id_clone.clone()))),
+                                                    on_watchlist_toggle: Some(make_watchlist_toggle(trending_suppress)),
+                                                    on_click: Some(make_card_click(id_clone.clone(), trending_suppress)),
                                                 });
                                                 view! {
                                                     <div class="scroll-card-wrapper" data-show-id=trend.id.clone()>

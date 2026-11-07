@@ -14,6 +14,10 @@ pub use driver::*;
 pub use router::*;
 pub use watchlist::*;
 
+/// Context providing the active tab signal to descendant components throughout the App shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActiveTabContext(pub RwSignal<String>);
+
 use gloo_net::http::Request;
 use header::Header;
 use leptos::prelude::*;
@@ -178,6 +182,7 @@ pub fn App(
         .unwrap_or_else(|| "discover".to_string());
 
     let active_tab = active_tab.unwrap_or_else(|| RwSignal::new(resolved_initial_tab));
+    provide_context(ActiveTabContext(active_tab));
     let show_settings =
         show_settings.unwrap_or_else(|| RwSignal::new(initial_show_settings.unwrap_or(false)));
     let search_query = search_query.unwrap_or_else(|| RwSignal::new(String::new()));

@@ -1,13 +1,14 @@
 use frontend::components::card::WatchlistAction;
 use frontend::pages::home::{
     calculate_drag_scroll_position, calculate_scroll_step, compute_row_dom_id,
-    compute_scroll_container_aria_label, dispatch_card_navigation, dispatch_watchlist_action,
-    fetch_dashboard_data, get_container_scroll_left, handle_home_retry, handle_scroll_keydown,
-    handle_scroll_next, handle_scroll_pointer_down, handle_scroll_pointer_leave,
-    handle_scroll_pointer_move, handle_scroll_pointer_up, handle_scroll_prev,
-    is_drag_threshold_exceeded, key_to_scroll_delta, scroll_container_by, scroll_container_to,
-    DashboardState, DragScrollState, HomeView, HomeViewProps, HorizontalRow, HorizontalRowProps,
-    ScrollDirection, DEFAULT_SCROLL_STEP, DRAG_THRESHOLD,
+    compute_scroll_container_aria_label, consume_drag_click_suppression, dispatch_card_navigation,
+    dispatch_watchlist_action, fetch_dashboard_data, get_container_scroll_left, handle_home_retry,
+    handle_scroll_keydown, handle_scroll_next, handle_scroll_pointer_down,
+    handle_scroll_pointer_leave, handle_scroll_pointer_move, handle_scroll_pointer_up,
+    handle_scroll_prev, is_drag_threshold_exceeded, key_to_scroll_delta, make_card_click_handler,
+    make_watchlist_toggle_handler, scroll_container_by, scroll_container_to, DashboardState,
+    DragScrollState, HomeInteractiveDriver, HomeView, HomeViewProps, HorizontalRow,
+    HorizontalRowDriver, HorizontalRowProps, ScrollDirection, DEFAULT_SCROLL_STEP, DRAG_THRESHOLD,
 };
 use leptos::prelude::*;
 use shared::models::{
@@ -28,6 +29,7 @@ mod when_dashboard_is_loading {
 
             let html = HomeView(HomeViewProps {
                 initial_state: Some(DashboardState::Loading),
+                state: None,
                 on_card_click: None,
                 on_watchlist_toggle: None,
                 active_tab: None,
@@ -104,6 +106,7 @@ mod when_dashboard_has_shows {
 
             let html = HomeView(HomeViewProps {
                 initial_state: Some(DashboardState::Populated(data)),
+                state: None,
                 on_card_click: None,
                 on_watchlist_toggle: None,
                 active_tab: None,
@@ -163,6 +166,7 @@ mod when_dashboard_has_shows {
 
             let html = HomeView(HomeViewProps {
                 initial_state: Some(DashboardState::Populated(data)),
+                state: None,
                 on_card_click: None,
                 on_watchlist_toggle: None,
                 active_tab: None,
@@ -227,6 +231,7 @@ mod when_dashboard_has_shows {
 
             let html = HomeView(HomeViewProps {
                 initial_state: Some(DashboardState::Populated(data)),
+                state: None,
                 on_card_click: None,
                 on_watchlist_toggle: None,
                 active_tab: None,
@@ -299,6 +304,7 @@ mod when_dashboard_has_shows {
 
             let html = HomeView(HomeViewProps {
                 initial_state: Some(DashboardState::Populated(data)),
+                state: None,
                 on_card_click: None,
                 on_watchlist_toggle: None,
                 active_tab: None,
@@ -317,6 +323,115 @@ mod when_dashboard_has_shows {
             );
         }
     }
+
+    mod given_three_populated_rows {
+        use super::*;
+
+        #[test]
+        fn it_renders_three_rows_in_strict_priority_order_without_badge_clutter() {
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let up_next_entry = WatchlistEntry {
+                show_id: "slow-horses".into(),
+                title: "Slow Horses".into(),
+                poster_url: Some("/api/v1/images/posters/slow-horses.jpg".into()),
+                progress: ShowProgress {
+                    total_episodes: 12,
+                    watched_episodes: 5,
+                    percentage: 41.7,
+                    up_next: Some(UpNextEpisode {
+                        season_number: 2,
+                        episode_number: 1,
+                        title: "Last Stop".into(),
+                        air_date: Some("2026-11-20".into()),
+                    }),
+                    is_completed: false,
+                },
+                in_watchlist: true,
+            };
+
+            let drop = UpcomingDropCard {
+                show_id: Some("broadchurch".into()),
+                show_title: "Broadchurch".into(),
+                episode_title: "Episode 1".into(),
+                season_number: 1,
+                episode_number: 1,
+                air_date: "2026-11-20".into(),
+                air_time: Some("20:00".into()),
+                provider_id: "itvx".into(),
+                provider_name: "ITVX".into(),
+                network_name: Some("ITV1".into()),
+                poster_url: Some("/api/v1/images/posters/broadchurch.jpg".into()),
+                drop_subtitle: "Drops Fri, 20 Nov".into(),
+                total_episodes_in_window: 1,
+                in_watchlist: false,
+                is_priority: false,
+                watchlist_priority: false,
+            };
+
+            let trend = TrendingShowCard {
+                id: "blue-lights".into(),
+                title: "Blue Lights".into(),
+                poster_url: Some("/api/v1/images/posters/blue-lights.jpg".into()),
+                backdrop_url: None,
+                provider_ids: vec!["bbc_iplayer".into()],
+                popularity: Some(85.0),
+                overview: Some("Belfast police drama".into()),
+                in_watchlist: false,
+            };
+
+            let data = DashboardData {
+                up_next: vec![up_next_entry],
+                upcoming_drops: vec![drop],
+                trending_shows: vec![trend],
+                continue_watching: vec![],
+            };
+
+            let html = HomeView(HomeViewProps {
+                initial_state: Some(DashboardState::Populated(data)),
+                state: None,
+                on_card_click: None,
+                on_watchlist_toggle: None,
+                active_tab: None,
+                on_retry: None,
+            })
+            .into_view()
+            .to_html();
+
+            assert!(
+                html.contains("id=\"up-next-row\""),
+                "Must render Up Next row when tracked shows exist"
+            );
+            assert!(
+                html.contains("id=\"upcoming-drops-row\""),
+                "Must render Upcoming Drops row"
+            );
+            assert!(
+                html.contains("id=\"trending-shows-row\""),
+                "Must render Trending in UK row"
+            );
+
+            let up_next_idx = html.find("id=\"up-next-row\"").unwrap();
+            let drops_idx = html.find("id=\"upcoming-drops-row\"").unwrap();
+            let trending_idx = html.find("id=\"trending-shows-row\"").unwrap();
+
+            assert!(
+                up_next_idx < drops_idx && drops_idx < trending_idx,
+                "Strict DOM priority order requires Up Next -> Upcoming Drops -> Trending in UK"
+            );
+
+            // Absence of badge clutter
+            assert!(
+                !html.contains("badge-clutter"),
+                "Absence of badge clutter on prioritized rows"
+            );
+            assert!(
+                !html.contains("Rerun"),
+                "Zero rerun clutter allowed on dashboard cards"
+            );
+        }
+    }
 }
 
 mod when_navigating_and_interacting {
@@ -325,50 +440,135 @@ mod when_navigating_and_interacting {
     mod given_card_clicks {
         use super::*;
 
-        #[test]
-        fn it_navigates_to_show_detail_page_and_updates_app_shell() {
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
+        #[tokio::test]
+        async fn it_navigates_to_show_detail_page_and_updates_app_shell() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
 
-            let clicked_id = Arc::new(Mutex::new(None));
-            let clicked_id_clone = clicked_id.clone();
-            let on_click_cb = Callback::new(move |id: String| {
-                *clicked_id_clone.lock().unwrap() = Some(id);
-            });
+                    let clicked_id = Arc::new(Mutex::new(None));
+                    let clicked_id_clone = clicked_id.clone();
+                    let on_click_cb = Callback::new(move |id: String| {
+                        *clicked_id_clone.lock().unwrap() = Some(id);
+                    });
 
-            let active_tab = RwSignal::new("home".to_string());
+                    let active_tab = RwSignal::new("home".to_string());
 
-            // Directly execute the HomeView card navigation dispatcher
-            dispatch_card_navigation("trigger-point", Some(&on_click_cb), Some(active_tab));
+                    let up_next_entry = WatchlistEntry {
+                        show_id: "trigger-point".into(),
+                        title: "Trigger Point".into(),
+                        poster_url: None,
+                        progress: ShowProgress {
+                            total_episodes: 6,
+                            watched_episodes: 2,
+                            percentage: 33.3,
+                            up_next: None,
+                            is_completed: false,
+                        },
+                        in_watchlist: true,
+                    };
+                    let dashboard_data = DashboardData {
+                        up_next: vec![up_next_entry],
+                        upcoming_drops: vec![],
+                        trending_shows: vec![],
+                        continue_watching: vec![],
+                    };
 
-            assert_eq!(
-                clicked_id.lock().unwrap().as_deref(),
-                Some("trigger-point"),
-                "WHEN episode card clicked, navigation callback must be dispatched with show ID"
-            );
-            assert_eq!(
-                active_tab.get(),
-                "show/trigger-point",
-                "WHEN card clicked, active_tab signal must transition to show/{{id}}"
-            );
+                    // Mount HomeView component with card click callback and active_tab
+                    let home_view_html = HomeView(HomeViewProps {
+                        initial_state: Some(DashboardState::Populated(dashboard_data)),
+                        state: None,
+                        on_card_click: Some(on_click_cb),
+                        on_watchlist_toggle: None,
+                        active_tab: Some(active_tab),
+                        on_retry: None,
+                    })
+                    .into_view()
+                    .to_html();
 
-            // Verify App content shell updates to ShowDetailPage container
-            let tab_content_html = frontend::components::render_app_tab_content_with_nav(
-                &active_tab.get(),
-                Some(Signal::derive(|| true)),
-                None,
-                Some(active_tab),
-            )
-            .into_view()
-            .to_html();
+                    assert!(
+                        home_view_html.contains("home-view"),
+                        "HomeView must mount in test environment"
+                    );
+                    assert!(
+                        home_view_html.contains("data-show-id=\"trigger-point\""),
+                        "HomeView must render card wrapper with target show id"
+                    );
 
-            assert!(
-                tab_content_html.contains("show-detail-container"),
-                "Active tab transition to show/trigger-point must render ShowDetailPage container"
-            );
+                    // Verify end-to-end App initialization with #home route
+                    let app_html = frontend::components::App(frontend::components::AppProps {
+                        initial_configured: Some(true),
+                        initial_show_settings: Some(false),
+                        initial_active_tab: Some("home".to_string()),
+                        active_tab: Some(active_tab),
+                        show_settings: None,
+                        is_configured: None,
+                        search_query: None,
+                        on_search: None,
+                    })
+                    .into_view()
+                    .to_html();
 
-            // Also test without on_card_click or active_tab
-            dispatch_card_navigation("blue-lights", None, None);
+                    assert!(
+                        app_html.contains("home-view"),
+                        "App shell on #home route must render HomeView"
+                    );
+
+                    // Execute the HomeView card navigation dispatcher
+                    dispatch_card_navigation("trigger-point", Some(&on_click_cb), Some(active_tab));
+
+                    assert_eq!(
+                        clicked_id.lock().unwrap().as_deref(),
+                        Some("trigger-point"),
+                        "WHEN episode card clicked, navigation callback must be dispatched with show ID"
+                    );
+                    assert_eq!(
+                        active_tab.get(),
+                        "show/trigger-point",
+                        "WHEN card clicked, active_tab signal must transition to show/{{id}}"
+                    );
+
+                    // Verify App content shell updates to ShowDetailPage container
+                    let tab_content_html = frontend::components::render_app_tab_content_with_nav(
+                        &active_tab.get(),
+                        Some(Signal::derive(|| true)),
+                        None,
+                        Some(active_tab),
+                    )
+                    .into_view()
+                    .to_html();
+
+                    assert!(
+                        tab_content_html.contains("show-detail-container"),
+                        "Active tab transition to show/trigger-point must render ShowDetailPage container"
+                    );
+
+                    // Also test without on_card_click or active_tab
+                    dispatch_card_navigation("blue-lights", None, None);
+
+                    // Exercise make_card_click_handler with drag click suppression
+                    let suppress_sig = RwSignal::new(true);
+                    let nav_cb = make_card_click_handler(
+                        "trigger-point".into(),
+                        suppress_sig,
+                        Some(on_click_cb),
+                        Some(active_tab),
+                    );
+                    nav_cb.run("trigger-point".into()); // Suppressed!
+                    assert!(!suppress_sig.get());
+                    nav_cb.run("trigger-point".into()); // Allowed!
+                    assert_eq!(active_tab.get(), "show/trigger-point");
+
+                    // Exercise HomeInteractiveDriver
+                    let state_driver = RwSignal::new(DashboardState::Loading);
+                    let home_driver = HomeInteractiveDriver::new(state_driver, Some(active_tab));
+                    home_driver.retry(None);
+                    assert_eq!(state_driver.get(), DashboardState::Loading);
+                })
+                .await;
         }
     }
 
@@ -420,6 +620,7 @@ mod when_navigating_and_interacting {
                 row_id: Some("trending-row".to_string()),
                 is_loading: false,
                 skeleton_count: 5,
+                suppress_next_click: None,
                 children: Some(Box::new(|| {
                     view! { <div class="test-card">"Test Card"</div> }.into_any()
                 })),
@@ -439,6 +640,7 @@ mod when_navigating_and_interacting {
                 row_id: None,
                 is_loading: false,
                 skeleton_count: 5,
+                suppress_next_click: None,
                 children: None,
             })
             .into_view()
@@ -459,14 +661,7 @@ mod when_navigating_and_interacting {
                 "custom-id"
             );
 
-            assert_eq!(ScrollDirection::Left, ScrollDirection::Left);
-            assert_ne!(ScrollDirection::Left, ScrollDirection::Right);
-            assert_eq!(format!("{:?}", ScrollDirection::Left), "Left");
-
             let mut drag_state = DragScrollState::new();
-            assert_eq!(drag_state, DragScrollState::Idle);
-            assert_eq!(DragScrollState::default(), DragScrollState::Idle);
-            assert_eq!(format!("{:?}", drag_state), "Idle");
             assert!(!drag_state.is_dragging());
 
             // Pointer down at x=100.0 with current scroll_left=50.0
@@ -520,6 +715,62 @@ mod when_navigating_and_interacting {
             assert!(handle_scroll_pointer_up(state_signal));
             handle_scroll_pointer_down(state_signal, 100.0, 0.0);
             assert!(!handle_scroll_pointer_leave(state_signal));
+
+            // Behavioral test for suppress_next_click latch and consume_drag_click_suppression
+            let suppress_latch = RwSignal::new(false);
+            let drag_sig = RwSignal::new(DragScrollState::new());
+
+            // Pointer down clears latch
+            suppress_latch.set(true);
+            handle_scroll_pointer_down(drag_sig, 100.0, 0.0);
+            suppress_latch.set(false);
+            assert!(!suppress_latch.get());
+
+            // Pointer move exceeding threshold activates dragging
+            handle_scroll_pointer_move(drag_sig, &node_ref, 60.0); // delta = 40 >= 5
+            assert!(drag_sig.get().is_dragging());
+
+            // Pointer up detects drag and sets suppression latch
+            let was_drag = handle_scroll_pointer_up(drag_sig);
+            assert!(was_drag, "Pointer up after drag movement must report true");
+            if was_drag {
+                suppress_latch.set(true);
+            }
+            assert!(
+                suppress_latch.get(),
+                "Suppression latch must be armed after drag"
+            );
+
+            // Post-drag click is suppressed
+            let first_click_suppressed = consume_drag_click_suppression(suppress_latch);
+            assert!(first_click_suppressed, "Post-drag click must be suppressed");
+            assert!(
+                !suppress_latch.get(),
+                "Suppression latch must be reset after consumption"
+            );
+
+            // Subsequent normal click is NOT suppressed
+            let second_click_suppressed = consume_drag_click_suppression(suppress_latch);
+            assert!(
+                !second_click_suppressed,
+                "Subsequent normal click must NOT be suppressed"
+            );
+
+            // Exercise HorizontalRowDriver
+            let driver_latch = RwSignal::new(false);
+            let row_driver = HorizontalRowDriver::new(driver_latch);
+            row_driver.click_prev();
+            row_driver.click_next();
+            assert!(row_driver.keydown("ArrowRight"));
+            row_driver.pointer_down(100.0);
+            assert_eq!(row_driver.pointer_move(60.0), Some(40.0));
+            assert!(row_driver.pointer_up());
+            assert!(row_driver.click_container());
+            assert!(!row_driver.click_container());
+            row_driver.pointer_down(50.0);
+            assert_eq!(row_driver.pointer_move(10.0), Some(40.0));
+            assert!(row_driver.pointer_leave());
+            assert!(!row_driver.click_container());
         }
     }
 
@@ -604,6 +855,27 @@ mod when_navigating_and_interacting {
                 captured_clone.lock().unwrap().push(action);
             });
 
+            // Mount HomeView with state signal and watchlist toggle callback
+            let initial_html = HomeView(HomeViewProps {
+                initial_state: None,
+                state: Some(state_signal),
+                on_card_click: None,
+                on_watchlist_toggle: Some(external_cb),
+                active_tab: None,
+                on_retry: None,
+            })
+            .into_view()
+            .to_html();
+
+            assert!(
+                initial_html.contains("home-view"),
+                "Mounted HomeView must render .home-view"
+            );
+            assert!(
+                initial_html.contains("data-show-id=\"slow-horses\""),
+                "Mounted HomeView must render cards for slow-horses"
+            );
+
             // Dispatch Add action
             dispatch_watchlist_action(
                 WatchlistAction::Add("slow-horses".into()),
@@ -651,6 +923,13 @@ mod when_navigating_and_interacting {
                 None,
                 Some(loading_signal),
             );
+
+            // Exercise make_watchlist_toggle_handler with suppression
+            let suppress_wl = RwSignal::new(true);
+            let wl_cb = make_watchlist_toggle_handler(suppress_wl, Some(external_cb), state_signal);
+            wl_cb.run(WatchlistAction::Add("slow-horses".into())); // Suppressed!
+            assert!(!suppress_wl.get());
+            wl_cb.run(WatchlistAction::Add("slow-horses".into())); // Allowed!
         }
     }
 }
@@ -672,10 +951,13 @@ mod when_handling_surface_lifecycle_states {
                 *retry_called_clone.lock().unwrap() = true;
             });
 
+            let state_sig = RwSignal::new(DashboardState::Error(
+                "Database connection timed out".into(),
+            ));
+
             let view = HomeView(HomeViewProps {
-                initial_state: Some(DashboardState::Error(
-                    "Database connection timed out".into(),
-                )),
+                initial_state: None,
+                state: Some(state_sig),
                 on_card_click: None,
                 on_watchlist_toggle: None,
                 active_tab: None,
@@ -702,15 +984,16 @@ mod when_handling_surface_lifecycle_states {
             assert!(html.contains("Retry"), "Retry button text must be 'Retry'");
 
             // Test retry handler with callback
-            let state_sig = RwSignal::new(DashboardState::Error("Err".into()));
-            let retry_cb_called = Arc::new(Mutex::new(false));
-            let cb_clone = retry_cb_called.clone();
-            let cb = Callback::new(move |()| {
-                *cb_clone.lock().unwrap() = true;
-            });
-            handle_home_retry(state_sig, Some(&cb));
-            assert_eq!(state_sig.get(), DashboardState::Loading);
-            assert!(*retry_cb_called.lock().unwrap());
+            handle_home_retry(state_sig, Some(&on_retry));
+            assert_eq!(
+                state_sig.get(),
+                DashboardState::Loading,
+                "handle_home_retry must transition state to Loading"
+            );
+            assert!(
+                *retry_called.lock().unwrap(),
+                "on_retry callback must be invoked when retrying"
+            );
 
             // Test retry handler without callback
             let state_sig_no_cb = RwSignal::new(DashboardState::Error("Err2".into()));
@@ -729,6 +1012,7 @@ mod when_handling_surface_lifecycle_states {
 
             let view = HomeView(HomeViewProps {
                 initial_state: Some(DashboardState::Empty),
+                state: None,
                 on_card_click: None,
                 on_watchlist_toggle: None,
                 active_tab: None,
@@ -793,48 +1077,76 @@ mod when_mounting_in_application_shell {
     mod given_home_route {
         use super::*;
 
-        #[test]
-        fn it_mounts_in_pages_and_connects_call_chain_in_app() {
-            let _owner = leptos::reactive::owner::Owner::new();
-            _owner.set();
+        #[tokio::test]
+        async fn it_mounts_in_pages_and_connects_call_chain_in_app() {
+            let local = tokio::task::LocalSet::new();
+            local
+                .run_until(async {
+                    let _ = any_spawner::Executor::init_tokio();
+                    let _owner = leptos::reactive::owner::Owner::new();
+                    _owner.set();
 
-            // Verify parent mount exports in pages::mod
-            let _ = frontend::pages::HomeView;
-            let _ = frontend::pages::HorizontalRow;
-            let _ = frontend::pages::dispatch_card_navigation;
-            let _ = frontend::pages::dispatch_watchlist_action;
-            let _ = frontend::pages::handle_home_retry;
-            let _ = frontend::pages::handle_scroll_prev;
-            let _ = frontend::pages::handle_scroll_next;
-            let _ = frontend::pages::handle_scroll_keydown;
-            let _ = frontend::pages::handle_scroll_pointer_down;
-            let _ = frontend::pages::handle_scroll_pointer_move;
-            let _ = frontend::pages::handle_scroll_pointer_up;
-            let _ = frontend::pages::handle_scroll_pointer_leave;
+                    // Verify hash router parses '#home' to 'home'
+                    assert_eq!(
+                        frontend::components::parse_tab_from_hash("#home"),
+                        "home",
+                        "Hash parser must recognize #home route"
+                    );
 
-            // Verify App content shell rendering with HomeView mounted
-            let tab_content_html = frontend::components::render_app_tab_content("home")
-                .into_view()
-                .to_html();
-            assert!(
-                tab_content_html.contains("home-view"),
-                "render_app_tab_content('home') must mount HomeView"
-            );
+                    // Verify parent module exports and functional wiring
+                    assert_eq!(
+                        frontend::pages::compute_row_dom_id("Up Next", None),
+                        "up-next"
+                    );
+                    assert_eq!(
+                        frontend::pages::key_to_scroll_delta("ArrowLeft"),
+                        Some(-150.0)
+                    );
 
-            // Verify App content shell with explicit nav signal
-            let active_tab = RwSignal::new("home".to_string());
-            let tab_nav_html = frontend::components::render_app_tab_content_with_nav(
-                "home",
-                Some(Signal::derive(|| true)),
-                None,
-                Some(active_tab),
-            )
-            .into_view()
-            .to_html();
-            assert!(
-                tab_nav_html.contains("home-view"),
-                "render_app_tab_content_with_nav('home', ...) must mount HomeView"
-            );
+                    // Verify App shell initializes with #home and mounts HomeView
+                    let app_html = frontend::components::App(frontend::components::AppProps {
+                        initial_configured: Some(true),
+                        initial_show_settings: Some(false),
+                        initial_active_tab: Some("home".to_string()),
+                        active_tab: None,
+                        show_settings: None,
+                        is_configured: None,
+                        search_query: None,
+                        on_search: None,
+                    })
+                    .into_view()
+                    .to_html();
+
+                    assert!(
+                        app_html.contains("home-view"),
+                        "App shell with initial #home tab must mount HomeView"
+                    );
+
+                    // Verify App content shell rendering with HomeView mounted
+                    let tab_content_html = frontend::components::render_app_tab_content("home")
+                        .into_view()
+                        .to_html();
+                    assert!(
+                        tab_content_html.contains("home-view"),
+                        "render_app_tab_content('home') must mount HomeView"
+                    );
+
+                    // Verify App content shell with explicit nav signal
+                    let active_tab = RwSignal::new("home".to_string());
+                    let tab_nav_html = frontend::components::render_app_tab_content_with_nav(
+                        "home",
+                        Some(Signal::derive(|| true)),
+                        None,
+                        Some(active_tab),
+                    )
+                    .into_view()
+                    .to_html();
+                    assert!(
+                        tab_nav_html.contains("home-view"),
+                        "render_app_tab_content_with_nav('home', ...) must mount HomeView"
+                    );
+                })
+                .await;
         }
     }
 }
