@@ -3,7 +3,7 @@
 use super::row::consume_drag_click_suppression;
 use crate::components::card::WatchlistAction;
 use leptos::prelude::*;
-use shared::models::{DashboardData, WatchlistEntry};
+use shared::models::DashboardData;
 
 /// Foundational surface states for the living HomeView dashboard.
 #[derive(Debug, Clone, PartialEq, Default)]
