@@ -103,21 +103,47 @@ pub fn render_show_detail_content_with_watchlist(
 ) -> impl IntoView {
     match detail_opt {
         Some(detail) => {
-            let seasons = seasons_opt.unwrap_or_default();
+            let seasons_init = seasons_opt.unwrap_or_default();
+            let seasons_signal = RwSignal::new(seasons_init.clone());
             let next_ep = detail.next_episode_to_air.clone();
-            let is_caught_up = seasons::is_series_caught_up(&seasons, next_ep.as_ref());
+            let next_ep_for_memo = next_ep.clone();
+            let is_caught_up = Memo::new(move |_| {
+                seasons::is_series_caught_up(&seasons_signal.get(), next_ep_for_memo.as_ref())
+            });
+
+            let handle_ep_toggle =
+                Callback::new(move |(s_num, ep_num, new_watched): (u32, u32, bool)| {
+                    seasons_signal.update(|seasons_list| {
+                        for s in seasons_list.iter_mut() {
+                            if s.season_number == s_num {
+                                for ep in s.episodes.iter_mut() {
+                                    if ep.episode_number == ep_num {
+                                        ep.watched = new_watched;
+                                    }
+                                }
+                            }
+                        }
+                    });
+                });
+
             view! {
-                {HeroBanner(hero::HeroBannerProps {
-                    detail,
-                    in_watchlist,
-                    is_caught_up: Some(is_caught_up),
-                    on_watchlist_toggle,
-                    browser_launcher: None,
-                })}
+                {
+                    let d = detail.clone();
+                    move || {
+                        HeroBanner(hero::HeroBannerProps {
+                            detail: d.clone(),
+                            in_watchlist,
+                            is_caught_up: Some(is_caught_up.get()),
+                            on_watchlist_toggle,
+                            browser_launcher: None,
+                        })
+                    }
+                }
                 <SeasonAccordion
                     show_id=show_id.to_string()
-                    seasons=seasons
+                    seasons=seasons_init
                     next_episode_to_air=next_ep
+                    on_episode_toggle=handle_ep_toggle
                 />
             }
             .into_any()

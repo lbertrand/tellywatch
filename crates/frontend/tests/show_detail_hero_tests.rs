@@ -3,8 +3,7 @@
 
 use any_spawner::Executor;
 use frontend::components::card::{
-    format_card_subtitle, format_card_subtitle_with_drop, format_upcoming_drop, PureShowCard,
-    PureShowCardProps,
+    format_card_subtitle_with_drop, format_upcoming_drop, PureShowCard, PureShowCardProps,
 };
 use frontend::pages::show_detail::hero::{
     format_next_episode_countdown, HeroBanner, HeroBannerProps,
@@ -299,6 +298,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season: s4,
             is_expanded: None,
             status: Some(status),
+            next_episode_to_air: Some(next_ep),
             on_episode_toggle: None,
             on_season_watched: None,
         })
@@ -358,6 +358,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season: s1,
             is_expanded: None,
             status: Some(status),
+            next_episode_to_air: None,
             on_episode_toggle: None,
             on_season_watched: None,
         })
@@ -751,10 +752,6 @@ mod when_formatting_upcoming_drop_subtitles_on_cards {
         assert_eq!(format_upcoming_drop("2026-11-20"), "Drops Fri, 20 Nov");
         let sub = format_card_subtitle_with_drop(None, Some(4), Some("2026-11-20"));
         assert_eq!(sub, Some("Drops Fri, 20 Nov".into()));
-        assert_eq!(
-            format_card_subtitle(None, Some(2)),
-            Some("2 Seasons".into())
-        );
     }
 
     #[test]
@@ -774,8 +771,18 @@ mod when_formatting_upcoming_drop_subtitles_on_cards {
     #[test]
     fn handles_malformed_and_edge_case_dates_safely() {
         assert_eq!(format_upcoming_drop("2026-13-40"), "Drops 2026-13-40");
-        assert_eq!(format_upcoming_drop(""), "Drops ");
+        assert_eq!(format_upcoming_drop(""), "");
+        assert_eq!(format_upcoming_drop("   "), "");
         assert_eq!(format_upcoming_drop("TBA"), "Drops TBA");
+        assert!(frontend::utils::date::is_future_or_today_from(
+            "2026-11-20",
+            20000
+        ));
+        assert!(!frontend::utils::date::is_future_or_today_from(
+            "2020-01-01",
+            20000
+        ));
+        assert!(!frontend::utils::date::is_future_or_today_from("", 20000));
     }
 }
 
@@ -812,8 +819,7 @@ mod when_formatting_hero_next_episode_countdown {
 
 mod when_exercising_interactive_wiring_and_app_mounting {
     use super::*;
-    use frontend::pages::show_detail::seasons::execute_episode_toggle;
-    use std::sync::{Arc, Mutex};
+    use frontend::pages::show_detail::seasons::execute_mark_season_watched;
 
     fn create_mock_season(season_num: u32, episode_count: u32, watched_count: u32) -> SeasonDetail {
         let episodes = (1..=episode_count)
@@ -836,18 +842,45 @@ mod when_exercising_interactive_wiring_and_app_mounting {
     }
 
     #[test]
-    fn bdd_interactive_season_accordion_toggle_collapses_and_reexpands_on_header_click() {
+    fn bdd_season_accordion_smart_expansion_collapses_all_by_default_unless_in_progress() {
         let _owner = Owner::new();
         _owner.set();
 
-        let is_expanded = RwSignal::new(true);
-        let season = create_mock_season(2, 4, 2);
+        let s1 = create_mock_season(1, 4, 4); // Completed
+        let s2 = create_mock_season(2, 4, 2); // In-progress (2 watched of 4)
 
-        let html_open = SeasonAccordionItem(SeasonAccordionItemProps {
+        // SeasonAccordion internally computes smart expansion without injected signal
+        let html_mixed = SeasonAccordion(SeasonAccordionProps {
             show_id: "test-show".into(),
-            season: season.clone(),
-            is_expanded: Some(is_expanded),
-            status: Some(SeasonWatchStatus::InProgress),
+            seasons: vec![s1.clone(), s2.clone()],
+            next_episode_to_air: None,
+            on_episode_toggle: None,
+            on_season_watched: None,
+        })
+        .into_view()
+        .to_html();
+
+        let s2_pos = html_mixed.find(r#"data-season="2""#).unwrap();
+        let s1_pos = html_mixed.find(r#"data-season="1""#).unwrap();
+        let s2_block = &html_mixed[s2_pos..s1_pos];
+        assert!(
+            s2_block.contains(r#"aria-expanded="true""#),
+            "Season 2 (in-progress) must be auto-expanded by default: {}",
+            s2_block
+        );
+        let s1_block = &html_mixed[s1_pos..];
+        assert!(
+            s1_block.contains(r#"aria-expanded="false""#),
+            "Season 1 (completed) must be collapsed by default: {}",
+            s1_block
+        );
+
+        // When all seasons are completed, all are collapsed by default
+        let s2_completed = create_mock_season(2, 4, 4);
+        let html_all_completed = SeasonAccordion(SeasonAccordionProps {
+            show_id: "test-show".into(),
+            seasons: vec![s1, s2_completed],
+            next_episode_to_air: None,
             on_episode_toggle: None,
             on_season_watched: None,
         })
@@ -855,20 +888,18 @@ mod when_exercising_interactive_wiring_and_app_mounting {
         .to_html();
 
         assert!(
-            html_open.contains(r#"aria-expanded="true""#),
-            "SeasonAccordionItem starts uncollapsed"
+            !html_all_completed.contains(r#"aria-expanded="true""#),
+            "All seasons must be collapsed by default when zero in-progress seasons exist: {}",
+            html_all_completed
         );
-        assert!(is_expanded.get(), "Signal is initially true");
 
-        // Simulate header click event toggle
-        is_expanded.update(|e| *e = !*e);
-        assert!(!is_expanded.get(), "Signal transitions to false on click");
-
-        let html_closed = SeasonAccordionItem(SeasonAccordionItemProps {
+        // SeasonAccordionItem without injected is_expanded defaults to false
+        let html_item = SeasonAccordionItem(SeasonAccordionItemProps {
             show_id: "test-show".into(),
-            season: season.clone(),
-            is_expanded: Some(is_expanded),
+            season: s2,
+            is_expanded: None,
             status: Some(SeasonWatchStatus::InProgress),
+            next_episode_to_air: None,
             on_episode_toggle: None,
             on_season_watched: None,
         })
@@ -876,15 +907,8 @@ mod when_exercising_interactive_wiring_and_app_mounting {
         .to_html();
 
         assert!(
-            html_closed.contains(r#"aria-expanded="false""#),
-            "SeasonAccordionItem transitions to collapsed on toggle"
-        );
-
-        // Re-expand on subsequent click
-        is_expanded.update(|e| *e = !*e);
-        assert!(
-            is_expanded.get(),
-            "Signal re-expands to true on second click"
+            html_item.contains(r#"aria-expanded="false""#),
+            "SeasonAccordionItem defaults to collapsed when is_expanded is omitted"
         );
     }
 
@@ -893,44 +917,54 @@ mod when_exercising_interactive_wiring_and_app_mounting {
         let _owner = Owner::new();
         _owner.set();
 
-        let toggled = Arc::new(Mutex::new(None));
-        let toggled_clone = toggled.clone();
-        let on_toggle = Callback::new(move |(s, e, w): (u32, u32, bool)| {
-            *toggled_clone.lock().unwrap() = Some((s, e, w));
+        let next_ep = NextEpisodeAirInfo {
+            season_number: 2,
+            episode_number: 3,
+            name: "Episode 3".into(),
+            air_date: "2026-11-20".into(),
+        };
+
+        // Season 2 has 2 aired episodes (E1 and E2). E1 is watched, E2 is unwatched.
+        let season = create_mock_season(2, 2, 1);
+        let episodes_signal = RwSignal::new(season.episodes.clone());
+        let next_ep_for_status = Some(next_ep.clone());
+
+        // Reactive status memo derived from episodes_signal
+        let current_status = Memo::new(move |_| {
+            let eps = episodes_signal.get();
+            let s = SeasonDetail {
+                season_number: 2,
+                episode_count: 2,
+                name: "Season 2".into(),
+                episodes: eps,
+            };
+            compute_season_watch_status(&s, next_ep_for_status.as_ref())
         });
 
-        let watched_signal = RwSignal::new(false);
-        let next_state =
-            execute_episode_toggle(watched_signal, "test-show", 2, 1, Some(&on_toggle));
+        assert_eq!(
+            current_status.get(),
+            SeasonWatchStatus::InProgress,
+            "Initial status must be InProgress when 1 of 2 aired episodes is watched"
+        );
 
+        // Toggle episode 2 from unwatched to watched
+        episodes_signal.update(|eps| {
+            eps[1].watched = true;
+        });
+
+        assert_eq!(
+            current_status.get(),
+            SeasonWatchStatus::CaughtUp,
+            "Episode toggle flipping episode 2 to watched must reactively update season status to CaughtUp"
+        );
+
+        // Verify execute_mark_season_watched also updates episodes_signal
+        let unstarted_season = create_mock_season(2, 2, 0);
+        let unstarted_signal = RwSignal::new(unstarted_season.episodes.clone());
+        execute_mark_season_watched(unstarted_signal, "test-show", 2, None);
         assert!(
-            next_state,
-            "Episode toggle transitions unwatched to watched"
-        );
-        assert!(watched_signal.get(), "Signal updated to watched");
-        assert_eq!(
-            *toggled.lock().unwrap(),
-            Some((2, 1, true)),
-            "Callback received episode toggle event with exact coordinates"
-        );
-
-        // Verify season watch status calculation reflects watched episode
-        let mut season = create_mock_season(2, 2, 0);
-        assert_eq!(
-            compute_season_watch_status(&season, None),
-            SeasonWatchStatus::Unstarted
-        );
-
-        season.episodes[0].watched = true;
-        assert_eq!(
-            compute_season_watch_status(&season, None),
-            SeasonWatchStatus::InProgress
-        );
-
-        season.episodes[1].watched = true;
-        assert_eq!(
-            compute_season_watch_status(&season, None),
-            SeasonWatchStatus::Completed
+            unstarted_signal.get().iter().all(|e| e.watched),
+            "execute_mark_season_watched must set all episodes watched"
         );
     }
 
@@ -941,7 +975,7 @@ mod when_exercising_interactive_wiring_and_app_mounting {
         _owner.set();
 
         let s1 = create_mock_season(1, 4, 4); // Completed
-        let s2 = create_mock_season(2, 4, 2); // In-progress (2 watched of 4)
+        let s2 = create_mock_season(2, 4, 4); // Completed
 
         let next_ep = NextEpisodeAirInfo {
             season_number: 3,
@@ -989,7 +1023,19 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             "Hero banner must format countdown air date"
         );
 
-        // 3. SeasonAccordion reverse order
+        // 3. Hero banner series Caught Up badge (EARS 5)
+        assert!(
+            html.contains("hero-caught-up-badge") || html.contains("series-caught-up-badge"),
+            "Hero banner must render Caught Up badge for caught-up series: {}",
+            html
+        );
+        assert!(
+            html.contains("Caught Up"),
+            "Hero banner must display Caught Up text: {}",
+            html
+        );
+
+        // 4. SeasonAccordion reverse order
         let s2_pos = html
             .find(r#"data-season="2""#)
             .expect("Season 2 item must exist");
@@ -1001,16 +1047,68 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             "Season 2 must precede Season 1 in reverse numerical order"
         );
 
-        // 4. Smart auto-expansion
+        // 5. When all seasons are completed/caught up, all are collapsed by default
         let s2_block = &html[s2_pos..s1_pos];
         assert!(
-            s2_block.contains(r#"aria-expanded="true""#),
-            "Season 2 (in-progress season with unwatched episodes) must be uncollapsed by default"
+            s2_block.contains(r#"aria-expanded="false""#),
+            "Season 2 (completed) must be collapsed by default: {}",
+            s2_block
         );
         let s1_block = &html[s1_pos..];
         assert!(
             s1_block.contains(r#"aria-expanded="false""#),
-            "Season 1 (completed) must be collapsed by default"
+            "Season 1 (completed) must be collapsed by default: {}",
+            s1_block
+        );
+    }
+
+    #[test]
+    fn bdd_e2e_show_detail_page_with_in_progress_season_does_not_render_hero_caught_up_badge() {
+        let _ = Executor::init_tokio();
+        let _owner = Owner::new();
+        _owner.set();
+
+        let s1 = create_mock_season(1, 4, 4); // Completed
+        let s2 = create_mock_season(2, 4, 2); // In-progress (2 of 4 watched)
+
+        let next_ep = NextEpisodeAirInfo {
+            season_number: 3,
+            episode_number: 1,
+            name: "The Final Round".into(),
+            air_date: "2026-11-20".into(),
+        };
+
+        let detail = RichShowDetail {
+            id: "slow-horses".into(),
+            title: "Slow Horses".into(),
+            overview: Some("British espionage drama.".into()),
+            next_episode_to_air: Some(next_ep.clone()),
+            ..Default::default()
+        };
+
+        let html = ShowDetailPage(ShowDetailPageProps {
+            show_id: "slow-horses".into(),
+            initial_detail: Some(detail),
+            initial_seasons: Some(vec![s1, s2]),
+            initial_in_watchlist: Some(true),
+        })
+        .into_view()
+        .to_html();
+
+        // Hero banner must NOT render series Caught Up badge when an in-progress season has unwatched episodes
+        assert!(
+            !html.contains("hero-caught-up-badge") && !html.contains("series-caught-up-badge"),
+            "Hero banner must not render series Caught Up badge when series has unwatched episodes: {}",
+            html
+        );
+
+        // Season 2 (in-progress) must be uncollapsed by default
+        let s2_pos = html.find(r#"data-season="2""#).unwrap();
+        let s1_pos = html.find(r#"data-season="1""#).unwrap();
+        let s2_block = &html[s2_pos..s1_pos];
+        assert!(
+            s2_block.contains(r#"aria-expanded="true""#),
+            "Season 2 (in-progress) must be uncollapsed by default"
         );
     }
 

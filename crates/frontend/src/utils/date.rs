@@ -81,7 +81,7 @@ pub fn parse_civil_date(date_str: &str) -> Option<CivilDate> {
         - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days_since_epoch = era * ERA_DAYS + doe - DAYS_OFFSET_TO_UNIX_EPOCH;
-    let dow = ((days_since_epoch + 4).rem_euclid(7) + 7) % 7;
+    let dow = (days_since_epoch + 4).rem_euclid(7);
 
     let weekday = match dow {
         0 => "Sun",
@@ -121,6 +121,9 @@ pub fn parse_civil_date(date_str: &str) -> Option<CivilDate> {
 /// Formats an upcoming drop date into a human-friendly drop string (e.g. "Drops Fri, 20 Nov").
 pub fn format_upcoming_drop(air_date: &str) -> String {
     let trimmed = air_date.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
     if trimmed.starts_with("Drops ") {
         return trimmed.to_string();
     }
@@ -129,6 +132,37 @@ pub fn format_upcoming_drop(air_date: &str) -> String {
     } else {
         format!("Drops {trimmed}")
     }
+}
+
+/// Returns the current Unix timestamp in seconds.
+pub fn current_epoch_seconds() -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        (js_sys::Date::now() / 1000.0) as u64
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
+}
+
+/// Checks whether a civil date string (YYYY-MM-DD) represents today or a date in the future
+/// relative to the given number of days since the Unix epoch.
+pub fn is_future_or_today_from(date_str: &str, current_days_since_epoch: i64) -> bool {
+    let Some(target) = parse_civil_date(date_str) else {
+        return false;
+    };
+    target.days_since_epoch >= current_days_since_epoch
+}
+
+/// Checks whether a civil date string (YYYY-MM-DD) represents today or a future date
+/// relative to the system clock.
+pub fn is_future_or_today(date_str: &str) -> bool {
+    let current_days = (current_epoch_seconds() / 86400) as i64;
+    is_future_or_today_from(date_str, current_days)
 }
 
 /// Formats the countdown / air date string for an upcoming next episode (e.g. "Airs Fri, 20 Nov (2026-11-20)").

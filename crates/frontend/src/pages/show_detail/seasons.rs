@@ -101,10 +101,9 @@ pub fn is_series_caught_up(
         match status {
             SeasonWatchStatus::InProgress => return false,
             SeasonWatchStatus::Unstarted => {
-                if s.season_number < next.season_number {
-                    return false;
-                }
-                if s.season_number == next.season_number && next.episode_number > 1 {
+                if s.season_number < next.season_number
+                    || (s.season_number == next.season_number && next.episode_number > 1)
+                {
                     return false;
                 }
             }
@@ -329,15 +328,29 @@ pub fn SeasonAccordionItem(
     season: SeasonDetail,
     #[prop(optional)] is_expanded: Option<RwSignal<bool>>,
     #[prop(optional)] status: Option<SeasonWatchStatus>,
+    #[prop(optional)] next_episode_to_air: Option<NextEpisodeAirInfo>,
     #[prop(optional)] on_episode_toggle: Option<Callback<(u32, u32, bool)>>,
     #[prop(optional)] on_season_watched: Option<Callback<u32>>,
 ) -> impl IntoView {
+    let _ = status;
     let season_number = season.season_number;
     let season_name = season.name.clone();
     let episode_count = season.episode_count;
     let expanded = is_expanded.unwrap_or_else(|| RwSignal::new(false));
 
     let episodes_signal = RwSignal::new(season.episodes.clone());
+    let next_ep_for_status = next_episode_to_air.clone();
+
+    let current_status = Memo::new(move |_| {
+        let eps = episodes_signal.get();
+        let s = SeasonDetail {
+            season_number,
+            episode_count,
+            name: season_name.clone(),
+            episodes: eps,
+        };
+        compute_season_watch_status(&s, next_ep_for_status.as_ref())
+    });
 
     let show_id_season = show_id.clone();
     let handle_mark_season = move |ev: leptos::web_sys::MouseEvent| {
@@ -360,15 +373,15 @@ pub fn SeasonAccordionItem(
                     on:click=move |_| expanded.update(|e| *e = !*e)
                 >
                     <div class="season-header-title-group">
-                        <span class="season-name">{season_name.clone()}</span>
+                        <span class="season-name">{season.name.clone()}</span>
                         <span class="season-episode-count-badge">
                             {format!("{episode_count} Episodes")}
                         </span>
-                        {match status {
-                            Some(SeasonWatchStatus::CaughtUp) => view! {
+                        {move || match current_status.get() {
+                            SeasonWatchStatus::CaughtUp => view! {
                                 <span class="season-status-badge badge-caught-up" data-status="caught-up">"Caught Up"</span>
                             }.into_any(),
-                            Some(SeasonWatchStatus::Completed) => view! {
+                            SeasonWatchStatus::Completed => view! {
                                 <span class="season-status-badge badge-completed" data-status="completed">"Completed"</span>
                             }.into_any(),
                             _ => view! { <span class="season-status-none" /> }.into_any(),
@@ -381,7 +394,7 @@ pub fn SeasonAccordionItem(
                 <button
                     type="button"
                     class="season-mark-watched-btn btn-mark-season-watched"
-                    aria-label=format!("Mark {season_name} Watched")
+                    aria-label=format!("Mark {} Watched", season.name)
                     on:click=handle_mark_season
                 >
                     "Mark Season Watched"
@@ -391,14 +404,28 @@ pub fn SeasonAccordionItem(
                 if expanded.get() {
                     let episodes_list = episodes_signal.get();
                     let target_show_id = show_id.clone();
-                    let callback = on_episode_toggle;
+                    let on_ep_cb = on_episode_toggle;
                     view! {
                         <div class="season-episodes-list">
                             {episodes_list.into_iter().map(|episode_item| {
+                                let ep_cb = {
+                                    let episodes_signal = episodes_signal;
+                                    let on_ep_cb = on_ep_cb;
+                                    Callback::new(move |(s_num, ep_num, new_watched): (u32, u32, bool)| {
+                                        episodes_signal.update(|eps| {
+                                            if let Some(ep) = eps.iter_mut().find(|e| e.season_number == s_num && e.episode_number == ep_num) {
+                                                ep.watched = new_watched;
+                                            }
+                                        });
+                                        if let Some(cb) = on_ep_cb.as_ref() {
+                                            cb.run((s_num, ep_num, new_watched));
+                                        }
+                                    })
+                                };
                                 EpisodeRow(EpisodeRowProps {
                                     show_id: target_show_id.clone(),
                                     episode: episode_item,
-                                    on_toggle: callback,
+                                    on_toggle: Some(ep_cb),
                                 })
                             }).collect_view()}
                         </div>
@@ -434,14 +461,11 @@ pub fn SeasonAccordion(
     let mut sorted_seasons = seasons;
     sorted_seasons.sort_by(|a, b| b.season_number.cmp(&a.season_number));
 
-    // Find in-progress season with unwatched episodes (if any).
-    // GIVEN a series with zero in-progress seasons -> all seasons collapsed by default.
-    // GIVEN a series with an in-progress season with unwatched episodes -> that season uncollapsed by default.
     let in_progress_season_num = sorted_seasons
         .iter()
         .find(|s| {
-            let st = compute_season_watch_status(s, next_episode_to_air.as_ref());
-            st == SeasonWatchStatus::InProgress
+            compute_season_watch_status(s, next_episode_to_air.as_ref())
+                == SeasonWatchStatus::InProgress
         })
         .map(|s| s.season_number);
 
@@ -459,6 +483,7 @@ pub fn SeasonAccordion(
                         season: season_item,
                         is_expanded: Some(RwSignal::new(is_default_expanded)),
                         status: Some(item_status),
+                        next_episode_to_air: next_episode_to_air.clone(),
                         on_episode_toggle: callback,
                         on_season_watched,
                     })

@@ -204,14 +204,13 @@ pub fn WatchlistCardItem(
                 let poster_url = entry.poster_url.clone();
                 move || {
                     let current_progress = progress_signal.get();
-                    let is_returning = current_progress.is_completed
-                        || (current_progress.total_episodes > 0
-                            && current_progress.watched_episodes >= current_progress.total_episodes);
-                    let upcoming_drop = if is_returning {
+                    let upcoming_drop = if current_progress.watched_episodes > 0 {
                         current_progress
                             .up_next
                             .as_ref()
-                            .and_then(|u| u.air_date.clone())
+                            .and_then(|u| u.air_date.as_deref())
+                            .filter(|d| crate::utils::date::is_future_or_today(d))
+                            .map(|d| d.to_string())
                     } else {
                         None
                     };

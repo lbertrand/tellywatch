@@ -49,9 +49,13 @@ pub fn format_card_subtitle_with_drop(
     season_count: Option<u32>,
     upcoming_drop: Option<&str>,
 ) -> Option<String> {
-    if let Some(drop) = upcoming_drop.filter(|s| !s.trim().is_empty()) {
-        Some(format_upcoming_drop(drop))
-    } else if let Some(ep) = up_next {
+    if let Some(drop) = upcoming_drop.map(str::trim).filter(|s| !s.is_empty()) {
+        let formatted = format_upcoming_drop(drop);
+        if !formatted.is_empty() {
+            return Some(formatted);
+        }
+    }
+    if let Some(ep) = up_next {
         Some(format!(
             "S{}:E{} • {}",
             ep.season_number, ep.episode_number, ep.title

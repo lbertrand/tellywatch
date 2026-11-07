@@ -554,4 +554,86 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       cleanCatalog();
     }
   });
+
+  test('GIVEN a show with upcoming next_episode_to_air and in-progress season WHEN viewing show detail THEN in-progress season is expanded by default, collapses and re-expands on header click, episode completion flips season badge to Caught Up, and hero displays countdown', async ({ appPage }) => {
+    cleanCatalog();
+    executeSql(`
+      INSERT INTO shows (id, title, release_year, overview, provider_ids, episodes_status, popularity)
+      VALUES
+      ('slow-horses', 'Slow Horses', 2022, 'British espionage drama series.', '["apple-tv-plus"]', 2, 95.0);
+
+      INSERT INTO show_details (show_id, tagline, backdrop_url, bbfc_rating, genres, episode_run_time, status, next_episode_to_air)
+      VALUES
+      ('slow-horses', 'Misfit spies saving Britain.', 'https://image.tmdb.org/t/p/w1280/backdrop.jpg', '15', '["Drama", "Thriller"]', 45, 'Returning Series',
+       '{"season_number": 2, "episode_number": 3, "name": "Penny for Your Thoughts", "air_date": "2026-11-20"}');
+
+      INSERT INTO seasons (show_id, season_number, episode_count, name)
+      VALUES
+      ('slow-horses', 1, 3, 'Season 1'),
+      ('slow-horses', 2, 3, 'Season 2');
+
+      INSERT INTO episodes (show_id, season_number, episode_number, name)
+      VALUES
+      ('slow-horses', 1, 1, 'Failure is Contagious'),
+      ('slow-horses', 1, 2, 'Work Drinks'),
+      ('slow-horses', 1, 3, 'Bad Tradecraft'),
+      ('slow-horses', 2, 1, 'Last Stop'),
+      ('slow-horses', 2, 2, 'Work Moves'),
+      ('slow-horses', 2, 3, 'Penny for Your Thoughts');
+    `);
+
+    // S1 all 3 watched (Completed). S2 Episode 1 watched (InProgress since Ep 2 is unwatched, Ep 3 is upcoming)
+    seedWatchHistory('slow-horses', 1, [1, 2, 3]);
+    seedWatchHistory('slow-horses', 2, [1]);
+
+    try {
+      await appPage.goto('/#show/slow-horses');
+      const detailContainer = appPage.locator('.show-detail-container[data-show-id="slow-horses"]');
+      await expect(detailContainer).toBeVisible();
+
+      // (c) Hero shows next-episode-countdown on #/show/:id
+      const countdown = detailContainer.locator('.next-episode-countdown');
+      await expect(countdown).toBeVisible();
+      await expect(countdown).toContainText('Penny for Your Thoughts');
+      await expect(countdown).toContainText('Airs Fri, 20 Nov (2026-11-20)');
+
+      // (a) In-progress season (Season 2) renders aria-expanded=true by default
+      const s2Accordion = detailContainer.locator('.season-accordion-item[data-season-number="2"]');
+      const s1Accordion = detailContainer.locator('.season-accordion-item[data-season-number="1"]');
+      await expect(s2Accordion).toBeVisible();
+      await expect(s1Accordion).toBeVisible();
+
+      const s2TitleBtn = s2Accordion.locator('.season-header-title-btn');
+      const s1TitleBtn = s1Accordion.locator('.season-header-title-btn');
+      await expect(s2TitleBtn).toHaveAttribute('aria-expanded', 'true');
+      await expect(s1TitleBtn).toHaveAttribute('aria-expanded', 'false');
+
+      // Collapses on header click
+      await s2TitleBtn.click();
+      await expect(s2TitleBtn).toHaveAttribute('aria-expanded', 'false');
+
+      // Re-expands on second header click
+      await s2TitleBtn.click();
+      await expect(s2TitleBtn).toHaveAttribute('aria-expanded', 'true');
+
+      // (b) Episode toggle completing aired episodes flips season badge to Caught Up
+      const s2Ep2Row = s2Accordion.locator('.episode-row[data-episode-number="2"]');
+      await expect(s2Ep2Row).toBeVisible();
+      const s2Ep2Toggle = s2Ep2Row.locator('.episode-watch-toggle');
+      await s2Ep2Toggle.click();
+      await expect(s2Ep2Toggle).toHaveClass(/watched/);
+
+      // Status badge in Season 2 header flips to Caught Up
+      const s2Badge = s2Accordion.locator('.season-status-badge.badge-caught-up');
+      await expect(s2Badge).toBeVisible();
+      await expect(s2Badge).toContainText('Caught Up');
+
+      // In addition, hero caught-up badge becomes visible
+      const heroCaughtUp = detailContainer.locator('.hero-caught-up-badge.badge-caught-up');
+      await expect(heroCaughtUp).toBeVisible();
+      await expect(heroCaughtUp).toContainText('Caught Up');
+    } finally {
+      cleanCatalog();
+    }
+  });
 });

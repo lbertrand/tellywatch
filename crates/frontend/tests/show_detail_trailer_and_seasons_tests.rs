@@ -845,6 +845,7 @@ mod when_rendering_season_accordion_item_states {
             season,
             is_expanded: Some(expanded_signal),
             status: None,
+            next_episode_to_air: None,
             on_episode_toggle: None,
             on_season_watched: None,
         })
@@ -883,6 +884,7 @@ mod when_rendering_season_accordion_item_states {
             season,
             is_expanded: Some(collapsed_signal),
             status: None,
+            next_episode_to_air: None,
             on_episode_toggle: None,
             on_season_watched: None,
         })
@@ -929,6 +931,7 @@ mod when_rendering_season_accordion_item_states {
             season,
             is_expanded: None,
             status: None,
+            next_episode_to_air: None,
             on_episode_toggle: None,
             on_season_watched: None,
         })
