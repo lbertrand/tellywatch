@@ -142,4 +142,6 @@ pub struct DashboardData {
     pub trending_shows: Vec<TrendingShowCard>,
     #[serde(default)]
     pub continue_watching: Vec<WatchlistEntry>,
+    #[serde(default)]
+    pub up_next: Vec<WatchlistEntry>,
 }

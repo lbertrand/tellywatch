@@ -1,5 +1,6 @@
 pub mod catalog;
 pub mod config;
+pub mod dashboard;
 pub mod health;
 pub mod images;
 pub mod schedule;
@@ -7,6 +8,7 @@ pub mod shows;
 pub mod subscriptions;
 pub mod watchlist;
 
+pub use dashboard::{get_dashboard_handler, DashboardRouter, DashboardState};
 pub use shows::{get_show_detail, ShowsRouter, ShowsState};
 
 pub use catalog::{

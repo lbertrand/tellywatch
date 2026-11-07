@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use engine::traits::{
-    CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore, ShowDetailStore,
+    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, ImageCacheStore, ShowDetailStore,
     ShowMetadataUpdate,
 };
 use shared::models::{
@@ -406,4 +406,35 @@ async fn test_show_detail_store_default_methods() {
     assert!(store.get_shows_needing_update(10).await.unwrap().is_empty());
     assert!(store.record_last_attempted("show-1").await.is_ok());
     assert!(store.mark_show_unavailable("show-1").await.is_ok());
+}
+
+struct MinimalDashboardStore;
+
+#[async_trait]
+impl engine::traits::DashboardStore for MinimalDashboardStore {
+    async fn get_upcoming_drops(
+        &self,
+    ) -> Result<Vec<shared::models::UpcomingDropCard>, EngineError> {
+        Ok(Vec::new())
+    }
+}
+
+#[tokio::test]
+async fn test_dashboard_store_default_methods() {
+    let store = MinimalDashboardStore;
+    assert!(store
+        .get_upcoming_drops_from("2026-11-06")
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(store.get_trending_shows().await.unwrap().is_empty());
+    assert!(store.get_continue_watching().await.unwrap().is_empty());
+    let data = store.get_dashboard_data().await.unwrap();
+    assert!(data.upcoming_drops.is_empty());
+    assert!(data.trending_shows.is_empty());
+    assert!(data.continue_watching.is_empty());
+    assert!(data.up_next.is_empty());
+    let data_from = store.get_dashboard_data_from("2026-11-06").await.unwrap();
+    assert!(data_from.upcoming_drops.is_empty());
+    assert!(data_from.trending_shows.is_empty());
 }

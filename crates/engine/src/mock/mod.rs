@@ -9,7 +9,9 @@ use tokio::sync::RwLock;
 use crate::traits::{ScheduleStore, StorageEngine, SubscriptionStore};
 
 pub mod catalog;
+pub mod dashboard;
 pub use catalog::MockCatalogStore;
+pub use dashboard::MockDashboardStore;
 
 /// In-memory mock implementation of `StorageEngine` for testing.
 #[derive(Debug, Clone)]
@@ -73,6 +75,15 @@ impl StorageEngine for MockStorageEngine {
             .lock()
             .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
         Ok(guard.clone())
+    }
+}
+
+#[async_trait]
+impl crate::traits::DashboardStore for MockStorageEngine {
+    async fn get_upcoming_drops(
+        &self,
+    ) -> Result<Vec<shared::models::UpcomingDropCard>, EngineError> {
+        Ok(Vec::new())
     }
 }
 

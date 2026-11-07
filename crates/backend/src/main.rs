@@ -1,12 +1,12 @@
 use backend::{
     resolve_launcher_mode, resolve_parent_pid, spawn_parent_death_watcher,
-    spawn_provider_sync_worker, spawn_tmdb_seeder_worker, spawn_worker_coordinator,
-    BrowserLauncher, LauncherMode, NoopBrowserLauncher, ServerState, SystemBrowserLauncher,
-    TellywatchApp, WorkerCoordinator,
+    spawn_provider_sync_worker, spawn_tmdb_seeder_worker, spawn_trending_refresh_worker,
+    spawn_worker_coordinator, BrowserLauncher, LauncherMode, NoopBrowserLauncher, ServerState,
+    SystemBrowserLauncher, TellywatchApp, WorkerCoordinator,
 };
 use engine::{
     ConfigStore, FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient,
-    TmdbExportSeeder, TmdbPrefetcher, TmdbScheduleAdapter, TvMazeClient,
+    TmdbExportSeeder, TmdbPrefetcher, TmdbScheduleAdapter, TrendingProvider, TvMazeClient,
 };
 
 use std::sync::Arc;
@@ -142,7 +142,7 @@ where
         engine.clone(),
         engine.clone(),
         engine.clone(),
-        config_store,
+        config_store.clone(),
         tmdb_client.clone(),
         tvmaze_client,
         tmdb_adapter,
@@ -150,6 +150,7 @@ where
     )
     .with_watchlist_store(engine.clone())
     .with_show_detail_store(engine.clone())
+    .with_dashboard_store(engine.clone())
     .with_image_store(image_store.clone())
     .with_catalog_enricher(meta_prefetcher.clone())
     .with_paired_priority_channel(1024);
@@ -176,6 +177,14 @@ where
         let _ = spawn_tmdb_seeder_worker(seeder_clone, engine_clone).await;
         spawn_worker_coordinator((*coordinator_to_spawn).clone());
     });
+
+    let trending_provider =
+        Arc::new(TrendingProvider::new().with_config_store(config_store.clone()));
+    spawn_trending_refresh_worker(
+        trending_provider,
+        engine.clone(),
+        std::time::Duration::from_secs(3600 * 24),
+    );
 
     let app = TellywatchApp::new(state);
     info!("TellywatchApp assembled successfully with state and routes");

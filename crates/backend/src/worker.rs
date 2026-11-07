@@ -220,6 +220,39 @@ pub fn spawn_episode_prefetch_worker<W: engine::traits::WatchlistStore + 'static
     })
 }
 
+/// Spawns the background trending refresh worker that periodically updates SQLite trending cache.
+pub fn spawn_trending_refresh_worker(
+    trending_provider: Arc<engine::tmdb::TrendingProvider>,
+    engine: Arc<engine::SqliteEngine>,
+    interval: std::time::Duration,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let pool = match engine.pool().await {
+            Some(p) => p,
+            None => {
+                tracing::warn!("Background trending refresher: SQLite pool uninitialized");
+                return;
+            }
+        };
+
+        loop {
+            if let Some(key) = trending_provider.resolve_api_key().await {
+                match trending_provider.refresh_trending_cache(&pool, &key).await {
+                    Ok(count) => {
+                        info!(
+                            "Background TMDB trending refresh worker updated cache: {count} shows"
+                        );
+                    }
+                    Err(error) => {
+                        tracing::warn!("Background TMDB trending refresh worker error: {error}");
+                    }
+                }
+            }
+            tokio::time::sleep(interval).await;
+        }
+    })
+}
+
 pub mod coordinator;
 pub use coordinator::*;
 

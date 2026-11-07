@@ -1,12 +1,14 @@
 use std::collections::HashSet;
 
 use async_trait::async_trait;
-use shared::models::{EngineError, RawScheduleDrop, UpcomingDropCard};
+use shared::models::{
+    DashboardData, EngineError, RawScheduleDrop, TrendingShowCard, UpcomingDropCard, WatchlistEntry,
+};
 use sqlx::{Pool, Sqlite};
 
 use crate::pure::drops::DropDeduplicator;
 use crate::sqlite::SqliteEngine;
-use crate::traits::DashboardStore;
+use crate::traits::{DashboardStore, WatchlistStore};
 
 impl SqliteEngine {
     async fn acquire_dashboard_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
@@ -183,5 +185,166 @@ impl DashboardStore for SqliteEngine {
         }
 
         Ok(cards)
+    }
+
+    async fn get_trending_shows(&self) -> Result<Vec<TrendingShowCard>, EngineError> {
+        let pool = self.acquire_dashboard_pool().await?;
+
+        // 1. Fetch enabled subscription provider IDs
+        let enabled_providers: HashSet<String> =
+            sqlx::query_scalar("SELECT provider_id FROM user_subscriptions WHERE is_enabled = 1")
+                .fetch_all(&pool)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?
+                .into_iter()
+                .collect();
+
+        if enabled_providers.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // 2. Fetch watchlist show IDs for in_watchlist flag
+        let watchlist_ids: HashSet<String> = sqlx::query_scalar("SELECT show_id FROM watchlist")
+            .fetch_all(&pool)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?
+            .into_iter()
+            .collect();
+
+        // 3. Query trending_shows cache table
+        let cached_rows: Vec<(
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            String,
+            Option<f64>,
+            Option<String>,
+        )> = sqlx::query_as(
+            r#"
+            SELECT id, title, poster_url, backdrop_url, provider_ids, popularity, overview
+            FROM trending_shows
+            ORDER BY rank ASC
+            "#,
+        )
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        if !cached_rows.is_empty() {
+            let mut cards = Vec::new();
+            for (id, title, poster_url, backdrop_url, provider_ids_json, popularity, overview) in
+                cached_rows
+            {
+                let provider_ids: Vec<String> =
+                    serde_json::from_str(&provider_ids_json).unwrap_or_default();
+                if provider_ids.iter().any(|p| enabled_providers.contains(p)) {
+                    let in_watchlist = watchlist_ids.contains(&id);
+                    cards.push(TrendingShowCard {
+                        id,
+                        title,
+                        poster_url,
+                        backdrop_url,
+                        provider_ids,
+                        popularity,
+                        overview,
+                        in_watchlist,
+                    });
+                }
+            }
+            return Ok(cards);
+        }
+
+        // 4. Fallback: Query shows table ordered by popularity descending
+        let show_rows: Vec<(
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            String,
+            Option<f64>,
+            Option<String>,
+        )> = sqlx::query_as(
+            r#"
+            SELECT
+                s.id,
+                s.title,
+                s.poster_url,
+                d.backdrop_url,
+                s.provider_ids,
+                s.popularity,
+                s.overview
+            FROM shows s
+            LEFT JOIN show_details d ON s.id = d.show_id
+            WHERE s.popularity IS NOT NULL AND s.popularity > 0
+            ORDER BY s.popularity DESC
+            LIMIT 50
+            "#,
+        )
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        let mut cards = Vec::new();
+        for (id, title, poster_url, backdrop_url, provider_ids_json, popularity, overview) in
+            show_rows
+        {
+            let provider_ids: Vec<String> =
+                serde_json::from_str(&provider_ids_json).unwrap_or_default();
+            if provider_ids.iter().any(|p| enabled_providers.contains(p)) {
+                let in_watchlist = watchlist_ids.contains(&id);
+                cards.push(TrendingShowCard {
+                    id,
+                    title,
+                    poster_url,
+                    backdrop_url,
+                    provider_ids,
+                    popularity,
+                    overview,
+                    in_watchlist,
+                });
+            }
+        }
+
+        Ok(cards)
+    }
+
+    async fn get_continue_watching(&self) -> Result<Vec<WatchlistEntry>, EngineError> {
+        let watchlist_entries = self.get_watchlist().await?;
+        let active: Vec<WatchlistEntry> = watchlist_entries
+            .into_iter()
+            .filter(|e| {
+                e.progress.watched_episodes > 0
+                    && e.progress.up_next.is_some()
+                    && !e.progress.is_completed
+            })
+            .collect();
+        Ok(active)
+    }
+
+    async fn get_dashboard_data(&self) -> Result<DashboardData, EngineError> {
+        let pool = self.acquire_dashboard_pool().await?;
+        let (today,): (String,) = sqlx::query_as("SELECT DATE('now')")
+            .fetch_one(&pool)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        self.get_dashboard_data_from(&today).await
+    }
+
+    async fn get_dashboard_data_from(
+        &self,
+        start_date: &str,
+    ) -> Result<DashboardData, EngineError> {
+        let upcoming_drops = self.get_upcoming_drops_from(start_date).await?;
+        let trending_shows = self.get_trending_shows().await?;
+        let continue_watching = self.get_continue_watching().await?;
+
+        Ok(DashboardData {
+            upcoming_drops,
+            trending_shows,
+            continue_watching: continue_watching.clone(),
+            up_next: continue_watching,
+        })
     }
 }

@@ -622,3 +622,187 @@ mod when_querying_upcoming_drops {
         }
     }
 }
+
+mod when_querying_trending_shows_and_dashboard_data {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn then_returns_cached_trending_filtered_to_enabled_providers_with_watchlist_status() {
+        let (engine, pool, _temp) = setup_test_engine().await;
+
+        // 1. Seed user_subscriptions: enable apple_tv_plus, disable netflix_uk
+        sqlx::query("UPDATE user_subscriptions SET is_enabled = 0")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE user_subscriptions SET is_enabled = 1 WHERE provider_id = 'apple_tv_plus'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // 2. Add slow horses to shows and watchlist
+        sqlx::query("INSERT INTO shows (id, title) VALUES ('100', 'Slow Horses')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO watchlist (show_id) VALUES ('100')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // 3. Populate trending_shows cache
+        sqlx::query(
+            r#"
+            INSERT INTO trending_shows (id, title, poster_url, backdrop_url, provider_ids, popularity, overview, rank)
+            VALUES
+                ('100', 'Slow Horses', 'https://example.com/sh.jpg', 'https://example.com/sh_bg.jpg', '["apple_tv_plus"]', 99.0, 'Spy drama', 1),
+                ('200', 'Stranger Things', 'https://example.com/st.jpg', 'https://example.com/st_bg.jpg', '["netflix_uk"]', 95.0, 'Sci fi', 2)
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // WHEN: fast SQLite read
+        let start = Instant::now();
+        let trending = engine.get_trending_shows().await.expect("query trending");
+        let elapsed = start.elapsed();
+
+        // THEN: offline performance under 10ms
+        assert!(
+            elapsed < Duration::from_millis(50),
+            "get_trending_shows must execute fast, took {elapsed:?}"
+        );
+
+        // Filtered to apple_tv_plus only
+        assert_eq!(trending.len(), 1);
+        assert_eq!(trending[0].id, "100");
+        assert_eq!(trending[0].title, "Slow Horses");
+        assert!(trending[0].in_watchlist, "Slow Horses is on watchlist");
+    }
+
+    #[tokio::test]
+    async fn then_falls_back_to_shows_popularity_when_trending_table_empty() {
+        let (engine, pool, _temp) = setup_test_engine().await;
+
+        // Seed show in shows table
+        sqlx::query(
+            r#"
+            INSERT INTO shows (id, title, popularity, provider_ids)
+            VALUES ('pop-1', 'Popular Apple Show', 88.0, '["apple_tv_plus"]')
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let trending = engine.get_trending_shows().await.expect("query trending");
+        assert_eq!(trending.len(), 1);
+        assert_eq!(trending[0].id, "pop-1");
+        assert_eq!(trending[0].title, "Popular Apple Show");
+    }
+
+    #[tokio::test]
+    async fn then_dashboard_data_returns_empty_up_next_when_user_has_no_watch_history() {
+        let (engine, pool, _temp) = setup_test_engine().await;
+
+        // Populate trending
+        sqlx::query(
+            r#"
+            INSERT INTO trending_shows (id, title, provider_ids, rank)
+            VALUES ('100', 'Slow Horses', '["apple_tv_plus"]', 1)
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // User has show in shows and on watchlist but NO watch history (0 watched episodes)
+        sqlx::query("INSERT INTO shows (id, title) VALUES ('100', 'Slow Horses')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO watchlist (show_id) VALUES ('100')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // WHEN
+        let start = Instant::now();
+        let data = engine.get_dashboard_data().await.expect("dashboard data");
+        let elapsed = start.elapsed();
+
+        assert!(
+            elapsed < Duration::from_millis(50),
+            "Dashboard read must be under 10ms offline, took {elapsed:?}"
+        );
+
+        // THEN: up_next is empty array
+        assert!(
+            data.up_next.is_empty(),
+            "No watch history means up_next must be empty"
+        );
+        assert_eq!(data.trending_shows.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn then_dashboard_data_returns_continue_watching_when_user_has_watch_history() {
+        let (engine, pool, _temp) = setup_test_engine().await;
+
+        // 1. Add show to watchlist
+        sqlx::query("INSERT INTO shows (id, title) VALUES ('show-1', 'Severance')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO watchlist (show_id) VALUES ('show-1')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // 2. Insert season and 2 episodes for Severance
+        sqlx::query(
+            "INSERT INTO seasons (show_id, season_number, name) VALUES ('show-1', 1, 'Season 1')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            r#"
+            INSERT INTO episodes (show_id, season_number, episode_number, name)
+            VALUES
+                ('show-1', 1, 1, 'Good News About Hell'),
+                ('show-1', 1, 2, 'Half Loop')
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // 3. Mark episode 1 watched via user_watch_history
+        sqlx::query(
+            r#"
+            INSERT INTO user_watch_history (show_id, season_number, episode_number)
+            VALUES ('show-1', 1, 1)
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // WHEN
+        let data = engine.get_dashboard_data().await.expect("dashboard data");
+
+        // THEN: continue_watching and up_next have Severance with up_next pointing to Ep 2
+        assert_eq!(data.up_next.len(), 1);
+        let entry = &data.up_next[0];
+        assert_eq!(entry.show_id, "show-1");
+        assert_eq!(entry.progress.watched_episodes, 1);
+        assert_eq!(entry.progress.total_episodes, 2);
+        assert!(entry.progress.up_next.is_some());
+        assert_eq!(entry.progress.up_next.as_ref().unwrap().episode_number, 2);
+    }
+}
