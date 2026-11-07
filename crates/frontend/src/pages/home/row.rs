@@ -440,3 +440,49 @@ pub fn HorizontalRow(
         </section>
     }
 }
+
+/// Interactive test driver for simulating HorizontalRow user interactions.
+pub struct HorizontalRowDriver {
+    pub container_ref: NodeRef<leptos::html::Div>,
+    pub drag_state: RwSignal<DragScrollState>,
+    pub suppress_next_click: RwSignal<bool>,
+}
+
+impl HorizontalRowDriver {
+    pub fn new(suppress_next_click: RwSignal<bool>) -> Self {
+        Self {
+            container_ref: NodeRef::new(),
+            drag_state: RwSignal::new(DragScrollState::new()),
+            suppress_next_click,
+        }
+    }
+    pub fn click_prev(&self) {
+        handle_scroll_prev(&self.container_ref);
+    }
+    pub fn click_next(&self) {
+        handle_scroll_next(&self.container_ref);
+    }
+    pub fn keydown(&self, key: &str) -> bool {
+        handle_row_keydown_event(&self.container_ref, key)
+    }
+    pub fn pointer_down(&self, client_x: f64) {
+        handle_row_mousedown(
+            self.drag_state,
+            self.suppress_next_click,
+            &self.container_ref,
+            client_x,
+        );
+    }
+    pub fn pointer_move(&self, client_x: f64) -> Option<f64> {
+        handle_row_mousemove(self.drag_state, &self.container_ref, client_x)
+    }
+    pub fn pointer_up(&self) -> bool {
+        handle_row_mouseup(self.drag_state, self.suppress_next_click)
+    }
+    pub fn pointer_leave(&self) -> bool {
+        handle_row_mouseleave(self.drag_state, self.suppress_next_click)
+    }
+    pub fn click_container(&self) -> bool {
+        handle_row_click(self.suppress_next_click)
+    }
+}
