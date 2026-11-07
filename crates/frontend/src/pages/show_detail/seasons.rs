@@ -405,20 +405,16 @@ pub fn SeasonAccordionItem(
                     view! {
                         <div class="season-episodes-list">
                             {episodes_list.into_iter().map(|episode_item| {
-                                let episode_toggle_callback = {
-                                    let episodes_signal = episodes_signal;
-                                    let on_episode_toggle_callback = on_episode_toggle_callback;
-                                    Callback::new(move |(toggled_season_number, toggled_episode_number, new_watched): (u32, u32, bool)| {
-                                        episodes_signal.update(|episodes| {
-                                            if let Some(episode) = episodes.iter_mut().find(|episode| episode.season_number == toggled_season_number && episode.episode_number == toggled_episode_number) {
-                                                episode.watched = new_watched;
-                                            }
-                                        });
-                                        if let Some(callback) = on_episode_toggle_callback.as_ref() {
-                                            callback.run((toggled_season_number, toggled_episode_number, new_watched));
+                                let episode_toggle_callback = Callback::new(move |(toggled_season_number, toggled_episode_number, new_watched): (u32, u32, bool)| {
+                                    episodes_signal.update(|episodes| {
+                                        if let Some(episode) = episodes.iter_mut().find(|episode| episode.season_number == toggled_season_number && episode.episode_number == toggled_episode_number) {
+                                            episode.watched = new_watched;
                                         }
-                                    })
-                                };
+                                    });
+                                    if let Some(callback) = on_episode_toggle_callback.as_ref() {
+                                        callback.run((toggled_season_number, toggled_episode_number, new_watched));
+                                    }
+                                });
                                 EpisodeRow(EpisodeRowProps {
                                     show_id: target_show_id.clone(),
                                     episode: episode_item,
@@ -456,7 +452,7 @@ pub fn SeasonAccordion(
 
     // Sort seasons in reverse numerical order (e.g. Season 4, Season 3, Season 2, Season 1)
     let mut sorted_seasons = seasons;
-    sorted_seasons.sort_by(|a, b| b.season_number.cmp(&a.season_number));
+    sorted_seasons.sort_by_key(|season| std::cmp::Reverse(season.season_number));
 
     let in_progress_season_number = sorted_seasons
         .iter()

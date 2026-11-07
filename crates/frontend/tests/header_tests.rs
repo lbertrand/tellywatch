@@ -237,13 +237,18 @@ fn compute_pipeline_views_handles_offline_and_loading_states() {
 
 #[test]
 fn compute_pipeline_views_handles_syncing_without_workers_and_zero_totals() {
-    let mut catalog = CatalogStatusResponse::default();
-    catalog.is_syncing = true;
-    catalog.stats.total_shows = 50;
-    catalog.stats.detailed_shows = 25;
-    catalog.stats.shows_with_episodes = 25;
-    catalog.stats.total_images = 0; // Triggers fallback to total_shows
-    catalog.stats.cached_images = 10;
+    let mut catalog = CatalogStatusResponse {
+        is_syncing: true,
+        stats: shared::CatalogStats {
+            total_shows: 50,
+            detailed_shows: 25,
+            shows_with_episodes: 25,
+            total_images: 0, // Triggers fallback to total_shows
+            cached_images: 10,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
 
     let views = compute_pipeline_views("dot-connected", Some(&catalog));
     assert_eq!(views[0].name, "Catalog Data");
@@ -723,11 +728,16 @@ async fn test_update_header_status_from_poll_exercises_all_branches() {
             let healthy = sample_health();
 
             // Branch 1: catalog with pending_updates > 0 and total > 0
-            let mut cat1 = CatalogStatusResponse::default();
-            cat1.pending_updates = 12;
-            cat1.stats.total_shows = 100;
-            cat1.stats.detailed_shows = 50;
-            cat1.stats.cached_images = 25;
+            let cat1 = CatalogStatusResponse {
+                pending_updates: 12,
+                stats: shared::CatalogStats {
+                    total_shows: 100,
+                    detailed_shows: 50,
+                    cached_images: 25,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
             frontend::components::header::status::update_header_status_from_poll(
                 Some(&healthy),
                 Some(&cat1),
@@ -742,10 +752,15 @@ async fn test_update_header_status_from_poll_exercises_all_branches() {
             assert_eq!(ratio_text.get(), "50 meta • 25 img / 100");
 
             // Branch 2: catalog with pending_updates == 0, using stats.pending_updates
-            let mut cat2 = CatalogStatusResponse::default();
-            cat2.pending_updates = 0;
-            cat2.stats.pending_updates = 7;
-            cat2.stats.total_shows = 100;
+            let cat2 = CatalogStatusResponse {
+                pending_updates: 0,
+                stats: shared::CatalogStats {
+                    pending_updates: 7,
+                    total_shows: 100,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
             frontend::components::header::status::update_header_status_from_poll(
                 Some(&healthy),
                 Some(&cat2),

@@ -874,6 +874,7 @@ mod when_formatting_upcoming_drop_subtitles_on_cards {
 
     #[test]
     fn handles_malformed_and_edge_case_dates_safely() {
+        assert_eq!(format_upcoming_drop("2026-00-10"), "Drops 2026-00-10");
         assert_eq!(format_upcoming_drop("2026-13-40"), "Drops 2026-13-40");
         assert_eq!(format_upcoming_drop(""), "");
         assert_eq!(format_upcoming_drop("   "), "");

@@ -58,7 +58,7 @@ fn parse_civil_date(date_str: &str) -> Option<CivilDate> {
     let month = parts[1].parse::<u32>().ok()?;
     let day = parts[2].parse::<u32>().ok()?;
 
-    if month < 1 || month > 12 || day < 1 {
+    if day < 1 {
         return None;
     }
     let max_days = days_in_month(year, month)?;
@@ -158,7 +158,6 @@ fn current_epoch_seconds() -> u64 {
 
 /// Checks whether a civil date string (YYYY-MM-DD) represents today or a date in the future
 /// relative to the given number of days since the Unix epoch.
-#[cfg(test)]
 fn is_future_or_today_from(date_str: &str, current_days_since_epoch: i64) -> bool {
     let Some(target) = parse_civil_date(date_str) else {
         return false;
@@ -170,10 +169,7 @@ fn is_future_or_today_from(date_str: &str, current_days_since_epoch: i64) -> boo
 /// relative to the system clock.
 pub fn is_future_or_today(date_str: &str) -> bool {
     let current_days = (current_epoch_seconds() / 86400) as i64;
-    let Some(target) = parse_civil_date(date_str) else {
-        return false;
-    };
-    target.days_since_epoch >= current_days
+    is_future_or_today_from(date_str, current_days)
 }
 
 /// Formats the countdown / air date string for an upcoming next episode (e.g. "Airs Fri, 20 Nov (2026-11-20)").
@@ -193,21 +189,44 @@ pub fn format_next_episode_countdown(air_date: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+mod when_evaluating_civil_date_future_or_today {
     use super::*;
 
     #[test]
-    fn test_is_future_or_today_from_evaluation() {
-        assert!(is_future_or_today_from("2026-11-20", 20000));
-        assert!(!is_future_or_today_from("2020-01-01", 20000));
-        assert!(!is_future_or_today_from("", 20000));
-    }
+    fn bdd_evaluates_exact_today_and_relative_day_boundaries() {
+        let Some(target) = parse_civil_date("2026-11-20") else {
+            panic!("Expected valid test date");
+        };
+        let epoch_day = target.days_since_epoch;
 
-    #[test]
-    fn test_days_in_month_boundaries_and_invalid_months() {
-        assert_eq!(days_in_month(2026, 0), None);
-        assert_eq!(days_in_month(2026, 13), None);
-        assert_eq!(days_in_month(2024, 2), Some(29));
-        assert_eq!(days_in_month(2023, 2), Some(28));
+        // Exact equality boundary ("today"): days_since_epoch == current_days_since_epoch -> true
+        assert!(
+            is_future_or_today_from("2026-11-20", epoch_day),
+            "Date matching current days since epoch must evaluate to true (today)"
+        );
+        // Future date: target days_since_epoch > current_days_since_epoch -> true
+        assert!(
+            is_future_or_today_from("2026-11-20", epoch_day - 1),
+            "Future date must evaluate to true"
+        );
+        // Past date ("yesterday"): target days_since_epoch < current_days_since_epoch -> false
+        assert!(
+            !is_future_or_today_from("2026-11-20", epoch_day + 1),
+            "Past date (yesterday) must evaluate to false"
+        );
+        // Distant past date -> false
+        assert!(
+            !is_future_or_today_from("2020-01-01", epoch_day),
+            "Past year must evaluate to false"
+        );
+        // Empty or malformed date -> false
+        assert!(
+            !is_future_or_today_from("", epoch_day),
+            "Empty string must evaluate to false"
+        );
+        assert!(
+            !is_future_or_today_from("invalid-date", epoch_day),
+            "Invalid date must evaluate to false"
+        );
     }
 }

@@ -460,3 +460,66 @@ fn test_watchlist_view_renders_returning_series_with_upcoming_drop_subtitle() {
         "WatchlistView must render show title"
     );
 }
+
+#[test]
+fn test_watchlist_view_renders_in_progress_series_with_past_air_date_without_drops_subtitle() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let episodes = vec![
+        EpisodeRecord {
+            show_id: "show-slow-horses".into(),
+            season_number: 1,
+            episode_number: 1,
+            name: "Episode 1".into(),
+            air_date: Some("2022-04-01".into()),
+            overview: None,
+        },
+        EpisodeRecord {
+            show_id: "show-slow-horses".into(),
+            season_number: 1,
+            episode_number: 2,
+            name: "Episode 2".into(),
+            air_date: Some("2022-04-08".into()),
+            overview: None,
+        },
+    ];
+    let watched = vec![WatchedEpisode {
+        season_number: 1,
+        episode_number: 1,
+        watched_at: 1000,
+    }];
+    let progress = engine::pure::UpNextEngine::calculate_progress(&episodes, &watched);
+
+    let in_progress_entry = WatchlistEntry {
+        show_id: "show-slow-horses".into(),
+        title: "Slow Horses".into(),
+        poster_url: Some("/api/v1/images/posters/slow_horses.jpg".into()),
+        progress,
+        in_watchlist: true,
+    };
+
+    let html = WatchlistView(WatchlistViewProps {
+        initial_entries: Some(vec![in_progress_entry]),
+        on_reset_progress: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("S1:E2 • Episode 2"),
+        "WatchlistView must render episode subtitle for in-progress series with past air date: {}",
+        html
+    );
+    assert!(
+        !html.contains("Drops "),
+        "WatchlistView must NOT render 'Drops ' subtitle for past air date: {}",
+        html
+    );
+    assert!(
+        html.contains("Slow Horses"),
+        "WatchlistView must render show title"
+    );
+}
