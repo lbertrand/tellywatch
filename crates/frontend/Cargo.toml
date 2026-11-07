@@ -22,6 +22,7 @@ backend = { path = "../backend" }
 engine = { path = "../engine" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
 web-sys = { version = "0.3", features = [
     "Window",
     "Document",

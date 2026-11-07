@@ -4,7 +4,7 @@ use frontend::components::watchlist::{
     WatchlistViewProps,
 };
 use leptos::prelude::*;
-use shared::models::{ShowProgress, UpNextEpisode, WatchlistEntry};
+use shared::models::{EpisodeRecord, ShowProgress, UpNextEpisode, WatchedEpisode, WatchlistEntry};
 use std::sync::{Arc, Mutex};
 
 #[test]
@@ -386,4 +386,140 @@ fn test_execute_watchlist_untick_returns_false_for_nonexistent_show() {
     let removed = execute_watchlist_untick(entries_signal, "nonexistent", None);
     assert!(!removed);
     assert_eq!(entries_signal.with(|l| l.len()), 1);
+}
+
+#[test]
+fn test_watchlist_view_renders_returning_series_with_upcoming_drop_subtitle() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let episodes = vec![
+        EpisodeRecord {
+            show_id: "show-slow-horses".into(),
+            season_number: 1,
+            episode_number: 1,
+            name: "Episode 1".into(),
+            air_date: Some("2022-04-01".into()),
+            overview: None,
+        },
+        EpisodeRecord {
+            show_id: "show-slow-horses".into(),
+            season_number: 1,
+            episode_number: 2,
+            name: "Episode 2".into(),
+            air_date: Some("2022-04-08".into()),
+            overview: None,
+        },
+        EpisodeRecord {
+            show_id: "show-slow-horses".into(),
+            season_number: 2,
+            episode_number: 1,
+            name: "Episode 1".into(),
+            air_date: Some("2099-11-20".into()),
+            overview: None,
+        },
+    ];
+    let watched = vec![
+        WatchedEpisode {
+            season_number: 1,
+            episode_number: 1,
+            watched_at: 1000,
+        },
+        WatchedEpisode {
+            season_number: 1,
+            episode_number: 2,
+            watched_at: 2000,
+        },
+    ];
+    let progress = engine::pure::UpNextEngine::calculate_progress(&episodes, &watched);
+
+    let returning_entry = WatchlistEntry {
+        show_id: "show-slow-horses".into(),
+        title: "Slow Horses".into(),
+        poster_url: Some("/api/v1/images/posters/slow_horses.jpg".into()),
+        progress,
+        in_watchlist: true,
+    };
+
+    let html = WatchlistView(WatchlistViewProps {
+        initial_entries: Some(vec![returning_entry]),
+        on_reset_progress: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("Drops Fri, 20 Nov"),
+        "WatchlistView must render PureShowCard with upcoming drop subtitle for returning series: {}",
+        html
+    );
+    assert!(
+        html.contains("Slow Horses"),
+        "WatchlistView must render show title"
+    );
+}
+
+#[test]
+fn test_watchlist_view_renders_in_progress_series_with_past_air_date_without_drops_subtitle() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let episodes = vec![
+        EpisodeRecord {
+            show_id: "show-slow-horses".into(),
+            season_number: 1,
+            episode_number: 1,
+            name: "Episode 1".into(),
+            air_date: Some("2022-04-01".into()),
+            overview: None,
+        },
+        EpisodeRecord {
+            show_id: "show-slow-horses".into(),
+            season_number: 1,
+            episode_number: 2,
+            name: "Episode 2".into(),
+            air_date: Some("2022-04-08".into()),
+            overview: None,
+        },
+    ];
+    let watched = vec![WatchedEpisode {
+        season_number: 1,
+        episode_number: 1,
+        watched_at: 1000,
+    }];
+    let progress = engine::pure::UpNextEngine::calculate_progress(&episodes, &watched);
+
+    let in_progress_entry = WatchlistEntry {
+        show_id: "show-slow-horses".into(),
+        title: "Slow Horses".into(),
+        poster_url: Some("/api/v1/images/posters/slow_horses.jpg".into()),
+        progress,
+        in_watchlist: true,
+    };
+
+    let html = WatchlistView(WatchlistViewProps {
+        initial_entries: Some(vec![in_progress_entry]),
+        on_reset_progress: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("S1:E2 • Episode 2"),
+        "WatchlistView must render episode subtitle for in-progress series with past air date: {}",
+        html
+    );
+    assert!(
+        !html.contains("Drops "),
+        "WatchlistView must NOT render 'Drops ' subtitle for past air date: {}",
+        html
+    );
+    assert!(
+        html.contains("Slow Horses"),
+        "WatchlistView must render show title"
+    );
 }

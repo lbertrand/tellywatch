@@ -35,13 +35,26 @@ impl WatchlistAction {
     }
 }
 
-/// Formats the dynamic context subtitle for a show.
+/// Formats an upcoming drop date into a human-friendly drop string (e.g. "Drops Fri, 20 Nov").
+pub fn format_upcoming_drop(air_date: &str) -> String {
+    crate::utils::date::format_upcoming_drop(air_date)
+}
+
+/// Formats the dynamic context subtitle for a show, supporting upcoming drop subtitles for returning series.
+/// Returning series with upcoming drop: "Drops {date}"
 /// In-progress: "S{s}:E{e} • {title}"
 /// Unstarted with seasons: "1 Season" or "{n} Seasons"
-pub fn format_card_subtitle(
+pub fn format_card_subtitle_with_drop(
     up_next: Option<&UpNextEpisode>,
     season_count: Option<u32>,
+    upcoming_drop: Option<&str>,
 ) -> Option<String> {
+    if let Some(drop) = upcoming_drop.map(str::trim).filter(|s| !s.is_empty()) {
+        let formatted = format_upcoming_drop(drop);
+        if !formatted.is_empty() {
+            return Some(formatted);
+        }
+    }
     if let Some(ep) = up_next {
         Some(format!(
             "S{}:E{} • {}",
@@ -56,6 +69,16 @@ pub fn format_card_subtitle(
     } else {
         None
     }
+}
+
+/// Formats the dynamic context subtitle for a show.
+/// In-progress: "S{s}:E{e} • {title}"
+/// Unstarted with seasons: "1 Season" or "{n} Seasons"
+pub fn format_card_subtitle(
+    up_next: Option<&UpNextEpisode>,
+    season_count: Option<u32>,
+) -> Option<String> {
+    format_card_subtitle_with_drop(up_next, season_count, None)
 }
 
 /// Optimistically toggles the local watchlist state and dispatches the corresponding action.
@@ -115,6 +138,7 @@ pub fn PureShowCard(
     #[prop(into, optional)] provider_id: Option<String>,
     #[prop(optional)] season_count: Option<u32>,
     #[prop(optional)] up_next: Option<UpNextEpisode>,
+    #[prop(into, optional)] upcoming_drop: Option<String>,
     #[prop(optional)] progress_percentage: Option<f32>,
     #[prop(optional)] in_watchlist: Option<bool>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
@@ -130,7 +154,8 @@ pub fn PureShowCard(
     let show_id = id.clone();
     let show_id_click = id.clone();
 
-    let subtitle = format_card_subtitle(up_next.as_ref(), season_count);
+    let subtitle =
+        format_card_subtitle_with_drop(up_next.as_ref(), season_count, upcoming_drop.as_deref());
 
     let effective_progress = progress_percentage.filter(|&pct| pct > 0.0);
     let progress_width = effective_progress.map(|p| format!("{:.1}%", p.clamp(0.0, 100.0)));

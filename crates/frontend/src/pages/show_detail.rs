@@ -10,14 +10,15 @@ use leptos::prelude::*;
 use shared::models::{RichShowDetail, SeasonDetail};
 
 pub use hero::{
-    compute_watchlist_toggle_action, execute_watchlist_toggle, handle_internal_watchlist_toggle,
-    handle_provider_click, request_add_to_watchlist, request_check_in_watchlist,
-    request_remove_from_watchlist, resolve_backdrop_url, BbfcBadge, HeroBanner, ProviderLauncher,
-    ShowDetailPoster, ShowDetailPosterProps, WatchlistToggle,
+    compute_watchlist_toggle_action, execute_watchlist_toggle, format_next_episode_countdown,
+    handle_internal_watchlist_toggle, handle_provider_click, request_add_to_watchlist,
+    request_check_in_watchlist, request_remove_from_watchlist, resolve_backdrop_url, BbfcBadge,
+    HeroBanner, ProviderLauncher, ShowDetailPoster, ShowDetailPosterProps, WatchlistToggle,
 };
 pub use seasons::{
-    compute_episode_toggle_action, execute_episode_toggle, request_toggle_episode_watch,
-    EpisodeRow, SeasonAccordion, SeasonAccordionItem,
+    compute_episode_toggle_action, compute_season_watch_status, execute_episode_toggle,
+    is_series_caught_up, request_toggle_episode_watch, EpisodeRow, SeasonAccordion,
+    SeasonAccordionItem, SeasonWatchStatus,
 };
 pub use trailer::{format_youtube_nocookie_embed_url, TrailerModal};
 
@@ -91,6 +92,39 @@ pub fn render_show_detail_content(
     )
 }
 
+/// Applies an episode watch status toggle to the seasons state signal.
+pub fn apply_episode_watch_toggle(
+    seasons_signal: RwSignal<Vec<SeasonDetail>>,
+    season_number: u32,
+    episode_number: u32,
+    new_watched: bool,
+) {
+    seasons_signal.update(|seasons_list| {
+        for season in seasons_list.iter_mut() {
+            if season.season_number == season_number {
+                for episode in season.episodes.iter_mut() {
+                    if episode.episode_number == episode_number {
+                        episode.watched = new_watched;
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Marks all episodes in the specified season as watched in the seasons state signal.
+pub fn apply_season_watched(seasons_signal: RwSignal<Vec<SeasonDetail>>, season_number: u32) {
+    seasons_signal.update(|seasons_list| {
+        for season in seasons_list.iter_mut() {
+            if season.season_number == season_number {
+                for episode in season.episodes.iter_mut() {
+                    episode.watched = true;
+                }
+            }
+        }
+    });
+}
+
 /// Renders the show detail page content with explicit watchlist signal and toggle callback.
 pub fn render_show_detail_content_with_watchlist(
     fallback_id: &str,
@@ -102,15 +136,49 @@ pub fn render_show_detail_content_with_watchlist(
 ) -> impl IntoView {
     match detail_opt {
         Some(detail) => {
-            let seasons = seasons_opt.unwrap_or_default();
+            let seasons_init = seasons_opt.unwrap_or_default();
+            let seasons_signal = RwSignal::new(seasons_init.clone());
+            let next_episode = detail.next_episode_to_air.clone();
+            let next_episode_for_memo = next_episode.clone();
+            let is_caught_up = Memo::new(move |_| {
+                seasons::is_series_caught_up(&seasons_signal.get(), next_episode_for_memo.as_ref())
+            });
+
+            let handle_episode_toggle = Callback::new(
+                move |(season_number, episode_number, new_watched): (u32, u32, bool)| {
+                    apply_episode_watch_toggle(
+                        seasons_signal,
+                        season_number,
+                        episode_number,
+                        new_watched,
+                    );
+                },
+            );
+
+            let handle_season_watched = Callback::new(move |season_number: u32| {
+                apply_season_watched(seasons_signal, season_number);
+            });
+
             view! {
-                {HeroBanner(hero::HeroBannerProps {
-                    detail,
-                    in_watchlist,
-                    on_watchlist_toggle,
-                    browser_launcher: None,
-                })}
-                <SeasonAccordion show_id=show_id.to_string() seasons=seasons />
+                {
+                    let active_detail = detail.clone();
+                    move || {
+                        HeroBanner(hero::HeroBannerProps {
+                            detail: active_detail.clone(),
+                            in_watchlist,
+                            is_caught_up: Some(is_caught_up.get()),
+                            on_watchlist_toggle,
+                            browser_launcher: None,
+                        })
+                    }
+                }
+                <SeasonAccordion
+                    show_id=show_id.to_string()
+                    seasons=seasons_init
+                    next_episode_to_air=next_episode
+                    on_episode_toggle=handle_episode_toggle
+                    on_season_watched=handle_season_watched
+                />
             }
             .into_any()
         }
@@ -234,22 +302,42 @@ pub fn ShowDetailPage(
                     </a>
                     <div class="detail-breadcrumbs">
                         <span class="detail-eyebrow">"Show Details"</span>
-                        <span class="show-id-badge">{show_id_nav}</span>
+                        <span class="show-id-badge">{show_id_nav.clone()}</span>
                     </div>
                 </div>
-                {HeroBanner(hero::HeroBannerProps {
-                    detail,
-                    in_watchlist: Some(in_watchlist_signal.into()),
-                    on_watchlist_toggle: Some(on_toggle_watchlist),
-                    browser_launcher: None,
-                })}
-                <Transition fallback=move || view! { <div class="seasons-loading" /> }>
-                    {move || {
-                        let seasons = seasons_resource.get().flatten().unwrap_or_default();
-                        view! {
-                            <SeasonAccordion show_id=show_id_inner.clone() seasons=seasons />
+                <Transition fallback={
+                    let detail_for_fallback = detail.clone();
+                    let in_watchlist_fallback = in_watchlist_signal;
+                    let on_watchlist_toggle_fallback = on_toggle_watchlist;
+                    move || view! {
+                        {HeroBanner(hero::HeroBannerProps {
+                            detail: detail_for_fallback.clone(),
+                            in_watchlist: Some(in_watchlist_fallback.into()),
+                            is_caught_up: None,
+                            on_watchlist_toggle: Some(on_watchlist_toggle_fallback),
+                            browser_launcher: None,
+                        })}
+                        <div class="seasons-loading" />
+                    }
+                }>
+                    {
+                        let detail_for_content = detail.clone();
+                        let in_watchlist_content = in_watchlist_signal;
+                        let on_watchlist_toggle_content = on_toggle_watchlist;
+                        let active_show_id = show_id_inner.clone();
+                        let nav_id = show_id_nav.clone();
+                        move || {
+                            let seasons = seasons_resource.get().flatten().unwrap_or_default();
+                            render_show_detail_content_with_watchlist(
+                                &nav_id,
+                                &active_show_id,
+                                Some(detail_for_content.clone()),
+                                Some(seasons),
+                                Some(in_watchlist_content.into()),
+                                Some(on_watchlist_toggle_content),
+                            )
                         }
-                    }}
+                    }
                 </Transition>
             </main>
         }

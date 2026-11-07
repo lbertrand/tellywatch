@@ -372,7 +372,7 @@ async fn test_image_cache_store_default_methods() {
             .unwrap(),
         ""
     );
-    assert_eq!(store.has_backdrop("file.jpg").await.unwrap(), false);
+    assert!(!store.has_backdrop("file.jpg").await.unwrap());
 }
 
 struct MinimalShowDetailStore;

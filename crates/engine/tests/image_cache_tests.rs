@@ -875,7 +875,7 @@ mod when_enriching_search_queries {
             let cache_dir = temp_dir.path().join("posters");
             let image_store = LocalImageStore::new(&cache_dir);
 
-            assert_eq!(image_store.has_backdrop("test.jpg").await.unwrap(), false);
+            assert!(!image_store.has_backdrop("test.jpg").await.unwrap());
             assert_eq!(
                 image_store.get_backdrop_bytes("test.jpg").await.unwrap(),
                 None
@@ -888,10 +888,7 @@ mod when_enriching_search_queries {
                 .unwrap();
             assert_eq!(url, "/api/v1/images/backdrops/backdrop_1.png");
 
-            assert_eq!(
-                image_store.has_backdrop("backdrop_1.png").await.unwrap(),
-                true
-            );
+            assert!(image_store.has_backdrop("backdrop_1.png").await.unwrap());
             let retrieved = image_store
                 .get_backdrop_bytes("backdrop_1.png")
                 .await

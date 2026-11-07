@@ -17,9 +17,10 @@ pub fn resolve_backdrop_url(url: &str) -> String {
     let trimmed = url.trim();
     if trimmed.is_empty() || trimmed == "none" {
         String::new()
-    } else if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        trimmed.to_string()
-    } else if trimmed.starts_with("/api/v1/") {
+    } else if trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || trimmed.starts_with("/api/v1/")
+    {
         trimmed.to_string()
     } else if trimmed.starts_with('/') {
         format!("https://image.tmdb.org/t/p/w1280{trimmed}")
@@ -249,6 +250,11 @@ pub fn handle_internal_watchlist_toggle(
     }
 }
 
+/// Formats the countdown / air date string for an upcoming next episode.
+pub fn format_next_episode_countdown(air_date: &str) -> String {
+    crate::utils::date::format_next_episode_countdown(air_date)
+}
+
 /// Hero Banner component for Show Detail view.
 /// Renders full-width backdrop, title, BBFC classification badge, UK streaming links,
 /// interactive watchlist toggle, and synopsis overview.
@@ -256,6 +262,7 @@ pub fn handle_internal_watchlist_toggle(
 pub fn HeroBanner(
     detail: RichShowDetail,
     #[prop(optional)] in_watchlist: Option<Signal<bool>>,
+    #[prop(optional)] is_caught_up: Option<bool>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
     #[prop(optional)] browser_launcher: Option<Arc<dyn BrowserLauncher>>,
 ) -> impl IntoView {
@@ -331,7 +338,32 @@ pub fn HeroBanner(
                             {BbfcBadge(BbfcBadgeProps {
                                 rating: detail.bbfc_rating.clone(),
                             })}
+                            {if is_caught_up.unwrap_or(false) {
+                                view! {
+                                    <span class="hero-caught-up-badge series-caught-up-badge badge-caught-up" data-status="caught-up">
+                                        "Caught Up"
+                                    </span>
+                                }.into_any()
+                            } else {
+                                view! { <span class="no-caught-up-badge" /> }.into_any()
+                            }}
                         </div>
+
+                        {if let Some(next_episode) = detail.next_episode_to_air.as_ref() {
+                            let episode_label = format!("S{}:E{}", next_episode.season_number, next_episode.episode_number);
+                            let episode_name = next_episode.name.clone();
+                            let countdown_text = format_next_episode_countdown(&next_episode.air_date);
+                            view! {
+                                <div class="hero-next-episode-banner next-episode-countdown" aria-label="Next Episode to Air">
+                                    <span class="next-episode-tag">"Upcoming Episode"</span>
+                                    <span class="next-episode-badge">{episode_label}</span>
+                                    <span class="next-episode-title">{episode_name}</span>
+                                    <span class="next-episode-air-date">{countdown_text}</span>
+                                </div>
+                            }.into_any()
+                        } else {
+                            view! { <span class="no-next-episode" /> }.into_any()
+                        }}
 
                         {if let Some(tagline) = detail.tagline.filter(|t| !t.trim().is_empty()) {
                             view! {

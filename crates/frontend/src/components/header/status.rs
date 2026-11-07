@@ -154,9 +154,7 @@ pub fn compute_status_tooltip(
             img_pct,
             format_number(total),
         )
-    } else if health.is_some() {
-        "SQLite WAL Connected • Catalog ready".to_string()
-    } else if latch.is_some_and(|latch| latch.is_connected()) {
+    } else if health.is_some() || latch.is_some_and(|latch| latch.is_connected()) {
         "SQLite WAL Connected • Catalog ready".to_string()
     } else {
         "Failed to connect to local engine".to_string()
