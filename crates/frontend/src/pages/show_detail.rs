@@ -92,6 +92,39 @@ pub fn render_show_detail_content(
     )
 }
 
+/// Applies an episode watch status toggle to the seasons state signal.
+pub fn apply_episode_watch_toggle(
+    seasons_signal: RwSignal<Vec<SeasonDetail>>,
+    s_num: u32,
+    ep_num: u32,
+    new_watched: bool,
+) {
+    seasons_signal.update(|seasons_list| {
+        for s in seasons_list.iter_mut() {
+            if s.season_number == s_num {
+                for ep in s.episodes.iter_mut() {
+                    if ep.episode_number == ep_num {
+                        ep.watched = new_watched;
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Marks all episodes in the specified season as watched in the seasons state signal.
+pub fn apply_season_watched(seasons_signal: RwSignal<Vec<SeasonDetail>>, s_num: u32) {
+    seasons_signal.update(|seasons_list| {
+        for s in seasons_list.iter_mut() {
+            if s.season_number == s_num {
+                for ep in s.episodes.iter_mut() {
+                    ep.watched = true;
+                }
+            }
+        }
+    });
+}
+
 /// Renders the show detail page content with explicit watchlist signal and toggle callback.
 pub fn render_show_detail_content_with_watchlist(
     fallback_id: &str,
@@ -113,29 +146,11 @@ pub fn render_show_detail_content_with_watchlist(
 
             let handle_ep_toggle =
                 Callback::new(move |(s_num, ep_num, new_watched): (u32, u32, bool)| {
-                    seasons_signal.update(|seasons_list| {
-                        for s in seasons_list.iter_mut() {
-                            if s.season_number == s_num {
-                                for ep in s.episodes.iter_mut() {
-                                    if ep.episode_number == ep_num {
-                                        ep.watched = new_watched;
-                                    }
-                                }
-                            }
-                        }
-                    });
+                    apply_episode_watch_toggle(seasons_signal, s_num, ep_num, new_watched);
                 });
 
             let handle_season_watched = Callback::new(move |s_num: u32| {
-                seasons_signal.update(|seasons_list| {
-                    for s in seasons_list.iter_mut() {
-                        if s.season_number == s_num {
-                            for ep in s.episodes.iter_mut() {
-                                ep.watched = true;
-                            }
-                        }
-                    }
-                });
+                apply_season_watched(seasons_signal, s_num);
             });
 
             view! {

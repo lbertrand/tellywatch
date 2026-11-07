@@ -12,7 +12,9 @@ use frontend::pages::show_detail::seasons::{
     compute_season_watch_status, execute_episode_toggle, is_series_caught_up, SeasonAccordion,
     SeasonAccordionItem, SeasonAccordionItemProps, SeasonAccordionProps, SeasonWatchStatus,
 };
-use frontend::pages::show_detail::{ShowDetailPage, ShowDetailPageProps};
+use frontend::pages::show_detail::{
+    apply_episode_watch_toggle, apply_season_watched, ShowDetailPage, ShowDetailPageProps,
+};
 use leptos::prelude::*;
 use shared::models::{EpisodeDetail, NextEpisodeAirInfo, RichShowDetail, SeasonDetail};
 
@@ -234,6 +236,55 @@ mod when_viewing_season_accordion_smart_expansion {
         assert!(
             !html.contains("season-episodes-list"),
             "No episode list should be visible when all seasons are collapsed"
+        );
+    }
+
+    #[test]
+    fn bdd_given_series_with_all_completed_seasons_when_viewing_accordion_then_all_seasons_are_collapsed_by_default(
+    ) {
+        let _owner = Owner::new();
+        _owner.set();
+
+        let s1 = create_mock_season(1, 4, 4);
+        let s2 = create_mock_season(2, 4, 4);
+
+        let html_all_completed = SeasonAccordion(SeasonAccordionProps {
+            show_id: "test-show".into(),
+            seasons: vec![s1, s2],
+            next_episode_to_air: None,
+            on_episode_toggle: None,
+            on_season_watched: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            !html_all_completed.contains(r#"aria-expanded="true""#),
+            "All seasons must be collapsed by default when all seasons are completed: {}",
+            html_all_completed
+        );
+    }
+
+    #[test]
+    fn bdd_given_season_accordion_item_without_injected_signal_then_defaults_to_collapsed() {
+        let _owner = Owner::new();
+        _owner.set();
+
+        let s2 = create_mock_season(2, 4, 2);
+        let html_item = SeasonAccordionItem(SeasonAccordionItemProps {
+            show_id: "test-show".into(),
+            season: s2,
+            is_expanded: None,
+            next_episode_to_air: None,
+            on_episode_toggle: None,
+            on_season_watched: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html_item.contains(r#"aria-expanded="false""#),
+            "SeasonAccordionItem defaults to collapsed when is_expanded is omitted"
         );
     }
 }
@@ -864,76 +915,6 @@ mod when_exercising_interactive_wiring_and_app_mounting {
     }
 
     #[test]
-    fn bdd_season_accordion_smart_expansion_collapses_all_by_default_unless_in_progress() {
-        let _owner = Owner::new();
-        _owner.set();
-
-        let s1 = create_mock_season(1, 4, 4); // Completed
-        let s2 = create_mock_season(2, 4, 2); // In-progress (2 watched of 4)
-
-        // SeasonAccordion internally computes smart expansion without injected signal
-        let html_mixed = SeasonAccordion(SeasonAccordionProps {
-            show_id: "test-show".into(),
-            seasons: vec![s1.clone(), s2.clone()],
-            next_episode_to_air: None,
-            on_episode_toggle: None,
-            on_season_watched: None,
-        })
-        .into_view()
-        .to_html();
-
-        let s2_pos = html_mixed.find(r#"data-season="2""#).unwrap();
-        let s1_pos = html_mixed.find(r#"data-season="1""#).unwrap();
-        let s2_block = &html_mixed[s2_pos..s1_pos];
-        assert!(
-            s2_block.contains(r#"aria-expanded="true""#),
-            "Season 2 (in-progress) must be auto-expanded by default: {}",
-            s2_block
-        );
-        let s1_block = &html_mixed[s1_pos..];
-        assert!(
-            s1_block.contains(r#"aria-expanded="false""#),
-            "Season 1 (completed) must be collapsed by default: {}",
-            s1_block
-        );
-
-        // When all seasons are completed, all are collapsed by default
-        let s2_completed = create_mock_season(2, 4, 4);
-        let html_all_completed = SeasonAccordion(SeasonAccordionProps {
-            show_id: "test-show".into(),
-            seasons: vec![s1, s2_completed],
-            next_episode_to_air: None,
-            on_episode_toggle: None,
-            on_season_watched: None,
-        })
-        .into_view()
-        .to_html();
-
-        assert!(
-            !html_all_completed.contains(r#"aria-expanded="true""#),
-            "All seasons must be collapsed by default when zero in-progress seasons exist: {}",
-            html_all_completed
-        );
-
-        // SeasonAccordionItem without injected is_expanded defaults to false
-        let html_item = SeasonAccordionItem(SeasonAccordionItemProps {
-            show_id: "test-show".into(),
-            season: s2,
-            is_expanded: None,
-            next_episode_to_air: None,
-            on_episode_toggle: None,
-            on_season_watched: None,
-        })
-        .into_view()
-        .to_html();
-
-        assert!(
-            html_item.contains(r#"aria-expanded="false""#),
-            "SeasonAccordionItem defaults to collapsed when is_expanded is omitted"
-        );
-    }
-
-    #[test]
     fn bdd_midnight_theme_defines_hero_next_episode_banner_and_status_badges_in_main_css() {
         let css = std::fs::read_to_string("style/main.css")
             .or_else(|_| std::fs::read_to_string("crates/frontend/style/main.css"))
@@ -1059,61 +1040,38 @@ mod when_exercising_interactive_wiring_and_app_mounting {
 
         let seasons_init = vec![s1.clone(), s2.clone()];
         let seasons_signal = RwSignal::new(seasons_init);
-        let next_ep_for_memo = detail.next_episode_to_air.clone();
-        let is_caught_up = Memo::new(move |_| {
-            is_series_caught_up(&seasons_signal.get(), next_ep_for_memo.as_ref())
-        });
-
-        let handle_season_watched = Callback::new(move |s_num: u32| {
-            seasons_signal.update(|seasons_list| {
-                for s in seasons_list.iter_mut() {
-                    if s.season_number == s_num {
-                        for ep in s.episodes.iter_mut() {
-                            ep.watched = true;
-                        }
-                    }
-                }
-            });
-        });
 
         // Initially S2 has unwatched episode 2 -> Series is NOT caught up
         assert!(
-            !is_caught_up.get(),
+            !is_series_caught_up(&seasons_signal.get(), detail.next_episode_to_air.as_ref()),
             "Series must not be caught up while S2 has unwatched aired episodes"
         );
 
-        // Clicking "Mark Season Watched" runs handle_season_watched for season 2
-        handle_season_watched.run(2);
+        // Clicking "Mark Season Watched" runs production apply_season_watched for season 2
+        apply_season_watched(seasons_signal, 2);
 
         // Series is now caught up because all aired episodes in S1 and S2 are watched
         assert!(
-            is_caught_up.get(),
-            "Series must be caught up after marking Season 2 watched"
+            is_series_caught_up(&seasons_signal.get(), detail.next_episode_to_air.as_ref()),
+            "Series must be caught up after marking Season 2 watched via apply_season_watched"
         );
 
-        // Verify HeroBanner rendered with is_caught_up = Some(true) displays badge
-        // Verify render_show_detail_content_with_watchlist and render_show_detail_content mountings
-        let full_content_html = frontend::pages::show_detail::render_show_detail_content(
-            "slow-horses",
-            "slow-horses",
-            Some(detail.clone()),
-            Some(vec![s1.clone(), s2.clone()]),
-        )
-        .into_view()
-        .to_html();
+        // Also verify production apply_episode_watch_toggle toggles watch state in seasons_signal
+        apply_episode_watch_toggle(seasons_signal, 2, 2, false);
         assert!(
-            full_content_html.contains("hero-banner"),
-            "render_show_detail_content must mount hero-banner"
+            !is_series_caught_up(&seasons_signal.get(), detail.next_episode_to_air.as_ref()),
+            "Series must not be caught up after apply_episode_watch_toggle unmarks an episode"
         );
+        apply_episode_watch_toggle(seasons_signal, 2, 2, true);
         assert!(
-            full_content_html.contains("season-accordion-section"),
-            "render_show_detail_content must mount season-accordion-section"
+            is_series_caught_up(&seasons_signal.get(), detail.next_episode_to_air.as_ref()),
+            "Series must be caught up after apply_episode_watch_toggle re-marks episode watched"
         );
 
         let hero_html = HeroBanner(HeroBannerProps {
             detail,
             in_watchlist: Some(RwSignal::new(true).into()),
-            is_caught_up: Some(is_caught_up.get()),
+            is_caught_up: Some(is_series_caught_up(&seasons_signal.get(), Some(&next_ep))),
             on_watchlist_toggle: None,
             browser_launcher: None,
         })
@@ -1188,8 +1146,13 @@ mod when_exercising_interactive_wiring_and_app_mounting {
 
         // 3. Hero banner series Caught Up badge (EARS 5)
         assert!(
-            html.contains("hero-caught-up-badge") || html.contains("series-caught-up-badge"),
-            "Hero banner must render Caught Up badge for caught-up series: {}",
+            html.contains("hero-caught-up-badge"),
+            "Hero banner must render hero-caught-up-badge for caught-up series: {}",
+            html
+        );
+        assert!(
+            html.contains("series-caught-up-badge"),
+            "Hero banner must render series-caught-up-badge for caught-up series: {}",
             html
         );
         assert!(
