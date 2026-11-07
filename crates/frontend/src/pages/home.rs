@@ -19,18 +19,13 @@ use leptos::prelude::*;
 use shared::models::{DashboardData, WatchlistEntry};
 
 /// Foundational surface states for the living HomeView dashboard.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub enum DashboardState {
+    #[default]
     Loading,
     Populated(DashboardData),
     Empty,
     Error(String),
-}
-
-impl Default for DashboardState {
-    fn default() -> Self {
-        Self::Loading
-    }
 }
 
 impl DashboardState {
@@ -287,6 +282,11 @@ impl HorizontalRowDriver {
     }
 }
 
+/// Resolves the active tab signal from the explicit prop or the ambient ActiveTabContext.
+pub fn resolve_active_tab(prop_active_tab: Option<RwSignal<String>>) -> Option<RwSignal<String>> {
+    prop_active_tab.or_else(|| use_context::<crate::components::ActiveTabContext>().map(|c| c.0))
+}
+
 /// Living Home dashboard view component.
 #[component]
 pub fn HomeView(
@@ -305,8 +305,7 @@ pub fn HomeView(
         fetch_dashboard_data(state_signal);
     }
 
-    let active_tab =
-        active_tab.or_else(|| use_context::<crate::components::ActiveTabContext>().map(|c| c.0));
+    let active_tab = resolve_active_tab(active_tab);
 
     let on_retry_stored = StoredValue::new(on_retry);
     let on_card_click_stored = StoredValue::new(on_card_click);
@@ -427,6 +426,11 @@ pub fn HomeView(
                                             {data.upcoming_drops.into_iter().map(|drop| {
                                                 let show_id = drop.show_id.clone().unwrap_or_else(|| drop.show_title.clone());
                                                 let id_clone = show_id.clone();
+                                                let drop_subtitle = if drop.drop_subtitle.trim().is_empty() {
+                                                    drop.air_date.clone()
+                                                } else {
+                                                    drop.drop_subtitle.clone()
+                                                };
                                                 let card_view = PureShowCard(PureShowCardProps {
                                                     id: show_id.clone(),
                                                     title: drop.show_title.clone(),
@@ -435,7 +439,7 @@ pub fn HomeView(
                                                     provider_id: Some(drop.provider_id.clone()),
                                                     season_count: None,
                                                     up_next: None,
-                                                    upcoming_drop: Some(drop.drop_subtitle.clone()),
+                                                    upcoming_drop: Some(drop_subtitle),
                                                     progress_percentage: None,
                                                     in_watchlist: Some(drop.in_watchlist),
                                                     on_watchlist_toggle: Some(make_watchlist_toggle(drops_suppress)),

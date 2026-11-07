@@ -54,9 +54,15 @@ mod when_dashboard_is_loading {
                 html.contains("Trending in UK"),
                 "WHILE fetching, must display 'Trending in UK' row header"
             );
-            assert!(
-                html.contains("skeleton-card"),
-                "WHILE fetching, all rows must contain skeleton cards"
+            assert_eq!(
+                html.matches("row-skeletons").count(),
+                3,
+                "WHILE fetching, 3 rows must render row-skeletons containers"
+            );
+            assert_eq!(
+                html.matches("skeleton-card").count(),
+                15,
+                "WHILE fetching, 3 rows must render exactly 15 skeleton cards (5 per row)"
             );
 
             // Verify explicit dashboard fetch dispatcher
@@ -322,6 +328,54 @@ mod when_dashboard_has_shows {
                 "Zero rerun clutter allowed on upcoming drops"
             );
         }
+
+        #[test]
+        fn it_falls_back_to_air_date_when_drop_subtitle_is_empty_or_whitespace() {
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let drop = UpcomingDropCard {
+                show_id: Some("broadchurch-whitespace".into()),
+                show_title: "Broadchurch".into(),
+                episode_title: "Episode 1".into(),
+                season_number: 1,
+                episode_number: 1,
+                air_date: "2026-11-20".into(),
+                air_time: Some("20:00".into()),
+                provider_id: "itvx".into(),
+                provider_name: "ITVX".into(),
+                network_name: Some("ITV1".into()),
+                poster_url: Some("/api/v1/images/posters/broadchurch.jpg".into()),
+                drop_subtitle: "   \t\n".into(),
+                total_episodes_in_window: 1,
+                in_watchlist: false,
+                is_priority: false,
+                watchlist_priority: false,
+            };
+
+            let data = DashboardData {
+                upcoming_drops: vec![drop],
+                trending_shows: vec![],
+                continue_watching: vec![],
+                up_next: vec![],
+            };
+
+            let html = HomeView(HomeViewProps {
+                initial_state: Some(DashboardState::Populated(data)),
+                state: None,
+                on_card_click: None,
+                on_watchlist_toggle: None,
+                active_tab: None,
+                on_retry: None,
+            })
+            .into_view()
+            .to_html();
+
+            assert!(
+                html.contains("Drops Fri, 20 Nov"),
+                "When drop_subtitle is empty/whitespace, card must fall back to air_date ('Drops Fri, 20 Nov')"
+            );
+        }
     }
 
     mod given_three_populated_rows {
@@ -421,10 +475,29 @@ mod when_dashboard_has_shows {
                 "Strict DOM priority order requires Up Next -> Upcoming Drops -> Trending in UK"
             );
 
-            // Absence of badge clutter
+            // Proving pure show cards across all 3 rows
+            assert_eq!(
+                html.matches("pure-show-card").count(),
+                3,
+                "Must render pure show cards across all three rows"
+            );
+
+            // Absence of actual legacy EPG badge clutter classes
             assert!(
-                !html.contains("badge-clutter"),
-                "Absence of badge clutter on prioritized rows"
+                !html.contains("card-badges"),
+                "Absence of legacy card-badges container"
+            );
+            assert!(
+                !html.contains("channel-badge"),
+                "Absence of legacy channel-badge"
+            );
+            assert!(
+                !html.contains("free-to-air-badge"),
+                "Absence of legacy free-to-air-badge"
+            );
+            assert!(
+                !html.contains("subscription-badge"),
+                "Absence of legacy subscription-badge"
             );
             assert!(
                 !html.contains("Rerun"),
@@ -569,6 +642,62 @@ mod when_navigating_and_interacting {
                     assert_eq!(state_driver.get(), DashboardState::Loading);
                 })
                 .await;
+        }
+
+        #[test]
+        fn it_resolves_active_tab_from_context_when_prop_is_none() {
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let tab_sig = RwSignal::new("home".to_string());
+            provide_context(frontend::components::ActiveTabContext(tab_sig));
+
+            // Test resolve_active_tab pure helper
+            let resolved = frontend::pages::home::resolve_active_tab(None);
+            assert_eq!(resolved, Some(tab_sig));
+
+            // Test when prop is explicitly provided, it takes precedence
+            let explicit_sig = RwSignal::new("schedule".to_string());
+            let resolved_explicit = frontend::pages::home::resolve_active_tab(Some(explicit_sig));
+            assert_eq!(resolved_explicit, Some(explicit_sig));
+
+            // Test HomeView mounting with active_tab: None and ActiveTabContext in scope
+            let up_next_entry = WatchlistEntry {
+                show_id: "trigger-point".into(),
+                title: "Trigger Point".into(),
+                poster_url: None,
+                progress: ShowProgress {
+                    total_episodes: 6,
+                    watched_episodes: 2,
+                    percentage: 33.3,
+                    up_next: None,
+                    is_completed: false,
+                },
+                in_watchlist: true,
+            };
+            let dashboard_data = DashboardData {
+                up_next: vec![up_next_entry],
+                upcoming_drops: vec![],
+                trending_shows: vec![],
+                continue_watching: vec![],
+            };
+
+            let html = HomeView(HomeViewProps {
+                initial_state: Some(DashboardState::Populated(dashboard_data)),
+                state: None,
+                on_card_click: None,
+                on_watchlist_toggle: None,
+                active_tab: None, // None: relies on ActiveTabContext
+                on_retry: None,
+            })
+            .into_view()
+            .to_html();
+
+            assert!(html.contains("home-view"));
+
+            // Dispatch navigation using resolved context to prove tab_sig transitions to show/{id}
+            dispatch_card_navigation("trigger-point", None, resolved);
+            assert_eq!(tab_sig.get(), "show/trigger-point");
         }
     }
 
@@ -771,6 +900,51 @@ mod when_navigating_and_interacting {
             assert_eq!(row_driver.pointer_move(10.0), Some(40.0));
             assert!(row_driver.pointer_leave());
             assert!(!row_driver.click_container());
+
+            // Exercise handle_row_* helpers
+            let row_drag_sig = RwSignal::new(DragScrollState::new());
+            let row_suppress_sig = RwSignal::new(false);
+            let row_node_ref = NodeRef::<leptos::html::Div>::new();
+
+            frontend::pages::home::handle_row_mousedown(
+                row_drag_sig,
+                row_suppress_sig,
+                &row_node_ref,
+                100.0,
+            );
+            assert_eq!(
+                frontend::pages::home::handle_row_mousemove(row_drag_sig, &row_node_ref, 80.0),
+                Some(20.0)
+            );
+            assert!(frontend::pages::home::handle_row_mouseup(
+                row_drag_sig,
+                row_suppress_sig
+            ));
+            assert!(row_suppress_sig.get());
+            assert!(frontend::pages::home::handle_row_click(row_suppress_sig));
+            assert!(!row_suppress_sig.get());
+
+            frontend::pages::home::handle_row_mousedown(
+                row_drag_sig,
+                row_suppress_sig,
+                &row_node_ref,
+                100.0,
+            );
+            frontend::pages::home::handle_row_mousemove(row_drag_sig, &row_node_ref, 70.0);
+            assert!(frontend::pages::home::handle_row_mouseleave(
+                row_drag_sig,
+                row_suppress_sig
+            ));
+            assert!(!row_suppress_sig.get());
+
+            assert!(frontend::pages::home::handle_row_keydown_event(
+                &row_node_ref,
+                "ArrowLeft"
+            ));
+            assert!(!frontend::pages::home::handle_row_keydown_event(
+                &row_node_ref,
+                "Escape"
+            ));
         }
     }
 

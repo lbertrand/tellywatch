@@ -55,8 +55,9 @@ pub fn key_to_scroll_delta(key: &str) -> Option<f64> {
 }
 
 /// Pure state machine governing pointer drag-scrolling and click suppression.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub enum DragScrollState {
+    #[default]
     Idle,
     PointerDown {
         start_x: f64,
@@ -67,12 +68,6 @@ pub enum DragScrollState {
         start_scroll_left: f64,
         current_scroll_left: f64,
     },
-}
-
-impl Default for DragScrollState {
-    fn default() -> Self {
-        Self::Idle
-    }
 }
 
 impl DragScrollState {
@@ -323,28 +318,16 @@ pub fn HorizontalRow(
 
     let on_prev_click = move |_| handle_scroll_prev(&scroll_container_ref);
     let on_next_click = move |_| handle_scroll_next(&scroll_container_ref);
-    let on_keydown = move |ev: leptos::web_sys::KeyboardEvent| {
-        if handle_row_keydown_event(&scroll_container_ref, &ev.key()) {
-            ev.prevent_default();
-        }
-    };
-    let on_mousedown = move |ev: leptos::web_sys::MouseEvent| {
-        handle_row_mousedown(
-            drag_state,
-            suppress_next_click,
-            &scroll_container_ref,
-            ev.client_x() as f64,
-        );
-    };
-    let on_mousemove = move |ev: leptos::web_sys::MouseEvent| {
-        let _ = handle_row_mousemove(drag_state, &scroll_container_ref, ev.client_x() as f64);
-    };
-    let on_mouseup = move |_| {
-        let _ = handle_row_mouseup(drag_state, suppress_next_click);
-    };
-    let on_mouseleave = move |_| {
-        let _ = handle_row_mouseleave(drag_state, suppress_next_click);
-    };
+    #[rustfmt::skip]
+    let on_keydown = move |ev: leptos::web_sys::KeyboardEvent| { if handle_row_keydown_event(&scroll_container_ref, &ev.key()) { ev.prevent_default(); } };
+    #[rustfmt::skip]
+    let on_mousedown = move |ev: leptos::web_sys::MouseEvent| handle_row_mousedown(drag_state, suppress_next_click, &scroll_container_ref, ev.client_x() as f64);
+    #[rustfmt::skip]
+    let on_mousemove = move |ev: leptos::web_sys::MouseEvent| { let _ = handle_row_mousemove(drag_state, &scroll_container_ref, ev.client_x() as f64); };
+    #[rustfmt::skip]
+    let on_mouseup = move |_| { let _ = handle_row_mouseup(drag_state, suppress_next_click); };
+    #[rustfmt::skip]
+    let on_mouseleave = move |_| { let _ = handle_row_mouseleave(drag_state, suppress_next_click); };
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -365,16 +348,33 @@ pub fn HorizontalRow(
                     listener.as_ref().unchecked_ref(),
                     true,
                 );
-                listener.forget();
+                struct CleanupState {
+                    el: leptos::web_sys::HtmlDivElement,
+                    listener: Closure<dyn FnMut(leptos::web_sys::MouseEvent)>,
+                }
+                unsafe impl Send for CleanupState {}
+                unsafe impl Sync for CleanupState {}
+
+                impl CleanupState {
+                    fn run(self) {
+                        let _ = self.el.remove_event_listener_with_callback_and_bool(
+                            "click",
+                            self.listener.as_ref().unchecked_ref(),
+                            true,
+                        );
+                    }
+                }
+
+                let cleanup_state = CleanupState { el, listener };
+                on_cleanup(move || {
+                    cleanup_state.run();
+                });
             }
         });
     }
 
-    let on_container_click = move |ev: leptos::web_sys::MouseEvent| {
-        if handle_row_click(suppress_next_click) {
-            ev.stop_propagation();
-        }
-    };
+    #[rustfmt::skip]
+    let on_container_click = move |ev: leptos::web_sys::MouseEvent| { if handle_row_click(suppress_next_click) { ev.stop_propagation(); } };
 
     view! {
         <section
