@@ -256,6 +256,8 @@ pub fn spawn_trending_refresh_worker(
 pub mod coordinator;
 pub use coordinator::*;
 
+pub mod delta;
+
 pub mod lanes;
 
 pub mod telemetry;

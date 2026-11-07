@@ -160,10 +160,11 @@ where
             engine.clone(),
             engine.clone(),
             image_store,
-            tmdb_client,
+            tmdb_client.clone(),
             meta_prefetcher,
             priority_rx,
         )
+        .with_changes_client(tmdb_client.changes_client())
         .with_lane_concurrency(prefetch_concurrency, image_concurrency),
     );
 
