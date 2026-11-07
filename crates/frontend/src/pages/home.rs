@@ -3,7 +3,15 @@
 
 pub mod row;
 
-pub use row::{HorizontalRow, HorizontalRowProps};
+pub use row::{
+    calculate_drag_scroll_position, calculate_scroll_step, compute_row_dom_id,
+    compute_scroll_container_aria_label, get_container_scroll_left, handle_scroll_keydown,
+    handle_scroll_next, handle_scroll_pointer_down, handle_scroll_pointer_leave,
+    handle_scroll_pointer_move, handle_scroll_pointer_up, handle_scroll_prev,
+    is_drag_threshold_exceeded, key_to_scroll_delta, scroll_container_by, scroll_container_to,
+    DragScrollState, HorizontalRow, HorizontalRowProps, ScrollDirection, DEFAULT_SCROLL_STEP,
+    DRAG_THRESHOLD,
+};
 
 use crate::components::card::{PureShowCard, PureShowCardProps, WatchlistAction};
 use leptos::prelude::*;
@@ -57,62 +65,164 @@ impl DashboardState {
     }
 }
 
+/// Dispatches card click navigation by triggering an optional callback, updating active_tab signal,
+/// and synchronizing the URL hash.
+pub fn dispatch_card_navigation(
+    show_id: &str,
+    on_card_click: Option<&Callback<String>>,
+    active_tab: Option<RwSignal<String>>,
+) {
+    if let Some(cb) = on_card_click {
+        cb.run(show_id.to_string());
+    }
+    if let Some(tab_signal) = active_tab {
+        tab_signal.set(format!("show/{show_id}"));
+    }
+    let nav_target = format!("show/{show_id}");
+    crate::components::sync_url_hash(&nav_target);
+}
+
+/// Dispatches retry recovery transitioning the state to Loading and notifying on_retry callback.
+pub fn handle_home_retry(state_signal: RwSignal<DashboardState>, on_retry: Option<&Callback<()>>) {
+    state_signal.set(DashboardState::Loading);
+    if let Some(cb) = on_retry {
+        cb.run(());
+    }
+}
+
+/// Dispatches watchlist action to external callbacks, updates local DashboardState populated entries,
+/// and persists to the backend API via wasm.
+pub fn dispatch_watchlist_action(
+    action: WatchlistAction,
+    external_toggle: Option<&Callback<WatchlistAction>>,
+    state_signal: Option<RwSignal<DashboardState>>,
+) {
+    if let Some(cb) = external_toggle {
+        cb.run(action.clone());
+    }
+
+    if let Some(signal) = state_signal {
+        signal.update(|state| {
+            if let DashboardState::Populated(data) = state {
+                let (target_id, new_val) = match &action {
+                    WatchlistAction::Add(id) => (id.as_str(), true),
+                    WatchlistAction::Remove(id) => (id.as_str(), false),
+                };
+
+                for entry in &mut data.up_next {
+                    if entry.show_id == target_id {
+                        entry.in_watchlist = new_val;
+                    }
+                }
+                for entry in &mut data.continue_watching {
+                    if entry.show_id == target_id {
+                        entry.in_watchlist = new_val;
+                    }
+                }
+                for drop in &mut data.upcoming_drops {
+                    let sid = drop.show_id.as_deref().unwrap_or(&drop.show_title);
+                    if sid == target_id {
+                        drop.in_watchlist = new_val;
+                    }
+                }
+                for trend in &mut data.trending_shows {
+                    if trend.id == target_id {
+                        trend.in_watchlist = new_val;
+                    }
+                }
+            }
+        });
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let action_clone = action;
+        leptos::task::spawn_local(async move {
+            match action_clone {
+                WatchlistAction::Add(id) => {
+                    let _ = crate::pages::show_detail::hero::request_add_to_watchlist(&id).await;
+                }
+                WatchlistAction::Remove(id) => {
+                    let _ =
+                        crate::pages::show_detail::hero::request_remove_from_watchlist(&id).await;
+                }
+            }
+        });
+    }
+}
+
+/// Triggers dashboard data fetch and updates the state signal.
+pub fn fetch_dashboard_data(state_signal: RwSignal<DashboardState>) {
+    state_signal.set(DashboardState::Loading);
+    #[cfg(target_arch = "wasm32")]
+    leptos::task::spawn_local(async move {
+        match gloo_net::http::Request::get("/api/v1/dashboard")
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                if resp.ok() {
+                    if let Ok(data) = resp.json::<DashboardData>().await {
+                        if data.up_next.is_empty()
+                            && data.upcoming_drops.is_empty()
+                            && data.trending_shows.is_empty()
+                            && data.continue_watching.is_empty()
+                        {
+                            state_signal.set(DashboardState::Empty);
+                        } else {
+                            state_signal.set(DashboardState::Populated(data));
+                        }
+                    } else {
+                        state_signal.set(DashboardState::Error(
+                            "Failed to parse dashboard data".to_string(),
+                        ));
+                    }
+                } else {
+                    state_signal.set(DashboardState::Error(format!(
+                        "Dashboard error HTTP {}",
+                        resp.status()
+                    )));
+                }
+            }
+            Err(err) => {
+                state_signal.set(DashboardState::Error(format!("Network error: {err}")));
+            }
+        }
+    });
+}
+
 /// Living Home dashboard view component.
 #[component]
 pub fn HomeView(
     #[prop(optional)] initial_state: Option<DashboardState>,
     #[prop(optional)] on_card_click: Option<Callback<String>>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
+    #[prop(optional)] active_tab: Option<RwSignal<String>>,
+    #[prop(optional)] on_retry: Option<Callback<()>>,
 ) -> impl IntoView {
     let state_signal = RwSignal::new(initial_state.clone().unwrap_or(DashboardState::Loading));
 
     #[cfg(target_arch = "wasm32")]
     if initial_state.is_none() {
-        leptos::task::spawn_local(async move {
-            match gloo_net::http::Request::get("/api/v1/dashboard")
-                .send()
-                .await
-            {
-                Ok(resp) => {
-                    if resp.ok() {
-                        if let Ok(data) = resp.json::<DashboardData>().await {
-                            if data.up_next.is_empty()
-                                && data.upcoming_drops.is_empty()
-                                && data.trending_shows.is_empty()
-                                && data.continue_watching.is_empty()
-                            {
-                                state_signal.set(DashboardState::Empty);
-                            } else {
-                                state_signal.set(DashboardState::Populated(data));
-                            }
-                        } else {
-                            state_signal.set(DashboardState::Error(
-                                "Failed to parse dashboard data".to_string(),
-                            ));
-                        }
-                    } else {
-                        state_signal.set(DashboardState::Error(format!(
-                            "Dashboard error HTTP {}",
-                            resp.status()
-                        )));
-                    }
-                }
-                Err(err) => {
-                    state_signal.set(DashboardState::Error(format!("Network error: {err}")));
-                }
-            }
-        });
+        fetch_dashboard_data(state_signal);
     }
 
+    let on_retry_stored = StoredValue::new(on_retry);
     let on_card_click_stored = StoredValue::new(on_card_click);
+    let on_watchlist_toggle_stored = StoredValue::new(on_watchlist_toggle);
 
+    let handle_retry = move || {
+        handle_home_retry(state_signal, on_retry_stored.get_value().as_ref());
+    };
     let handle_card_nav = move |id: String| {
-        if let Some(cb) = on_card_click_stored.get_value() {
-            cb.run(id);
-        } else {
-            let nav_target = format!("show/{id}");
-            crate::components::sync_url_hash(&nav_target);
-        }
+        dispatch_card_navigation(&id, on_card_click_stored.get_value().as_ref(), active_tab);
+    };
+    let handle_watchlist_toggle_action = move |action: WatchlistAction| {
+        dispatch_watchlist_action(
+            action,
+            on_watchlist_toggle_stored.get_value().as_ref(),
+            Some(state_signal),
+        );
     };
 
     view! {
@@ -133,6 +243,13 @@ pub fn HomeView(
                             <div class="home-error-state" role="alert">
                                 <h3>"Unable to Load Dashboard"</h3>
                                 <p class="error-text">{err_msg}</p>
+                                <button
+                                    type="button"
+                                    class="retry-btn"
+                                    on:click=move |_| handle_retry()
+                                >
+                                    "Retry"
+                                </button>
                             </div>
                         }.into_any()
                     }
@@ -170,7 +287,7 @@ pub fn HomeView(
                                                     upcoming_drop: None,
                                                     progress_percentage: Some(entry.progress.percentage),
                                                     in_watchlist: Some(entry.in_watchlist),
-                                                    on_watchlist_toggle,
+                                                    on_watchlist_toggle: Some(Callback::new(handle_watchlist_toggle_action)),
                                                     on_click: Some(Callback::new(move |_| handle_card_nav(id_clone.clone()))),
                                                 });
                                                 view! {
@@ -202,7 +319,7 @@ pub fn HomeView(
                                                     upcoming_drop: Some(drop.drop_subtitle.clone()),
                                                     progress_percentage: None,
                                                     in_watchlist: Some(drop.in_watchlist),
-                                                    on_watchlist_toggle,
+                                                    on_watchlist_toggle: Some(Callback::new(handle_watchlist_toggle_action)),
                                                     on_click: Some(Callback::new(move |_| handle_card_nav(id_clone.clone()))),
                                                 });
                                                 view! {
@@ -234,7 +351,7 @@ pub fn HomeView(
                                                     upcoming_drop: None,
                                                     progress_percentage: None,
                                                     in_watchlist: Some(trend.in_watchlist),
-                                                    on_watchlist_toggle,
+                                                    on_watchlist_toggle: Some(Callback::new(handle_watchlist_toggle_action)),
                                                     on_click: Some(Callback::new(move |_| handle_card_nav(id_clone.clone()))),
                                                 });
                                                 view! {

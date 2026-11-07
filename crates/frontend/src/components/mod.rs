@@ -33,6 +33,16 @@ pub fn render_app_tab_content_with_actions(
     is_configured: Option<Signal<bool>>,
     on_open_settings: Option<Callback<()>>,
 ) -> impl IntoView {
+    render_app_tab_content_with_nav(tab, is_configured, on_open_settings, None)
+}
+
+/// Renders the active tab's view container with navigation tracking signal.
+pub fn render_app_tab_content_with_nav(
+    tab: &str,
+    is_configured: Option<Signal<bool>>,
+    on_open_settings: Option<Callback<()>>,
+    active_tab: Option<RwSignal<String>>,
+) -> impl IntoView {
     if tab.starts_with("show/") || tab.starts_with("shows/") {
         let show_id = tab
             .trim_start_matches("shows/")
@@ -45,10 +55,19 @@ pub fn render_app_tab_content_with_actions(
     }
 
     match tab.to_lowercase().as_str() {
-        "home" => view! {
-            <crate::pages::HomeView />
+        "home" => {
+            if let Some(tab_sig) = active_tab {
+                view! {
+                    <crate::pages::HomeView active_tab=tab_sig />
+                }
+                .into_any()
+            } else {
+                view! {
+                    <crate::pages::HomeView />
+                }
+                .into_any()
+            }
         }
-        .into_any(),
         "schedule" => view! {
             <schedule::ScheduleView />
         }
@@ -217,10 +236,11 @@ pub fn App(
                 on_search=callbacks.on_search
             />
             {move || {
-                render_app_tab_content_with_actions(
+                render_app_tab_content_with_nav(
                     &active_tab.get(),
                     Some(is_configured.into()),
                     Some(callbacks.on_open_settings),
+                    Some(active_tab),
                 )
             }}
             {move || {

@@ -3,6 +3,238 @@
 use crate::components::skeleton::ScheduleSkeleton;
 use leptos::prelude::*;
 
+/// Direction for scroll actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollDirection {
+    Left,
+    Right,
+}
+
+/// Default scroll step distance in pixels.
+pub const DEFAULT_SCROLL_STEP: f64 = 300.0;
+
+/// Distance threshold in pixels to consider mouse movement an intentional drag.
+pub const DRAG_THRESHOLD: f64 = 5.0;
+
+/// Pure function to determine if scroll distance qualifies as intentional drag.
+pub fn is_drag_threshold_exceeded(start_x: f64, current_x: f64) -> bool {
+    (start_x - current_x).abs() >= DRAG_THRESHOLD
+}
+
+/// Pure function to calculate new scroll offset clamped at zero.
+pub fn calculate_drag_scroll_position(start_scroll_left: f64, start_x: f64, current_x: f64) -> f64 {
+    (start_scroll_left + (start_x - current_x)).max(0.0)
+}
+
+/// Returns the computed DOM id for a row given title and optional explicit id.
+pub fn compute_row_dom_id(title: &str, row_id: Option<&str>) -> String {
+    row_id
+        .map(ToString::to_string)
+        .unwrap_or_else(|| title.to_lowercase().replace(' ', "-"))
+}
+
+/// Pure function to calculate scroll step delta given direction and step size.
+pub fn calculate_scroll_step(direction: ScrollDirection, step_size: f64) -> f64 {
+    match direction {
+        ScrollDirection::Left => -step_size.abs(),
+        ScrollDirection::Right => step_size.abs(),
+    }
+}
+
+/// Pure function mapping keyboard keys to horizontal scroll delta in pixels.
+pub fn key_to_scroll_delta(key: &str) -> Option<f64> {
+    match key {
+        "ArrowLeft" => Some(-150.0),
+        "ArrowRight" => Some(150.0),
+        "PageUp" => Some(-450.0),
+        "PageDown" => Some(450.0),
+        "Home" => Some(-10000.0),
+        "End" => Some(10000.0),
+        _ => None,
+    }
+}
+
+/// Pure state machine governing pointer drag-scrolling and click suppression.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DragScrollState {
+    Idle,
+    PointerDown {
+        start_x: f64,
+        start_scroll_left: f64,
+    },
+    Dragging {
+        start_x: f64,
+        start_scroll_left: f64,
+        current_scroll_left: f64,
+    },
+}
+
+impl Default for DragScrollState {
+    fn default() -> Self {
+        Self::Idle
+    }
+}
+
+impl DragScrollState {
+    pub fn new() -> Self {
+        Self::Idle
+    }
+
+    pub fn is_dragging(&self) -> bool {
+        matches!(self, Self::Dragging { .. })
+    }
+
+    pub fn handle_pointer_down(&mut self, x: f64, scroll_left: f64) {
+        *self = Self::PointerDown {
+            start_x: x,
+            start_scroll_left: scroll_left,
+        };
+    }
+
+    /// Handles pointer movement. If distance exceeds DRAG_THRESHOLD, transitions to Dragging
+    /// and returns the target scroll_left position.
+    pub fn handle_pointer_move(&mut self, x: f64) -> Option<f64> {
+        match *self {
+            Self::PointerDown {
+                start_x,
+                start_scroll_left,
+            } => {
+                if is_drag_threshold_exceeded(start_x, x) {
+                    let new_scroll = calculate_drag_scroll_position(start_scroll_left, start_x, x);
+                    *self = Self::Dragging {
+                        start_x,
+                        start_scroll_left,
+                        current_scroll_left: new_scroll,
+                    };
+                    Some(new_scroll)
+                } else {
+                    None
+                }
+            }
+            Self::Dragging {
+                start_x,
+                start_scroll_left,
+                ref mut current_scroll_left,
+            } => {
+                let new_scroll = calculate_drag_scroll_position(start_scroll_left, start_x, x);
+                *current_scroll_left = new_scroll;
+                Some(new_scroll)
+            }
+            Self::Idle => None,
+        }
+    }
+
+    /// Completes the pointer interaction. Returns whether a drag occurred (to suppress click).
+    pub fn handle_pointer_up(&mut self) -> bool {
+        let was_dragging = self.is_dragging();
+        *self = Self::Idle;
+        was_dragging
+    }
+
+    pub fn handle_pointer_leave(&mut self) -> bool {
+        self.handle_pointer_up()
+    }
+}
+
+/// Returns the accessible aria label for the scroll container region.
+pub fn compute_scroll_container_aria_label(title: &str) -> String {
+    format!("{title} scroll container")
+}
+
+/// Helper to read scroll_left from a container NodeRef.
+#[allow(unused_variables)]
+pub fn get_container_scroll_left(container: &NodeRef<leptos::html::Div>) -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(el) = container.get() {
+        return el.scroll_left() as f64;
+    }
+    0.0
+}
+
+/// Helper to adjust scroll position on a container NodeRef.
+#[allow(unused_variables)]
+pub fn scroll_container_by(container: &NodeRef<leptos::html::Div>, delta: f64) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(el) = container.get() {
+        let current = el.scroll_left() as f64;
+        el.set_scroll_left((current + delta).max(0.0) as i32);
+    }
+}
+
+/// Helper to set scroll position on a container NodeRef.
+#[allow(unused_variables)]
+pub fn scroll_container_to(container: &NodeRef<leptos::html::Div>, target_x: f64) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(el) = container.get() {
+        el.set_scroll_left(target_x.max(0.0) as i32);
+    }
+}
+
+/// Adjusts scroll position to the left by DEFAULT_SCROLL_STEP.
+pub fn handle_scroll_prev(container: &NodeRef<leptos::html::Div>) {
+    let delta = calculate_scroll_step(ScrollDirection::Left, DEFAULT_SCROLL_STEP);
+    scroll_container_by(container, delta);
+}
+
+/// Adjusts scroll position to the right by DEFAULT_SCROLL_STEP.
+pub fn handle_scroll_next(container: &NodeRef<leptos::html::Div>) {
+    let delta = calculate_scroll_step(ScrollDirection::Right, DEFAULT_SCROLL_STEP);
+    scroll_container_by(container, delta);
+}
+
+/// Handles keyboard arrow and paging navigation.
+pub fn handle_scroll_keydown(container: &NodeRef<leptos::html::Div>, key: &str) -> Option<f64> {
+    if let Some(delta) = key_to_scroll_delta(key) {
+        scroll_container_by(container, delta);
+        Some(delta)
+    } else {
+        None
+    }
+}
+
+/// Initiates drag-scrolling state on pointer down.
+pub fn handle_scroll_pointer_down(
+    drag_state: RwSignal<DragScrollState>,
+    client_x: f64,
+    scroll_left: f64,
+) {
+    drag_state.update(|s| s.handle_pointer_down(client_x, scroll_left));
+}
+
+/// Updates drag-scrolling position on pointer move.
+pub fn handle_scroll_pointer_move(
+    drag_state: RwSignal<DragScrollState>,
+    container: &NodeRef<leptos::html::Div>,
+    client_x: f64,
+) -> Option<f64> {
+    let mut maybe_new_scroll = None;
+    drag_state.update(|s| {
+        maybe_new_scroll = s.handle_pointer_move(client_x);
+    });
+    if let Some(new_scroll) = maybe_new_scroll {
+        scroll_container_to(container, new_scroll);
+    }
+    maybe_new_scroll
+}
+
+/// Completes drag-scrolling on pointer up and returns whether click should be suppressed.
+pub fn handle_scroll_pointer_up(drag_state: RwSignal<DragScrollState>) -> bool {
+    let mut was_dragging = false;
+    drag_state.update(|s| {
+        was_dragging = s.handle_pointer_up();
+    });
+    was_dragging
+}
+
+/// Completes drag-scrolling on pointer leave.
+pub fn handle_scroll_pointer_leave(drag_state: RwSignal<DragScrollState>) -> bool {
+    let mut was_dragging = false;
+    drag_state.update(|s| {
+        was_dragging = s.handle_pointer_leave();
+    });
+    was_dragging
+}
+
 /// Horizontal scroll row component displaying pure cards or skeleton placeholders.
 #[component]
 pub fn HorizontalRow(
@@ -12,12 +244,37 @@ pub fn HorizontalRow(
     #[prop(default = 5)] skeleton_count: usize,
     #[prop(optional)] children: Option<Children>,
 ) -> impl IntoView {
-    let row_dom_id = row_id
-        .clone()
-        .unwrap_or_else(|| title.to_lowercase().replace(' ', "-"));
+    let row_dom_id = compute_row_dom_id(&title, row_id.as_deref());
 
     let row_title = title.clone();
-    let scroll_label = format!("{title} scroll container");
+    let scroll_label = compute_scroll_container_aria_label(&title);
+
+    let scroll_container_ref = NodeRef::<leptos::html::Div>::new();
+    let drag_state = RwSignal::new(DragScrollState::new());
+
+    let on_prev_click = move |_| handle_scroll_prev(&scroll_container_ref);
+    let on_next_click = move |_| handle_scroll_next(&scroll_container_ref);
+    let on_keydown = move |ev: leptos::web_sys::KeyboardEvent| {
+        if handle_scroll_keydown(&scroll_container_ref, &ev.key()).is_some() {
+            ev.prevent_default();
+        }
+    };
+    let on_mousedown = move |ev: leptos::web_sys::MouseEvent| {
+        handle_scroll_pointer_down(
+            drag_state,
+            ev.client_x() as f64,
+            get_container_scroll_left(&scroll_container_ref),
+        );
+    };
+    let on_mousemove = move |ev: leptos::web_sys::MouseEvent| {
+        let _ = handle_scroll_pointer_move(drag_state, &scroll_container_ref, ev.client_x() as f64);
+    };
+    let on_mouseup = move |_| {
+        let _ = handle_scroll_pointer_up(drag_state);
+    };
+    let on_mouseleave = move |_| {
+        let _ = handle_scroll_pointer_leave(drag_state);
+    };
 
     view! {
         <section
@@ -27,12 +284,13 @@ pub fn HorizontalRow(
         >
             <div class="row-header">
                 <h2 class="row-title">{row_title.clone()}</h2>
-                <div class="row-controls" aria-hidden="true">
+                <div class="row-controls">
                     <button
                         type="button"
                         class="scroll-btn scroll-prev"
                         aria-label=format!("Scroll {title} left")
-                        tabindex="-1"
+                        tabindex="0"
+                        on:click=on_prev_click
                     >
                         "‹"
                     </button>
@@ -40,7 +298,8 @@ pub fn HorizontalRow(
                         type="button"
                         class="scroll-btn scroll-next"
                         aria-label=format!("Scroll {title} right")
-                        tabindex="-1"
+                        tabindex="0"
+                        on:click=on_next_click
                     >
                         "›"
                     </button>
@@ -48,10 +307,16 @@ pub fn HorizontalRow(
             </div>
 
             <div
+                node_ref=scroll_container_ref
                 class="scroll-container"
                 tabindex="0"
                 role="region"
                 aria-label=scroll_label
+                on:keydown=on_keydown
+                on:mousedown=on_mousedown
+                on:mousemove=on_mousemove
+                on:mouseup=on_mouseup
+                on:mouseleave=on_mouseleave
             >
                 {if is_loading {
                     view! {
