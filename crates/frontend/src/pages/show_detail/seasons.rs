@@ -77,11 +77,16 @@ pub fn is_series_caught_up(
     seasons: &[SeasonDetail],
     next_episode_to_air: Option<&NextEpisodeAirInfo>,
 ) -> bool {
-    if next_episode_to_air.is_none() || seasons.is_empty() {
+    let next = match next_episode_to_air {
+        Some(n) => n,
+        None => return false,
+    };
+    if seasons.is_empty() {
         return false;
     }
     let total_watched: usize = seasons
         .iter()
+        .filter(|s| s.season_number > 0)
         .map(|s| s.episodes.iter().filter(|e| e.watched).count())
         .sum();
     if total_watched == 0 {
@@ -89,14 +94,18 @@ pub fn is_series_caught_up(
     }
 
     for s in seasons {
-        let status = compute_season_watch_status(s, next_episode_to_air);
+        if s.season_number == 0 {
+            continue;
+        }
+        let status = compute_season_watch_status(s, Some(next));
         match status {
             SeasonWatchStatus::InProgress => return false,
             SeasonWatchStatus::Unstarted => {
-                if let Some(next) = next_episode_to_air {
-                    if s.season_number <= next.season_number {
-                        return false;
-                    }
+                if s.season_number < next.season_number {
+                    return false;
+                }
+                if s.season_number == next.season_number && next.episode_number > 1 {
+                    return false;
                 }
             }
             SeasonWatchStatus::CaughtUp | SeasonWatchStatus::Completed => {}

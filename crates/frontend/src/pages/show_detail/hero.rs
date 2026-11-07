@@ -251,56 +251,7 @@ pub fn handle_internal_watchlist_toggle(
 
 /// Formats the countdown / air date string for an upcoming next episode.
 pub fn format_next_episode_countdown(air_date: &str) -> String {
-    let trimmed = air_date.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    let parts: Vec<&str> = trimmed.split('-').collect();
-    if parts.len() == 3 {
-        if let (Ok(y), Ok(m), Ok(d)) = (
-            parts[0].parse::<i32>(),
-            parts[1].parse::<u32>(),
-            parts[2].parse::<u32>(),
-        ) {
-            let mut yr = y as i64;
-            let m_val = m as i64;
-            let d_val = d as i64;
-            if m <= 2 {
-                yr -= 1;
-            }
-            let era = yr / 400;
-            let yoe = yr - era * 400;
-            let doy = (153 * (if m > 2 { m_val - 3 } else { m_val + 9 }) + 2) / 5 + d_val - 1;
-            let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-            let days = era * 146097 + doe - 719468;
-            let dow = ((days + 4) % 7 + 7) % 7;
-            let weekday = match dow {
-                0 => "Sun",
-                1 => "Mon",
-                2 => "Tue",
-                3 => "Wed",
-                4 => "Thu",
-                5 => "Fri",
-                _ => "Sat",
-            };
-            let month = match m {
-                1 => "Jan",
-                2 => "Feb",
-                3 => "Mar",
-                4 => "Apr",
-                5 => "May",
-                6 => "Jun",
-                7 => "Jul",
-                8 => "Aug",
-                9 => "Sep",
-                10 => "Oct",
-                11 => "Nov",
-                _ => "Dec",
-            };
-            return format!("Airs {weekday}, {d} {month} ({trimmed})");
-        }
-    }
-    format!("Airs {trimmed}")
+    crate::utils::date::format_next_episode_countdown(air_date)
 }
 
 /// Hero Banner component for Show Detail view.

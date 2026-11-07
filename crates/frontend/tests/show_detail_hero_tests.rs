@@ -58,12 +58,12 @@ mod when_rendering_show_detail_hero_with_next_episode_to_air {
             "Hero banner must display next episode title: Identity Theft"
         );
         assert!(
-            html.contains("2026-11-20") || html.contains("20 Nov"),
+            html.contains("Airs Fri, 20 Nov (2026-11-20)"),
             "Hero banner must display next episode air date countdown: {}",
             html
         );
         assert!(
-            html.contains("next-episode-banner") || html.contains("next-episode-countdown"),
+            html.contains("next-episode-countdown"),
             "Hero banner must render next episode countdown banner container: {}",
             html
         );
@@ -417,6 +417,293 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             "Series with all aired episodes watched and upcoming scheduled must be caught up"
         );
     }
+
+    #[test]
+    fn bdd_case_a_series_caught_up_when_previous_seasons_completed_and_upcoming_season_unstarted() {
+        let s1 = SeasonDetail {
+            season_number: 1,
+            episode_count: 6,
+            name: "Season 1".into(),
+            episodes: (1..=6)
+                .map(|e| EpisodeDetail {
+                    season_number: 1,
+                    episode_number: e,
+                    name: format!("S1E{e}"),
+                    air_date: None,
+                    overview: None,
+                    watched: true,
+                })
+                .collect(),
+        };
+        let s2 = SeasonDetail {
+            season_number: 2,
+            episode_count: 6,
+            name: "Season 2".into(),
+            episodes: (1..=6)
+                .map(|e| EpisodeDetail {
+                    season_number: 2,
+                    episode_number: e,
+                    name: format!("S2E{e}"),
+                    air_date: None,
+                    overview: None,
+                    watched: true,
+                })
+                .collect(),
+        };
+        let s3 = SeasonDetail {
+            season_number: 3,
+            episode_count: 6,
+            name: "Season 3".into(),
+            episodes: (1..=6)
+                .map(|e| EpisodeDetail {
+                    season_number: 3,
+                    episode_number: e,
+                    name: format!("S3E{e}"),
+                    air_date: None,
+                    overview: None,
+                    watched: true,
+                })
+                .collect(),
+        };
+        let s4 = SeasonDetail {
+            season_number: 4,
+            episode_count: 6,
+            name: "Season 4".into(),
+            episodes: (1..=6)
+                .map(|e| EpisodeDetail {
+                    season_number: 4,
+                    episode_number: e,
+                    name: format!("S4E{e}"),
+                    air_date: Some("2026-11-20".into()),
+                    overview: None,
+                    watched: false,
+                })
+                .collect(),
+        };
+
+        let next_ep = NextEpisodeAirInfo {
+            season_number: 4,
+            episode_number: 1,
+            name: "S4E1".into(),
+            air_date: "2026-11-20".into(),
+        };
+
+        let is_cu = is_series_caught_up(&[s1, s2, s3, s4], Some(&next_ep));
+        assert!(
+            is_cu,
+            "User who watched all aired S1-S3 episodes with S4E1 upcoming must be caught up"
+        );
+    }
+
+    #[test]
+    fn bdd_case_b_series_caught_up_ignores_unwatched_specials_season_zero() {
+        let s0 = SeasonDetail {
+            season_number: 0,
+            episode_count: 3,
+            name: "Specials".into(),
+            episodes: (1..=3)
+                .map(|e| EpisodeDetail {
+                    season_number: 0,
+                    episode_number: e,
+                    name: format!("Special {e}"),
+                    air_date: None,
+                    overview: None,
+                    watched: false,
+                })
+                .collect(),
+        };
+        let s1 = SeasonDetail {
+            season_number: 1,
+            episode_count: 4,
+            name: "Season 1".into(),
+            episodes: (1..=4)
+                .map(|e| EpisodeDetail {
+                    season_number: 1,
+                    episode_number: e,
+                    name: format!("S1E{e}"),
+                    air_date: None,
+                    overview: None,
+                    watched: true,
+                })
+                .collect(),
+        };
+        let next_ep = NextEpisodeAirInfo {
+            season_number: 2,
+            episode_number: 1,
+            name: "S2E1".into(),
+            air_date: "2026-12-01".into(),
+        };
+        let s2 = SeasonDetail {
+            season_number: 2,
+            episode_count: 4,
+            name: "Season 2".into(),
+            episodes: (1..=4)
+                .map(|e| EpisodeDetail {
+                    season_number: 2,
+                    episode_number: e,
+                    name: format!("S2E{e}"),
+                    air_date: Some("2026-12-01".into()),
+                    overview: None,
+                    watched: false,
+                })
+                .collect(),
+        };
+
+        let is_cu = is_series_caught_up(&[s0, s1, s2], Some(&next_ep));
+        assert!(
+            is_cu,
+            "Unwatched specials in season 0 must not prevent series from being caught up"
+        );
+    }
+
+    #[test]
+    fn bdd_case_c_series_not_caught_up_when_aired_episode_in_upcoming_season_unwatched() {
+        // Case C: S1 completed, S2 has E1 aired and unwatched, next is S2E2 -> NOT caught up
+        let s1 = SeasonDetail {
+            season_number: 1,
+            episode_count: 2,
+            name: "Season 1".into(),
+            episodes: vec![
+                EpisodeDetail {
+                    season_number: 1,
+                    episode_number: 1,
+                    name: "S1E1".into(),
+                    air_date: None,
+                    overview: None,
+                    watched: true,
+                },
+                EpisodeDetail {
+                    season_number: 1,
+                    episode_number: 2,
+                    name: "S1E2".into(),
+                    air_date: None,
+                    overview: None,
+                    watched: true,
+                },
+            ],
+        };
+        let s2 = SeasonDetail {
+            season_number: 2,
+            episode_count: 2,
+            name: "Season 2".into(),
+            episodes: vec![
+                EpisodeDetail {
+                    season_number: 2,
+                    episode_number: 1,
+                    name: "S2E1".into(),
+                    air_date: Some("2026-10-01".into()),
+                    overview: None,
+                    watched: false, // E1 aired but unwatched!
+                },
+                EpisodeDetail {
+                    season_number: 2,
+                    episode_number: 2,
+                    name: "S2E2".into(),
+                    air_date: Some("2026-11-20".into()),
+                    overview: None,
+                    watched: false,
+                },
+            ],
+        };
+        let next_ep = NextEpisodeAirInfo {
+            season_number: 2,
+            episode_number: 2,
+            name: "S2E2".into(),
+            air_date: "2026-11-20".into(),
+        };
+
+        let is_cu = is_series_caught_up(&[s1, s2], Some(&next_ep));
+        assert!(
+            !is_cu,
+            "Series must NOT be caught up when an aired episode in active season is unwatched"
+        );
+    }
+
+    #[test]
+    fn bdd_case_d_series_not_caught_up_when_entire_prior_season_unstarted() {
+        // Case D: S1 watched, S2 unstarted, next is S3E1 -> NOT caught up
+        let s1 = SeasonDetail {
+            season_number: 1,
+            episode_count: 2,
+            name: "Season 1".into(),
+            episodes: vec![
+                EpisodeDetail {
+                    season_number: 1,
+                    episode_number: 1,
+                    name: "S1E1".into(),
+                    air_date: None,
+                    overview: None,
+                    watched: true,
+                },
+                EpisodeDetail {
+                    season_number: 1,
+                    episode_number: 2,
+                    name: "S1E2".into(),
+                    air_date: None,
+                    overview: None,
+                    watched: true,
+                },
+            ],
+        };
+        let s2 = SeasonDetail {
+            season_number: 2,
+            episode_count: 2,
+            name: "Season 2".into(),
+            episodes: vec![
+                EpisodeDetail {
+                    season_number: 2,
+                    episode_number: 1,
+                    name: "S2E1".into(),
+                    air_date: None,
+                    overview: None,
+                    watched: false,
+                },
+                EpisodeDetail {
+                    season_number: 2,
+                    episode_number: 2,
+                    name: "S2E2".into(),
+                    air_date: None,
+                    overview: None,
+                    watched: false,
+                },
+            ],
+        };
+        let s3 = SeasonDetail {
+            season_number: 3,
+            episode_count: 2,
+            name: "Season 3".into(),
+            episodes: vec![
+                EpisodeDetail {
+                    season_number: 3,
+                    episode_number: 1,
+                    name: "S3E1".into(),
+                    air_date: Some("2026-12-01".into()),
+                    overview: None,
+                    watched: false,
+                },
+                EpisodeDetail {
+                    season_number: 3,
+                    episode_number: 2,
+                    name: "S3E2".into(),
+                    air_date: Some("2026-12-08".into()),
+                    overview: None,
+                    watched: false,
+                },
+            ],
+        };
+        let next_ep = NextEpisodeAirInfo {
+            season_number: 3,
+            episode_number: 1,
+            name: "S3E1".into(),
+            air_date: "2026-12-01".into(),
+        };
+
+        let is_cu = is_series_caught_up(&[s1, s2, s3], Some(&next_ep));
+        assert!(
+            !is_cu,
+            "Series must NOT be caught up when a prior aired season was completely unstarted"
+        );
+    }
 }
 
 mod when_formatting_upcoming_drop_subtitles_on_cards {
@@ -445,7 +732,7 @@ mod when_formatting_upcoming_drop_subtitles_on_cards {
         let html = PureShowCard(props).into_view().to_html();
 
         assert!(
-            html.contains("Drops Fri, 20 Nov") || html.contains("Drops 2026-11-20"),
+            html.contains("Drops Fri, 20 Nov"),
             "PureShowCard must format upcoming drop subtitle for returning series: {}",
             html
         );
@@ -468,9 +755,416 @@ mod when_formatting_upcoming_drop_subtitles_on_cards {
             format_card_subtitle(None, Some(2)),
             Some("2 Seasons".into())
         );
+    }
+
+    #[test]
+    fn formats_leap_years_and_validates_civil_calendar_boundaries() {
+        // Leap year 2024 Feb 29
+        assert_eq!(format_upcoming_drop("2024-02-29"), "Drops Thu, 29 Feb");
+        // Leap year 2000 Feb 29 (divisible by 400)
+        assert_eq!(format_upcoming_drop("2000-02-29"), "Drops Tue, 29 Feb");
+        // Non-leap century 1900 Feb 29 (not leap year -> fallback)
+        assert_eq!(format_upcoming_drop("1900-02-29"), "Drops 1900-02-29");
+        // Common non-leap year 2025 Feb 29 -> fallback
+        assert_eq!(format_upcoming_drop("2025-02-29"), "Drops 2025-02-29");
+        // Month boundary: April has 30 days -> day 31 invalid
+        assert_eq!(format_upcoming_drop("2026-04-31"), "Drops 2026-04-31");
+    }
+
+    #[test]
+    fn handles_malformed_and_edge_case_dates_safely() {
+        assert_eq!(format_upcoming_drop("2026-13-40"), "Drops 2026-13-40");
+        assert_eq!(format_upcoming_drop(""), "Drops ");
+        assert_eq!(format_upcoming_drop("TBA"), "Drops TBA");
+    }
+}
+
+mod when_formatting_hero_next_episode_countdown {
+    use super::*;
+
+    #[test]
+    fn formats_valid_upcoming_air_dates() {
         assert_eq!(
             format_next_episode_countdown("2026-11-20"),
             "Airs Fri, 20 Nov (2026-11-20)"
+        );
+        assert_eq!(
+            format_next_episode_countdown("2024-02-29"),
+            "Airs Thu, 29 Feb (2024-02-29)"
+        );
+    }
+
+    #[test]
+    fn handles_malformed_and_missing_countdown_dates() {
+        assert_eq!(format_next_episode_countdown(""), "");
+        assert_eq!(format_next_episode_countdown("   "), "");
+        assert_eq!(format_next_episode_countdown("TBA"), "Airs TBA");
+        assert_eq!(
+            format_next_episode_countdown("2026-13-40"),
+            "Airs 2026-13-40"
+        );
+        assert_eq!(
+            format_next_episode_countdown("2025-02-29"),
+            "Airs 2025-02-29"
+        );
+    }
+}
+
+mod when_exercising_interactive_wiring_and_app_mounting {
+    use super::*;
+    use frontend::pages::show_detail::seasons::execute_episode_toggle;
+    use std::sync::{Arc, Mutex};
+
+    fn create_mock_season(season_num: u32, episode_count: u32, watched_count: u32) -> SeasonDetail {
+        let episodes = (1..=episode_count)
+            .map(|ep_num| EpisodeDetail {
+                season_number: season_num,
+                episode_number: ep_num,
+                name: format!("Episode {ep_num}"),
+                air_date: Some("2026-01-01".into()),
+                overview: None,
+                watched: ep_num <= watched_count,
+            })
+            .collect();
+
+        SeasonDetail {
+            season_number: season_num,
+            episode_count,
+            name: format!("Season {season_num}"),
+            episodes,
+        }
+    }
+
+    #[test]
+    fn bdd_interactive_season_accordion_toggle_collapses_and_reexpands_on_header_click() {
+        let _owner = Owner::new();
+        _owner.set();
+
+        let is_expanded = RwSignal::new(true);
+        let season = create_mock_season(2, 4, 2);
+
+        let html_open = SeasonAccordionItem(SeasonAccordionItemProps {
+            show_id: "test-show".into(),
+            season: season.clone(),
+            is_expanded: Some(is_expanded),
+            status: Some(SeasonWatchStatus::InProgress),
+            on_episode_toggle: None,
+            on_season_watched: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html_open.contains(r#"aria-expanded="true""#),
+            "SeasonAccordionItem starts uncollapsed"
+        );
+        assert!(is_expanded.get(), "Signal is initially true");
+
+        // Simulate header click event toggle
+        is_expanded.update(|e| *e = !*e);
+        assert!(!is_expanded.get(), "Signal transitions to false on click");
+
+        let html_closed = SeasonAccordionItem(SeasonAccordionItemProps {
+            show_id: "test-show".into(),
+            season: season.clone(),
+            is_expanded: Some(is_expanded),
+            status: Some(SeasonWatchStatus::InProgress),
+            on_episode_toggle: None,
+            on_season_watched: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html_closed.contains(r#"aria-expanded="false""#),
+            "SeasonAccordionItem transitions to collapsed on toggle"
+        );
+
+        // Re-expand on subsequent click
+        is_expanded.update(|e| *e = !*e);
+        assert!(
+            is_expanded.get(),
+            "Signal re-expands to true on second click"
+        );
+    }
+
+    #[test]
+    fn bdd_interactive_episode_toggle_propagates_watch_status_and_updates_season_badge() {
+        let _owner = Owner::new();
+        _owner.set();
+
+        let toggled = Arc::new(Mutex::new(None));
+        let toggled_clone = toggled.clone();
+        let on_toggle = Callback::new(move |(s, e, w): (u32, u32, bool)| {
+            *toggled_clone.lock().unwrap() = Some((s, e, w));
+        });
+
+        let watched_signal = RwSignal::new(false);
+        let next_state =
+            execute_episode_toggle(watched_signal, "test-show", 2, 1, Some(&on_toggle));
+
+        assert!(
+            next_state,
+            "Episode toggle transitions unwatched to watched"
+        );
+        assert!(watched_signal.get(), "Signal updated to watched");
+        assert_eq!(
+            *toggled.lock().unwrap(),
+            Some((2, 1, true)),
+            "Callback received episode toggle event with exact coordinates"
+        );
+
+        // Verify season watch status calculation reflects watched episode
+        let mut season = create_mock_season(2, 2, 0);
+        assert_eq!(
+            compute_season_watch_status(&season, None),
+            SeasonWatchStatus::Unstarted
+        );
+
+        season.episodes[0].watched = true;
+        assert_eq!(
+            compute_season_watch_status(&season, None),
+            SeasonWatchStatus::InProgress
+        );
+
+        season.episodes[1].watched = true;
+        assert_eq!(
+            compute_season_watch_status(&season, None),
+            SeasonWatchStatus::Completed
+        );
+    }
+
+    #[test]
+    fn bdd_e2e_show_detail_page_mounts_hero_countdown_series_caught_up_and_season_accordions() {
+        let _ = Executor::init_tokio();
+        let _owner = Owner::new();
+        _owner.set();
+
+        let s1 = create_mock_season(1, 4, 4); // Completed
+        let s2 = create_mock_season(2, 4, 2); // In-progress (2 watched of 4)
+
+        let next_ep = NextEpisodeAirInfo {
+            season_number: 3,
+            episode_number: 1,
+            name: "The Final Round".into(),
+            air_date: "2026-11-20".into(),
+        };
+
+        let detail = RichShowDetail {
+            id: "slow-horses".into(),
+            title: "Slow Horses".into(),
+            overview: Some("British espionage drama.".into()),
+            next_episode_to_air: Some(next_ep.clone()),
+            ..Default::default()
+        };
+
+        let html = ShowDetailPage(ShowDetailPageProps {
+            show_id: "slow-horses".into(),
+            initial_detail: Some(detail),
+            initial_seasons: Some(vec![s1, s2]),
+            initial_in_watchlist: Some(true),
+        })
+        .into_view()
+        .to_html();
+
+        // 1. Root page container
+        assert!(
+            html.contains("show-detail-container"),
+            "Must mount root show detail container: {}",
+            html
+        );
+
+        // 2. Hero banner next episode countdown
+        assert!(
+            html.contains("next-episode-countdown"),
+            "Hero banner must mount countdown banner: {}",
+            html
+        );
+        assert!(
+            html.contains("The Final Round"),
+            "Hero banner must display upcoming episode title"
+        );
+        assert!(
+            html.contains("Airs Fri, 20 Nov (2026-11-20)"),
+            "Hero banner must format countdown air date"
+        );
+
+        // 3. SeasonAccordion reverse order
+        let s2_pos = html
+            .find(r#"data-season="2""#)
+            .expect("Season 2 item must exist");
+        let s1_pos = html
+            .find(r#"data-season="1""#)
+            .expect("Season 1 item must exist");
+        assert!(
+            s2_pos < s1_pos,
+            "Season 2 must precede Season 1 in reverse numerical order"
+        );
+
+        // 4. Smart auto-expansion
+        let s2_block = &html[s2_pos..s1_pos];
+        assert!(
+            s2_block.contains(r#"aria-expanded="true""#),
+            "Season 2 (in-progress season with unwatched episodes) must be uncollapsed by default"
+        );
+        let s1_block = &html[s1_pos..];
+        assert!(
+            s1_block.contains(r#"aria-expanded="false""#),
+            "Season 1 (completed) must be collapsed by default"
+        );
+    }
+
+    #[tokio::test]
+    async fn bdd_app_shell_routes_to_show_detail_page_and_mounts_hero_container() {
+        let _ = Executor::init_tokio();
+        let local_set = tokio::task::LocalSet::new();
+        local_set
+            .run_until(async move {
+                let _owner = Owner::new();
+                _owner.set();
+
+                let tab = RwSignal::new("shows/slow-horses".to_string());
+                let html = frontend::components::App(frontend::components::AppProps {
+                    initial_configured: Some(true),
+                    initial_show_settings: Some(false),
+                    initial_active_tab: None,
+                    active_tab: Some(tab),
+                    show_settings: None,
+                    is_configured: None,
+                    search_query: None,
+                    on_search: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(
+                    html.contains("app-shell"),
+                    "App must mount app-shell container"
+                );
+                assert!(
+                    html.contains("show-detail-container"),
+                    "App routing to shows/slow-horses must mount ShowDetailPage"
+                );
+            })
+            .await;
+    }
+}
+
+mod when_verifying_four_state_surface_completeness {
+    use super::*;
+    use frontend::pages::show_detail::render_show_detail_content_with_watchlist;
+
+    #[test]
+    fn bdd_four_state_empty_seasons_renders_countdown_hero_and_graceful_empty_accordions() {
+        let _ = Executor::init_tokio();
+        let _owner = Owner::new();
+        _owner.set();
+
+        let detail = RichShowDetail {
+            id: "empty-seasons-show".into(),
+            title: "Upcoming Show".into(),
+            next_episode_to_air: Some(NextEpisodeAirInfo {
+                season_number: 1,
+                episode_number: 1,
+                name: "Premiere".into(),
+                air_date: "2026-11-20".into(),
+            }),
+            ..Default::default()
+        };
+
+        let html = ShowDetailPage(ShowDetailPageProps {
+            show_id: "empty-seasons-show".into(),
+            initial_detail: Some(detail),
+            initial_seasons: Some(vec![]),
+            initial_in_watchlist: Some(false),
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("next-episode-countdown"),
+            "Hero countdown must render even when seasons list is empty"
+        );
+        assert!(
+            html.contains("Premiere"),
+            "Upcoming episode title must be displayed"
+        );
+        assert!(
+            html.contains("season-accordion-empty"),
+            "Empty season accordion container must mount cleanly without panic"
+        );
+        assert!(
+            html.contains("No seasons available for this title."),
+            "Empty season accordion displays clear empty message"
+        );
+    }
+
+    #[test]
+    fn bdd_four_state_loading_transition_renders_hero_and_seasons_loading_skeleton() {
+        let _ = Executor::init_tokio();
+        let _owner = Owner::new();
+        _owner.set();
+
+        let detail = RichShowDetail {
+            id: "async-show".into(),
+            title: "Async Show".into(),
+            next_episode_to_air: Some(NextEpisodeAirInfo {
+                season_number: 1,
+                episode_number: 1,
+                name: "Pilot".into(),
+                air_date: "2026-11-20".into(),
+            }),
+            ..Default::default()
+        };
+
+        // When initial_seasons is None, seasons_resource triggers the Transition fallback
+        let html = ShowDetailPage(ShowDetailPageProps {
+            show_id: "async-show".into(),
+            initial_detail: Some(detail),
+            initial_seasons: None,
+            initial_in_watchlist: Some(false),
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("next-episode-countdown"),
+            "Hero banner countdown renders during seasons loading"
+        );
+        assert!(
+            html.contains("seasons-loading"),
+            "Loading state must render .seasons-loading fallback skeleton"
+        );
+    }
+
+    #[test]
+    fn bdd_four_state_error_or_missing_detail_renders_show_detail_empty_surface() {
+        let _owner = Owner::new();
+        _owner.set();
+
+        let html = render_show_detail_content_with_watchlist(
+            "missing-show",
+            "missing-show",
+            None,
+            None,
+            None,
+            None,
+        )
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("show-detail-empty"),
+            "Must render show-detail-empty error surface when detail is None: {}",
+            html
+        );
+        assert!(
+            html.contains("Loading show metadata or title not found in local catalog."),
+            "Must display empty/error message"
+        );
+        assert!(
+            html.contains("Return to Catalog"),
+            "Must render Return to Catalog link"
         );
     }
 }

@@ -204,6 +204,18 @@ pub fn WatchlistCardItem(
                 let poster_url = entry.poster_url.clone();
                 move || {
                     let current_progress = progress_signal.get();
+                    let is_returning = current_progress.is_completed
+                        || (current_progress.total_episodes > 0
+                            && current_progress.watched_episodes >= current_progress.total_episodes);
+                    let upcoming_drop = if is_returning {
+                        current_progress
+                            .up_next
+                            .as_ref()
+                            .and_then(|u| u.air_date.clone())
+                    } else {
+                        None
+                    };
+
                     PureShowCard(crate::components::card::PureShowCardProps {
                         id: card_id.clone(),
                         title: show_title.clone(),
@@ -212,7 +224,7 @@ pub fn WatchlistCardItem(
                         provider_id: None,
                         season_count: None,
                         up_next: current_progress.up_next.clone(),
-                        upcoming_drop: None,
+                        upcoming_drop,
                         progress_percentage: Some(current_progress.percentage),
                         in_watchlist: Some(true),
                         on_watchlist_toggle,

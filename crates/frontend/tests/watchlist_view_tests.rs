@@ -387,3 +387,47 @@ fn test_execute_watchlist_untick_returns_false_for_nonexistent_show() {
     assert!(!removed);
     assert_eq!(entries_signal.with(|l| l.len()), 1);
 }
+
+#[test]
+fn test_watchlist_view_renders_returning_series_with_upcoming_drop_subtitle() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let returning_entry = WatchlistEntry {
+        show_id: "show-slow-horses".into(),
+        title: "Slow Horses".into(),
+        poster_url: Some("/api/v1/images/posters/slow_horses.jpg".into()),
+        progress: ShowProgress {
+            total_episodes: 18,
+            watched_episodes: 18,
+            percentage: 100.0,
+            up_next: Some(UpNextEpisode {
+                season_number: 4,
+                episode_number: 1,
+                title: "Identity Theft".into(),
+                air_date: Some("2026-11-20".into()),
+            }),
+            is_completed: true,
+        },
+        in_watchlist: true,
+    };
+
+    let html = WatchlistView(WatchlistViewProps {
+        initial_entries: Some(vec![returning_entry]),
+        on_reset_progress: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("Drops Fri, 20 Nov"),
+        "WatchlistView must render PureShowCard with upcoming drop subtitle for returning series: {}",
+        html
+    );
+    assert!(
+        html.contains("Slow Horses"),
+        "WatchlistView must render show title"
+    );
+}

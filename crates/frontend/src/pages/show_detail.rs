@@ -245,21 +245,40 @@ pub fn ShowDetailPage(
                         <span class="show-id-badge">{show_id_nav}</span>
                     </div>
                 </div>
-                {HeroBanner(hero::HeroBannerProps {
-                    detail: detail.clone(),
-                    in_watchlist: Some(in_watchlist_signal.into()),
-                    is_caught_up: None,
-                    on_watchlist_toggle: Some(on_toggle_watchlist),
-                    browser_launcher: None,
-                })}
-                <Transition fallback=move || view! { <div class="seasons-loading" /> }>
+                <Transition fallback={
+                    let d = detail.clone();
+                    let in_w = in_watchlist_signal;
+                    let on_w = on_toggle_watchlist;
+                    move || view! {
+                        {HeroBanner(hero::HeroBannerProps {
+                            detail: d.clone(),
+                            in_watchlist: Some(in_w.into()),
+                            is_caught_up: None,
+                            on_watchlist_toggle: Some(on_w),
+                            browser_launcher: None,
+                        })}
+                        <div class="seasons-loading" />
+                    }
+                }>
                     {
+                        let d = detail.clone();
+                        let in_w = in_watchlist_signal;
+                        let on_w = on_toggle_watchlist;
                         let next_ep_for_acc = detail.next_episode_to_air.clone();
+                        let s_id = show_id_inner.clone();
                         move || {
                             let seasons = seasons_resource.get().flatten().unwrap_or_default();
+                            let is_caught_up = seasons::is_series_caught_up(&seasons, next_ep_for_acc.as_ref());
                             view! {
+                                {HeroBanner(hero::HeroBannerProps {
+                                    detail: d.clone(),
+                                    in_watchlist: Some(in_w.into()),
+                                    is_caught_up: Some(is_caught_up),
+                                    on_watchlist_toggle: Some(on_w),
+                                    browser_launcher: None,
+                                })}
                                 <SeasonAccordion
-                                    show_id=show_id_inner.clone()
+                                    show_id=s_id.clone()
                                     seasons=seasons
                                     next_episode_to_air=next_ep_for_acc.clone()
                                 />
