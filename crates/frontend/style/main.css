@@ -2911,6 +2911,89 @@ body {
   border: none;
 }
 
+/* Hero Next Episode Countdown Banner */
+.hero-next-episode-banner,
+.next-episode-countdown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.85rem;
+  background: rgba(31, 41, 55, 0.7);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 8px;
+  font-size: 0.875rem;
+  backdrop-filter: blur(8px);
+}
+
+.next-episode-tag {
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--accent-secondary);
+}
+
+.next-episode-badge {
+  background: rgba(99, 102, 241, 0.2);
+  border: 1px solid rgba(99, 102, 241, 0.4);
+  color: #c7d2fe;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.next-episode-title {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.next-episode-air-date {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+/* Caught Up & Completed Status Badges */
+.badge-caught-up {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(56, 189, 248, 0.15);
+  color: var(--accent-secondary);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.badge-completed {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(16, 185, 129, 0.15);
+  color: var(--status-green);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.hero-caught-up-badge,
+.series-caught-up-badge {
+  margin-left: 0.5rem;
+  vertical-align: middle;
+}
+
+.season-status-badge {
+  flex-shrink: 0;
+}
+
 /* Season Accordions & Episodes List */
 .season-accordion-section {
   margin-top: 2rem;

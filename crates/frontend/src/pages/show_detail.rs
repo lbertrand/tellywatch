@@ -126,6 +126,18 @@ pub fn render_show_detail_content_with_watchlist(
                     });
                 });
 
+            let handle_season_watched = Callback::new(move |s_num: u32| {
+                seasons_signal.update(|seasons_list| {
+                    for s in seasons_list.iter_mut() {
+                        if s.season_number == s_num {
+                            for ep in s.episodes.iter_mut() {
+                                ep.watched = true;
+                            }
+                        }
+                    }
+                });
+            });
+
             view! {
                 {
                     let d = detail.clone();
@@ -144,6 +156,7 @@ pub fn render_show_detail_content_with_watchlist(
                     seasons=seasons_init
                     next_episode_to_air=next_ep
                     on_episode_toggle=handle_ep_toggle
+                    on_season_watched=handle_season_watched
                 />
             }
             .into_any()
@@ -268,7 +281,7 @@ pub fn ShowDetailPage(
                     </a>
                     <div class="detail-breadcrumbs">
                         <span class="detail-eyebrow">"Show Details"</span>
-                        <span class="show-id-badge">{show_id_nav}</span>
+                        <span class="show-id-badge">{show_id_nav.clone()}</span>
                     </div>
                 </div>
                 <Transition fallback={
@@ -290,25 +303,18 @@ pub fn ShowDetailPage(
                         let d = detail.clone();
                         let in_w = in_watchlist_signal;
                         let on_w = on_toggle_watchlist;
-                        let next_ep_for_acc = detail.next_episode_to_air.clone();
                         let s_id = show_id_inner.clone();
+                        let nav_id = show_id_nav.clone();
                         move || {
                             let seasons = seasons_resource.get().flatten().unwrap_or_default();
-                            let is_caught_up = seasons::is_series_caught_up(&seasons, next_ep_for_acc.as_ref());
-                            view! {
-                                {HeroBanner(hero::HeroBannerProps {
-                                    detail: d.clone(),
-                                    in_watchlist: Some(in_w.into()),
-                                    is_caught_up: Some(is_caught_up),
-                                    on_watchlist_toggle: Some(on_w),
-                                    browser_launcher: None,
-                                })}
-                                <SeasonAccordion
-                                    show_id=s_id.clone()
-                                    seasons=seasons
-                                    next_episode_to_air=next_ep_for_acc.clone()
-                                />
-                            }
+                            render_show_detail_content_with_watchlist(
+                                &nav_id,
+                                &s_id,
+                                Some(d.clone()),
+                                Some(seasons),
+                                Some(in_w.into()),
+                                Some(on_w),
+                            )
                         }
                     }
                 </Transition>

@@ -327,12 +327,10 @@ pub fn SeasonAccordionItem(
     show_id: String,
     season: SeasonDetail,
     #[prop(optional)] is_expanded: Option<RwSignal<bool>>,
-    #[prop(optional)] status: Option<SeasonWatchStatus>,
     #[prop(optional)] next_episode_to_air: Option<NextEpisodeAirInfo>,
     #[prop(optional)] on_episode_toggle: Option<Callback<(u32, u32, bool)>>,
     #[prop(optional)] on_season_watched: Option<Callback<u32>>,
 ) -> impl IntoView {
-    let _ = status;
     let season_number = season.season_number;
     let season_name = season.name.clone();
     let episode_count = season.episode_count;
@@ -477,12 +475,10 @@ pub fn SeasonAccordion(
                     let target_show_id = show_id.clone();
                     let callback = on_episode_toggle;
                     let is_default_expanded = in_progress_season_num == Some(season_item.season_number);
-                    let item_status = compute_season_watch_status(&season_item, next_episode_to_air.as_ref());
                     SeasonAccordionItem(SeasonAccordionItemProps {
                         show_id: target_show_id,
                         season: season_item,
                         is_expanded: Some(RwSignal::new(is_default_expanded)),
-                        status: Some(item_status),
                         next_episode_to_air: next_episode_to_air.clone(),
                         on_episode_toggle: callback,
                         on_season_watched,

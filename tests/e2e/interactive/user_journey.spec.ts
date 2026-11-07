@@ -591,11 +591,16 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       const detailContainer = appPage.locator('.show-detail-container[data-show-id="slow-horses"]');
       await expect(detailContainer).toBeVisible();
 
-      // (c) Hero shows next-episode-countdown on #/show/:id
+      // (c) Hero shows next-episode-countdown on #/show/:id with Midnight theme styling
       const countdown = detailContainer.locator('.next-episode-countdown');
       await expect(countdown).toBeVisible();
       await expect(countdown).toContainText('Penny for Your Thoughts');
       await expect(countdown).toContainText('Airs Fri, 20 Nov (2026-11-20)');
+      await expect(countdown).toHaveCSS('display', 'flex');
+      await expect(countdown.locator('.next-episode-tag')).toHaveCSS('text-transform', 'uppercase');
+      await expect(countdown.locator('.next-episode-badge')).toBeVisible();
+      await expect(countdown.locator('.next-episode-title')).toBeVisible();
+      await expect(countdown.locator('.next-episode-air-date')).toBeVisible();
 
       // (a) In-progress season (Season 2) renders aria-expanded=true by default
       const s2Accordion = detailContainer.locator('.season-accordion-item[data-season-number="2"]');
@@ -628,8 +633,25 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await expect(s2Badge).toBeVisible();
       await expect(s2Badge).toContainText('Caught Up');
 
-      // In addition, hero caught-up badge becomes visible
+      // In addition, hero caught-up badge becomes visible and styled
       const heroCaughtUp = detailContainer.locator('.hero-caught-up-badge.badge-caught-up');
+      await expect(heroCaughtUp).toBeVisible();
+      await expect(heroCaughtUp).toContainText('Caught Up');
+      await expect(heroCaughtUp).toHaveCSS('display', 'flex');
+      await expect(heroCaughtUp).toHaveCSS('text-transform', 'uppercase');
+
+      // (d) Untoggle episode, then verify "Mark Season Watched" propagates to Hero Caught Up badge
+      await s2Ep2Toggle.click();
+      await expect(s2Ep2Toggle).toHaveClass(/unwatched/);
+      await expect(detailContainer.locator('.hero-caught-up-badge.badge-caught-up')).toHaveCount(0);
+
+      const markWatchedBtn = s2Accordion.locator('.season-mark-watched-btn');
+      await expect(markWatchedBtn).toBeVisible();
+      await markWatchedBtn.click();
+
+      // After clicking "Mark Season Watched", Season 2 and HeroBanner both display Caught Up
+      await expect(s2Badge).toBeVisible();
+      await expect(s2Badge).toContainText('Caught Up');
       await expect(heroCaughtUp).toBeVisible();
       await expect(heroCaughtUp).toContainText('Caught Up');
     } finally {

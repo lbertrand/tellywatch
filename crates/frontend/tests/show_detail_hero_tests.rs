@@ -9,8 +9,8 @@ use frontend::pages::show_detail::hero::{
     format_next_episode_countdown, HeroBanner, HeroBannerProps,
 };
 use frontend::pages::show_detail::seasons::{
-    compute_season_watch_status, is_series_caught_up, SeasonAccordion, SeasonAccordionItem,
-    SeasonAccordionItemProps, SeasonAccordionProps, SeasonWatchStatus,
+    compute_season_watch_status, execute_episode_toggle, is_series_caught_up, SeasonAccordion,
+    SeasonAccordionItem, SeasonAccordionItemProps, SeasonAccordionProps, SeasonWatchStatus,
 };
 use frontend::pages::show_detail::{ShowDetailPage, ShowDetailPageProps};
 use leptos::prelude::*;
@@ -297,7 +297,6 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             show_id: "slow-horses".into(),
             season: s4,
             is_expanded: None,
-            status: Some(status),
             next_episode_to_air: Some(next_ep),
             on_episode_toggle: None,
             on_season_watched: None,
@@ -357,7 +356,6 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             show_id: "slow-horses".into(),
             season: s1,
             is_expanded: None,
-            status: Some(status),
             next_episode_to_air: None,
             on_episode_toggle: None,
             on_season_watched: None,
@@ -766,6 +764,30 @@ mod when_formatting_upcoming_drop_subtitles_on_cards {
         assert_eq!(format_upcoming_drop("2025-02-29"), "Drops 2025-02-29");
         // Month boundary: April has 30 days -> day 31 invalid
         assert_eq!(format_upcoming_drop("2026-04-31"), "Drops 2026-04-31");
+
+        // Verify all 12 calendar months and all 7 weekdays map correctly
+        let test_months = [
+            ("2026-01-01", "Thu, 1 Jan"),
+            ("2026-02-01", "Sun, 1 Feb"),
+            ("2026-03-01", "Sun, 1 Mar"),
+            ("2026-04-01", "Wed, 1 Apr"),
+            ("2026-05-01", "Fri, 1 May"),
+            ("2026-06-01", "Mon, 1 Jun"),
+            ("2026-07-01", "Wed, 1 Jul"),
+            ("2026-08-01", "Sat, 1 Aug"),
+            ("2026-09-01", "Tue, 1 Sep"),
+            ("2026-10-01", "Thu, 1 Oct"),
+            ("2026-11-01", "Sun, 1 Nov"),
+            ("2026-12-01", "Tue, 1 Dec"),
+        ];
+        for (date_str, expected_sub) in test_months {
+            assert!(
+                format_upcoming_drop(date_str).contains(expected_sub),
+                "Expected {} to contain {}",
+                date_str,
+                expected_sub
+            );
+        }
     }
 
     #[test]
@@ -898,7 +920,6 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             show_id: "test-show".into(),
             season: s2,
             is_expanded: None,
-            status: Some(SeasonWatchStatus::InProgress),
             next_episode_to_air: None,
             on_episode_toggle: None,
             on_season_watched: None,
@@ -913,58 +934,200 @@ mod when_exercising_interactive_wiring_and_app_mounting {
     }
 
     #[test]
-    fn bdd_interactive_episode_toggle_propagates_watch_status_and_updates_season_badge() {
+    fn bdd_midnight_theme_defines_hero_next_episode_banner_and_status_badges_in_main_css() {
+        let css = std::fs::read_to_string("style/main.css")
+            .or_else(|_| std::fs::read_to_string("crates/frontend/style/main.css"))
+            .expect("main.css must exist");
+
+        let required_classes = [
+            ".hero-next-episode-banner",
+            ".next-episode-countdown",
+            ".next-episode-tag",
+            ".next-episode-badge",
+            ".next-episode-title",
+            ".next-episode-air-date",
+            ".hero-caught-up-badge",
+            ".series-caught-up-badge",
+            ".season-status-badge",
+            ".badge-caught-up",
+            ".badge-completed",
+        ];
+
+        for class_name in &required_classes {
+            assert!(
+                css.contains(class_name),
+                "crates/frontend/style/main.css must define {class_name}"
+            );
+        }
+    }
+
+    #[test]
+    fn bdd_interactive_episode_toggle_and_mark_season_watched_propagate_via_production_handlers() {
         let _owner = Owner::new();
         _owner.set();
+
+        // 1. Prove execute_episode_toggle executes real production action and dispatches callback
+        let watched_signal = RwSignal::new(false);
+        let captured_toggle = RwSignal::new(None);
+        let toggle_cb = Callback::new(move |args: (u32, u32, bool)| {
+            captured_toggle.set(Some(args));
+        });
+
+        let next_state =
+            execute_episode_toggle(watched_signal, "test-show", 2, 2, Some(&toggle_cb));
+        assert!(
+            next_state,
+            "execute_episode_toggle must transition false -> true"
+        );
+        assert!(watched_signal.get(), "watched_signal must be true");
+        assert_eq!(
+            captured_toggle.get(),
+            Some((2, 2, true)),
+            "execute_episode_toggle must run on_toggle callback with (season, episode, true)"
+        );
+
+        // 2. Prove SeasonAccordionItem derives status reactively from its episodes
+        let next_ep = NextEpisodeAirInfo {
+            season_number: 2,
+            episode_number: 3,
+            name: "Episode 3".into(),
+            air_date: "2099-11-20".into(),
+        };
+
+        // When Season 2 has all aired episodes watched and upcoming ep 3 remaining
+        let caught_up_season = create_mock_season(2, 2, 2);
+        let html_caught_up = SeasonAccordionItem(SeasonAccordionItemProps {
+            show_id: "test-show".into(),
+            season: caught_up_season,
+            is_expanded: None,
+            next_episode_to_air: Some(next_ep.clone()),
+            on_episode_toggle: None,
+            on_season_watched: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html_caught_up.contains("badge-caught-up"),
+            "SeasonAccordionItem must display badge-caught-up when all aired episodes watched"
+        );
+
+        // 3. Prove execute_mark_season_watched marks all episodes watched and invokes callback
+        let unstarted_season = create_mock_season(2, 3, 0);
+        let unstarted_signal = RwSignal::new(unstarted_season.episodes.clone());
+        let captured_season = RwSignal::new(None);
+        let season_cb = Callback::new(move |s_num: u32| {
+            captured_season.set(Some(s_num));
+        });
+
+        execute_mark_season_watched(unstarted_signal, "test-show", 2, Some(&season_cb));
+        assert!(
+            unstarted_signal.get().iter().all(|e| e.watched),
+            "execute_mark_season_watched must set all episodes watched in signal"
+        );
+        assert_eq!(
+            captured_season.get(),
+            Some(2),
+            "execute_mark_season_watched must run on_season_watched callback with season number 2"
+        );
+    }
+
+    #[test]
+    fn bdd_interactive_mark_season_watched_propagates_to_hero_series_caught_up_badge() {
+        let _ = Executor::init_tokio();
+        let _owner = Owner::new();
+        _owner.set();
+
+        // S1 is completed (2 of 2 watched). S2 is in progress (1 of 2 watched).
+        // Next episode to air is S2E3.
+        let s1 = create_mock_season(1, 2, 2);
+        let s2 = create_mock_season(2, 2, 1);
 
         let next_ep = NextEpisodeAirInfo {
             season_number: 2,
             episode_number: 3,
             name: "Episode 3".into(),
-            air_date: "2026-11-20".into(),
+            air_date: "2099-11-20".into(),
         };
 
-        // Season 2 has 2 aired episodes (E1 and E2). E1 is watched, E2 is unwatched.
-        let season = create_mock_season(2, 2, 1);
-        let episodes_signal = RwSignal::new(season.episodes.clone());
-        let next_ep_for_status = Some(next_ep.clone());
+        let detail = RichShowDetail {
+            id: "slow-horses".into(),
+            title: "Slow Horses".into(),
+            next_episode_to_air: Some(next_ep.clone()),
+            ..Default::default()
+        };
 
-        // Reactive status memo derived from episodes_signal
-        let current_status = Memo::new(move |_| {
-            let eps = episodes_signal.get();
-            let s = SeasonDetail {
-                season_number: 2,
-                episode_count: 2,
-                name: "Season 2".into(),
-                episodes: eps,
-            };
-            compute_season_watch_status(&s, next_ep_for_status.as_ref())
+        let seasons_init = vec![s1.clone(), s2.clone()];
+        let seasons_signal = RwSignal::new(seasons_init);
+        let next_ep_for_memo = detail.next_episode_to_air.clone();
+        let is_caught_up = Memo::new(move |_| {
+            is_series_caught_up(&seasons_signal.get(), next_ep_for_memo.as_ref())
         });
 
-        assert_eq!(
-            current_status.get(),
-            SeasonWatchStatus::InProgress,
-            "Initial status must be InProgress when 1 of 2 aired episodes is watched"
-        );
-
-        // Toggle episode 2 from unwatched to watched
-        episodes_signal.update(|eps| {
-            eps[1].watched = true;
+        let handle_season_watched = Callback::new(move |s_num: u32| {
+            seasons_signal.update(|seasons_list| {
+                for s in seasons_list.iter_mut() {
+                    if s.season_number == s_num {
+                        for ep in s.episodes.iter_mut() {
+                            ep.watched = true;
+                        }
+                    }
+                }
+            });
         });
 
-        assert_eq!(
-            current_status.get(),
-            SeasonWatchStatus::CaughtUp,
-            "Episode toggle flipping episode 2 to watched must reactively update season status to CaughtUp"
-        );
-
-        // Verify execute_mark_season_watched also updates episodes_signal
-        let unstarted_season = create_mock_season(2, 2, 0);
-        let unstarted_signal = RwSignal::new(unstarted_season.episodes.clone());
-        execute_mark_season_watched(unstarted_signal, "test-show", 2, None);
+        // Initially S2 has unwatched episode 2 -> Series is NOT caught up
         assert!(
-            unstarted_signal.get().iter().all(|e| e.watched),
-            "execute_mark_season_watched must set all episodes watched"
+            !is_caught_up.get(),
+            "Series must not be caught up while S2 has unwatched aired episodes"
+        );
+
+        // Clicking "Mark Season Watched" runs handle_season_watched for season 2
+        handle_season_watched.run(2);
+
+        // Series is now caught up because all aired episodes in S1 and S2 are watched
+        assert!(
+            is_caught_up.get(),
+            "Series must be caught up after marking Season 2 watched"
+        );
+
+        // Verify HeroBanner rendered with is_caught_up = Some(true) displays badge
+        // Verify render_show_detail_content_with_watchlist and render_show_detail_content mountings
+        let full_content_html = frontend::pages::show_detail::render_show_detail_content(
+            "slow-horses",
+            "slow-horses",
+            Some(detail.clone()),
+            Some(vec![s1.clone(), s2.clone()]),
+        )
+        .into_view()
+        .to_html();
+        assert!(
+            full_content_html.contains("hero-banner"),
+            "render_show_detail_content must mount hero-banner"
+        );
+        assert!(
+            full_content_html.contains("season-accordion-section"),
+            "render_show_detail_content must mount season-accordion-section"
+        );
+
+        let hero_html = HeroBanner(HeroBannerProps {
+            detail,
+            in_watchlist: Some(RwSignal::new(true).into()),
+            is_caught_up: Some(is_caught_up.get()),
+            on_watchlist_toggle: None,
+            browser_launcher: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            hero_html.contains("hero-caught-up-badge"),
+            "HeroBanner must render hero-caught-up-badge once series is caught up: {}",
+            hero_html
+        );
+        assert!(
+            hero_html.contains("badge-caught-up"),
+            "HeroBanner must render badge-caught-up class"
         );
     }
 

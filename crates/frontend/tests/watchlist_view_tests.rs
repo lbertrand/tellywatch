@@ -415,7 +415,7 @@ fn test_watchlist_view_renders_returning_series_with_upcoming_drop_subtitle() {
             season_number: 2,
             episode_number: 1,
             name: "Episode 1".into(),
-            air_date: Some("2026-11-20".into()),
+            air_date: Some("2099-11-20".into()),
             overview: None,
         },
     ];
