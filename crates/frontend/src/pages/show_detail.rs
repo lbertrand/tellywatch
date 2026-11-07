@@ -10,14 +10,15 @@ use leptos::prelude::*;
 use shared::models::{RichShowDetail, SeasonDetail};
 
 pub use hero::{
-    compute_watchlist_toggle_action, execute_watchlist_toggle, handle_internal_watchlist_toggle,
-    handle_provider_click, request_add_to_watchlist, request_check_in_watchlist,
-    request_remove_from_watchlist, resolve_backdrop_url, BbfcBadge, HeroBanner, ProviderLauncher,
-    ShowDetailPoster, ShowDetailPosterProps, WatchlistToggle,
+    compute_watchlist_toggle_action, execute_watchlist_toggle, format_next_episode_countdown,
+    handle_internal_watchlist_toggle, handle_provider_click, request_add_to_watchlist,
+    request_check_in_watchlist, request_remove_from_watchlist, resolve_backdrop_url, BbfcBadge,
+    HeroBanner, ProviderLauncher, ShowDetailPoster, ShowDetailPosterProps, WatchlistToggle,
 };
 pub use seasons::{
-    compute_episode_toggle_action, execute_episode_toggle, request_toggle_episode_watch,
-    EpisodeRow, SeasonAccordion, SeasonAccordionItem,
+    compute_episode_toggle_action, compute_season_watch_status, execute_episode_toggle,
+    is_series_caught_up, request_toggle_episode_watch, EpisodeRow, SeasonAccordion,
+    SeasonAccordionItem, SeasonWatchStatus,
 };
 pub use trailer::{format_youtube_nocookie_embed_url, TrailerModal};
 
@@ -103,14 +104,21 @@ pub fn render_show_detail_content_with_watchlist(
     match detail_opt {
         Some(detail) => {
             let seasons = seasons_opt.unwrap_or_default();
+            let next_ep = detail.next_episode_to_air.clone();
+            let is_caught_up = seasons::is_series_caught_up(&seasons, next_ep.as_ref());
             view! {
                 {HeroBanner(hero::HeroBannerProps {
                     detail,
                     in_watchlist,
+                    is_caught_up: Some(is_caught_up),
                     on_watchlist_toggle,
                     browser_launcher: None,
                 })}
-                <SeasonAccordion show_id=show_id.to_string() seasons=seasons />
+                <SeasonAccordion
+                    show_id=show_id.to_string()
+                    seasons=seasons
+                    next_episode_to_air=next_ep
+                />
             }
             .into_any()
         }
@@ -238,18 +246,26 @@ pub fn ShowDetailPage(
                     </div>
                 </div>
                 {HeroBanner(hero::HeroBannerProps {
-                    detail,
+                    detail: detail.clone(),
                     in_watchlist: Some(in_watchlist_signal.into()),
+                    is_caught_up: None,
                     on_watchlist_toggle: Some(on_toggle_watchlist),
                     browser_launcher: None,
                 })}
                 <Transition fallback=move || view! { <div class="seasons-loading" /> }>
-                    {move || {
-                        let seasons = seasons_resource.get().flatten().unwrap_or_default();
-                        view! {
-                            <SeasonAccordion show_id=show_id_inner.clone() seasons=seasons />
+                    {
+                        let next_ep_for_acc = detail.next_episode_to_air.clone();
+                        move || {
+                            let seasons = seasons_resource.get().flatten().unwrap_or_default();
+                            view! {
+                                <SeasonAccordion
+                                    show_id=show_id_inner.clone()
+                                    seasons=seasons
+                                    next_episode_to_air=next_ep_for_acc.clone()
+                                />
+                            }
                         }
-                    }}
+                    }
                 </Transition>
             </main>
         }

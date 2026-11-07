@@ -212,6 +212,7 @@ pub fn WatchlistCardItem(
                         provider_id: None,
                         season_count: None,
                         up_next: current_progress.up_next.clone(),
+                        upcoming_drop: None,
                         progress_percentage: Some(current_progress.percentage),
                         in_watchlist: Some(true),
                         on_watchlist_toggle,

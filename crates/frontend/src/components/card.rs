@@ -35,14 +35,72 @@ impl WatchlistAction {
     }
 }
 
-/// Formats the dynamic context subtitle for a show.
+/// Formats an upcoming drop date into a human-friendly drop string (e.g. "Drops Fri, 20 Nov").
+pub fn format_upcoming_drop(air_date: &str) -> String {
+    let trimmed = air_date.trim();
+    if trimmed.starts_with("Drops ") {
+        return trimmed.to_string();
+    }
+    let parts: Vec<&str> = trimmed.split('-').collect();
+    if parts.len() == 3 {
+        if let (Ok(y), Ok(m), Ok(d)) = (
+            parts[0].parse::<i32>(),
+            parts[1].parse::<u32>(),
+            parts[2].parse::<u32>(),
+        ) {
+            let mut yr = y as i64;
+            let m_val = m as i64;
+            let d_val = d as i64;
+            if m <= 2 {
+                yr -= 1;
+            }
+            let era = yr / 400;
+            let yoe = yr - era * 400;
+            let doy = (153 * (if m > 2 { m_val - 3 } else { m_val + 9 }) + 2) / 5 + d_val - 1;
+            let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+            let days = era * 146097 + doe - 719468;
+            let dow = ((days + 4) % 7 + 7) % 7;
+            let weekday = match dow {
+                0 => "Sun",
+                1 => "Mon",
+                2 => "Tue",
+                3 => "Wed",
+                4 => "Thu",
+                5 => "Fri",
+                _ => "Sat",
+            };
+            let month = match m {
+                1 => "Jan",
+                2 => "Feb",
+                3 => "Mar",
+                4 => "Apr",
+                5 => "May",
+                6 => "Jun",
+                7 => "Jul",
+                8 => "Aug",
+                9 => "Sep",
+                10 => "Oct",
+                11 => "Nov",
+                _ => "Dec",
+            };
+            return format!("Drops {weekday}, {d} {month}");
+        }
+    }
+    format!("Drops {trimmed}")
+}
+
+/// Formats the dynamic context subtitle for a show, supporting upcoming drop subtitles for returning series.
+/// Returning series with upcoming drop: "Drops {date}"
 /// In-progress: "S{s}:E{e} • {title}"
 /// Unstarted with seasons: "1 Season" or "{n} Seasons"
-pub fn format_card_subtitle(
+pub fn format_card_subtitle_with_drop(
     up_next: Option<&UpNextEpisode>,
     season_count: Option<u32>,
+    upcoming_drop: Option<&str>,
 ) -> Option<String> {
-    if let Some(ep) = up_next {
+    if let Some(drop) = upcoming_drop.filter(|s| !s.trim().is_empty()) {
+        Some(format_upcoming_drop(drop))
+    } else if let Some(ep) = up_next {
         Some(format!(
             "S{}:E{} • {}",
             ep.season_number, ep.episode_number, ep.title
@@ -56,6 +114,16 @@ pub fn format_card_subtitle(
     } else {
         None
     }
+}
+
+/// Formats the dynamic context subtitle for a show.
+/// In-progress: "S{s}:E{e} • {title}"
+/// Unstarted with seasons: "1 Season" or "{n} Seasons"
+pub fn format_card_subtitle(
+    up_next: Option<&UpNextEpisode>,
+    season_count: Option<u32>,
+) -> Option<String> {
+    format_card_subtitle_with_drop(up_next, season_count, None)
 }
 
 /// Optimistically toggles the local watchlist state and dispatches the corresponding action.
@@ -115,6 +183,7 @@ pub fn PureShowCard(
     #[prop(into, optional)] provider_id: Option<String>,
     #[prop(optional)] season_count: Option<u32>,
     #[prop(optional)] up_next: Option<UpNextEpisode>,
+    #[prop(into, optional)] upcoming_drop: Option<String>,
     #[prop(optional)] progress_percentage: Option<f32>,
     #[prop(optional)] in_watchlist: Option<bool>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
@@ -130,7 +199,8 @@ pub fn PureShowCard(
     let show_id = id.clone();
     let show_id_click = id.clone();
 
-    let subtitle = format_card_subtitle(up_next.as_ref(), season_count);
+    let subtitle =
+        format_card_subtitle_with_drop(up_next.as_ref(), season_count, upcoming_drop.as_deref());
 
     let effective_progress = progress_percentage.filter(|&pct| pct > 0.0);
     let progress_width = effective_progress.map(|p| format!("{:.1}%", p.clamp(0.0, 100.0)));

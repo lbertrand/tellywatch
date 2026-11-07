@@ -2,7 +2,108 @@
 
 use gloo_net::http::Request;
 use leptos::prelude::*;
-use shared::models::{EpisodeDetail, SeasonDetail};
+use shared::models::{EpisodeDetail, NextEpisodeAirInfo, SeasonDetail};
+
+/// Watch progress status for an individual season.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SeasonWatchStatus {
+    Unstarted,
+    InProgress,
+    CaughtUp,
+    Completed,
+}
+
+impl SeasonWatchStatus {
+    pub fn is_in_progress(&self) -> bool {
+        matches!(self, Self::InProgress)
+    }
+
+    pub fn is_caught_up(&self) -> bool {
+        matches!(self, Self::CaughtUp)
+    }
+
+    pub fn is_completed(&self) -> bool {
+        matches!(self, Self::Completed)
+    }
+}
+
+/// Evaluates the watch status of a season based on its episodes and optional upcoming episode information.
+/// - Unstarted: No episodes watched (or empty episodes)
+/// - InProgress: User has watched at least one episode, but has unwatched aired episodes remaining
+/// - CaughtUp: All aired episodes in an active season are watched, with upcoming unreleased episodes remaining
+/// - Completed: All episodes in the season are watched and no upcoming unreleased episodes in this season
+pub fn compute_season_watch_status(
+    season: &SeasonDetail,
+    next_episode_to_air: Option<&NextEpisodeAirInfo>,
+) -> SeasonWatchStatus {
+    if season.episodes.is_empty() {
+        return SeasonWatchStatus::Unstarted;
+    }
+
+    let watched_count = season.episodes.iter().filter(|e| e.watched).count();
+    let total_episodes = season.episodes.len();
+
+    if watched_count == 0 {
+        SeasonWatchStatus::Unstarted
+    } else if watched_count == total_episodes {
+        let has_upcoming = next_episode_to_air
+            .map(|next| next.season_number == season.season_number)
+            .unwrap_or(false);
+        if has_upcoming {
+            SeasonWatchStatus::CaughtUp
+        } else {
+            SeasonWatchStatus::Completed
+        }
+    } else {
+        if let Some(next) = next_episode_to_air {
+            if next.season_number == season.season_number {
+                let aired_episodes: Vec<&EpisodeDetail> = season
+                    .episodes
+                    .iter()
+                    .filter(|e| e.episode_number < next.episode_number)
+                    .collect();
+                if !aired_episodes.is_empty() && aired_episodes.iter().all(|e| e.watched) {
+                    return SeasonWatchStatus::CaughtUp;
+                }
+            }
+        }
+        SeasonWatchStatus::InProgress
+    }
+}
+
+/// Determines if the user is caught up with all aired episodes for a series
+/// that has upcoming episodes scheduled to air.
+pub fn is_series_caught_up(
+    seasons: &[SeasonDetail],
+    next_episode_to_air: Option<&NextEpisodeAirInfo>,
+) -> bool {
+    if next_episode_to_air.is_none() || seasons.is_empty() {
+        return false;
+    }
+    let total_watched: usize = seasons
+        .iter()
+        .map(|s| s.episodes.iter().filter(|e| e.watched).count())
+        .sum();
+    if total_watched == 0 {
+        return false;
+    }
+
+    for s in seasons {
+        let status = compute_season_watch_status(s, next_episode_to_air);
+        match status {
+            SeasonWatchStatus::InProgress => return false,
+            SeasonWatchStatus::Unstarted => {
+                if let Some(next) = next_episode_to_air {
+                    if s.season_number <= next.season_number {
+                        return false;
+                    }
+                }
+            }
+            SeasonWatchStatus::CaughtUp | SeasonWatchStatus::Completed => {}
+        }
+    }
+    true
+}
 
 /// Dispatches an HTTP request to toggle an episode watch state.
 pub async fn request_toggle_episode_watch(
@@ -218,13 +319,14 @@ pub fn SeasonAccordionItem(
     show_id: String,
     season: SeasonDetail,
     #[prop(optional)] is_expanded: Option<RwSignal<bool>>,
+    #[prop(optional)] status: Option<SeasonWatchStatus>,
     #[prop(optional)] on_episode_toggle: Option<Callback<(u32, u32, bool)>>,
     #[prop(optional)] on_season_watched: Option<Callback<u32>>,
 ) -> impl IntoView {
     let season_number = season.season_number;
     let season_name = season.name.clone();
     let episode_count = season.episode_count;
-    let expanded = is_expanded.unwrap_or_else(|| RwSignal::new(season_number == 1));
+    let expanded = is_expanded.unwrap_or_else(|| RwSignal::new(false));
 
     let episodes_signal = RwSignal::new(season.episodes.clone());
 
@@ -253,6 +355,15 @@ pub fn SeasonAccordionItem(
                         <span class="season-episode-count-badge">
                             {format!("{episode_count} Episodes")}
                         </span>
+                        {match status {
+                            Some(SeasonWatchStatus::CaughtUp) => view! {
+                                <span class="season-status-badge badge-caught-up" data-status="caught-up">"Caught Up"</span>
+                            }.into_any(),
+                            Some(SeasonWatchStatus::Completed) => view! {
+                                <span class="season-status-badge badge-completed" data-status="completed">"Completed"</span>
+                            }.into_any(),
+                            _ => view! { <span class="season-status-none" /> }.into_any(),
+                        }}
                     </div>
                     <span class="season-chevron" aria-hidden="true">
                         {move || if expanded.get() { "▾" } else { "▸" }}
@@ -291,11 +402,13 @@ pub fn SeasonAccordionItem(
     }
 }
 
-/// Top-level Season Accordion container rendering all seasons for a show.
+/// Top-level Season Accordion container rendering all seasons for a show in reverse numerical order,
+/// collapsing all seasons by default unless exactly one season is actively in-progress with unwatched episodes.
 #[component]
 pub fn SeasonAccordion(
     show_id: String,
     seasons: Vec<SeasonDetail>,
+    #[prop(default = None)] next_episode_to_air: Option<NextEpisodeAirInfo>,
     #[prop(optional)] on_episode_toggle: Option<Callback<(u32, u32, bool)>>,
     #[prop(optional)] on_season_watched: Option<Callback<u32>>,
 ) -> impl IntoView {
@@ -308,17 +421,35 @@ pub fn SeasonAccordion(
         .into_any();
     }
 
+    // Sort seasons in reverse numerical order (e.g. Season 4, Season 3, Season 2, Season 1)
+    let mut sorted_seasons = seasons;
+    sorted_seasons.sort_by(|a, b| b.season_number.cmp(&a.season_number));
+
+    // Find in-progress season with unwatched episodes (if any).
+    // GIVEN a series with zero in-progress seasons -> all seasons collapsed by default.
+    // GIVEN a series with an in-progress season with unwatched episodes -> that season uncollapsed by default.
+    let in_progress_season_num = sorted_seasons
+        .iter()
+        .find(|s| {
+            let st = compute_season_watch_status(s, next_episode_to_air.as_ref());
+            st == SeasonWatchStatus::InProgress
+        })
+        .map(|s| s.season_number);
+
     view! {
         <section class="season-accordion-section" aria-label="Seasons and Episodes">
             <h2 class="season-accordion-heading">"Seasons & Episodes"</h2>
             <div class="season-accordion-list">
-                {seasons.into_iter().map(|season_item| {
+                {sorted_seasons.into_iter().map(|season_item| {
                     let target_show_id = show_id.clone();
                     let callback = on_episode_toggle;
+                    let is_default_expanded = in_progress_season_num == Some(season_item.season_number);
+                    let item_status = compute_season_watch_status(&season_item, next_episode_to_air.as_ref());
                     SeasonAccordionItem(SeasonAccordionItemProps {
                         show_id: target_show_id,
                         season: season_item,
-                        is_expanded: None,
+                        is_expanded: Some(RwSignal::new(is_default_expanded)),
+                        status: Some(item_status),
                         on_episode_toggle: callback,
                         on_season_watched,
                     })

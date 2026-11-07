@@ -57,6 +57,7 @@ fn hero_banner_renders_backdrop_with_remote_tmdb_cdn_fallback() {
     let html = HeroBanner(HeroBannerProps {
         detail: detail.clone(),
         in_watchlist: None,
+        is_caught_up: None,
         on_watchlist_toggle: None,
         browser_launcher: None,
     })
@@ -300,6 +301,7 @@ fn hero_banner_mounts_2_3_poster_card_column_alongside_synopsis() {
     let html = HeroBanner(HeroBannerProps {
         detail: detail.clone(),
         in_watchlist: None,
+        is_caught_up: None,
         on_watchlist_toggle: None,
         browser_launcher: None,
     })
@@ -357,6 +359,7 @@ fn hero_banner_renders_fallback_silhouette_when_poster_url_is_none() {
     let html = HeroBanner(HeroBannerProps {
         detail,
         in_watchlist: None,
+        is_caught_up: None,
         on_watchlist_toggle: None,
         browser_launcher: None,
     })

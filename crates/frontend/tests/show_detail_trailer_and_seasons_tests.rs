@@ -134,6 +134,7 @@ mod when_rendering_hero_banner_trailer_controls {
         let html = HeroBanner(HeroBannerProps {
             detail,
             in_watchlist: None,
+            is_caught_up: None,
             on_watchlist_toggle: None,
             browser_launcher: None,
         })
@@ -162,6 +163,7 @@ mod when_rendering_hero_banner_trailer_controls {
         let html = HeroBanner(HeroBannerProps {
             detail,
             in_watchlist: None,
+            is_caught_up: None,
             on_watchlist_toggle: None,
             browser_launcher: None,
         })
@@ -230,6 +232,7 @@ mod when_rendering_season_accordion {
         let html = SeasonAccordion(SeasonAccordionProps {
             show_id: "slow-horses".into(),
             seasons,
+            next_episode_to_air: None,
             on_episode_toggle: None,
             on_season_watched: None,
         })
@@ -262,6 +265,7 @@ mod when_rendering_season_accordion {
         let html = SeasonAccordion(SeasonAccordionProps {
             show_id: "empty-show".into(),
             seasons: vec![],
+            next_episode_to_air: None,
             on_episode_toggle: None,
             on_season_watched: None,
         })
@@ -517,6 +521,7 @@ mod when_rendering_hero_banner_features {
         let html = HeroBanner(HeroBannerProps {
             detail,
             in_watchlist: None,
+            is_caught_up: None,
             on_watchlist_toggle: None,
             browser_launcher: None,
         })
@@ -541,6 +546,7 @@ mod when_rendering_hero_banner_features {
         let html_tagline = HeroBanner(HeroBannerProps {
             detail: detail_with_tagline,
             in_watchlist: None,
+            is_caught_up: None,
             on_watchlist_toggle: None,
             browser_launcher: None,
         })
@@ -558,6 +564,7 @@ mod when_rendering_hero_banner_features {
         let html_ws = HeroBanner(HeroBannerProps {
             detail: detail_whitespace,
             in_watchlist: None,
+            is_caught_up: None,
             on_watchlist_toggle: None,
             browser_launcher: None,
         })
@@ -581,6 +588,7 @@ mod when_rendering_hero_banner_features {
         let html = HeroBanner(HeroBannerProps {
             detail: detail_no_overview,
             in_watchlist: None,
+            is_caught_up: None,
             on_watchlist_toggle: None,
             browser_launcher: None,
         })
@@ -606,6 +614,7 @@ mod when_rendering_hero_banner_features {
         let html = HeroBanner(HeroBannerProps {
             detail,
             in_watchlist: None,
+            is_caught_up: None,
             on_watchlist_toggle: None,
             browser_launcher: None,
         })
@@ -632,6 +641,7 @@ mod when_rendering_hero_banner_features {
         let html = HeroBanner(HeroBannerProps {
             detail,
             in_watchlist: None,
+            is_caught_up: None,
             on_watchlist_toggle: None,
             browser_launcher: None,
         })
@@ -663,6 +673,7 @@ mod when_rendering_hero_banner_features {
         let html = HeroBanner(HeroBannerProps {
             detail,
             in_watchlist: Some(external_signal.read_only().into()),
+            is_caught_up: None,
             on_watchlist_toggle: Some(on_toggle),
             browser_launcher: None,
         })
@@ -833,6 +844,7 @@ mod when_rendering_season_accordion_item_states {
             show_id: "slow-horses".into(),
             season,
             is_expanded: Some(expanded_signal),
+            status: None,
             on_episode_toggle: None,
             on_season_watched: None,
         })
@@ -870,6 +882,7 @@ mod when_rendering_season_accordion_item_states {
             show_id: "slow-horses".into(),
             season,
             is_expanded: Some(collapsed_signal),
+            status: None,
             on_episode_toggle: None,
             on_season_watched: None,
         })
@@ -915,6 +928,7 @@ mod when_rendering_season_accordion_item_states {
             show_id: "slow-horses".into(),
             season,
             is_expanded: None,
+            status: None,
             on_episode_toggle: None,
             on_season_watched: None,
         })
@@ -1013,6 +1027,7 @@ mod when_rendering_season_accordion_item_states {
         let html = SeasonAccordion(SeasonAccordionProps {
             show_id: "slow-horses".into(),
             seasons,
+            next_episode_to_air: None,
             on_episode_toggle: None,
             on_season_watched: Some(on_season_watched),
         })
