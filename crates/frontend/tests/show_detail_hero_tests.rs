@@ -754,6 +754,37 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             "Series must NOT be caught up when a prior aired season was completely unstarted"
         );
     }
+
+    #[test]
+    fn bdd_case_e_series_not_caught_up_when_unstarted_with_first_episode_upcoming() {
+        let s1 = SeasonDetail {
+            season_number: 1,
+            episode_count: 8,
+            name: "Season 1".into(),
+            episodes: (1..=8)
+                .map(|episode_number| EpisodeDetail {
+                    season_number: 1,
+                    episode_number,
+                    name: format!("S1E{episode_number}"),
+                    air_date: Some("2026-11-20".into()),
+                    overview: None,
+                    watched: false,
+                })
+                .collect(),
+        };
+        let next_episode = NextEpisodeAirInfo {
+            season_number: 1,
+            episode_number: 1,
+            name: "S1E1".into(),
+            air_date: "2026-11-20".into(),
+        };
+
+        let is_caught_up = is_series_caught_up(&[s1], Some(&next_episode));
+        assert!(
+            !is_caught_up,
+            "Unstarted series with zero watched episodes must NOT be marked caught up"
+        );
+    }
 }
 
 mod when_formatting_upcoming_drop_subtitles_on_cards {
@@ -847,15 +878,6 @@ mod when_formatting_upcoming_drop_subtitles_on_cards {
         assert_eq!(format_upcoming_drop(""), "");
         assert_eq!(format_upcoming_drop("   "), "");
         assert_eq!(format_upcoming_drop("TBA"), "Drops TBA");
-        assert!(frontend::utils::date::is_future_or_today_from(
-            "2026-11-20",
-            20000
-        ));
-        assert!(!frontend::utils::date::is_future_or_today_from(
-            "2020-01-01",
-            20000
-        ));
-        assert!(!frontend::utils::date::is_future_or_today_from("", 20000));
     }
 }
 

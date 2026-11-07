@@ -348,15 +348,15 @@ pub fn HeroBanner(
                             }}
                         </div>
 
-                        {if let Some(next_ep) = detail.next_episode_to_air.as_ref() {
-                            let ep_label = format!("S{}:E{}", next_ep.season_number, next_ep.episode_number);
-                            let ep_name = next_ep.name.clone();
-                            let countdown_text = format_next_episode_countdown(&next_ep.air_date);
+                        {if let Some(next_episode) = detail.next_episode_to_air.as_ref() {
+                            let episode_label = format!("S{}:E{}", next_episode.season_number, next_episode.episode_number);
+                            let episode_name = next_episode.name.clone();
+                            let countdown_text = format_next_episode_countdown(&next_episode.air_date);
                             view! {
                                 <div class="hero-next-episode-banner next-episode-countdown" aria-label="Next Episode to Air">
                                     <span class="next-episode-tag">"Upcoming Episode"</span>
-                                    <span class="next-episode-badge">{ep_label}</span>
-                                    <span class="next-episode-title">{ep_name}</span>
+                                    <span class="next-episode-badge">{episode_label}</span>
+                                    <span class="next-episode-title">{episode_name}</span>
                                     <span class="next-episode-air-date">{countdown_text}</span>
                                 </div>
                             }.into_any()

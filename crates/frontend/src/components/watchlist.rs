@@ -208,9 +208,9 @@ pub fn WatchlistCardItem(
                         current_progress
                             .up_next
                             .as_ref()
-                            .and_then(|u| u.air_date.as_deref())
-                            .filter(|d| crate::utils::date::is_future_or_today(d))
-                            .map(|d| d.to_string())
+                            .and_then(|up_next_episode| up_next_episode.air_date.as_deref())
+                            .filter(|air_date| crate::utils::date::is_future_or_today(air_date))
+                            .map(|air_date| air_date.to_string())
                     } else {
                         None
                     };
