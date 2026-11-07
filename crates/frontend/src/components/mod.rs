@@ -45,6 +45,10 @@ pub fn render_app_tab_content_with_actions(
     }
 
     match tab.to_lowercase().as_str() {
+        "home" => view! {
+            <crate::pages::HomeView />
+        }
+        .into_any(),
         "schedule" => view! {
             <schedule::ScheduleView />
         }

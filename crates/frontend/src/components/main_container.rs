@@ -33,6 +33,7 @@ pub fn MainContainer() -> impl IntoView {
                     </div>
                 </div>
             </section>
+            <crate::pages::HomeView />
         </main>
     }
 }
