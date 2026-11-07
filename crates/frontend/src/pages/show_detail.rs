@@ -144,6 +144,7 @@ pub fn render_show_detail_content_with_watchlist(
                 seasons::is_series_caught_up(&seasons_signal.get(), next_episode_for_memo.as_ref())
             });
 
+            let show_id_for_toggle = show_id.to_string();
             let handle_episode_toggle = Callback::new(
                 move |(season_number, episode_number, new_watched): (u32, u32, bool)| {
                     apply_episode_watch_toggle(
@@ -152,6 +153,15 @@ pub fn render_show_detail_content_with_watchlist(
                         episode_number,
                         new_watched,
                     );
+                    if let Some(ctx) = use_context::<crate::components::DashboardStateContext>() {
+                        crate::pages::home::apply_episode_watched_optimistic(
+                            ctx.0,
+                            &show_id_for_toggle,
+                            season_number,
+                            episode_number,
+                            new_watched,
+                        );
+                    }
                 },
             );
 

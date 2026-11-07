@@ -5,14 +5,16 @@ pub use crate::components::header::{
     LaneView, NavTab, SearchDropdown, SearchFetcher, SearchInput, StatusHysteresisLatch,
 };
 pub use crate::components::router::{get_document_title, sync_document_title};
-pub use crate::components::schedule::{ScheduleCard, ScheduleSkeleton, ScheduleView};
 pub use crate::components::settings::{
     default_uk_providers, handle_provider_toggle_optimistic, handle_provider_toggle_rollback,
     ProviderToggleGrid, SettingsView,
 };
 pub use crate::components::watchlist::WatchlistView;
-pub use crate::components::{App, AppProps};
-pub use crate::pages::home::{DashboardState, HomeView, HomeViewProps, HorizontalRow};
+pub use crate::components::{App, AppProps, DashboardStateContext};
+pub use crate::pages::home::{
+    apply_episode_watched_optimistic, DashboardState, HomeInteractiveDriver, HomeView,
+    HomeViewProps, HorizontalRow,
+};
 pub use crate::pages::show_detail::hero::{
     request_add_to_watchlist, request_check_in_watchlist, request_remove_from_watchlist,
     resolve_backdrop_url, BbfcBadge, HeroBanner, ProviderLauncher, ShowDetailPoster,
@@ -54,7 +56,7 @@ mod tests {
                 let html = App(AppProps {
                     initial_configured: Some(true),
                     initial_show_settings: Some(false),
-                    initial_active_tab: Some("discover".to_string()),
+                    initial_active_tab: None,
                     active_tab: None,
                     show_settings: None,
                     is_configured: None,
@@ -69,7 +71,26 @@ mod tests {
                 assert!(
                     html.contains("ambient-status-dot") || html.contains("ambient-dot-indicator")
                 );
-                assert!(html.contains("Track UK TV Without Compromise"));
+                assert!(
+                    html.contains("home-view"),
+                    "Default root mount must render HomeView"
+                );
+                assert!(
+                    html.contains("UK TV Dashboard"),
+                    "Default root mount must render UK TV Dashboard"
+                );
+                assert!(
+                    html.contains("Up Next"),
+                    "Default root mount must render living Up Next row"
+                );
+                assert!(
+                    !html.contains("Track UK TV Without Compromise"),
+                    "Legacy splash hero must be absent from default root mount"
+                );
+                assert!(
+                    !html.contains("schedule-container"),
+                    "Legacy ScheduleView must be absent from default root mount"
+                );
             })
             .await;
     }

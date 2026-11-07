@@ -18,6 +18,10 @@ pub use watchlist::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActiveTabContext(pub RwSignal<String>);
 
+/// Context providing the shared dashboard state signal to descendant components throughout the App shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DashboardStateContext(pub RwSignal<crate::pages::home::DashboardState>);
+
 use gloo_net::http::Request;
 use header::Header;
 use leptos::prelude::*;
@@ -59,7 +63,7 @@ pub fn render_app_tab_content_with_nav(
     }
 
     match tab.to_lowercase().as_str() {
-        "home" => {
+        "home" | "" | "/" => {
             if let Some(tab_sig) = active_tab {
                 view! {
                     <crate::pages::HomeView active_tab=tab_sig />
@@ -72,10 +76,6 @@ pub fn render_app_tab_content_with_nav(
                 .into_any()
             }
         }
-        "schedule" => view! {
-            <schedule::ScheduleView />
-        }
-        .into_any(),
         "watchlist" => view! {
             <watchlist::WatchlistView />
         }
@@ -86,6 +86,10 @@ pub fn render_app_tab_content_with_nav(
             is_configured,
             on_update_tmdb_key: on_open_settings,
         })
+        .into_any(),
+        "schedule" => view! {
+            <schedule::ScheduleView />
+        }
         .into_any(),
         _ => view! {
             <MainContainer />
@@ -179,10 +183,12 @@ pub fn App(
     let resolved_initial_tab = initial_active_tab
         .or_else(get_current_url_hash)
         .map(|h| parse_tab_from_hash(&h))
-        .unwrap_or_else(|| "discover".to_string());
+        .unwrap_or_else(|| "home".to_string());
 
     let active_tab = active_tab.unwrap_or_else(|| RwSignal::new(resolved_initial_tab));
     provide_context(ActiveTabContext(active_tab));
+    let dashboard_state = RwSignal::new(crate::pages::home::DashboardState::Loading);
+    provide_context(DashboardStateContext(dashboard_state));
     let show_settings =
         show_settings.unwrap_or_else(|| RwSignal::new(initial_show_settings.unwrap_or(false)));
     let search_query = search_query.unwrap_or_else(|| RwSignal::new(String::new()));
