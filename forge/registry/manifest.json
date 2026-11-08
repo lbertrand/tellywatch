@@ -10,7 +10,8 @@
     "S0010",
     "S0005",
     "S0006",
-    "S0007"
+    "S0007",
+    "S0011"
   ],
   "config": {
     "gates": {
@@ -1312,6 +1313,11 @@
           ]
         }
       ]
+    },
+    {
+      "id": "S0011",
+      "title": "Next-Gen UI/UX, UK Air Date Integrity, Watchlist Search & Rich Media Hub",
+      "blueprints": []
     }
   ]
 }
