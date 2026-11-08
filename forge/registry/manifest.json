@@ -1332,7 +1332,7 @@
             },
             {
               "id": "T02",
-              "title": "Regional Air Date Engine & Premieres Backend API",
+              "title": "Regional Air Date Engine, Premieres API & Trending Provider Ingestion",
               "depends_on": [
                 "T01"
               ],
