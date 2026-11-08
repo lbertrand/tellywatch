@@ -1,10 +1,10 @@
 # S0011: Next-Gen UI/UX, UK Air Date Integrity, Watchlist Search & Rich Media Hub
 
 ## 1. STATEMENT OF INTENT
-- INTENT: Overhaul the TellyWatch user experience with open layout spacing, true UK regional air date disambiguation, dedicated new series premiere discovery, real-time watchlist search/filtering, modern season tabs with 16:9 episode cards, and decommissioning of the dead discovery route.
-- SCOPE: SQLite schema migration 0021, DTO model extensions for origin country and episode stills/runtime, regional air date validation pure logic, `GET /api/v1/dashboard` premieres aggregation, Home dashboard layout overhaul, Watchlist search and filter bar, Show Detail season tabs with 16:9 episode cards, and removal of legacy `#discover` fallback and `MainContainer`.
-- GOAL: Eliminate visual clutter, resolve false UK air date reporting for international titles (e.g. Murdoch Mysteries), enable sub-10ms watchlist search, and deliver a clean, modern media hub matching top streaming services.
-- CLOSED LOOP (RE-79): User launches application -> observes open Home dashboard with living "New Series Premieres" row -> clicks card to view Show Detail with verified UK dates and 16:9 season episodes -> toggles episode watch state -> navigates back to Home or Watchlist -> filters Watchlist via real-time search with instant visual feedback.
+- INTENT: Overhaul the TellyWatch user experience with open layout spacing, true UK regional air date disambiguation, dedicated new series premiere discovery, real-time watchlist search/filtering, modern season tabs with 16:9 episode cards, on-card 3-dot contextual action menus, and decommissioning of the dead discovery route.
+- SCOPE: SQLite schema migration 0021, DTO model extensions for origin country and episode stills/runtime, regional air date validation pure logic, `GET /api/v1/dashboard` premieres aggregation, Home dashboard layout overhaul, Watchlist search, filter bar, and on-card 3-dot action menu, Show Detail season tabs with 16:9 episode cards, and removal of legacy `#discover` fallback and `MainContainer`.
+- GOAL: Eliminate visual clutter, resolve false UK air date reporting for international titles (e.g. Murdoch Mysteries), enable sub-10ms watchlist search, replace bulky text buttons under cards with on-card 3-dot menus, and deliver a clean, modern media hub matching top streaming services.
+- CLOSED LOOP (RE-79): User launches application -> observes open Home dashboard with living "New Series Premieres" row -> clicks card to view Show Detail with verified UK dates and 16:9 season episodes -> toggles episode watch state -> navigates back to Home or Watchlist -> filters Watchlist via real-time search with instant visual feedback and manages actions via on-card 3-dot menu.
 
 ## 2. FUNCTIONAL REQUIREMENTS (EARS) (RE-19)
 
@@ -15,6 +15,7 @@
 - Event-driven: WHEN release schedules are evaluated, the system SHALL exclude unverified foreign domestic broadcast dates from the Upcoming UK Drops feed.
 - Event-driven: WHEN the dashboard is queried, the system SHALL aggregate upcoming brand-new series premieres where season number is 1 and episode number is 1 within a 14 to 30 day lookahead window.
 - Ubiquitous: The system SHALL provide real-time, in-memory title search and multi-state filter pills on the Watchlist view.
+- Ubiquitous: The system SHALL render secondary card actions inside a contextual 3-dot action menu on the card surface, eliminating text button bars beneath cards.
 - Ubiquitous: The system SHALL render Show Detail seasons as selectable horizontal tabs and active season episodes as responsive 16:9 thumbnail cards with runtimes, synopsis snippets, and watch toggle buttons.
 - Ubiquitous: The system SHALL route Show Detail back navigation directly to the Home dashboard and permanently remove the legacy `#discover` fallback and marketing splash container.
 
@@ -53,6 +54,17 @@
 | | S1 Drops 15N |  | S1 Drops 22N |  | S1 Drops 01D |                               |
 | +--------------+  +--------------+  +--------------+                               |
 |                                                                                    |
+| WATCHLIST VIEW:                                                                    |
+| [Search Watchlist... ]   [All (14)] [In Progress (8)] [Airing Soon] [Completed]   |
+| +--------------------------------------------------------------------------------+ |
+| | +--------------+   +--------------+                                            | |
+| | | [:]      [✓] |   | [:]      [✓] |    <-- [:] opens menu:                     | |
+| | | [Poster Art] |   | [Poster Art] |        - Mark S1 Watched                   | |
+| | | Slow Horses  |   | Ludwig       |        - Reset Watch Progress              | |
+| | | S3E4 • 75%   |   | S1E2 • 33%   |                                            | |
+| | +--------------+   +--------------+                                            | |
+| +--------------------------------------------------------------------------------+ |
+|                                                                                    |
 | SHOW DETAIL VIEW (/shows/1234):                                                    |
 | <- Back to Home                                                                    |
 | [Backdrop Hero Image]                                                              |
@@ -74,7 +86,7 @@
 2. Step 2 (Premiere Discovery): User browses the "New Series Premieres" row, clicks the bookmark icon on an upcoming S01E01 series, and observes it immediately reflected in the Watchlist counter.
 3. Step 3 (Show Detail Inspection): User navigates to a non-UK show (e.g. *Murdoch Mysteries*) and observes the clear "Original Broadcast: Canada (CBC)" badge with transparent "UK Broadcast TBA" disclaimer.
 4. Step 4 (Seasons Navigation & Episode Toggle): User clicks "Season 18" tab, reviews the responsive 16:9 episode cards with synopsis, and clicks the watch toggle on Episode 1.
-5. Step 5 (Back Navigation & Watchlist Search): User clicks "<- Back to Home" returning directly to `#home`, navigates to Watchlist, types a search query, and observes filtered results in under 10ms.
+5. Step 5 (Watchlist Actions & Search): User clicks "<- Back to Home" returning directly to `#home`, navigates to Watchlist, types a search query to filter shows in under 10ms, and clicks the 3-dot menu on a card to access secondary actions.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
 
@@ -82,6 +94,7 @@
 - Foreign show without UK schedule: GIVEN a show with origin country CA and no UK schedule entries WHEN show details are rendered THEN the system displays the origin broadcast date with a UK TBA disclaimer.
 - UK domestic show air date: GIVEN a show with origin country GB WHEN show details are rendered THEN the system displays the air date as confirmed UK broadcast without foreign disclaimer.
 - Watchlist search with no matching query: GIVEN a populated watchlist WHEN user enters a search term matching zero titles THEN the system renders an empty state with a clear-search button.
+- Card 3-dot action menu toggle: GIVEN a card on the Watchlist view WHEN user clicks the 3-dot icon THEN a floating context menu opens displaying secondary actions without triggering card navigation.
 - Rapid season tab switching: GIVEN a show with multiple seasons WHEN user rapidly clicks between season tabs THEN the system switches the active episode grid without memory leaks or race conditions.
 - Legacy discover route access: GIVEN a direct URL navigation to `#/discover` WHEN the application router parses the hash THEN the system redirects and normalizes the route to `#home`.
 
@@ -102,7 +115,7 @@
 - Performance: Must maintain sub-10ms local query latency and zero layout shift.
 
 ### 4.3 Architectural Rationale
-- Selected Approach: Explicit origin country classification combined with TVMaze UK schedule cross-referencing, accompanied by modern Leptos CSR components for season tabs and episode cards.
+- Selected Approach: Explicit origin country classification combined with TVMaze UK schedule cross-referencing, accompanied by modern Leptos CSR components for season tabs, episode cards, and floating 3-dot card menus.
 - Alternatives Considered: Hiding all future air dates for international shows entirely (rejected as it destroys user value for knowing if a new season exists in origin territory).
 - Expected Consequences: Requires lightweight additive columns in local SQLite and hydrating extra fields already available in TMDB responses.
 
@@ -113,5 +126,6 @@
 - 100% test pass rate across `cargo test` and zero Clippy warnings.
 - Foreign air dates correctly distinguished from UK air dates with visible origin country attribution.
 - Watchlist search filters items with zero latency.
+- Watchlist card actions housed cleanly on-card with bookmark toggle and 3-dot menu.
 - Show Detail renders season tabs and 16:9 episode cards.
 - Legacy `#discover` route and `MainContainer` completely decommissioned.
