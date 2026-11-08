@@ -1,15 +1,18 @@
 # S0011: Next-Gen UI/UX, UK Air Date Integrity, Watchlist Search & Rich Media Hub
 
 ## 1. STATEMENT OF INTENT
-- INTENT: Overhaul the TellyWatch user experience with open layout spacing, true UK regional air date disambiguation, dedicated new series premiere discovery, real-time watchlist search/filtering, modern season tabs with 16:9 episode cards, on-card 3-dot contextual action menus, and decommissioning of the dead discovery route.
-- SCOPE: SQLite schema migration 0021, DTO model extensions for origin country and episode stills/runtime, regional air date validation pure logic, `GET /api/v1/dashboard` premieres aggregation, Home dashboard layout overhaul, Watchlist search, filter bar, and on-card 3-dot action menu, Show Detail season tabs with 16:9 episode cards, and removal of legacy `#discover` fallback and `MainContainer`.
-- GOAL: Eliminate visual clutter, resolve false UK air date reporting for international titles (e.g. Murdoch Mysteries), enable sub-10ms watchlist search, replace bulky text buttons under cards with on-card 3-dot menus, and deliver a clean, modern media hub matching top streaming services.
-- CLOSED LOOP (RE-79): User launches application -> observes open Home dashboard with living "New Series Premieres" row -> clicks card to view Show Detail with verified UK dates and 16:9 season episodes -> toggles episode watch state -> navigates back to Home or Watchlist -> filters Watchlist via real-time search with instant visual feedback and manages actions via on-card 3-dot menu.
+- INTENT: Overhaul the TellyWatch user experience with open layout spacing, true UK regional air date disambiguation, dual-title local search indexing, dedicated new series premiere discovery, real-time watchlist search/filtering, modern season tabs with 16:9 episode cards, on-card 3-dot contextual action menus, and decommissioning of the dead discovery route.
+- SCOPE: SQLite schema migration 0021, catalog re-hydration trigger, DTO model extensions for origin metadata and episode stills/runtime, dual-title FTS5 search indexing (title + original_title), regional air date validation pure logic, `GET /api/v1/dashboard` premieres aggregation, Home dashboard layout overhaul, Watchlist search, filter bar, and on-card 3-dot action menu, Show Detail season tabs with 16:9 episode cards, and removal of legacy `#discover` fallback and `MainContainer`.
+- GOAL: Eliminate visual clutter, resolve false UK air date reporting for international titles (e.g. Murdoch Mysteries), enable sub-10ms dual-title local search for international titles (e.g. Money Heist and La Casa de Papel) without synchronous network calls, replace bulky text buttons under cards with on-card 3-dot menus, and deliver a clean, modern media hub matching top streaming services.
+- CLOSED LOOP (RE-79): User launches application -> observes open Home dashboard with living "New Series Premieres" row -> searches any show locally by either English or original language title in under 10ms -> clicks card to view Show Detail with verified UK dates and 16:9 season episodes -> toggles episode watch state -> navigates back to Home or Watchlist -> filters Watchlist via real-time search with instant visual feedback and manages actions via on-card 3-dot menu.
 
 ## 2. FUNCTIONAL REQUIREMENTS (EARS) (RE-19)
 
 ### 2.1 Core Capabilities
 - Ubiquitous: The system SHALL store and expose `origin_country` and `original_network` in show detail metadata.
+- Ubiquitous: The system SHALL store both localized English title and `original_title` in the shows table and index both columns in the local FTS5 search index.
+- Event-driven: WHEN migration 0021 executes, the system SHALL flag existing catalog shows for background re-hydration to backfill dual titles, origin metadata, and rich media assets.
+- Ubiquitous: The system SHALL execute all catalog searches strictly against the local SQLite FTS5 index in under 10 milliseconds without issuing synchronous external network requests.
 - Ubiquitous: The system SHALL store and expose `still_path` and `runtime` in episode records, and `poster_url` and `overview` in season summaries.
 - State-driven: WHILE a show has `origin_country != "GB"` and lacks a confirmed UK broadcast or web schedule entry, the system SHALL display its air date transparently with origin country attribution and label UK release as unconfirmed.
 - Event-driven: WHEN release schedules are evaluated, the system SHALL exclude unverified foreign domestic broadcast dates from the Upcoming UK Drops feed.
@@ -20,7 +23,7 @@
 - Ubiquitous: The system SHALL route Show Detail back navigation directly to the Home dashboard and permanently remove the legacy `#discover` fallback and marketing splash container.
 
 ### 2.2 Operational Lifecycle (RE-80)
-- Event-driven: WHEN the database initializes, the system SHALL execute migration 0021 to add rich media and regional origin columns idempotently.
+- Event-driven: WHEN the database initializes, the system SHALL execute migration 0021 to add rich media, dual-title FTS5 columns, and regional origin metadata idempotently.
 - Ubiquitous: The system SHALL provide persistent access via top-bar navigation to Home, Watchlist, Search, and Settings without orphaned or dead-end routes.
 - State-driven: WHILE searching or filtering the Watchlist, the system SHALL update card visibility instantly without executing external network requests.
 - Unwanted: IF show detail metadata or season information fails to load, the system SHALL display an actionable error message and provide a return button pointing to `#home`.
@@ -84,8 +87,8 @@
 ### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
 1. Step 1 (Cold Launch): User opens application and observes the open, unboxed Home dashboard with living rows including "New Series Premieres".
 2. Step 2 (Premiere Discovery): User browses the "New Series Premieres" row, clicks the bookmark icon on an upcoming S01E01 series, and observes it immediately reflected in the Watchlist counter.
-3. Step 3 (Show Detail Inspection): User navigates to a non-UK show (e.g. *Murdoch Mysteries*) and observes the clear "Original Broadcast: Canada (CBC)" badge with transparent "UK Broadcast TBA" disclaimer.
-4. Step 4 (Seasons Navigation & Episode Toggle): User clicks "Season 18" tab, reviews the responsive 16:9 episode cards with synopsis, and clicks the watch toggle on Episode 1.
+3. Step 3 (Dual-Title Search): User types "Money Heist" into the search bar and observes instant local FTS5 matching, then navigates to the show detail.
+4. Step 4 (Show Detail Inspection & Episode Toggle): User reviews the show detail, clicks "Season 18" tab, reviews the responsive 16:9 episode cards with synopsis, and clicks the watch toggle on Episode 1.
 5. Step 5 (Watchlist Actions & Search): User clicks "<- Back to Home" returning directly to `#home`, navigates to Watchlist, types a search query to filter shows in under 10ms, and clicks the 3-dot menu on a card to access secondary actions.
 
 ## 3. VERIFICATION-FIRST DESIGN (RE-20)
@@ -93,6 +96,7 @@
 ### 3.1 Edge Case Catalog
 - Foreign show without UK schedule: GIVEN a show with origin country CA and no UK schedule entries WHEN show details are rendered THEN the system displays the origin broadcast date with a UK TBA disclaimer.
 - UK domestic show air date: GIVEN a show with origin country GB WHEN show details are rendered THEN the system displays the air date as confirmed UK broadcast without foreign disclaimer.
+- Dual-title search matching: GIVEN a show with title "Money Heist" and original_title "La Casa de Papel" WHEN user searches either title string THEN the system returns the show from local SQLite FTS5 in under 10 milliseconds.
 - Watchlist search with no matching query: GIVEN a populated watchlist WHEN user enters a search term matching zero titles THEN the system renders an empty state with a clear-search button.
 - Card 3-dot action menu toggle: GIVEN a card on the Watchlist view WHEN user clicks the 3-dot icon THEN a floating context menu opens displaying secondary actions without triggering card navigation.
 - Rapid season tab switching: GIVEN a show with multiple seasons WHEN user rapidly clicks between season tabs THEN the system switches the active episode grid without memory leaks or race conditions.
@@ -100,12 +104,13 @@
 
 ### 3.2 Provable Properties (Invariants)
 - P-1 (Zero Foreign Drops): An episode whose show origin country is not GB and lacks a matching UK schedule row SHALL NEVER appear in the Upcoming UK Drops feed.
-- P-2 (Local Search Bounds): Filtering watchlist entries by title query SHALL complete in under 5 milliseconds purely in memory without HTTP calls.
+- P-2 (Local Search Bounds): All catalog searches and watchlist filtering SHALL complete in under 10 milliseconds strictly from local SQLite without synchronous external HTTP calls.
 - P-3 (Orphan Route Absence): Navigating through any link or button in the application SHALL NOT trigger or mount `#discover` or `MainContainer`.
 
 ## 4. BOUNDARIES & CONSTRAINTS
 
 ### 4.1 Out-of-Scope (Non-Goals)
+- Non-Goal: Synchronous network calls during user search queries (violates local-first air gap).
 - Non-Goal: Adding external third-party schedule APIs beyond TVMaze and TMDB.
 - Non-Goal: Video streaming playback or unauthorized content hosting.
 - Non-Goal: Multi-user cloud synchronization or remote server authentication.
@@ -115,15 +120,16 @@
 - Performance: Must maintain sub-10ms local query latency and zero layout shift.
 
 ### 4.3 Architectural Rationale
-- Selected Approach: Explicit origin country classification combined with TVMaze UK schedule cross-referencing, accompanied by modern Leptos CSR components for season tabs, episode cards, and floating 3-dot card menus.
-- Alternatives Considered: Hiding all future air dates for international shows entirely (rejected as it destroys user value for knowing if a new season exists in origin territory).
-- Expected Consequences: Requires lightweight additive columns in local SQLite and hydrating extra fields already available in TMDB responses.
+- Selected Approach: Explicit dual-title FTS5 indexing (`title` + `original_title`) refreshed via background worker, origin country classification, and modern Leptos CSR components.
+- Alternatives Considered: Synchronous live API fallback during search (rejected because it destroys local-first performance, introduces UI spinners, and violates privacy).
+- Expected Consequences: Requires a background catalog refresh cycle to populate dual titles and rich media for existing catalog shows.
 
 ## 5. TECHNICAL DEVIATIONS
 - N/A
 
 ## 6. SUCCESS CRITERIA
 - 100% test pass rate across `cargo test` and zero Clippy warnings.
+- Dual-title search matches shows by either English or original language title strictly from local SQLite in <10ms.
 - Foreign air dates correctly distinguished from UK air dates with visible origin country attribution.
 - Watchlist search filters items with zero latency.
 - Watchlist card actions housed cleanly on-card with bookmark toggle and 3-dot menu.
