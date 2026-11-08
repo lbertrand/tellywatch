@@ -1317,7 +1317,68 @@
     {
       "id": "S0011",
       "title": "Next-Gen UI/UX, UK Air Date Integrity, Watchlist Search & Rich Media Hub",
-      "blueprints": []
+      "blueprints": [
+        {
+          "id": "B001",
+          "title": "Next-Gen UI/UX, UK Air Date Integrity, Watchlist Search & Rich Media Hub",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "SQLite Schema Migration 0021 & DTO Rich Models",
+              "blocks": [
+                "T02",
+                "T05"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "Regional Air Date Engine & Premieres Backend API",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T03"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "Home Page Open Spacing & Premieres Horizontal Row",
+              "depends_on": [
+                "T02"
+              ],
+              "blocks": [
+                "T06"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Watchlist Instant Title Search & Multi-Sort Pills",
+              "blocks": [
+                "T06"
+              ]
+            },
+            {
+              "id": "T05",
+              "title": "Show Detail Season Tabs, 16:9 Episode Card Grid & Back to Home Link",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T06"
+              ]
+            },
+            {
+              "id": "T06",
+              "title": "Assembly, Shell Mounting & Capstone E2E Proof",
+              "depends_on": [
+                "T03",
+                "T04",
+                "T05"
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }
