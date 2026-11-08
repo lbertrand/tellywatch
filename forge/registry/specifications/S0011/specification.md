@@ -1,0 +1,117 @@
+# S0011: Next-Gen UI/UX, UK Air Date Integrity, Watchlist Search & Rich Media Hub
+
+## 1. STATEMENT OF INTENT
+- INTENT: Overhaul the TellyWatch user experience with open layout spacing, true UK regional air date disambiguation, dedicated new series premiere discovery, real-time watchlist search/filtering, modern season tabs with 16:9 episode cards, and decommissioning of the dead discovery route.
+- SCOPE: SQLite schema migration 0021, DTO model extensions for origin country and episode stills/runtime, regional air date validation pure logic, `GET /api/v1/dashboard` premieres aggregation, Home dashboard layout overhaul, Watchlist search and filter bar, Show Detail season tabs with 16:9 episode cards, and removal of legacy `#discover` fallback and `MainContainer`.
+- GOAL: Eliminate visual clutter, resolve false UK air date reporting for international titles (e.g. Murdoch Mysteries), enable sub-10ms watchlist search, and deliver a clean, modern media hub matching top streaming services.
+- CLOSED LOOP (RE-79): User launches application -> observes open Home dashboard with living "New Series Premieres" row -> clicks card to view Show Detail with verified UK dates and 16:9 season episodes -> toggles episode watch state -> navigates back to Home or Watchlist -> filters Watchlist via real-time search with instant visual feedback.
+
+## 2. FUNCTIONAL REQUIREMENTS (EARS) (RE-19)
+
+### 2.1 Core Capabilities
+- Ubiquitous: The system SHALL store and expose `origin_country` and `original_network` in show detail metadata.
+- Ubiquitous: The system SHALL store and expose `still_path` and `runtime` in episode records, and `poster_url` and `overview` in season summaries.
+- State-driven: WHILE a show has `origin_country != "GB"` and lacks a confirmed UK broadcast or web schedule entry, the system SHALL display its air date transparently with origin country attribution and label UK release as unconfirmed.
+- Event-driven: WHEN release schedules are evaluated, the system SHALL exclude unverified foreign domestic broadcast dates from the Upcoming UK Drops feed.
+- Event-driven: WHEN the dashboard is queried, the system SHALL aggregate upcoming brand-new series premieres where season number is 1 and episode number is 1 within a 14 to 30 day lookahead window.
+- Ubiquitous: The system SHALL provide real-time, in-memory title search and multi-state filter pills on the Watchlist view.
+- Ubiquitous: The system SHALL render Show Detail seasons as selectable horizontal tabs and active season episodes as responsive 16:9 thumbnail cards with runtimes, synopsis snippets, and watch toggle buttons.
+- Ubiquitous: The system SHALL route Show Detail back navigation directly to the Home dashboard and permanently remove the legacy `#discover` fallback and marketing splash container.
+
+### 2.2 Operational Lifecycle (RE-80)
+- Event-driven: WHEN the database initializes, the system SHALL execute migration 0021 to add rich media and regional origin columns idempotently.
+- Ubiquitous: The system SHALL provide persistent access via top-bar navigation to Home, Watchlist, Search, and Settings without orphaned or dead-end routes.
+- State-driven: WHILE searching or filtering the Watchlist, the system SHALL update card visibility instantly without executing external network requests.
+- Unwanted: IF show detail metadata or season information fails to load, the system SHALL display an actionable error message and provide a return button pointing to `#home`.
+
+### 2.3 Observable Presentation & Four-State Surface (RE-79, RE-81)
+- Ubiquitous: The system SHALL present the unified dashboard at the root `#home` route with open layout spacing and distinct section headers.
+- State-driven: WHILE loading dashboard or watchlist feeds, the system SHALL display shimmering skeleton rows and cards preserving zero layout shift.
+- State-driven: WHILE a watchlist search query yields no matches, the system SHALL display a clean empty state indicating no matching shows found with a reset button.
+- Event-driven: WHEN an episode watch state is toggled in the episode card grid, the system SHALL render immediate optimistic checked state and propagate updated progress to the parent shell.
+- Unwanted: IF an external API fails during background hydration, the system SHALL serve cached SQLite metadata and display a non-blocking ambient status dot.
+- Ubiquitous: The system SHALL render the observable user interface conforming to the following wireframe layout specification:
+
+```text
++------------------------------------------------------------------------------------+
+| [Home]  [Watchlist (14)]       [Search TV Shows...]                    (.) [Settings]|
++------------------------------------------------------------------------------------+
+|                                                                                    |
+| Discover UK Television & On-Demand Drops                                           |
+|                                                                                    |
+| UP NEXT (Continue Watching) -----------------------------------------------------> |
+| +--------------+  +--------------+  +--------------+                               |
+| | [Poster Art] |  | [Poster Art] |  | [Poster Art] |                               |
+| | Slow Horses  |  | Ludwig       |  | Blue Lights  |                               |
+| | S3E4 Up Next |  | S1E2 Up Next |  | S2E1 Up Next |                               |
+| +--------------+  +--------------+  +--------------+                               |
+|                                                                                    |
+| NEW SERIES PREMIERES (Next 30 Days) ---------------------------------------------> |
+| +--------------+  +--------------+  +--------------+                               |
+| | [Poster Art] |  | [Poster Art] |  | [Poster Art] |                               |
+| | Dept. Q      |  | Riot Women   |  | King & Conqu.|                               |
+| | S1 Drops 15N |  | S1 Drops 22N |  | S1 Drops 01D |                               |
+| +--------------+  +--------------+  +--------------+                               |
+|                                                                                    |
+| SHOW DETAIL VIEW (/shows/1234):                                                    |
+| <- Back to Home                                                                    |
+| [Backdrop Hero Image]                                                              |
+| Murdoch Mysteries (2008) • 18 Seasons • [15] • Original Broadcast: Canada (CBC)    |
+| Available on: [Sky TV / Alibi]                                                     |
+| Note: Canada Season 18 ongoing (CBC) • UK Broadcast TBA                            |
+|                                                                                    |
+| Seasons: [ Season 1 ] [ Season 2 ] ... [ Season 18 (Active) ]                      |
+| +--------------------------------------------------------------------------------+ |
+| | +----------------+  The New Recruit (E1) • 45m • 7 Oct 2024 [✓ Watched]        | |
+| | | 16:9 Thumbnail |  Detective Murdoch investigates a baffling case involving   | |
+| | +----------------+  a high-profile official in Toronto...                      | |
+| +--------------------------------------------------------------------------------+ |
++------------------------------------------------------------------------------------+
+```
+
+### 2.4 End-to-End User Verification Walkthrough (RE-79, RE-80)
+1. Step 1 (Cold Launch): User opens application and observes the open, unboxed Home dashboard with living rows including "New Series Premieres".
+2. Step 2 (Premiere Discovery): User browses the "New Series Premieres" row, clicks the bookmark icon on an upcoming S01E01 series, and observes it immediately reflected in the Watchlist counter.
+3. Step 3 (Show Detail Inspection): User navigates to a non-UK show (e.g. *Murdoch Mysteries*) and observes the clear "Original Broadcast: Canada (CBC)" badge with transparent "UK Broadcast TBA" disclaimer.
+4. Step 4 (Seasons Navigation & Episode Toggle): User clicks "Season 18" tab, reviews the responsive 16:9 episode cards with synopsis, and clicks the watch toggle on Episode 1.
+5. Step 5 (Back Navigation & Watchlist Search): User clicks "<- Back to Home" returning directly to `#home`, navigates to Watchlist, types a search query, and observes filtered results in under 10ms.
+
+## 3. VERIFICATION-FIRST DESIGN (RE-20)
+
+### 3.1 Edge Case Catalog
+- Foreign show without UK schedule: GIVEN a show with origin country CA and no UK schedule entries WHEN show details are rendered THEN the system displays the origin broadcast date with a UK TBA disclaimer.
+- UK domestic show air date: GIVEN a show with origin country GB WHEN show details are rendered THEN the system displays the air date as confirmed UK broadcast without foreign disclaimer.
+- Watchlist search with no matching query: GIVEN a populated watchlist WHEN user enters a search term matching zero titles THEN the system renders an empty state with a clear-search button.
+- Rapid season tab switching: GIVEN a show with multiple seasons WHEN user rapidly clicks between season tabs THEN the system switches the active episode grid without memory leaks or race conditions.
+- Legacy discover route access: GIVEN a direct URL navigation to `#/discover` WHEN the application router parses the hash THEN the system redirects and normalizes the route to `#home`.
+
+### 3.2 Provable Properties (Invariants)
+- P-1 (Zero Foreign Drops): An episode whose show origin country is not GB and lacks a matching UK schedule row SHALL NEVER appear in the Upcoming UK Drops feed.
+- P-2 (Local Search Bounds): Filtering watchlist entries by title query SHALL complete in under 5 milliseconds purely in memory without HTTP calls.
+- P-3 (Orphan Route Absence): Navigating through any link or button in the application SHALL NOT trigger or mount `#discover` or `MainContainer`.
+
+## 4. BOUNDARIES & CONSTRAINTS
+
+### 4.1 Out-of-Scope (Non-Goals)
+- Non-Goal: Adding external third-party schedule APIs beyond TVMaze and TMDB.
+- Non-Goal: Video streaming playback or unauthorized content hosting.
+- Non-Goal: Multi-user cloud synchronization or remote server authentication.
+
+### 4.2 Technical Constraints (RE-35)
+- SQLite Schema: Must maintain backwards compatibility with existing database via additive migration `0021_rich_media_and_regional_metadata.sql`.
+- Performance: Must maintain sub-10ms local query latency and zero layout shift.
+
+### 4.3 Architectural Rationale
+- Selected Approach: Explicit origin country classification combined with TVMaze UK schedule cross-referencing, accompanied by modern Leptos CSR components for season tabs and episode cards.
+- Alternatives Considered: Hiding all future air dates for international shows entirely (rejected as it destroys user value for knowing if a new season exists in origin territory).
+- Expected Consequences: Requires lightweight additive columns in local SQLite and hydrating extra fields already available in TMDB responses.
+
+## 5. TECHNICAL DEVIATIONS
+- N/A
+
+## 6. SUCCESS CRITERIA
+- 100% test pass rate across `cargo test` and zero Clippy warnings.
+- Foreign air dates correctly distinguished from UK air dates with visible origin country attribution.
+- Watchlist search filters items with zero latency.
+- Show Detail renders season tabs and 16:9 episode cards.
+- Legacy `#discover` route and `MainContainer` completely decommissioned.
