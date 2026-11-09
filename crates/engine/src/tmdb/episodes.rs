@@ -212,6 +212,19 @@ impl EpisodePrefetcher {
                 season_number,
                 episode_count,
                 name,
+                poster_url: season_value
+                    .get("poster_path")
+                    .and_then(|p| p.as_str())
+                    .map(|p| {
+                        format!(
+                            "https://image.tmdb.org/t/p/w500{}",
+                            p.trim_start_matches('/')
+                        )
+                    }),
+                overview: season_value
+                    .get("overview")
+                    .and_then(|o| o.as_str())
+                    .map(ToString::to_string),
             });
             season_numbers.push(season_number);
         }
@@ -282,6 +295,14 @@ impl EpisodePrefetcher {
                             .get("overview")
                             .and_then(|o| o.as_str())
                             .map(|s| s.to_string());
+                        let still_path = episode_value
+                            .get("still_path")
+                            .and_then(|s| s.as_str())
+                            .map(|s| s.to_string());
+                        let runtime = episode_value
+                            .get("runtime")
+                            .and_then(|r| r.as_u64())
+                            .map(|r| r as u32);
 
                         all_episodes.push(EpisodeRecord {
                             show_id: show_id.to_string(),
@@ -290,6 +311,8 @@ impl EpisodePrefetcher {
                             name,
                             air_date,
                             overview,
+                            still_path,
+                            runtime,
                         });
                     }
                 }

@@ -594,6 +594,7 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
                     season_number: 1,
                     episode_count: 1,
                     name: "Season 1".to_string(),
+                    ..Default::default()
                 }];
                 let episodes = vec![EpisodeRecord {
                     show_id: show_id.to_string(),
@@ -702,6 +703,7 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
                     season_number: 1,
                     episode_count: 2,
                     name: "Season 1".to_string(),
+                    ..Default::default()
                 }];
                 let episodes = vec![
                     EpisodeRecord {
@@ -854,6 +856,7 @@ mod bdd_unified_lane2_catalog_data_telemetry {
                     season_number: 1,
                     episode_count: 1,
                     name: "Season 1".to_string(),
+                    ..Default::default()
                 }],
                 episodes: vec![EpisodeRecord {
                     show_id: show_id.to_string(),
@@ -988,6 +991,7 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
                     season_number: 1,
                     episode_count: 1,
                     name: "Season 1".to_string(),
+                    ..Default::default()
                 }],
                 episodes: vec![EpisodeRecord {
                     show_id: show_id.to_string(),
@@ -996,6 +1000,7 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
                     name: "Pilot".to_string(),
                     air_date: None,
                     overview: None,
+                    ..Default::default()
                 }],
             }))
         }

@@ -65,7 +65,11 @@ mod when_applying_migration_0012 {
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert!(sql.contains("UPDATE OF title, overview ON shows"), "{sql}");
+        assert!(
+            sql.contains("UPDATE OF title, overview ON shows")
+                || sql.contains("UPDATE OF title, original_title, overview ON shows"),
+            "{sql}"
+        );
     }
 }
 

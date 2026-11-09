@@ -13,6 +13,7 @@ pub mod catalog;
 pub mod catalog_mapping;
 pub mod dashboard;
 pub mod details;
+pub mod details_mapping;
 pub mod provider_ingest;
 pub mod schedule;
 pub mod subscriptions;

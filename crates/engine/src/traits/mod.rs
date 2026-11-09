@@ -206,6 +206,21 @@ pub trait ImageCacheStore: Send + Sync {
     async fn has_backdrop(&self, _filename: &str) -> Result<bool, EngineError> {
         Ok(false)
     }
+
+    /// Retrieves cached episode still image bytes from local disk, returning `Ok(None)` if not found.
+    async fn get_still_bytes(&self, _filename: &str) -> Result<Option<Vec<u8>>, EngineError> {
+        Ok(None)
+    }
+
+    /// Persists episode still image bytes to local disk cache, returning the local URL path.
+    async fn save_still_bytes(&self, _filename: &str, _data: &[u8]) -> Result<String, EngineError> {
+        Ok(String::new())
+    }
+
+    /// Checks if an episode still image is already cached on local disk.
+    async fn has_still(&self, _filename: &str) -> Result<bool, EngineError> {
+        Ok(false)
+    }
 }
 
 /// TMDB prefetch worker interface for background catalog enrichment and poster prefetching.

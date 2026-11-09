@@ -1,6 +1,7 @@
 pub mod changes;
 pub mod client;
 pub mod details;
+pub mod details_parser;
 pub mod episodes;
 pub mod mock;
 pub mod mock_enricher;

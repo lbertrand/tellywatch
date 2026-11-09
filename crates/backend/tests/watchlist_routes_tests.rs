@@ -23,6 +23,7 @@ async fn setup_mock_app() -> (Router, Arc<MockWatchlistStore>) {
             name: "Episode 1".into(),
             air_date: Some("2026-01-01".into()),
             overview: None,
+            ..Default::default()
         },
         EpisodeRecord {
             show_id: "show-100".into(),
@@ -31,12 +32,14 @@ async fn setup_mock_app() -> (Router, Arc<MockWatchlistStore>) {
             name: "Episode 2".into(),
             air_date: Some("2026-01-08".into()),
             overview: None,
+            ..Default::default()
         },
     ];
     let seasons = vec![SeasonSummary {
         season_number: 1,
         episode_count: 2,
         name: "Season 1".into(),
+        ..Default::default()
     }];
     mock_watchlist
         .upsert_seasons_and_episodes_bulk("show-100", &seasons, &episodes)
@@ -610,6 +613,7 @@ mod when_executing_e2e_with_sqlite_engine {
                     name: "Real Ep 1".into(),
                     air_date: Some("2026-03-01".into()),
                     overview: None,
+                    ..Default::default()
                 },
                 EpisodeRecord {
                     show_id: "show-real-1".into(),
@@ -618,12 +622,14 @@ mod when_executing_e2e_with_sqlite_engine {
                     name: "Real Ep 2".into(),
                     air_date: Some("2026-03-08".into()),
                     overview: None,
+                    ..Default::default()
                 },
             ];
             let seasons = vec![SeasonSummary {
                 season_number: 1,
                 episode_count: 2,
                 name: "Season 1".into(),
+                ..Default::default()
             }];
             sqlite_engine
                 .upsert_seasons_and_episodes_bulk("show-real-1", &seasons, &episodes)

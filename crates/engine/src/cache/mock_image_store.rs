@@ -77,6 +77,32 @@ impl ImageCacheStore for MockImageStore {
         let guard = self.images.read().await;
         Ok(guard.contains_key(&clean))
     }
+
+    async fn get_still_bytes(&self, filename: &str) -> Result<Option<Vec<u8>>, EngineError> {
+        let clean = format!(
+            "still:{}",
+            LocalImageStore::sanitize_still_filename(filename)
+        );
+        let guard = self.images.read().await;
+        Ok(guard.get(&clean).cloned())
+    }
+
+    async fn save_still_bytes(&self, filename: &str, data: &[u8]) -> Result<String, EngineError> {
+        let clean_name = LocalImageStore::sanitize_still_filename(filename);
+        let clean = format!("still:{clean_name}");
+        let mut guard = self.images.write().await;
+        guard.insert(clean, data.to_vec());
+        Ok(format!("/api/v1/images/stills/{clean_name}"))
+    }
+
+    async fn has_still(&self, filename: &str) -> Result<bool, EngineError> {
+        let clean = format!(
+            "still:{}",
+            LocalImageStore::sanitize_still_filename(filename)
+        );
+        let guard = self.images.read().await;
+        Ok(guard.contains_key(&clean))
+    }
 }
 
 #[cfg(test)]

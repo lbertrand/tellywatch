@@ -65,6 +65,7 @@ async fn given_rich_show_detail_when_upserted_then_details_videos_providers_and_
         season_number: 1,
         episode_count: 2,
         name: "Season 1".to_string(),
+        ..Default::default()
     }];
 
     let episodes = vec![
@@ -75,6 +76,7 @@ async fn given_rich_show_detail_when_upserted_then_details_videos_providers_and_
             name: "Pilot".to_string(),
             air_date: Some("2008-01-20".to_string()),
             overview: Some("Walter White begins a new life.".to_string()),
+            ..Default::default()
         },
         EpisodeRecord {
             show_id: "1396".to_string(),
@@ -83,6 +85,7 @@ async fn given_rich_show_detail_when_upserted_then_details_videos_providers_and_
             name: "Cat's in the Bag...".to_string(),
             air_date: Some("2008-01-27".to_string()),
             overview: Some("Walt and Jesse clean up.".to_string()),
+            ..Default::default()
         },
     ];
 
@@ -151,6 +154,7 @@ async fn given_show_with_existing_user_watch_history_when_delta_episodes_upserte
         season_number: 1,
         episode_count: 2,
         name: "Season 1".to_string(),
+        ..Default::default()
     }];
 
     let initial_episodes = vec![
@@ -161,6 +165,7 @@ async fn given_show_with_existing_user_watch_history_when_delta_episodes_upserte
             name: "Failure's Contagious".to_string(),
             air_date: Some("2022-04-01".to_string()),
             overview: Some("Original overview 1".to_string()),
+            ..Default::default()
         },
         EpisodeRecord {
             show_id: "show-delta-watch".to_string(),
@@ -169,6 +174,7 @@ async fn given_show_with_existing_user_watch_history_when_delta_episodes_upserte
             name: "Work Drinks".to_string(),
             air_date: Some("2022-04-01".to_string()),
             overview: Some("Original overview 2".to_string()),
+            ..Default::default()
         },
     ];
 
@@ -195,6 +201,7 @@ async fn given_show_with_existing_user_watch_history_when_delta_episodes_upserte
         season_number: 1,
         episode_count: 3,
         name: "Series 1".to_string(),
+        ..Default::default()
     }];
     let delta_episodes = vec![
         EpisodeRecord {
@@ -204,6 +211,7 @@ async fn given_show_with_existing_user_watch_history_when_delta_episodes_upserte
             name: "Failure's Contagious (Remastered)".to_string(),
             air_date: Some("2022-04-01".to_string()),
             overview: Some("Updated overview 1".to_string()),
+            ..Default::default()
         },
         EpisodeRecord {
             show_id: "show-delta-watch".to_string(),
@@ -212,6 +220,7 @@ async fn given_show_with_existing_user_watch_history_when_delta_episodes_upserte
             name: "Work Drinks".to_string(),
             air_date: Some("2022-04-01".to_string()),
             overview: Some("Updated overview 2".to_string()),
+            ..Default::default()
         },
         EpisodeRecord {
             show_id: "show-delta-watch".to_string(),
@@ -220,6 +229,7 @@ async fn given_show_with_existing_user_watch_history_when_delta_episodes_upserte
             name: "Bad Tradecraft".to_string(),
             air_date: Some("2022-04-08".to_string()),
             overview: Some("Episode 3 overview".to_string()),
+            ..Default::default()
         },
         EpisodeRecord {
             show_id: "show-delta-watch".to_string(),
@@ -228,6 +238,7 @@ async fn given_show_with_existing_user_watch_history_when_delta_episodes_upserte
             name: "Last Stop".to_string(),
             air_date: Some("2022-12-02".to_string()),
             overview: Some("Season 2 premiere".to_string()),
+            ..Default::default()
         },
     ];
 

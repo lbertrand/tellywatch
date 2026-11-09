@@ -15,6 +15,7 @@ mod when_calculating_progress_and_up_next {
                     name: "Pilot".into(),
                     air_date: Some("2026-01-01".into()),
                     overview: None,
+                    ..Default::default()
                 },
                 EpisodeRecord {
                     show_id: "show-1".into(),
@@ -23,6 +24,7 @@ mod when_calculating_progress_and_up_next {
                     name: "Second".into(),
                     air_date: Some("2026-01-08".into()),
                     overview: None,
+                    ..Default::default()
                 },
                 EpisodeRecord {
                     show_id: "show-1".into(),
@@ -31,6 +33,7 @@ mod when_calculating_progress_and_up_next {
                     name: "Third".into(),
                     air_date: Some("2026-01-15".into()),
                     overview: None,
+                    ..Default::default()
                 },
                 EpisodeRecord {
                     show_id: "show-1".into(),
@@ -39,6 +42,7 @@ mod when_calculating_progress_and_up_next {
                     name: "Fourth".into(),
                     air_date: Some("2026-01-22".into()),
                     overview: None,
+                    ..Default::default()
                 },
                 EpisodeRecord {
                     show_id: "show-1".into(),
@@ -47,6 +51,7 @@ mod when_calculating_progress_and_up_next {
                     name: "Fifth".into(),
                     air_date: Some("2026-01-29".into()),
                     overview: None,
+                    ..Default::default()
                 },
                 EpisodeRecord {
                     show_id: "show-1".into(),
@@ -55,6 +60,7 @@ mod when_calculating_progress_and_up_next {
                     name: "Finale".into(),
                     air_date: Some("2026-02-05".into()),
                     overview: None,
+                    ..Default::default()
                 },
             ];
 
@@ -101,6 +107,7 @@ mod when_calculating_progress_and_up_next {
                     name: "Pilot".into(),
                     air_date: Some("2026-01-01".into()),
                     overview: None,
+                    ..Default::default()
                 },
                 EpisodeRecord {
                     show_id: "show-1".into(),
@@ -109,6 +116,7 @@ mod when_calculating_progress_and_up_next {
                     name: "Finale".into(),
                     air_date: Some("2026-01-08".into()),
                     overview: None,
+                    ..Default::default()
                 },
             ];
 
@@ -164,6 +172,7 @@ mod when_calculating_progress_and_up_next {
                     name: "S02E01".into(),
                     air_date: Some("2027-01-01".into()),
                     overview: None,
+                    ..Default::default()
                 },
                 EpisodeRecord {
                     show_id: "show-1".into(),
@@ -172,6 +181,7 @@ mod when_calculating_progress_and_up_next {
                     name: "S01E02".into(),
                     air_date: Some("2026-01-08".into()),
                     overview: None,
+                    ..Default::default()
                 },
                 EpisodeRecord {
                     show_id: "show-1".into(),
@@ -180,6 +190,7 @@ mod when_calculating_progress_and_up_next {
                     name: "S01E01".into(),
                     air_date: Some("2026-01-01".into()),
                     overview: None,
+                    ..Default::default()
                 },
             ];
 
