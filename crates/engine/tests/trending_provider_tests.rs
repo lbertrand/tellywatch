@@ -599,4 +599,100 @@ mod when_refreshing_trending_cache {
             assert_eq!(cached[1].0, "300");
         }
     }
+
+    mod given_trending_show_without_local_provider_data {
+        use super::*;
+
+        #[tokio::test]
+        async fn should_query_tmdb_watch_providers_and_populate_trending_cache() {
+            let temp_file = tempfile::NamedTempFile::new().unwrap();
+            let engine = engine::sqlite::SqliteEngine::new(temp_file.path());
+            engine::traits::StorageEngine::initialize(&engine)
+                .await
+                .unwrap();
+            let pool = engine.pool().await.unwrap();
+
+            // Enable apple_tv_plus subscription
+            sqlx::query(
+                "INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('apple_tv_plus', 1)"
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            // Mock TMDB router with both trending endpoint and /3/tv/:id/watch/providers
+            let app = Router::new()
+                .route(
+                    "/3/trending/tv/week",
+                    get(|| async {
+                        Json(json!({
+                            "page": 1,
+                            "results": [
+                                {
+                                    "id": 999,
+                                    "name": "Severance",
+                                    "overview": "Office mystery.",
+                                    "poster_path": "/sev.jpg",
+                                    "backdrop_path": "/sev_bg.jpg",
+                                    "popularity": 88.0
+                                    // Notice: no provider_ids in the response!
+                                }
+                            ],
+                            "total_pages": 1,
+                            "total_results": 1
+                        }))
+                    }),
+                )
+                .route(
+                    "/3/tv/999/watch/providers",
+                    get(|| async {
+                        Json(json!({
+                            "id": 999,
+                            "results": {
+                                "GB": {
+                                    "link": "https://www.themoviedb.org/tv/999/watch?locale=GB",
+                                    "flatrate": [
+                                        {
+                                            "provider_id": 350,
+                                            "provider_name": "Apple TV Plus"
+                                        }
+                                    ]
+                                }
+                            }
+                        }))
+                    }),
+                );
+
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap();
+            });
+
+            let provider = TrendingProvider::new()
+                .with_base_url(format!("http://{addr}"))
+                .with_api_key("test_api_key");
+
+            let count = provider
+                .refresh_trending_cache(&pool, "test_api_key")
+                .await
+                .unwrap();
+
+            assert_eq!(
+                count, 1,
+                "Severance should resolve apple_tv_plus via TMDB watch providers and be cached"
+            );
+
+            let cached: Vec<(String, String, String)> =
+                sqlx::query_as("SELECT id, title, provider_ids FROM trending_shows")
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+
+            assert_eq!(cached.len(), 1);
+            assert_eq!(cached[0].0, "999");
+            assert_eq!(cached[0].1, "Severance");
+            assert!(cached[0].2.contains("apple_tv_plus"));
+        }
+    }
 }
