@@ -37,6 +37,7 @@ fn sample_dashboard_data() -> DashboardData {
             is_priority: false,
             watchlist_priority: false,
         }],
+        premieres: vec![],
         trending_shows: vec![],
         continue_watching: vec![],
         up_next: vec![WatchlistEntry {

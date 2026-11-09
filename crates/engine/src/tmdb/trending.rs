@@ -192,6 +192,50 @@ impl TrendingProvider {
         Ok(cards)
     }
 
+    /// Fetches UK watch providers for a specific show from TMDB `/3/tv/{id}/watch/providers`.
+    pub async fn fetch_uk_watch_providers(
+        &self,
+        show_id: &str,
+        api_key: &str,
+    ) -> Result<Vec<String>, EngineError> {
+        let url = format!(
+            "{}/3/tv/{}/watch/providers",
+            self.base_url.trim_end_matches('/'),
+            show_id.trim()
+        );
+
+        let mut request = self.client.get(&url).header(ACCEPT, "application/json");
+
+        let trimmed_key = api_key.trim();
+        if trimmed_key.starts_with("eyJ") {
+            request = request.header(
+                reqwest::header::AUTHORIZATION,
+                format!("Bearer {trimmed_key}"),
+            );
+        } else {
+            request = request.query(&[("api_key", trimmed_key)]);
+        }
+
+        let response = request.send().await.map_err(|e| {
+            EngineError::ConnectionFailed(format!("Failed to query TMDB watch providers: {e}"))
+        })?;
+
+        if !response.status().is_success() {
+            return Err(EngineError::ConnectionFailed(format!(
+                "TMDB watch providers request failed with HTTP {}",
+                response.status()
+            )));
+        }
+
+        let json: serde_json::Value = response.json().await.map_err(|e| {
+            EngineError::ConnectionFailed(format!("Failed to parse TMDB watch providers: {e}"))
+        })?;
+
+        let (provider_ids, _) =
+            crate::tmdb::details_parser::parse_gb_watch_providers(&json, show_id);
+        Ok(provider_ids)
+    }
+
     /// Queries TMDB weekly UK trending shows, filters them to user-enabled subscriptions,
     /// and persists the results into the local SQLite `trending_shows` cache.
     pub async fn refresh_trending_cache(
@@ -247,6 +291,22 @@ impl TrendingProvider {
                         .into_iter()
                         .map(|(provider_id,)| provider_id)
                         .collect();
+                }
+
+                if card.provider_ids.is_empty() {
+                    if let Ok(providers) = self.fetch_uk_watch_providers(&card.id, api_key).await {
+                        card.provider_ids = providers;
+                    }
+                }
+
+                if !card.provider_ids.is_empty() {
+                    let json_str = serde_json::to_string(&card.provider_ids)
+                        .unwrap_or_else(|_| "[]".to_string());
+                    let _ = sqlx::query("UPDATE shows SET provider_ids = ? WHERE id = ?")
+                        .bind(&json_str)
+                        .bind(&card.id)
+                        .execute(pool)
+                        .await;
                 }
             }
         }

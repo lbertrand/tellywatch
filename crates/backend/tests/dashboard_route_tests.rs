@@ -68,6 +68,7 @@ mod when_querying_dashboard {
 
             let mock_store = Arc::new(MockDashboardStore::with_data(DashboardData {
                 upcoming_drops: drops,
+                premieres: vec![],
                 trending_shows: trending,
                 continue_watching: up_next.clone(),
                 up_next,
@@ -94,6 +95,65 @@ mod when_querying_dashboard {
             assert_eq!(data.upcoming_drops.len(), 1);
             assert_eq!(data.trending_shows.len(), 1);
             assert_eq!(data.up_next.len(), 1);
+        }
+    }
+
+    mod given_upcoming_premieres {
+        use super::*;
+
+        #[tokio::test]
+        async fn should_return_premieres_array_populated_with_new_series() {
+            let premieres = vec![UpcomingDropCard {
+                show_id: Some("prem-1".into()),
+                show_title: "A Knight of the Seven Kingdoms".into(),
+                episode_title: "Pilot".into(),
+                season_number: 1,
+                episode_number: 1,
+                air_date: "2026-11-20".into(),
+                air_time: Some("21:00".into()),
+                provider_id: "sky_tv".into(),
+                provider_name: "Sky Atlantic".into(),
+                network_name: None,
+                poster_url: Some("/knight.jpg".into()),
+                drop_subtitle: "Series Premiere".into(),
+                total_episodes_in_window: 1,
+                in_watchlist: false,
+                is_priority: false,
+                watchlist_priority: false,
+            }];
+
+            let mock_store = Arc::new(MockDashboardStore::with_data(DashboardData {
+                upcoming_drops: vec![],
+                premieres: premieres.clone(),
+                trending_shows: vec![],
+                continue_watching: vec![],
+                up_next: vec![],
+            }));
+
+            let engine = Arc::new(engine::MockStorageEngine::new());
+            let state = ServerState::with_engine(engine).with_dashboard_store(mock_store);
+            let app = create_router(state);
+
+            let response = app
+                .oneshot(
+                    Request::builder()
+                        .uri("/api/v1/dashboard")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            let data: DashboardData = serde_json::from_slice(&body).unwrap();
+            assert_eq!(data.premieres.len(), 1);
+            assert_eq!(
+                data.premieres[0].show_title,
+                "A Knight of the Seven Kingdoms"
+            );
+            assert_eq!(data.premieres[0].season_number, 1);
+            assert_eq!(data.premieres[0].episode_number, 1);
         }
     }
 
@@ -165,6 +225,7 @@ mod when_querying_dashboard {
         async fn should_return_empty_up_next() {
             let mock_store = Arc::new(MockDashboardStore::with_data(DashboardData {
                 upcoming_drops: vec![],
+                premieres: vec![],
                 trending_shows: vec![TrendingShowCard {
                     id: "200".into(),
                     title: "Rivals".into(),

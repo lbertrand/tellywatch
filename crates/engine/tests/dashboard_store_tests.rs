@@ -806,3 +806,246 @@ mod when_querying_trending_shows_and_dashboard_data {
         assert_eq!(entry.progress.up_next.as_ref().unwrap().episode_number, 2);
     }
 }
+
+mod when_querying_upcoming_premieres {
+    use super::*;
+
+    #[tokio::test]
+    async fn should_return_s01e01_drops_within_30_day_window() {
+        let (engine, pool, _temp) = setup_test_engine().await;
+
+        sqlx::query(
+            r#"
+            INSERT INTO schedule_items (
+                id, show_id, show_title, episode_title, season_number, episode_number,
+                air_date, air_time, provider_id, is_free_to_air, poster_url
+            ) VALUES
+            (
+                'premiere-1', 'show-new-1', 'Brand New Show', 'Pilot', 1, 1,
+                DATE('now', '+20 days'), '21:00', 'apple_tv_plus', 0, 'https://example.com/p1.jpg'
+            ),
+            (
+                'premiere-s2', 'show-old-1', 'Returning Show', 'Season 2 Premiere', 2, 1,
+                DATE('now', '+10 days'), '21:00', 'apple_tv_plus', 0, 'https://example.com/p2.jpg'
+            ),
+            (
+                'premiere-far', 'show-future-1', 'Future Show', 'Pilot', 1, 1,
+                DATE('now', '+45 days'), '21:00', 'apple_tv_plus', 0, 'https://example.com/p3.jpg'
+            )
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let premieres = engine
+            .get_upcoming_premieres()
+            .await
+            .expect("get_upcoming_premieres should succeed");
+
+        assert_eq!(premieres.len(), 1);
+        assert_eq!(premieres[0].show_title, "Brand New Show");
+        assert_eq!(premieres[0].season_number, 1);
+        assert_eq!(premieres[0].episode_number, 1);
+    }
+
+    #[tokio::test]
+    async fn should_populate_premieres_array_in_dashboard_data() {
+        let (engine, pool, _temp) = setup_test_engine().await;
+
+        sqlx::query(
+            r#"
+            INSERT INTO schedule_items (
+                id, show_id, show_title, episode_title, season_number, episode_number,
+                air_date, air_time, provider_id, is_free_to_air, poster_url
+            ) VALUES
+            (
+                'premiere-10', 'show-new-10', 'Another New Show', 'Pilot', 1, 1,
+                DATE('now', '+5 days'), '20:00', 'bbc_iplayer', 1, 'https://example.com/p10.jpg'
+            )
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let data = engine.get_dashboard_data().await.expect("dashboard data");
+        assert_eq!(data.premieres.len(), 1);
+        assert_eq!(data.premieres[0].show_title, "Another New Show");
+    }
+
+    #[tokio::test]
+    async fn should_exclude_foreign_show_without_verified_uk_schedule() {
+        let (engine, pool, _temp) = setup_test_engine().await;
+
+        // Foreign show with origin_country != 'GB'
+        sqlx::query(
+            "INSERT INTO shows (id, title, origin_country, original_network) VALUES ('foreign-1', 'Foreign Show', 'CA', 'CTV')"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "INSERT INTO seasons (show_id, season_number, name) VALUES ('foreign-1', 1, 'Season 1')"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Episode exists in episodes table with air date in 5 days, but NO schedule_items row!
+        sqlx::query(
+            "INSERT INTO episodes (show_id, season_number, episode_number, name, air_date) VALUES ('foreign-1', 1, 1, 'Foreign Ep', DATE('now', '+5 days'))"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let drops = engine.get_upcoming_drops().await.expect("drops");
+        assert!(
+            drops.is_empty(),
+            "Foreign show without UK schedule row must be excluded"
+        );
+    }
+
+    #[tokio::test]
+    async fn should_include_foreign_show_with_verified_uk_schedule() {
+        let (engine, pool, _temp) = setup_test_engine().await;
+
+        // Foreign show with origin_country != 'GB' but with verified UK schedule_items row
+        sqlx::query(
+            "INSERT INTO shows (id, title, origin_country, original_network, provider_ids) VALUES ('foreign-verified', 'US Hit', 'US', 'HBO', '[\"sky_tv\"]')"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            r#"
+            INSERT INTO schedule_items (
+                id, show_id, show_title, episode_title, season_number, episode_number,
+                air_date, air_time, provider_id, is_free_to_air, poster_url
+            ) VALUES
+            (
+                'sched-verified-1', 'foreign-verified', 'US Hit', 'US Hit Ep 1', 1, 1,
+                DATE('now', '+3 days'), '21:00', 'sky_tv', 0, 'https://example.com/p.jpg'
+            )
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let drops = engine.get_upcoming_drops().await.expect("drops");
+        assert_eq!(
+            drops.len(),
+            1,
+            "Foreign show with verified UK schedule must be included"
+        );
+        assert_eq!(drops[0].show_title, "US Hit");
+    }
+
+    #[tokio::test]
+    async fn should_include_uk_origin_show_without_uk_schedule_row() {
+        let (engine, pool, _temp) = setup_test_engine().await;
+
+        // UK show with origin_country == 'GB'
+        sqlx::query(
+            "INSERT INTO shows (id, title, origin_country, original_network, provider_ids) VALUES ('uk-1', 'UK Drama', 'GB', 'BBC One', '[\"bbc_iplayer\"]')"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "INSERT INTO seasons (show_id, season_number, name) VALUES ('uk-1', 1, 'Series 1')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Episode exists in episodes table with air date in 4 days, NO schedule_items row
+        sqlx::query(
+            "INSERT INTO episodes (show_id, season_number, episode_number, name, air_date) VALUES ('uk-1', 1, 1, 'UK Drama Ep 1', DATE('now', '+4 days'))"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let drops = engine.get_upcoming_drops().await.expect("drops");
+        assert_eq!(
+            drops.len(),
+            1,
+            "UK origin show without UK schedule row must be included"
+        );
+        assert_eq!(drops[0].show_title, "UK Drama");
+    }
+
+    #[tokio::test]
+    async fn should_exclude_foreign_premiere_without_verified_uk_schedule() {
+        let (engine, pool, _temp) = setup_test_engine().await;
+
+        // Foreign premiere S1E1 in episodes without schedule_items row
+        sqlx::query(
+            "INSERT INTO shows (id, title, origin_country, original_network, provider_ids) VALUES ('foreign-prem', 'Foreign Premiere', 'CA', 'CTV', '[\"apple_tv_plus\"]')"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "INSERT INTO seasons (show_id, season_number, name) VALUES ('foreign-prem', 1, 'Season 1')"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "INSERT INTO episodes (show_id, season_number, episode_number, name, air_date) VALUES ('foreign-prem', 1, 1, 'Pilot', DATE('now', '+12 days'))"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let premieres = engine.get_upcoming_premieres().await.expect("premieres");
+        assert!(
+            premieres.is_empty(),
+            "Foreign premiere without verified UK schedule row must be excluded"
+        );
+    }
+
+    #[tokio::test]
+    async fn should_include_uk_premiere_without_uk_schedule_row() {
+        let (engine, pool, _temp) = setup_test_engine().await;
+
+        // UK premiere S1E1 in episodes without schedule_items row
+        sqlx::query(
+            "INSERT INTO shows (id, title, origin_country, original_network, provider_ids) VALUES ('uk-prem', 'UK Brand New Show', 'GB', 'Channel 4', '[\"channel4\"]')"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "INSERT INTO seasons (show_id, season_number, name) VALUES ('uk-prem', 1, 'Season 1')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "INSERT INTO episodes (show_id, season_number, episode_number, name, air_date) VALUES ('uk-prem', 1, 1, 'Pilot', DATE('now', '+15 days'))"
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let premieres = engine.get_upcoming_premieres().await.expect("premieres");
+        assert_eq!(
+            premieres.len(),
+            1,
+            "UK premiere must be included in premieres array"
+        );
+        assert_eq!(premieres[0].show_title, "UK Brand New Show");
+    }
+}

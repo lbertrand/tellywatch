@@ -1200,6 +1200,7 @@ mod when_testing_worker_lane_telemetry_models {
 
         let dashboard_data = DashboardData {
             upcoming_drops: vec![card],
+            premieres: vec![],
             trending_shows: vec![trending],
             continue_watching: vec![],
             up_next: vec![],
