@@ -68,21 +68,19 @@ impl DashboardStore for SqliteEngine {
                 s.provider_id,
                 COALESCE(s.network_name, p.name) as provider_name,
                 s.network_name,
-                COALESCE(s.poster_url, (
-                    SELECT sh.poster_url FROM shows sh
-                    WHERE sh.id = s.show_id OR LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
-                    LIMIT 1
-                )) as poster_url,
+                COALESCE(
+                    s.poster_url,
+                    (SELECT sh.poster_url FROM shows sh WHERE sh.id = s.show_id),
+                    (SELECT sh.poster_url FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title)) LIMIT 1)
+                ) as poster_url,
                 s.is_free_to_air,
-                (
-                    SELECT sh.origin_country FROM shows sh
-                    WHERE sh.id = s.show_id OR LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
-                    LIMIT 1
+                COALESCE(
+                    (SELECT sh.origin_country FROM shows sh WHERE sh.id = s.show_id),
+                    (SELECT sh.origin_country FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title)) LIMIT 1)
                 ) as origin_country,
-                (
-                    SELECT sh.original_network FROM shows sh
-                    WHERE sh.id = s.show_id OR LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
-                    LIMIT 1
+                COALESCE(
+                    (SELECT sh.original_network FROM shows sh WHERE sh.id = s.show_id),
+                    (SELECT sh.original_network FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title)) LIMIT 1)
                 ) as original_network
             FROM schedule_items s
             JOIN all_providers p ON s.provider_id = p.id
@@ -119,9 +117,9 @@ impl DashboardStore for SqliteEngine {
                 sh.poster_url,
                 EXISTS (
                     SELECT 1 FROM schedule_items si
-                    WHERE (si.show_id = e.show_id OR LOWER(TRIM(si.show_title)) = LOWER(TRIM(sh.title)))
-                      AND si.season_number = e.season_number
+                    WHERE si.season_number = e.season_number
                       AND si.episode_number = e.episode_number
+                      AND (si.show_id = e.show_id OR LOWER(TRIM(si.show_title)) = LOWER(TRIM(sh.title)))
                 ) as has_uk_schedule
             FROM episodes e
             JOIN shows sh ON e.show_id = sh.id
@@ -198,21 +196,19 @@ impl DashboardStore for SqliteEngine {
                 s.provider_id,
                 COALESCE(s.network_name, p.name) as provider_name,
                 s.network_name,
-                COALESCE(s.poster_url, (
-                    SELECT sh.poster_url FROM shows sh
-                    WHERE sh.id = s.show_id OR LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
-                    LIMIT 1
-                )) as poster_url,
+                COALESCE(
+                    s.poster_url,
+                    (SELECT sh.poster_url FROM shows sh WHERE sh.id = s.show_id),
+                    (SELECT sh.poster_url FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title)) LIMIT 1)
+                ) as poster_url,
                 s.is_free_to_air,
-                (
-                    SELECT sh.origin_country FROM shows sh
-                    WHERE sh.id = s.show_id OR LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
-                    LIMIT 1
+                COALESCE(
+                    (SELECT sh.origin_country FROM shows sh WHERE sh.id = s.show_id),
+                    (SELECT sh.origin_country FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title)) LIMIT 1)
                 ) as origin_country,
-                (
-                    SELECT sh.original_network FROM shows sh
-                    WHERE sh.id = s.show_id OR LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
-                    LIMIT 1
+                COALESCE(
+                    (SELECT sh.original_network FROM shows sh WHERE sh.id = s.show_id),
+                    (SELECT sh.original_network FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title)) LIMIT 1)
                 ) as original_network
             FROM schedule_items s
             JOIN all_providers p ON s.provider_id = p.id
@@ -251,9 +247,9 @@ impl DashboardStore for SqliteEngine {
                 sh.poster_url,
                 EXISTS (
                     SELECT 1 FROM schedule_items si
-                    WHERE (si.show_id = e.show_id OR LOWER(TRIM(si.show_title)) = LOWER(TRIM(sh.title)))
-                      AND si.season_number = e.season_number
-                      AND si.episode_number = e.episode_number
+                    WHERE si.season_number = 1
+                      AND si.episode_number = 1
+                      AND (si.show_id = e.show_id OR LOWER(TRIM(si.show_title)) = LOWER(TRIM(sh.title)))
                 ) as has_uk_schedule
             FROM episodes e
             JOIN shows sh ON e.show_id = sh.id
