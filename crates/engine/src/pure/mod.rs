@@ -3,6 +3,7 @@ pub mod daily_export;
 pub mod drops;
 pub mod fts_query;
 pub mod provider_normalizer;
+pub mod regional_air_date;
 pub mod schedule_merger;
 pub mod up_next;
 
@@ -15,6 +16,9 @@ pub use drops::{
 pub use fts_query::{sanitize as sanitize_fts_query, FtsQuerySanitizer};
 pub use provider_normalizer::{
     CanonicalProvider, GroupedProvider, ProviderNormalizer, RawProviderVariant,
+};
+pub use regional_air_date::{
+    evaluate_regional_air_date, RegionalAirDateStatus, RegionalAirDateValidator,
 };
 pub use schedule_merger::{merge_schedules, ScheduleMerger};
 pub use shared::models::{DashboardData, RawScheduleDrop, TrendingShowCard, UpcomingDropCard};
