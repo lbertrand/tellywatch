@@ -89,6 +89,30 @@ pub async fn get_backdrop_handler(
     }
 }
 
+/// Serves cached episode still images from local disk, or redirects to remote TMDB if not yet cached.
+pub async fn get_still_handler(
+    State(state): State<ImageState>,
+    Path(filename): Path<String>,
+) -> Result<Response, (StatusCode, String)> {
+    match state.image_store.get_still_bytes(&filename).await {
+        Ok(Some(bytes)) => Ok(serve_image_bytes(&filename, bytes)),
+        Ok(None) => {
+            let clean = filename.trim_start_matches('/');
+            let remote_url = if clean.starts_with("http://") || clean.starts_with("https://") {
+                clean.to_string()
+            } else {
+                format!("https://image.tmdb.org/t/p/w300/{clean}")
+            };
+
+            Ok(Redirect::temporary(&remote_url).into_response())
+        }
+        Err(error) => Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to retrieve still image: {error}"),
+        )),
+    }
+}
+
 fn serve_image_bytes(filename: &str, bytes: Vec<u8>) -> Response {
     let mime = mime_guess::from_path(filename)
         .first_raw()

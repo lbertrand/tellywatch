@@ -1,7 +1,7 @@
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use backend::create_router;
-use backend::routes::get_poster_handler;
+use backend::routes::{get_poster_handler, get_still_handler};
 use backend::state::ServerState;
 use engine::cache::{ImageCacheStore, LocalImageStore, MockImageStore};
 use engine::tmdb::MockCatalogEnricher;
@@ -495,5 +495,96 @@ mod when_serving_cached_backdrop_images {
             response.headers().get(header::LOCATION).unwrap(),
             "https://image.tmdb.org/t/p/w1280/remote_bg.jpg"
         );
+    }
+}
+
+mod when_serving_cached_still_images {
+    use super::*;
+
+    #[tokio::test]
+    async fn streams_still_bytes_from_local_disk() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let cache_dir = temp_dir.path().join("posters");
+        let local_store = Arc::new(LocalImageStore::new(&cache_dir));
+
+        let dummy_jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x11, 0x33, 0x55, 0x77];
+        local_store
+            .save_still_bytes("ep_still_1.jpg", &dummy_jpeg)
+            .await
+            .expect("Failed to seed still image");
+
+        let mock_engine = Arc::new(engine::MockStorageEngine::new());
+        let state = ServerState::with_engine(mock_engine).with_image_store(local_store);
+        let app = create_router(state);
+
+        let request = Request::builder()
+            .uri("/api/v1/images/stills/ep_still_1.jpg")
+            .method("GET")
+            .body(Body::empty())
+            .unwrap();
+
+        let start = Instant::now();
+        let response = app.oneshot(request).await.unwrap();
+        let elapsed = start.elapsed();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            elapsed.as_millis() < 50,
+            "Still response took too long: {:?}",
+            elapsed
+        );
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "image/jpeg"
+        );
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(body.to_vec(), dummy_jpeg);
+    }
+
+    #[tokio::test]
+    async fn redirects_to_remote_still_cdn_when_uncached() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let cache_dir = temp_dir.path().join("posters");
+        let local_store = Arc::new(LocalImageStore::new(&cache_dir));
+
+        let mock_engine = Arc::new(engine::MockStorageEngine::new());
+        let state = ServerState::with_engine(mock_engine).with_image_store(local_store);
+        let app = create_router(state);
+
+        let request = Request::builder()
+            .uri("/api/v1/images/stills/ep_still_2.jpg")
+            .method("GET")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(
+            response.headers().get(header::LOCATION).unwrap(),
+            "https://image.tmdb.org/t/p/w300/ep_still_2.jpg"
+        );
+    }
+
+    #[tokio::test]
+    async fn direct_handler_invocation_matches_router_behavior() {
+        let image_store = Arc::new(MockImageStore::new());
+        let dummy_jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x22, 0x44];
+        image_store
+            .save_still_bytes("direct_still.jpg", &dummy_jpeg)
+            .await
+            .unwrap();
+
+        let state = backend::routes::ImageState {
+            image_store,
+            catalog_store: None,
+            detail_store: None,
+        };
+        let response = get_still_handler(
+            axum::extract::State(state),
+            axum::extract::Path("direct_still.jpg".to_string()),
+        )
+        .await;
+
+        assert!(response.is_ok());
     }
 }
