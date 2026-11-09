@@ -1334,7 +1334,7 @@
             {
               "id": "T02",
               "title": "Regional Air Date Engine, Premieres API & Trending Provider Ingestion",
-              "status": "PROPOSED",
+              "status": "APPROVED",
               "depends_on": [
                 "T01"
               ],
