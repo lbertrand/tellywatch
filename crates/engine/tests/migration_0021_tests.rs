@@ -17,10 +17,14 @@ async fn test_migration_0021_schema_columns_and_rehydration_flag() {
     let (_dir, engine) = init_test_engine().await;
     let pool = engine.pool().await.expect("pool should be initialized");
 
-    // 1. Verify SqliteMigrator registers migration version 21
+    // 1. Verify SqliteMigrator registers migration version 22
     assert!(
         SqliteMigrator::has_migration(21),
         "SqliteMigrator should include migration version 21"
+    );
+    assert!(
+        SqliteMigrator::has_migration(22),
+        "SqliteMigrator should include migration version 22"
     );
 
     // 2. Verify columns on shows table

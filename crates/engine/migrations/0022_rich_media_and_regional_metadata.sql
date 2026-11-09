@@ -1,4 +1,4 @@
--- Migration 0021: Rich media and regional origin metadata
+-- Migration 0022: Rich media and regional origin metadata
 -- Additive columns for dual-title search, origin metadata, and rich episode/season media
 
 -- 1. Extend shows with original title and origin metadata
