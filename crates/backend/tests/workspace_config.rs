@@ -80,10 +80,15 @@ mod when_compiling_workspace {
             .and_then(|p| p.parent())
             .expect("Failed to locate workspace root");
 
+        let temp_dir = tempfile::tempdir().expect("Failed to create temp dir");
+        let temp_db_path = temp_dir.path().join(".tellywatch").join("tellywatch.db");
+
         let cargo_bin = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
         let mut child = Command::new(cargo_bin)
             .arg("run")
             .current_dir(workspace_dir)
+            .env("TELLYWATCH_DB_PATH", &temp_db_path)
+            .env("PORT", "0")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
