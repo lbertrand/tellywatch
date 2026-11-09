@@ -106,70 +106,85 @@ impl ScheduleStore for SqliteEngine {
             EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
         })?;
 
-        let mut tx = pool
-            .begin()
+        let mut conn = pool
+            .acquire()
             .await
             .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
-        for item in items {
-            let provider_exists: Option<(i64,)> =
-                sqlx::query_as("SELECT 1 FROM all_providers WHERE id = ?")
-                    .bind(&item.provider_id)
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
-            if provider_exists.is_none() {
-                return Err(EngineError::NotFound(format!(
-                    "Provider '{}' not found for schedule item '{}'",
-                    item.provider_id, item.id
-                )));
+        sqlx::query("BEGIN IMMEDIATE")
+            .execute(&mut *conn)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        let res = async {
+            for item in items {
+                let provider_exists: Option<(i64,)> =
+                    sqlx::query_as("SELECT 1 FROM all_providers WHERE id = ?")
+                        .bind(&item.provider_id)
+                        .fetch_optional(&mut *conn)
+                        .await
+                        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+                if provider_exists.is_none() {
+                    return Err(EngineError::NotFound(format!(
+                        "Provider '{}' not found for schedule item '{}'",
+                        item.provider_id, item.id
+                    )));
+                }
+
+                sqlx::query(
+                    r#"
+                    INSERT INTO schedule_items (
+                        id, show_title, episode_title, season_number, episode_number,
+                        air_date, air_time, provider_id, is_free_to_air, deep_link, poster_url,
+                        network_name, show_id
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        show_title = excluded.show_title,
+                        episode_title = excluded.episode_title,
+                        season_number = excluded.season_number,
+                        episode_number = excluded.episode_number,
+                        air_date = excluded.air_date,
+                        air_time = excluded.air_time,
+                        provider_id = excluded.provider_id,
+                        is_free_to_air = excluded.is_free_to_air,
+                        deep_link = excluded.deep_link,
+                        poster_url = excluded.poster_url,
+                        network_name = excluded.network_name,
+                        show_id = excluded.show_id
+                    "#,
+                )
+                .bind(&item.id)
+                .bind(&item.show_title)
+                .bind(&item.episode_title)
+                .bind(item.season_number as i64)
+                .bind(item.episode_number as i64)
+                .bind(&item.air_date)
+                .bind(&item.air_time)
+                .bind(&item.provider_id)
+                .bind(if item.is_free_to_air { 1i64 } else { 0i64 })
+                .bind(&item.deep_link)
+                .bind(&item.poster_url)
+                .bind(&item.network_name)
+                .bind(&item.show_id)
+                .execute(&mut *conn)
+                .await
+                .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
             }
 
-            sqlx::query(
-                r#"
-                INSERT INTO schedule_items (
-                    id, show_title, episode_title, season_number, episode_number,
-                    air_date, air_time, provider_id, is_free_to_air, deep_link, poster_url,
-                    network_name, show_id
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    show_title = excluded.show_title,
-                    episode_title = excluded.episode_title,
-                    season_number = excluded.season_number,
-                    episode_number = excluded.episode_number,
-                    air_date = excluded.air_date,
-                    air_time = excluded.air_time,
-                    provider_id = excluded.provider_id,
-                    is_free_to_air = excluded.is_free_to_air,
-                    deep_link = excluded.deep_link,
-                    poster_url = excluded.poster_url,
-                    network_name = excluded.network_name,
-                    show_id = excluded.show_id
-                "#,
-            )
-            .bind(&item.id)
-            .bind(&item.show_title)
-            .bind(&item.episode_title)
-            .bind(item.season_number as i64)
-            .bind(item.episode_number as i64)
-            .bind(&item.air_date)
-            .bind(&item.air_time)
-            .bind(&item.provider_id)
-            .bind(if item.is_free_to_air { 1i64 } else { 0i64 })
-            .bind(&item.deep_link)
-            .bind(&item.poster_url)
-            .bind(&item.network_name)
-            .bind(&item.show_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+            sqlx::query("COMMIT")
+                .execute(&mut *conn)
+                .await
+                .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+            Ok::<(), EngineError>(())
+        }
+        .await;
+
+        if res.is_err() {
+            let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
         }
 
-        tx.commit()
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
-
-        Ok(())
+        res
     }
 }

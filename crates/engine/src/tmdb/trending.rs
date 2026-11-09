@@ -323,43 +323,60 @@ impl TrendingProvider {
             .collect();
 
         // 4. Update SQLite trending_shows cache
-        let mut tx = pool
-            .begin()
+        let mut conn = pool
+            .acquire()
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        sqlx::query("DELETE FROM trending_shows")
-            .execute(&mut *tx)
+        sqlx::query("BEGIN IMMEDIATE")
+            .execute(&mut *conn)
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        for (ranking_index, card) in filtered.iter().enumerate() {
-            let provider_ids_json =
-                serde_json::to_string(&card.provider_ids).unwrap_or_else(|_| "[]".to_string());
-            let rank = (ranking_index + 1) as i64;
+        let res = async {
+            sqlx::query("DELETE FROM trending_shows")
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-            sqlx::query(
-                r#"
-                INSERT INTO trending_shows (id, title, poster_url, backdrop_url, provider_ids, popularity, overview, rank, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                "#,
-            )
-            .bind(&card.id)
-            .bind(&card.title)
-            .bind(&card.poster_url)
-            .bind(&card.backdrop_url)
-            .bind(&provider_ids_json)
-            .bind(card.popularity)
-            .bind(&card.overview)
-            .bind(rank)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+            for (ranking_index, card) in filtered.iter().enumerate() {
+                let provider_ids_json =
+                    serde_json::to_string(&card.provider_ids).unwrap_or_else(|_| "[]".to_string());
+                let rank = (ranking_index + 1) as i64;
+
+                sqlx::query(
+                    r#"
+                    INSERT INTO trending_shows (id, title, poster_url, backdrop_url, provider_ids, popularity, overview, rank, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    "#,
+                )
+                .bind(&card.id)
+                .bind(&card.title)
+                .bind(&card.poster_url)
+                .bind(&card.backdrop_url)
+                .bind(&provider_ids_json)
+                .bind(card.popularity)
+                .bind(&card.overview)
+                .bind(rank)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+            }
+
+            sqlx::query("COMMIT")
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+            Ok::<(), EngineError>(())
+        }
+        .await;
+
+        if res.is_err() {
+            let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
         }
 
-        tx.commit()
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        res?;
 
         Ok(filtered.len())
     }

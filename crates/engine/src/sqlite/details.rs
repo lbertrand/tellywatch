@@ -361,19 +361,54 @@ impl ShowDetailStore for SqliteEngine {
         episodes: &[EpisodeRecord],
     ) -> Result<(), EngineError> {
         let pool = self.acquire_details_pool().await?;
-        let mut tx = pool
-            .begin()
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        let mut attempts = 0;
+        loop {
+            attempts += 1;
+            let mut conn = match pool.acquire().await {
+                Ok(c) => c,
+                Err(e) => {
+                    let err_str = e.to_string();
+                    if attempts < 5 && (err_str.contains("locked") || err_str.contains("busy")) {
+                        tokio::time::sleep(std::time::Duration::from_millis(50 * attempts)).await;
+                        continue;
+                    }
+                    return Err(EngineError::DatabaseError(err_str));
+                }
+            };
 
-        upsert_show_base_and_details(&mut tx, detail).await?;
-        upsert_show_videos_and_providers(&mut tx, detail).await?;
-        upsert_seasons_and_episodes(&mut tx, &detail.id, seasons, episodes).await?;
+            if let Err(e) = sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await {
+                let err_str = e.to_string();
+                if attempts < 5 && (err_str.contains("locked") || err_str.contains("busy")) {
+                    tokio::time::sleep(std::time::Duration::from_millis(50 * attempts)).await;
+                    continue;
+                }
+                return Err(EngineError::DatabaseError(err_str));
+            }
 
-        tx.commit()
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-        Ok(())
+            let res = async {
+                upsert_show_base_and_details(&mut conn, detail).await?;
+                upsert_show_videos_and_providers(&mut conn, detail).await?;
+                upsert_seasons_and_episodes(&mut conn, &detail.id, seasons, episodes).await?;
+                sqlx::query("COMMIT")
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+                Ok::<(), EngineError>(())
+            }
+            .await;
+
+            if let Err(err) = res {
+                let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+                let err_str = err.to_string();
+                if attempts < 5 && (err_str.contains("locked") || err_str.contains("busy")) {
+                    tokio::time::sleep(std::time::Duration::from_millis(50 * attempts)).await;
+                    continue;
+                }
+                return Err(err);
+            }
+
+            return Ok(());
+        }
     }
 
     async fn mark_show_stale_for_delta(&self, show_ids: &[String]) -> Result<(), EngineError> {

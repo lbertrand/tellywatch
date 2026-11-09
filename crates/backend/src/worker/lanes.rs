@@ -35,9 +35,16 @@ pub(crate) async fn execute_hydration(
             }
         }
         Err(error) => {
-            let _ = detail_store.record_last_attempted(show_id).await;
-            *consecutive_failures += 1;
             let err_msg = error.to_string();
+            let is_locked = err_msg.contains("locked")
+                || err_msg.contains("busy")
+                || err_msg.contains("code: 5");
+
+            if !is_locked {
+                let _ = detail_store.record_last_attempted(show_id).await;
+            }
+
+            *consecutive_failures += 1;
             if err_msg.contains("401") || err_msg.to_lowercase().contains("unauthorized") {
                 tracing::error!(
                     "TMDB API returned 401 Unauthorized for show {show_id}: please check your TMDB API key in settings or configuration"
@@ -52,7 +59,10 @@ pub(crate) async fn execute_hydration(
                 || err_msg.contains("timed out")
                 || err_msg.contains("429");
 
-            if is_upstream_overload {
+            if is_locked {
+                let jitter_ms = (100 + ((*consecutive_failures % 5) * 50)) as u64;
+                *current_backoff = Duration::from_millis(jitter_ms);
+            } else if is_upstream_overload {
                 let multiplier =
                     2u32.saturating_pow((*consecutive_failures).saturating_sub(1).min(4));
                 *current_backoff = (Duration::from_secs(3) * multiplier).min(max_backoff);

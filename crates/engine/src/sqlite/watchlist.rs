@@ -353,77 +353,93 @@ impl WatchlistStore for SqliteEngine {
         episodes: &[EpisodeRecord],
     ) -> Result<(), EngineError> {
         let pool = self.acquire_watchlist_pool().await?;
-        let mut tx = pool
-            .begin()
+        let mut conn = pool
+            .acquire()
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        // 1. Upsert seasons
-        for season in seasons {
-            sqlx::query(
-                r#"
-                INSERT INTO seasons (show_id, season_number, episode_count, name, poster_url, overview)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(show_id, season_number) DO UPDATE SET
-                    episode_count = excluded.episode_count,
-                    name = excluded.name,
-                    poster_url = COALESCE(excluded.poster_url, seasons.poster_url),
-                    overview = COALESCE(excluded.overview, seasons.overview)
-                "#,
-            )
-            .bind(show_id)
-            .bind(season.season_number as i64)
-            .bind(season.episode_count as i64)
-            .bind(&season.name)
-            .bind(&season.poster_url)
-            .bind(&season.overview)
-            .execute(&mut *tx)
+        sqlx::query("BEGIN IMMEDIATE")
+            .execute(&mut *conn)
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        let res = async {
+            // 1. Upsert seasons
+            for season in seasons {
+                sqlx::query(
+                    r#"
+                    INSERT INTO seasons (show_id, season_number, episode_count, name, poster_url, overview)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(show_id, season_number) DO UPDATE SET
+                        episode_count = excluded.episode_count,
+                        name = excluded.name,
+                        poster_url = COALESCE(excluded.poster_url, seasons.poster_url),
+                        overview = COALESCE(excluded.overview, seasons.overview)
+                    "#,
+                )
+                .bind(show_id)
+                .bind(season.season_number as i64)
+                .bind(season.episode_count as i64)
+                .bind(&season.name)
+                .bind(&season.poster_url)
+                .bind(&season.overview)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+            }
+
+            // 2. Upsert episodes
+            for episode in episodes {
+                sqlx::query(
+                    r#"
+                    INSERT INTO episodes (show_id, season_number, episode_number, name, air_date, overview, still_path, runtime)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(show_id, season_number, episode_number) DO UPDATE SET
+                        name = excluded.name,
+                        air_date = excluded.air_date,
+                        overview = excluded.overview,
+                        still_path = COALESCE(excluded.still_path, episodes.still_path),
+                        runtime = COALESCE(excluded.runtime, episodes.runtime)
+                    "#,
+                )
+                .bind(show_id)
+                .bind(episode.season_number as i64)
+                .bind(episode.episode_number as i64)
+                .bind(&episode.name)
+                .bind(&episode.air_date)
+                .bind(&episode.overview)
+                .bind(&episode.still_path)
+                .bind(episode.runtime.map(|r| r as i64))
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+            }
+
+            // 3. Mark episodes_status to Completed in shows
+            let completed_val = EpisodeSyncStatus::Completed.as_db_value();
+            sqlx::query(
+                "UPDATE shows SET episodes_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            )
+            .bind(completed_val)
+            .bind(show_id)
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+            sqlx::query("COMMIT")
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+            Ok::<(), EngineError>(())
+        }
+        .await;
+
+        if res.is_err() {
+            let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
         }
 
-        // 2. Upsert episodes
-        for episode in episodes {
-            sqlx::query(
-                r#"
-                INSERT INTO episodes (show_id, season_number, episode_number, name, air_date, overview, still_path, runtime)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(show_id, season_number, episode_number) DO UPDATE SET
-                    name = excluded.name,
-                    air_date = excluded.air_date,
-                    overview = excluded.overview,
-                    still_path = COALESCE(excluded.still_path, episodes.still_path),
-                    runtime = COALESCE(excluded.runtime, episodes.runtime)
-                "#,
-            )
-            .bind(show_id)
-            .bind(episode.season_number as i64)
-            .bind(episode.episode_number as i64)
-            .bind(&episode.name)
-            .bind(&episode.air_date)
-            .bind(&episode.overview)
-            .bind(&episode.still_path)
-            .bind(episode.runtime.map(|r| r as i64))
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-        }
-
-        // 3. Mark episodes_status to Completed in shows
-        let completed_val = EpisodeSyncStatus::Completed.as_db_value();
-        sqlx::query(
-            "UPDATE shows SET episodes_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-        )
-        .bind(completed_val)
-        .bind(show_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-
-        tx.commit()
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-        Ok(())
+        res
     }
 
     async fn mark_episodes_status(
