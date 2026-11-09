@@ -996,6 +996,8 @@ mod when_testing_watchlist_models {
             season_number: 1,
             episode_count: 6,
             name: "Series 1".into(),
+            poster_url: Some("https://example.com/s1.jpg".into()),
+            overview: Some("Overview of series 1".into()),
         };
         let s_json = serde_json::to_string(&season).unwrap();
         let s_parsed: SeasonSummary = serde_json::from_str(&s_json).unwrap();
@@ -1008,6 +1010,8 @@ mod when_testing_watchlist_models {
             name: "Rose".into(),
             air_date: Some("2005-03-26".into()),
             overview: Some("When ordinary shop girl Rose Tyler...".into()),
+            still_path: Some("/still.jpg".into()),
+            runtime: Some(45),
         };
         let ep_json = serde_json::to_string(&ep).unwrap();
         let ep_parsed: EpisodeRecord = serde_json::from_str(&ep_json).unwrap();

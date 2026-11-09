@@ -100,6 +100,8 @@ mod tests {
                 name: "Ep 1".into(),
                 air_date: Some("2026-01-01".into()),
                 overview: None,
+                still_path: None,
+                runtime: None,
             },
             EpisodeRecord {
                 show_id: "s1".into(),
@@ -108,6 +110,8 @@ mod tests {
                 name: "Ep 2".into(),
                 air_date: Some("2026-01-08".into()),
                 overview: None,
+                still_path: None,
+                runtime: None,
             },
         ];
         let watched = vec![WatchedEpisode {

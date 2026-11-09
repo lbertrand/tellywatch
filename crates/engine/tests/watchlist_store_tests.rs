@@ -160,11 +160,13 @@ async fn test_upsert_seasons_and_episodes_bulk() {
             season_number: 1,
             episode_count: 3,
             name: "Series 1".to_string(),
+            ..Default::default()
         },
         SeasonSummary {
             season_number: 2,
             episode_count: 3,
             name: "Series 2".to_string(),
+            ..Default::default()
         },
     ];
 
@@ -176,6 +178,7 @@ async fn test_upsert_seasons_and_episodes_bulk() {
             name: "A Study in Pink".to_string(),
             air_date: Some("2010-07-25".to_string()),
             overview: Some("Pink cabbie".to_string()),
+            ..Default::default()
         },
         EpisodeRecord {
             show_id: "show-10".to_string(),
@@ -184,6 +187,7 @@ async fn test_upsert_seasons_and_episodes_bulk() {
             name: "The Blind Banker".to_string(),
             air_date: Some("2010-08-01".to_string()),
             overview: Some("Cipher puzzle".to_string()),
+            ..Default::default()
         },
         EpisodeRecord {
             show_id: "show-10".to_string(),
@@ -192,6 +196,7 @@ async fn test_upsert_seasons_and_episodes_bulk() {
             name: "The Great Game".to_string(),
             air_date: Some("2010-08-08".to_string()),
             overview: Some("Moriarty arrives".to_string()),
+            ..Default::default()
         },
     ];
 
@@ -237,6 +242,7 @@ async fn test_set_episode_watched_and_reset_progress() {
         season_number: 1,
         episode_count: 2,
         name: "Series 1".to_string(),
+        ..Default::default()
     }];
     let episodes = vec![
         EpisodeRecord {
@@ -246,6 +252,7 @@ async fn test_set_episode_watched_and_reset_progress() {
             name: "Episode 1".to_string(),
             air_date: None,
             overview: None,
+            ..Default::default()
         },
         EpisodeRecord {
             show_id: "show-20".to_string(),
@@ -254,6 +261,7 @@ async fn test_set_episode_watched_and_reset_progress() {
             name: "Episode 2".to_string(),
             air_date: None,
             overview: None,
+            ..Default::default()
         },
     ];
     engine
@@ -315,6 +323,7 @@ async fn test_set_season_watched() {
         season_number: 1,
         episode_count: 6,
         name: "Series 1".to_string(),
+        ..Default::default()
     }];
     let mut episodes = Vec::new();
     for i in 1..=6 {
@@ -325,6 +334,7 @@ async fn test_set_season_watched() {
             name: format!("Episode {i}"),
             air_date: None,
             overview: None,
+            ..Default::default()
         });
     }
     engine
@@ -369,6 +379,7 @@ async fn test_get_watchlist_entries() {
         season_number: 1,
         episode_count: 1,
         name: "Series 1".to_string(),
+        ..Default::default()
     }];
     let episodes = vec![EpisodeRecord {
         show_id: "show-40".to_string(),
@@ -377,6 +388,7 @@ async fn test_get_watchlist_entries() {
         name: "Pilot".to_string(),
         air_date: None,
         overview: None,
+        ..Default::default()
     }];
     engine
         .upsert_seasons_and_episodes_bulk("show-40", &seasons, &episodes)

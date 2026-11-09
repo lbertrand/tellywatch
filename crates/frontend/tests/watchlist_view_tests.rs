@@ -401,6 +401,7 @@ fn test_watchlist_view_renders_returning_series_with_upcoming_drop_subtitle() {
             name: "Episode 1".into(),
             air_date: Some("2022-04-01".into()),
             overview: None,
+            ..Default::default()
         },
         EpisodeRecord {
             show_id: "show-slow-horses".into(),
@@ -409,6 +410,7 @@ fn test_watchlist_view_renders_returning_series_with_upcoming_drop_subtitle() {
             name: "Episode 2".into(),
             air_date: Some("2022-04-08".into()),
             overview: None,
+            ..Default::default()
         },
         EpisodeRecord {
             show_id: "show-slow-horses".into(),
@@ -417,6 +419,7 @@ fn test_watchlist_view_renders_returning_series_with_upcoming_drop_subtitle() {
             name: "Episode 1".into(),
             air_date: Some("2099-11-20".into()),
             overview: None,
+            ..Default::default()
         },
     ];
     let watched = vec![
@@ -474,6 +477,7 @@ fn test_watchlist_view_renders_in_progress_series_with_past_air_date_without_dro
             name: "Episode 1".into(),
             air_date: Some("2022-04-01".into()),
             overview: None,
+            ..Default::default()
         },
         EpisodeRecord {
             show_id: "show-slow-horses".into(),
@@ -482,6 +486,7 @@ fn test_watchlist_view_renders_in_progress_series_with_past_air_date_without_dro
             name: "Episode 2".into(),
             air_date: Some("2022-04-08".into()),
             overview: None,
+            ..Default::default()
         },
     ];
     let watched = vec![WatchedEpisode {

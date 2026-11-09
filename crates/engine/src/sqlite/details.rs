@@ -1,38 +1,16 @@
 use async_trait::async_trait;
 use shared::models::{
-    EngineError, EpisodeRecord, EpisodeSyncStatus, NextEpisodeAirInfo, ProviderDeepLink,
-    RichShowDetail, SeasonSummary, TrailerMetadata,
+    EngineError, EpisodeRecord, EpisodeSyncStatus, ProviderDeepLink, RichShowDetail, SeasonSummary,
+    TrailerMetadata,
 };
 use sqlx::{Pool, Sqlite, SqliteConnection};
 use std::collections::HashSet;
 
+use crate::sqlite::details_mapping::{
+    parse_next_episode, upsert_show_videos_and_providers, ShowDetailRow,
+};
 use crate::sqlite::SqliteEngine;
 use crate::traits::{ShowDetailStore, ShowSyncStatus};
-
-#[derive(sqlx::FromRow)]
-struct ShowDetailRow {
-    id: String,
-    title: String,
-    release_year: Option<i64>,
-    overview: Option<String>,
-    poster_url: Option<String>,
-    provider_ids: String,
-    popularity: Option<f64>,
-    imdb_id: Option<String>,
-    tvdb_id: Option<String>,
-    backdrop_url: Option<String>,
-    tagline: Option<String>,
-    status: Option<String>,
-    bbfc_rating: Option<String>,
-    genres: Option<String>,
-    episode_run_time: Option<i64>,
-    vote_average: Option<f64>,
-    next_episode_to_air: Option<String>,
-    next_episode_season: Option<i64>,
-    next_episode_number: Option<i64>,
-    next_episode_name: Option<String>,
-    next_episode_air_date: Option<String>,
-}
 
 impl SqliteEngine {
     async fn acquire_details_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
@@ -40,27 +18,6 @@ impl SqliteEngine {
             EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
         })
     }
-}
-
-fn parse_next_episode(
-    json_col: Option<String>,
-    season: Option<i64>,
-    number: Option<i64>,
-    name: Option<String>,
-    air_date: Option<String>,
-) -> Option<NextEpisodeAirInfo> {
-    if let Some(raw) = json_col {
-        if let Ok(parsed) = serde_json::from_str::<NextEpisodeAirInfo>(&raw) {
-            return Some(parsed);
-        }
-    }
-    let (s, e, date) = (season?, number?, air_date?);
-    Some(NextEpisodeAirInfo {
-        season_number: s as u32,
-        episode_number: e as u32,
-        name: name.unwrap_or_else(|| format!("Episode {e}")),
-        air_date: date,
-    })
 }
 
 async fn upsert_show_base_and_details(
@@ -94,12 +51,15 @@ async fn upsert_show_base_and_details(
 
     sqlx::query(
         r#"INSERT INTO shows (
-            id, title, release_year, overview, poster_url, provider_ids, popularity,
+            id, title, original_title, origin_country, original_network, release_year, overview, poster_url, provider_ids, popularity,
             imdb_id, tvdb_id, metadata_status, episodes_status, needs_update,
             last_attempted_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
+            original_title = COALESCE(excluded.original_title, shows.original_title),
+            origin_country = COALESCE(excluded.origin_country, shows.origin_country),
+            original_network = COALESCE(excluded.original_network, shows.original_network),
             release_year = COALESCE(excluded.release_year, shows.release_year),
             overview = COALESCE(excluded.overview, shows.overview),
             poster_url = COALESCE(excluded.poster_url, shows.poster_url),
@@ -115,6 +75,9 @@ async fn upsert_show_base_and_details(
     )
     .bind(&detail.id)
     .bind(title)
+    .bind(&detail.original_title)
+    .bind(&detail.origin_country)
+    .bind(&detail.original_network)
     .bind(detail.release_year.map(|y| y as i64))
     .bind(&detail.overview)
     .bind(&detail.poster_url)
@@ -144,16 +107,19 @@ async fn upsert_show_base_and_details(
 
     sqlx::query(
         r#"INSERT INTO show_details (
-            show_id, backdrop_url, backdrop_status, tagline, status, bbfc_rating, genres,
+            show_id, original_title, origin_country, original_network, backdrop_url, backdrop_status, tagline, status, bbfc_rating, genres,
             episode_run_time, vote_average, next_episode_to_air,
             next_episode_season, next_episode_number, next_episode_name, next_episode_air_date,
             updated_at
         ) VALUES (
-            ?, ?,
+            ?, ?, ?, ?, ?,
             CASE WHEN ? IS NULL OR ? = '' OR ? = 'none' THEN 2 ELSE 0 END,
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP
         )
         ON CONFLICT(show_id) DO UPDATE SET
+            original_title = excluded.original_title,
+            origin_country = excluded.origin_country,
+            original_network = excluded.original_network,
             backdrop_url = excluded.backdrop_url,
             backdrop_status = CASE
                 WHEN excluded.backdrop_url IS NULL OR excluded.backdrop_url = '' OR excluded.backdrop_url = 'none' THEN 2
@@ -174,6 +140,9 @@ async fn upsert_show_base_and_details(
             updated_at = CURRENT_TIMESTAMP"#,
     )
     .bind(&detail.id)
+    .bind(&detail.original_title)
+    .bind(&detail.origin_country)
+    .bind(&detail.original_network)
     .bind(&detail.backdrop_url)
     .bind(&detail.backdrop_url)
     .bind(&detail.backdrop_url)
@@ -196,58 +165,6 @@ async fn upsert_show_base_and_details(
     Ok(())
 }
 
-async fn upsert_show_videos_and_providers(
-    conn: &mut SqliteConnection,
-    detail: &RichShowDetail,
-) -> Result<(), EngineError> {
-    sqlx::query("DELETE FROM show_videos WHERE show_id = ?")
-        .bind(&detail.id)
-        .execute(&mut *conn)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-
-    if let Some(ref trailer) = detail.trailer {
-        sqlx::query(
-            "INSERT INTO show_videos (show_id, key, site, name, video_type, official) VALUES (?, ?, ?, ?, 'Trailer', ?)",
-        )
-        .bind(&detail.id)
-        .bind(&trailer.key)
-        .bind(&trailer.site)
-        .bind(&trailer.name)
-        .bind(i64::from(trailer.official))
-        .execute(&mut *conn)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-    }
-
-    sqlx::query("DELETE FROM show_providers WHERE show_id = ?")
-        .bind(&detail.id)
-        .execute(&mut *conn)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-
-    for link in &detail.provider_links {
-        sqlx::query(
-            r#"INSERT INTO show_providers (show_id, provider_id, provider_name, icon_slug, url, region)
-            VALUES (?, ?, ?, ?, ?, 'GB')
-            ON CONFLICT(show_id, provider_id) DO UPDATE SET
-                provider_name = excluded.provider_name,
-                icon_slug = excluded.icon_slug,
-                url = excluded.url"#,
-        )
-        .bind(&detail.id)
-        .bind(&link.provider_id)
-        .bind(&link.provider_name)
-        .bind(&link.icon_slug)
-        .bind(&link.url)
-        .execute(&mut *conn)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-    }
-
-    Ok(())
-}
-
 async fn upsert_seasons_and_episodes(
     conn: &mut SqliteConnection,
     show_id: &str,
@@ -258,16 +175,20 @@ async fn upsert_seasons_and_episodes(
     for season in seasons {
         known_seasons.insert(season.season_number);
         sqlx::query(
-            r#"INSERT INTO seasons (show_id, season_number, episode_count, name)
-            VALUES (?, ?, ?, ?)
+            r#"INSERT INTO seasons (show_id, season_number, episode_count, name, poster_url, overview)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(show_id, season_number) DO UPDATE SET
                 episode_count = excluded.episode_count,
-                name = excluded.name"#,
+                name = excluded.name,
+                poster_url = COALESCE(excluded.poster_url, seasons.poster_url),
+                overview = COALESCE(excluded.overview, seasons.overview)"#,
         )
         .bind(show_id)
         .bind(season.season_number as i64)
         .bind(season.episode_count as i64)
         .bind(&season.name)
+        .bind(&season.poster_url)
+        .bind(&season.overview)
         .execute(&mut *conn)
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
@@ -294,12 +215,14 @@ async fn upsert_seasons_and_episodes(
         }
 
         sqlx::query(
-            r#"INSERT INTO episodes (show_id, season_number, episode_number, name, air_date, overview)
-            VALUES (?, ?, ?, ?, ?, ?)
+            r#"INSERT INTO episodes (show_id, season_number, episode_number, name, air_date, overview, still_path, runtime)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(show_id, season_number, episode_number) DO UPDATE SET
                 name = excluded.name,
                 air_date = excluded.air_date,
-                overview = excluded.overview"#,
+                overview = excluded.overview,
+                still_path = COALESCE(excluded.still_path, episodes.still_path),
+                runtime = COALESCE(excluded.runtime, episodes.runtime)"#,
         )
         .bind(show_id)
         .bind(episode.season_number as i64)
@@ -307,6 +230,8 @@ async fn upsert_seasons_and_episodes(
         .bind(&episode.name)
         .bind(&episode.air_date)
         .bind(&episode.overview)
+        .bind(&episode.still_path)
+        .bind(episode.runtime.map(|r| r as i64))
         .execute(&mut *conn)
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
@@ -322,7 +247,11 @@ impl ShowDetailStore for SqliteEngine {
 
         let row: Option<ShowDetailRow> = sqlx::query_as(
             r#"SELECT
-                s.id, s.title, s.release_year, s.overview, s.poster_url, s.provider_ids,
+                s.id, s.title,
+                COALESCE(d.original_title, s.original_title) AS original_title,
+                COALESCE(d.origin_country, s.origin_country) AS origin_country,
+                COALESCE(d.original_network, s.original_network) AS original_network,
+                s.release_year, s.overview, s.poster_url, s.provider_ids,
                 s.popularity, s.imdb_id, s.tvdb_id, d.backdrop_url, d.tagline, d.status,
                 d.bbfc_rating, d.genres, d.episode_run_time, d.vote_average,
                 d.next_episode_to_air, d.next_episode_season, d.next_episode_number,
@@ -401,6 +330,9 @@ impl ShowDetailStore for SqliteEngine {
         Ok(Some(RichShowDetail {
             id: row.id,
             title: row.title,
+            original_title: row.original_title,
+            origin_country: row.origin_country,
+            original_network: row.original_network,
             release_year: row.release_year.map(|y| y as u32),
             overview: row.overview,
             poster_url: row.poster_url,

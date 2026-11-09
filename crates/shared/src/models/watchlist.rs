@@ -64,6 +64,10 @@ pub struct SeasonSummary {
     pub season_number: u32,
     pub episode_count: u32,
     pub name: String,
+    #[serde(default)]
+    pub poster_url: Option<String>,
+    #[serde(default)]
+    pub overview: Option<String>,
 }
 
 /// Detailed episode record stored in local SQLite database.
@@ -75,6 +79,10 @@ pub struct EpisodeRecord {
     pub name: String,
     pub air_date: Option<String>,
     pub overview: Option<String>,
+    #[serde(default)]
+    pub still_path: Option<String>,
+    #[serde(default)]
+    pub runtime: Option<u32>,
 }
 
 /// Record of an episode watched by the user.

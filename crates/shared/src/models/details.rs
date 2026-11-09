@@ -70,6 +70,12 @@ pub struct RichShowDetail {
     #[serde(default)]
     pub tvdb_id: Option<String>,
     #[serde(default)]
+    pub original_title: Option<String>,
+    #[serde(default)]
+    pub origin_country: Option<String>,
+    #[serde(default)]
+    pub original_network: Option<String>,
+    #[serde(default)]
     pub is_hydrated: bool,
     #[serde(default)]
     pub is_pending_hydration: bool,

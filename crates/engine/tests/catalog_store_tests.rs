@@ -585,7 +585,8 @@ async fn test_sqlite_fts_trigger_only_fires_on_title_or_overview_change() {
     .await
     .unwrap();
     assert!(
-        trigger_sql.contains("AFTER UPDATE OF title, overview ON shows"),
+        trigger_sql.contains("AFTER UPDATE OF title, overview ON shows")
+            || trigger_sql.contains("AFTER UPDATE OF title, original_title, overview ON shows"),
         "shows_au trigger must only target title and overview updates"
     );
 

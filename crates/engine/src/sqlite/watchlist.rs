@@ -123,6 +123,8 @@ impl WatchlistStore for SqliteEngine {
                     name,
                     air_date,
                     overview: None,
+                    still_path: None,
+                    runtime: None,
                 },
             )
             .collect();
@@ -360,17 +362,21 @@ impl WatchlistStore for SqliteEngine {
         for season in seasons {
             sqlx::query(
                 r#"
-                INSERT INTO seasons (show_id, season_number, episode_count, name)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO seasons (show_id, season_number, episode_count, name, poster_url, overview)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(show_id, season_number) DO UPDATE SET
                     episode_count = excluded.episode_count,
-                    name = excluded.name
+                    name = excluded.name,
+                    poster_url = COALESCE(excluded.poster_url, seasons.poster_url),
+                    overview = COALESCE(excluded.overview, seasons.overview)
                 "#,
             )
             .bind(show_id)
             .bind(season.season_number as i64)
             .bind(season.episode_count as i64)
             .bind(&season.name)
+            .bind(&season.poster_url)
+            .bind(&season.overview)
             .execute(&mut *tx)
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
@@ -380,12 +386,14 @@ impl WatchlistStore for SqliteEngine {
         for episode in episodes {
             sqlx::query(
                 r#"
-                INSERT INTO episodes (show_id, season_number, episode_number, name, air_date, overview)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO episodes (show_id, season_number, episode_number, name, air_date, overview, still_path, runtime)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(show_id, season_number, episode_number) DO UPDATE SET
                     name = excluded.name,
                     air_date = excluded.air_date,
-                    overview = excluded.overview
+                    overview = excluded.overview,
+                    still_path = COALESCE(excluded.still_path, episodes.still_path),
+                    runtime = COALESCE(excluded.runtime, episodes.runtime)
                 "#,
             )
             .bind(show_id)
@@ -394,6 +402,8 @@ impl WatchlistStore for SqliteEngine {
             .bind(&episode.name)
             .bind(&episode.air_date)
             .bind(&episode.overview)
+            .bind(&episode.still_path)
+            .bind(episode.runtime.map(|r| r as i64))
             .execute(&mut *tx)
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
