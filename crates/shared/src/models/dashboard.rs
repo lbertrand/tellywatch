@@ -139,6 +139,8 @@ pub struct TrendingShowCard {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct DashboardData {
     pub upcoming_drops: Vec<UpcomingDropCard>,
+    #[serde(default)]
+    pub premieres: Vec<UpcomingDropCard>,
     pub trending_shows: Vec<TrendingShowCard>,
     #[serde(default)]
     pub continue_watching: Vec<WatchlistEntry>,
