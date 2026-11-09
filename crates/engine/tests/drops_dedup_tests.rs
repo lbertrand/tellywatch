@@ -592,6 +592,7 @@ mod when_building_dashboard_data {
                 is_priority: false,
                 watchlist_priority: false,
             }],
+            premieres: vec![],
             trending_shows: vec![TrendingShowCard {
                 id: "show-1".into(),
                 title: "Rivals".into(),

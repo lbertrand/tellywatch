@@ -105,6 +105,7 @@ mod when_dashboard_has_shows {
 
             let data = DashboardData {
                 upcoming_drops: vec![],
+                premieres: vec![],
                 trending_shows: vec![],
                 continue_watching: vec![],
                 up_next: vec![up_next_entry],
@@ -165,6 +166,7 @@ mod when_dashboard_has_shows {
 
             let data = DashboardData {
                 upcoming_drops: vec![],
+                premieres: vec![],
                 trending_shows: vec![],
                 continue_watching: vec![continue_entry],
                 up_next: vec![],
@@ -230,6 +232,7 @@ mod when_dashboard_has_shows {
 
             let data = DashboardData {
                 upcoming_drops: vec![drop],
+                premieres: vec![],
                 trending_shows: vec![trending],
                 continue_watching: vec![],
                 up_next: vec![],
@@ -303,6 +306,7 @@ mod when_dashboard_has_shows {
 
             let data = DashboardData {
                 upcoming_drops: vec![drop],
+                premieres: vec![],
                 trending_shows: vec![],
                 continue_watching: vec![],
                 up_next: vec![],
@@ -355,6 +359,7 @@ mod when_dashboard_has_shows {
 
             let data = DashboardData {
                 upcoming_drops: vec![drop],
+                premieres: vec![],
                 trending_shows: vec![],
                 continue_watching: vec![],
                 up_next: vec![],
@@ -438,6 +443,7 @@ mod when_dashboard_has_shows {
             let data = DashboardData {
                 up_next: vec![up_next_entry],
                 upcoming_drops: vec![drop],
+                premieres: vec![],
                 trending_shows: vec![trend],
                 continue_watching: vec![],
             };
@@ -546,6 +552,7 @@ mod when_navigating_and_interacting {
                     let dashboard_data = DashboardData {
                         up_next: vec![up_next_entry],
                         upcoming_drops: vec![],
+                        premieres: vec![],
                         trending_shows: vec![],
                         continue_watching: vec![],
                     };
@@ -678,6 +685,7 @@ mod when_navigating_and_interacting {
             let dashboard_data = DashboardData {
                 up_next: vec![up_next_entry],
                 upcoming_drops: vec![],
+                premieres: vec![],
                 trending_shows: vec![],
                 continue_watching: vec![],
             };
@@ -1016,6 +1024,7 @@ mod when_navigating_and_interacting {
 
             let data = DashboardData {
                 upcoming_drops: vec![drop],
+                premieres: vec![],
                 trending_shows: vec![trend],
                 continue_watching: vec![continue_entry],
                 up_next: vec![up_next_entry],
@@ -1232,6 +1241,7 @@ mod when_handling_surface_lifecycle_states {
 
             let data = DashboardData {
                 upcoming_drops: vec![],
+                premieres: vec![],
                 trending_shows: vec![],
                 continue_watching: vec![],
                 up_next: vec![],
