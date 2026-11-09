@@ -902,6 +902,9 @@ mod when_querying_upcoming_premieres {
         .unwrap();
 
         let drops = engine.get_upcoming_drops().await.expect("drops");
-        assert!(drops.is_empty(), "Foreign show without UK schedule row must be excluded");
+        assert!(
+            drops.is_empty(),
+            "Foreign show without UK schedule row must be excluded"
+        );
     }
 }

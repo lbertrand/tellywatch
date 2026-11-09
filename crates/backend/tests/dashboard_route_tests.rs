@@ -148,7 +148,10 @@ mod when_querying_dashboard {
             let body = response.into_body().collect().await.unwrap().to_bytes();
             let data: DashboardData = serde_json::from_slice(&body).unwrap();
             assert_eq!(data.premieres.len(), 1);
-            assert_eq!(data.premieres[0].show_title, "A Knight of the Seven Kingdoms");
+            assert_eq!(
+                data.premieres[0].show_title,
+                "A Knight of the Seven Kingdoms"
+            );
             assert_eq!(data.premieres[0].season_number, 1);
             assert_eq!(data.premieres[0].episode_number, 1);
         }

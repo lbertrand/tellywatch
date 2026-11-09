@@ -313,8 +313,12 @@ impl DashboardStore for SqliteEngine {
             .collect();
 
         // 3. Deduplicate across the 30-day window via pure DropDeduplicator
-        let mut cards =
-            DropDeduplicator::deduplicate_drops_in_window(&raw_drops, &enabled_providers, start_date, 30);
+        let mut cards = DropDeduplicator::deduplicate_drops_in_window(
+            &raw_drops,
+            &enabled_providers,
+            start_date,
+            30,
+        );
 
         if cards.is_empty() {
             return Ok(cards);
