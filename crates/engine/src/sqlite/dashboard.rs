@@ -7,6 +7,9 @@ use shared::models::{
 use sqlx::{Pool, Sqlite};
 
 use crate::pure::drops::DropDeduplicator;
+use crate::sqlite::dashboard_mapping::{
+    cross_reference_watchlist, map_schedule_drop_row, ScheduleDropRow,
+};
 use crate::sqlite::SqliteEngine;
 use crate::traits::{DashboardStore, WatchlistStore};
 
@@ -50,21 +53,7 @@ impl DashboardStore for SqliteEngine {
         }
 
         // 2. Query schedule items joined with providers and user_subscriptions within lookahead window
-        let rows: Vec<(
-            String,
-            Option<String>,
-            String,
-            String,
-            i64,
-            i64,
-            String,
-            String,
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-            i64,
-        )> = sqlx::query_as(
+        let rows: Vec<ScheduleDropRow> = sqlx::query_as(
             r#"
             SELECT
                 s.id,
@@ -102,86 +91,14 @@ impl DashboardStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let raw_drops: Vec<RawScheduleDrop> = rows
-            .into_iter()
-            .map(
-                |(
-                    id,
-                    show_id,
-                    show_title,
-                    episode_title,
-                    season_number,
-                    episode_number,
-                    air_date,
-                    air_time,
-                    provider_id,
-                    provider_name,
-                    network_name,
-                    poster_url,
-                    is_free_to_air,
-                )| {
-                    RawScheduleDrop {
-                        id,
-                        show_id,
-                        show_title,
-                        episode_title,
-                        season_number: season_number as u32,
-                        episode_number: episode_number as u32,
-                        air_date,
-                        air_time: if air_time.trim().is_empty() {
-                            None
-                        } else {
-                            Some(air_time)
-                        },
-                        provider_id,
-                        provider_name,
-                        network_name,
-                        poster_url,
-                        is_free_to_air: is_free_to_air == 1,
-                    }
-                },
-            )
-            .collect();
+        let raw_drops: Vec<RawScheduleDrop> = rows.into_iter().map(map_schedule_drop_row).collect();
 
         // 3. Deduplicate across the 14-day window via pure DropDeduplicator
         let mut cards =
             DropDeduplicator::deduplicate_drops(&raw_drops, &enabled_providers, start_date);
 
-        if cards.is_empty() {
-            return Ok(cards);
-        }
-
-        // 4. Cross-reference with watchlist (Watchlist Cross-Referencer)
-        let watchlist_rows: Vec<(String, Option<String>)> = sqlx::query_as(
-            r#"
-            SELECT w.show_id, s.title
-            FROM watchlist w
-            LEFT JOIN shows s ON w.show_id = s.id
-            "#,
-        )
-        .fetch_all(&pool)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-
-        let watchlist_ids: HashSet<String> =
-            watchlist_rows.iter().map(|(id, _)| id.clone()).collect();
-        let watchlist_titles: HashSet<String> = watchlist_rows
-            .iter()
-            .filter_map(|(_, title)| title.as_ref())
-            .map(|t| t.trim().to_lowercase())
-            .filter(|t| !t.is_empty())
-            .collect();
-
-        for card in &mut cards {
-            let matches_id = card
-                .show_id
-                .as_ref()
-                .is_some_and(|id| watchlist_ids.contains(id));
-            let matches_title = watchlist_titles.contains(&card.show_title.trim().to_lowercase());
-
-            if matches_id || matches_title {
-                card.mark_watchlist_priority();
-            }
+        if !cards.is_empty() {
+            cross_reference_watchlist(&pool, &mut cards).await?;
         }
 
         Ok(cards)
@@ -217,21 +134,7 @@ impl DashboardStore for SqliteEngine {
         }
 
         // 2. Query schedule items for S1E1 drops within 30 days
-        let rows: Vec<(
-            String,
-            Option<String>,
-            String,
-            String,
-            i64,
-            i64,
-            String,
-            String,
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-            i64,
-        )> = sqlx::query_as(
+        let rows: Vec<ScheduleDropRow> = sqlx::query_as(
             r#"
             SELECT
                 s.id,
@@ -271,46 +174,7 @@ impl DashboardStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let raw_drops: Vec<RawScheduleDrop> = rows
-            .into_iter()
-            .map(
-                |(
-                    id,
-                    show_id,
-                    show_title,
-                    episode_title,
-                    season_number,
-                    episode_number,
-                    air_date,
-                    air_time,
-                    provider_id,
-                    provider_name,
-                    network_name,
-                    poster_url,
-                    is_free_to_air,
-                )| {
-                    RawScheduleDrop {
-                        id,
-                        show_id,
-                        show_title,
-                        episode_title,
-                        season_number: season_number as u32,
-                        episode_number: episode_number as u32,
-                        air_date,
-                        air_time: if air_time.trim().is_empty() {
-                            None
-                        } else {
-                            Some(air_time)
-                        },
-                        provider_id,
-                        provider_name,
-                        network_name,
-                        poster_url,
-                        is_free_to_air: is_free_to_air == 1,
-                    }
-                },
-            )
-            .collect();
+        let raw_drops: Vec<RawScheduleDrop> = rows.into_iter().map(map_schedule_drop_row).collect();
 
         // 3. Deduplicate across the 30-day window via pure DropDeduplicator
         let mut cards = DropDeduplicator::deduplicate_drops_in_window(
@@ -320,41 +184,8 @@ impl DashboardStore for SqliteEngine {
             30,
         );
 
-        if cards.is_empty() {
-            return Ok(cards);
-        }
-
-        // 4. Cross-reference with watchlist
-        let watchlist_rows: Vec<(String, Option<String>)> = sqlx::query_as(
-            r#"
-            SELECT w.show_id, s.title
-            FROM watchlist w
-            LEFT JOIN shows s ON w.show_id = s.id
-            "#,
-        )
-        .fetch_all(&pool)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-
-        let watchlist_ids: HashSet<String> =
-            watchlist_rows.iter().map(|(id, _)| id.clone()).collect();
-        let watchlist_titles: HashSet<String> = watchlist_rows
-            .iter()
-            .filter_map(|(_, title)| title.as_ref())
-            .map(|t| t.trim().to_lowercase())
-            .filter(|t| !t.is_empty())
-            .collect();
-
-        for card in &mut cards {
-            let matches_id = card
-                .show_id
-                .as_ref()
-                .is_some_and(|id| watchlist_ids.contains(id));
-            let matches_title = watchlist_titles.contains(&card.show_title.trim().to_lowercase());
-
-            if matches_id || matches_title {
-                card.mark_watchlist_priority();
-            }
+        if !cards.is_empty() {
+            cross_reference_watchlist(&pool, &mut cards).await?;
         }
 
         Ok(cards)
