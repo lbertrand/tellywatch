@@ -2,6 +2,8 @@ use shared::models::{EngineError, RawScheduleDrop, UpcomingDropCard};
 use sqlx::{Pool, Sqlite};
 use std::collections::HashSet;
 
+use crate::pure::regional_air_date::{evaluate_regional_air_date, RegionalAirDateValidator};
+
 pub(crate) type ScheduleDropRow = (
     String,
     Option<String>,
@@ -16,9 +18,11 @@ pub(crate) type ScheduleDropRow = (
     Option<String>,
     Option<String>,
     i64,
+    Option<String>,
+    Option<String>,
 );
 
-pub(crate) fn map_schedule_drop_row(row: ScheduleDropRow) -> RawScheduleDrop {
+pub(crate) fn map_schedule_drop_row(row: ScheduleDropRow) -> Option<RawScheduleDrop> {
     let (
         id,
         show_id,
@@ -33,9 +37,22 @@ pub(crate) fn map_schedule_drop_row(row: ScheduleDropRow) -> RawScheduleDrop {
         network_name,
         poster_url,
         is_free_to_air,
+        origin_country,
+        original_network,
     ) = row;
 
-    RawScheduleDrop {
+    let _status =
+        evaluate_regional_air_date(origin_country.as_deref(), original_network.as_deref(), true);
+
+    if !RegionalAirDateValidator::is_included_in_drops(
+        origin_country.as_deref(),
+        original_network.as_deref(),
+        true,
+    ) {
+        return None;
+    }
+
+    Some(RawScheduleDrop {
         id,
         show_id,
         show_title,
@@ -53,7 +70,89 @@ pub(crate) fn map_schedule_drop_row(row: ScheduleDropRow) -> RawScheduleDrop {
         network_name,
         poster_url,
         is_free_to_air: is_free_to_air == 1,
+    })
+}
+
+pub(crate) type CandidateEpisodeRow = (
+    i64,
+    String,
+    String,
+    String,
+    i64,
+    i64,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    i64,
+);
+
+pub(crate) fn map_candidate_episode_row(
+    row: CandidateEpisodeRow,
+    enabled_providers: &HashSet<String>,
+) -> Option<RawScheduleDrop> {
+    let (
+        id,
+        show_id,
+        show_title,
+        episode_title,
+        season_number,
+        episode_number,
+        air_date,
+        origin_country,
+        original_network,
+        provider_ids_json,
+        poster_url,
+        has_uk_schedule,
+    ) = row;
+
+    let has_schedule = has_uk_schedule == 1;
+
+    let _status = evaluate_regional_air_date(
+        origin_country.as_deref(),
+        original_network.as_deref(),
+        has_schedule,
+    );
+
+    if !RegionalAirDateValidator::is_included_in_drops(
+        origin_country.as_deref(),
+        original_network.as_deref(),
+        has_schedule,
+    ) {
+        return None;
     }
+
+    if has_schedule {
+        return None;
+    }
+
+    let provider_ids: Vec<String> = provider_ids_json
+        .as_deref()
+        .and_then(|json| serde_json::from_str(json).ok())
+        .unwrap_or_default();
+
+    let matched_provider = provider_ids
+        .into_iter()
+        .find(|p| enabled_providers.contains(p));
+
+    let provider_id = matched_provider?;
+
+    Some(RawScheduleDrop {
+        id: format!("ep-{}", id),
+        show_id: Some(show_id),
+        show_title,
+        episode_title,
+        season_number: season_number as u32,
+        episode_number: episode_number as u32,
+        air_date,
+        air_time: None,
+        provider_id: provider_id.clone(),
+        provider_name: provider_id,
+        network_name: original_network,
+        poster_url,
+        is_free_to_air: false,
+    })
 }
 
 pub(crate) async fn cross_reference_watchlist(

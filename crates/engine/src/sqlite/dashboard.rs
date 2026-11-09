@@ -8,7 +8,8 @@ use sqlx::{Pool, Sqlite};
 
 use crate::pure::drops::DropDeduplicator;
 use crate::sqlite::dashboard_mapping::{
-    cross_reference_watchlist, map_schedule_drop_row, ScheduleDropRow,
+    cross_reference_watchlist, map_candidate_episode_row, map_schedule_drop_row,
+    CandidateEpisodeRow, ScheduleDropRow,
 };
 use crate::sqlite::SqliteEngine;
 use crate::traits::{DashboardStore, WatchlistStore};
@@ -72,7 +73,17 @@ impl DashboardStore for SqliteEngine {
                     WHERE sh.id = s.show_id OR LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
                     LIMIT 1
                 )) as poster_url,
-                s.is_free_to_air
+                s.is_free_to_air,
+                (
+                    SELECT sh.origin_country FROM shows sh
+                    WHERE sh.id = s.show_id OR LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
+                    LIMIT 1
+                ) as origin_country,
+                (
+                    SELECT sh.original_network FROM shows sh
+                    WHERE sh.id = s.show_id OR LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
+                    LIMIT 1
+                ) as original_network
             FROM schedule_items s
             JOIN all_providers p ON s.provider_id = p.id
             JOIN user_subscriptions u ON s.provider_id = u.provider_id
@@ -91,9 +102,48 @@ impl DashboardStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let raw_drops: Vec<RawScheduleDrop> = rows.into_iter().map(map_schedule_drop_row).collect();
+        // 3. Query candidate episodes from episodes table evaluated against RegionalAirDateValidator
+        let candidate_rows: Vec<CandidateEpisodeRow> = sqlx::query_as(
+            r#"
+            SELECT
+                e.rowid,
+                e.show_id,
+                sh.title as show_title,
+                e.name as episode_title,
+                e.season_number,
+                e.episode_number,
+                e.air_date,
+                sh.origin_country,
+                sh.original_network,
+                sh.provider_ids,
+                sh.poster_url,
+                EXISTS (
+                    SELECT 1 FROM schedule_items si
+                    WHERE (si.show_id = e.show_id OR LOWER(TRIM(si.show_title)) = LOWER(TRIM(sh.title)))
+                      AND si.season_number = e.season_number
+                      AND si.episode_number = e.episode_number
+                ) as has_uk_schedule
+            FROM episodes e
+            JOIN shows sh ON e.show_id = sh.id
+            WHERE e.air_date >= ?
+              AND e.air_date <= DATE(?, '+14 days')
+            "#,
+        )
+        .bind(start_date)
+        .bind(start_date)
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        // 3. Deduplicate across the 14-day window via pure DropDeduplicator
+        let mut raw_drops: Vec<RawScheduleDrop> =
+            rows.into_iter().filter_map(map_schedule_drop_row).collect();
+        let candidate_drops: Vec<RawScheduleDrop> = candidate_rows
+            .into_iter()
+            .filter_map(|r| map_candidate_episode_row(r, &enabled_providers))
+            .collect();
+        raw_drops.extend(candidate_drops);
+
+        // 4. Deduplicate across the 14-day window via pure DropDeduplicator
         let mut cards =
             DropDeduplicator::deduplicate_drops(&raw_drops, &enabled_providers, start_date);
 
@@ -153,7 +203,17 @@ impl DashboardStore for SqliteEngine {
                     WHERE sh.id = s.show_id OR LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
                     LIMIT 1
                 )) as poster_url,
-                s.is_free_to_air
+                s.is_free_to_air,
+                (
+                    SELECT sh.origin_country FROM shows sh
+                    WHERE sh.id = s.show_id OR LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
+                    LIMIT 1
+                ) as origin_country,
+                (
+                    SELECT sh.original_network FROM shows sh
+                    WHERE sh.id = s.show_id OR LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
+                    LIMIT 1
+                ) as original_network
             FROM schedule_items s
             JOIN all_providers p ON s.provider_id = p.id
             JOIN user_subscriptions u ON s.provider_id = u.provider_id
@@ -174,9 +234,50 @@ impl DashboardStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let raw_drops: Vec<RawScheduleDrop> = rows.into_iter().map(map_schedule_drop_row).collect();
+        // 3. Query candidate S1E1 episodes from episodes table evaluated against RegionalAirDateValidator
+        let candidate_rows: Vec<CandidateEpisodeRow> = sqlx::query_as(
+            r#"
+            SELECT
+                e.rowid,
+                e.show_id,
+                sh.title as show_title,
+                e.name as episode_title,
+                e.season_number,
+                e.episode_number,
+                e.air_date,
+                sh.origin_country,
+                sh.original_network,
+                sh.provider_ids,
+                sh.poster_url,
+                EXISTS (
+                    SELECT 1 FROM schedule_items si
+                    WHERE (si.show_id = e.show_id OR LOWER(TRIM(si.show_title)) = LOWER(TRIM(sh.title)))
+                      AND si.season_number = e.season_number
+                      AND si.episode_number = e.episode_number
+                ) as has_uk_schedule
+            FROM episodes e
+            JOIN shows sh ON e.show_id = sh.id
+            WHERE e.season_number = 1
+              AND e.episode_number = 1
+              AND e.air_date >= ?
+              AND e.air_date <= DATE(?, '+30 days')
+            "#,
+        )
+        .bind(start_date)
+        .bind(start_date)
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        // 3. Deduplicate across the 30-day window via pure DropDeduplicator
+        let mut raw_drops: Vec<RawScheduleDrop> =
+            rows.into_iter().filter_map(map_schedule_drop_row).collect();
+        let candidate_drops: Vec<RawScheduleDrop> = candidate_rows
+            .into_iter()
+            .filter_map(|r| map_candidate_episode_row(r, &enabled_providers))
+            .collect();
+        raw_drops.extend(candidate_drops);
+
+        // 4. Deduplicate across the 30-day window via pure DropDeduplicator
         let mut cards = DropDeduplicator::deduplicate_drops_in_window(
             &raw_drops,
             &enabled_providers,
