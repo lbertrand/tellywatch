@@ -1325,7 +1325,7 @@
             {
               "id": "T01",
               "title": "SQLite Schema Migration 0021 & DTO Rich Models",
-              "status": "READY",
+              "status": "IN_PROGRESS",
               "blocks": [
                 "T02",
                 "T05"
