@@ -1,6 +1,5 @@
 use any_spawner::Executor;
 use frontend::components::header::{Header, HeaderProps};
-use frontend::components::main_container::MainContainer;
 use frontend::components::onboarding::OnboardingModal;
 use frontend::components::{
     create_app_callbacks, render_app_modal, render_app_tab_content, App, AppProps,
@@ -60,23 +59,32 @@ mod when_rendering_component_views {
     }
 
     #[test]
-    fn renders_main_container_view_with_dashboard_hero() {
-        let html = MainContainer().into_view().to_html();
+    fn renders_home_view_with_open_layout_and_header() {
+        let html = frontend::pages::home::HomeView(frontend::pages::home::HomeViewProps {
+            initial_state: None,
+            state: None,
+            on_card_click: None,
+            on_watchlist_toggle: None,
+            active_tab: None,
+            on_retry: None,
+        })
+        .into_view()
+        .to_html();
         assert!(
             html.contains("midnight-main"),
-            "MainContainer must render midnight-main class"
+            "HomeView must render midnight-main class"
         );
         assert!(
-            html.contains("welcome-hero") || html.contains("dashboard-hero"),
-            "MainContainer must render welcome hero container"
+            !html.contains("dashboard-hero"),
+            "HomeView must render open layout without cramped dashboard-hero container"
         );
         assert!(
-            html.contains("UK TV") || html.contains("TellyWatch"),
-            "MainContainer must render welcome hero heading"
+            html.contains("home-page-header"),
+            "HomeView must render open page header"
         );
         assert!(
-            html.contains("local-first") || html.contains("Local-first"),
-            "MainContainer must render description describing local-first UK TV tracking"
+            html.contains("UK TV Dashboard"),
+            "HomeView must render UK TV Dashboard heading"
         );
     }
 
@@ -209,8 +217,8 @@ mod when_rendering_component_views {
                     "Dashboard container must be rendered"
                 );
                 assert!(
-                    html.contains("welcome-hero") || html.contains("dashboard-hero"),
-                    "Dashboard hero must be accessible"
+                    html.contains("home-view") || html.contains("home-page-header"),
+                    "Dashboard home view must be accessible"
                 );
             })
             .await;
@@ -234,7 +242,7 @@ mod when_rendering_component_views {
                     view! {
                         <div class="app-shell">
                             <Header />
-                            <MainContainer />
+                            <frontend::pages::home::HomeView />
                             {move || {
                                 if !is_configured.get() {
                                     view! {
@@ -286,8 +294,8 @@ mod when_rendering_component_views {
                     "Main dashboard container must be accessible"
                 );
                 assert!(
-                    html_after.contains("welcome-hero") || html_after.contains("dashboard-hero"),
-                    "Dashboard hero must be accessible to the user"
+                    html_after.contains("home-view") || html_after.contains("home-page-header"),
+                    "Dashboard home view must be accessible to the user"
                 );
             })
             .await;
@@ -412,10 +420,10 @@ mod when_rendering_component_views {
         assert!(html_watchlist.contains("watchlist-container"));
 
         let html_discover = render_app_tab_content("discover").into_view().to_html();
-        assert!(html_discover.contains("welcome-hero"));
+        assert!(html_discover.contains("home-view"));
 
         let html_unknown = render_app_tab_content("unknown").into_view().to_html();
-        assert!(html_unknown.contains("welcome-hero"));
+        assert!(html_unknown.contains("home-view"));
     }
 
     #[tokio::test]
@@ -488,7 +496,7 @@ mod when_rendering_component_views {
                 assert!(show_settings.get());
 
                 callbacks.on_tab_select.run("discover".to_string());
-                assert_eq!(active_tab.get(), "discover");
+                assert_eq!(active_tab.get(), "home");
 
                 callbacks.on_settings_close.run(());
                 assert!(!show_settings.get());
@@ -735,8 +743,8 @@ mod when_rendering_component_views {
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
-                let driver = AppInteractiveDriver::new(true, false, "discover");
-                assert_eq!(driver.active_tab.get(), "discover");
+                let driver = AppInteractiveDriver::new(true, false, "home");
+                assert_eq!(driver.active_tab.get(), "home");
 
                 driver.select_tab("schedule");
                 assert_eq!(driver.active_tab.get(), "schedule");
@@ -748,7 +756,7 @@ mod when_rendering_component_views {
                 assert_eq!(driver.active_tab.get(), "settings");
 
                 driver.select_tab("#discover");
-                assert_eq!(driver.active_tab.get(), "discover");
+                assert_eq!(driver.active_tab.get(), "home");
 
                 driver.select_tab("a[href=\"#schedule\"]");
                 assert_eq!(driver.active_tab.get(), "schedule");
@@ -760,7 +768,7 @@ mod when_rendering_component_views {
                 assert_eq!(driver.active_tab.get(), "settings");
 
                 driver.select_tab("unknown_fallback_route");
-                assert_eq!(driver.active_tab.get(), "discover");
+                assert_eq!(driver.active_tab.get(), "home");
 
                 let html = driver.render();
                 assert!(html.contains("app-shell"));
@@ -1109,12 +1117,13 @@ mod when_testing_app_interactive_driver_and_hash_sync {
                 assert_eq!(parse_tab_from_hash("#/schedule"), "schedule");
                 assert_eq!(parse_tab_from_hash("watchlist"), "watchlist");
                 assert_eq!(parse_tab_from_hash("#settings"), "settings");
-                assert_eq!(parse_tab_from_hash("#"), "discover");
-                assert_eq!(parse_tab_from_hash(""), "discover");
-                assert_eq!(parse_tab_from_hash("#unknown"), "discover");
+                assert_eq!(parse_tab_from_hash("#"), "home");
+                assert_eq!(parse_tab_from_hash(""), "home");
+                assert_eq!(parse_tab_from_hash("#discover"), "home");
+                assert_eq!(parse_tab_from_hash("#unknown"), "home");
 
                 // 2. Synchronization on tab selection
-                let active_tab = RwSignal::new("discover".to_string());
+                let active_tab = RwSignal::new("home".to_string());
                 let show_settings = RwSignal::new(false);
 
                 handle_app_tab_select("schedule".to_string(), active_tab, show_settings);
@@ -1146,7 +1155,7 @@ mod when_testing_app_interactive_driver_and_hash_sync {
                 assert!(!show_settings.get());
 
                 handle_app_hash_change("#discover", active_tab, show_settings);
-                assert_eq!(active_tab.get(), "discover");
+                assert_eq!(active_tab.get(), "home");
                 assert!(!show_settings.get());
 
                 // 5. Direct navigation on App mount
@@ -1199,6 +1208,106 @@ mod when_testing_app_interactive_driver_and_hash_sync {
                     html.contains("Sherlock"),
                     "App rendered view must contain updated search query in search input"
                 );
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn bdd_given_root_route_when_home_view_mounts_then_renders_open_layout_with_header_and_premieres_row(
+    ) {
+        use shared::models::{DashboardData, UpcomingDropCard};
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                let premiere = UpcomingDropCard {
+                    show_id: Some("dept-q".into()),
+                    show_title: "Dept. Q".into(),
+                    episode_title: "Series 1 Episode 1".into(),
+                    season_number: 1,
+                    episode_number: 1,
+                    air_date: "2026-11-25".into(),
+                    air_time: Some("21:00".into()),
+                    provider_id: "netflix".into(),
+                    provider_name: "Netflix".into(),
+                    network_name: None,
+                    poster_url: Some("/api/v1/images/posters/dept-q.jpg".into()),
+                    drop_subtitle: "Series Premiere • Wed, 25 Nov".into(),
+                    total_episodes_in_window: 1,
+                    in_watchlist: false,
+                    is_priority: false,
+                    watchlist_priority: false,
+                };
+
+                let data = DashboardData {
+                    upcoming_drops: vec![],
+                    premieres: vec![premiere],
+                    trending_shows: vec![],
+                    continue_watching: vec![],
+                    up_next: vec![],
+                };
+
+                let html = frontend::pages::home::HomeView(frontend::pages::home::HomeViewProps {
+                    initial_state: Some(frontend::pages::home::DashboardState::Populated(data)),
+                    state: None,
+                    on_card_click: None,
+                    on_watchlist_toggle: None,
+                    active_tab: None,
+                    on_retry: None,
+                })
+                .into_view()
+                .to_html();
+
+                assert!(html.contains("home-view"));
+                assert!(
+                    !html.contains("dashboard-hero"),
+                    "Must not contain cramped .dashboard-hero container"
+                );
+                assert!(
+                    html.contains("home-page-header"),
+                    "Must contain open page header"
+                );
+                assert!(
+                    html.contains("UK TV Dashboard"),
+                    "Must contain hero title in header"
+                );
+                assert!(
+                    html.contains("New Series Premieres"),
+                    "Must render New Series Premieres row"
+                );
+                assert!(html.contains("Dept. Q"), "Must render S01E01 show title");
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn bdd_given_active_session_when_user_enters_discover_hash_then_router_redirects_to_home()
+    {
+        use frontend::components::router::{
+            get_current_url_hash, handle_app_hash_change, parse_tab_from_hash,
+        };
+        let local = tokio::task::LocalSet::new();
+        local
+            .run_until(async {
+                let _ = Executor::init_tokio();
+                let _owner = leptos::reactive::owner::Owner::new();
+                _owner.set();
+
+                // 1. Verify parse_tab_from_hash normalizes #discover to home
+                assert_eq!(parse_tab_from_hash("#discover"), "home");
+                assert_eq!(parse_tab_from_hash("#/discover"), "home");
+                assert_eq!(parse_tab_from_hash("discover"), "home");
+
+                // 2. Verify hashchange event normalizes and redirects to #home
+                let active_tab = RwSignal::new("schedule".to_string());
+                let show_settings = RwSignal::new(false);
+                handle_app_hash_change("#discover", active_tab, show_settings);
+
+                assert_eq!(active_tab.get(), "home");
+                assert_eq!(get_current_url_hash(), Some("home".to_string()));
             })
             .await;
     }

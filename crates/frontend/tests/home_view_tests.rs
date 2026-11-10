@@ -23,7 +23,7 @@ mod when_dashboard_is_loading {
         use super::*;
 
         #[test]
-        fn it_renders_skeletons_in_all_three_rows() {
+        fn it_renders_skeletons_in_all_four_rows() {
             let _owner = leptos::reactive::owner::Owner::new();
             _owner.set();
 
@@ -43,6 +43,18 @@ mod when_dashboard_is_loading {
                 "HomeView must render .home-view container"
             );
             assert!(
+                !html.contains("dashboard-hero"),
+                "HomeView must render open layout without cramped .dashboard-hero container"
+            );
+            assert!(
+                html.contains("home-page-header"),
+                "HomeView must render open page header"
+            );
+            assert!(
+                html.contains("UK TV Dashboard"),
+                "HomeView must render UK TV Dashboard title in header"
+            );
+            assert!(
                 html.contains("Up Next"),
                 "WHILE fetching, must display 'Up Next' row header"
             );
@@ -51,18 +63,22 @@ mod when_dashboard_is_loading {
                 "WHILE fetching, must display 'Upcoming Drops' row header"
             );
             assert!(
+                html.contains("New Series Premieres"),
+                "WHILE fetching, must display 'New Series Premieres' row header"
+            );
+            assert!(
                 html.contains("Trending in UK"),
                 "WHILE fetching, must display 'Trending in UK' row header"
             );
             assert_eq!(
                 html.matches("row-skeletons").count(),
-                3,
-                "WHILE fetching, 3 rows must render row-skeletons containers"
+                4,
+                "WHILE fetching, 4 rows must render row-skeletons containers"
             );
             assert_eq!(
                 html.matches("skeleton-card").count(),
-                15,
-                "WHILE fetching, 3 rows must render exactly 15 skeleton cards (5 per row)"
+                20,
+                "WHILE fetching, 4 rows must render exactly 20 skeleton cards (5 per row)"
             );
 
             // Verify explicit dashboard fetch dispatcher
@@ -379,6 +395,81 @@ mod when_dashboard_has_shows {
             assert!(
                 html.contains("Drops Fri, 20 Nov"),
                 "When drop_subtitle is empty/whitespace, card must fall back to air_date ('Drops Fri, 20 Nov')"
+            );
+        }
+    }
+
+    mod given_upcoming_premieres {
+        use super::*;
+
+        #[test]
+        fn it_renders_new_series_premieres_horizontal_row_with_watchlist_toggle() {
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let premiere = UpcomingDropCard {
+                show_id: Some("dept-q".into()),
+                show_title: "Dept. Q".into(),
+                episode_title: "Series 1 Episode 1".into(),
+                season_number: 1,
+                episode_number: 1,
+                air_date: "2026-11-25".into(),
+                air_time: Some("21:00".into()),
+                provider_id: "netflix".into(),
+                provider_name: "Netflix".into(),
+                network_name: None,
+                poster_url: Some("/api/v1/images/posters/dept-q.jpg".into()),
+                drop_subtitle: "Series Premiere • Wed, 25 Nov".into(),
+                total_episodes_in_window: 1,
+                in_watchlist: false,
+                is_priority: false,
+                watchlist_priority: false,
+            };
+
+            let data = DashboardData {
+                upcoming_drops: vec![],
+                premieres: vec![premiere],
+                trending_shows: vec![],
+                continue_watching: vec![],
+                up_next: vec![],
+            };
+
+            let toggle_payload = Arc::new(Mutex::new(None));
+            let toggle_clone = Arc::clone(&toggle_payload);
+            let on_watchlist_toggle = Callback::new(move |action: WatchlistAction| {
+                *toggle_clone.lock().unwrap() = Some(action);
+            });
+
+            let html = HomeView(HomeViewProps {
+                initial_state: Some(DashboardState::Populated(data)),
+                state: None,
+                on_card_click: None,
+                on_watchlist_toggle: Some(on_watchlist_toggle),
+                active_tab: None,
+                on_retry: None,
+            })
+            .into_view()
+            .to_html();
+
+            assert!(
+                html.contains("New Series Premieres"),
+                "HomeView must render 'New Series Premieres' row header"
+            );
+            assert!(
+                html.contains("premieres-row") || html.contains("new-series-premieres"),
+                "HomeView must render row id for premieres row"
+            );
+            assert!(
+                html.contains("Dept. Q"),
+                "Premieres row must render S01E01 show title"
+            );
+            assert!(
+                html.contains("Series Premiere • Wed, 25 Nov"),
+                "Premieres row must render drop subtitle"
+            );
+            assert!(
+                html.contains("watchlist-toggle-btn") || html.contains("data-watchlist-action"),
+                "Premieres card must include 1-click watchlist toggle button"
             );
         }
     }

@@ -354,7 +354,7 @@ impl AppShellInteractiveDriver {
             "schedule" | "a[href=\"#schedule\"]" | "#schedule" => "schedule",
             "watchlist" | "a[href=\"#watchlist\"]" | "#watchlist" => "watchlist",
             "settings" | "a[href=\"#settings\"]" | "#settings" => "settings",
-            _ => "discover",
+            _ => "home",
         };
         self.on_tab_select.run(tab.to_string());
     }
@@ -1018,11 +1018,11 @@ mod when_verifying_settings_app_interactive_wiring {
                 let _owner = leptos::reactive::owner::Owner::new();
                 _owner.set();
 
-                let driver = AppShellInteractiveDriver::new(true, false, "discover");
+                let driver = AppShellInteractiveDriver::new(true, false, "home");
 
-                // 1. Initial Discover view
+                // 1. Initial Home view
                 let html_init = driver.render_app();
-                assert!(html_init.contains("welcome-hero"));
+                assert!(html_init.contains("home-view"));
                 assert!(!html_init.contains("schedule-container"));
 
                 // 2. Select Schedule tab via interactive DOM click on a[href="#schedule"]
@@ -1036,7 +1036,7 @@ mod when_verifying_settings_app_interactive_wiring {
                 let html_sched = driver.render_app();
                 assert!(html_sched.contains("schedule-container"));
                 assert!(html_sched.contains("Schedule"));
-                assert!(!html_sched.contains("welcome-hero"));
+                assert!(!html_sched.contains("home-view"));
 
                 // 3. Select Watchlist tab via interactive DOM click on a[href="#watchlist"]
                 driver.click_element("a[href=\"#watchlist\"]");
@@ -1046,11 +1046,11 @@ mod when_verifying_settings_app_interactive_wiring {
                 assert!(html_watch.contains("Watchlist"));
                 assert!(!html_watch.contains("schedule-container"));
 
-                // 4. Select Discover tab via interactive DOM click on a[href="#discover"]
+                // 4. Select Discover/Home tab via interactive DOM click on a[href="#discover"]
                 driver.click_element("a[href=\"#discover\"]");
-                assert_eq!(driver.active_tab.get(), "discover");
+                assert_eq!(driver.active_tab.get(), "home");
                 let html_disc = driver.render_app();
-                assert!(html_disc.contains("welcome-hero"));
+                assert!(html_disc.contains("home-view"));
                 assert!(!html_disc.contains("watchlist-container"));
             })
             .await;

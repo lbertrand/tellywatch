@@ -638,8 +638,8 @@ mod when_verifying_app_shell_integration {
                     "Dashboard container must be rendered"
                 );
                 assert!(
-                    html.contains("welcome-hero") || html.contains("dashboard-hero"),
-                    "Dashboard hero must be accessible"
+                    html.contains("home-view") || html.contains("home-page-header"),
+                    "Dashboard home view must be accessible"
                 );
             })
             .await;
@@ -663,7 +663,7 @@ mod when_verifying_app_shell_integration {
                     view! {
                         <div class="app-shell">
                             <frontend::components::header::Header />
-                            <frontend::components::main_container::MainContainer />
+                            <frontend::pages::home::HomeView />
                             {move || {
                                 if !is_configured.get() {
                                     view! {
@@ -720,8 +720,8 @@ mod when_verifying_app_shell_integration {
                     "Main dashboard container must be accessible"
                 );
                 assert!(
-                    html_after.contains("welcome-hero") || html_after.contains("dashboard-hero"),
-                    "Dashboard hero must be accessible to the user"
+                    html_after.contains("home-view") || html_after.contains("home-page-header"),
+                    "Dashboard home view must be accessible to the user"
                 );
             })
             .await;

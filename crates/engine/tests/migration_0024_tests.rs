@@ -49,23 +49,45 @@ async fn test_migration_0024_registered_and_cleans_up_unavailable_needs_update()
     .expect("query shows");
 
     assert_eq!(rows.len(), 3);
-    assert_eq!(rows[0], ("show-unavail-stale".to_string(), 2, 0), "Unavailable show must have needs_update = 0");
-    assert_eq!(rows[1], ("show-detailed-stale".to_string(), 1, 1), "Detailed show preserves needs_update = 1");
-    assert_eq!(rows[2], ("show-pending-stale".to_string(), 0, 1), "Pending show preserves needs_update = 1");
+    assert_eq!(
+        rows[0],
+        ("show-unavail-stale".to_string(), 2, 0),
+        "Unavailable show must have needs_update = 0"
+    );
+    assert_eq!(
+        rows[1],
+        ("show-detailed-stale".to_string(), 1, 1),
+        "Detailed show preserves needs_update = 1"
+    );
+    assert_eq!(
+        rows[2],
+        ("show-pending-stale".to_string(), 0, 1),
+        "Pending show preserves needs_update = 1"
+    );
 
     // 4. Verify get_shows_needing_update excludes unavailable shows
-    let needing = engine.get_shows_needing_update(10).await.expect("get_shows_needing_update");
+    let needing = engine
+        .get_shows_needing_update(10)
+        .await
+        .expect("get_shows_needing_update");
     assert!(!needing.contains(&"show-unavail-stale".to_string()));
     assert!(needing.contains(&"show-detailed-stale".to_string()));
     assert!(needing.contains(&"show-pending-stale".to_string()));
 
     // 5. Verify mark_show_unavailable sets needs_update = 0
-    engine.mark_show_unavailable("show-detailed-stale").await.expect("mark_show_unavailable");
+    engine
+        .mark_show_unavailable("show-detailed-stale")
+        .await
+        .expect("mark_show_unavailable");
     let after_unavail: (i64, i64) = sqlx::query_as(
-        "SELECT metadata_status, needs_update FROM shows WHERE id = 'show-detailed-stale'"
+        "SELECT metadata_status, needs_update FROM shows WHERE id = 'show-detailed-stale'",
     )
     .fetch_one(&pool)
     .await
     .expect("query show after unavail");
-    assert_eq!(after_unavail, (2, 0), "mark_show_unavailable must set metadata_status = 2 and needs_update = 0");
+    assert_eq!(
+        after_unavail,
+        (2, 0),
+        "mark_show_unavailable must set metadata_status = 2 and needs_update = 0"
+    );
 }

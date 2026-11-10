@@ -1,7 +1,6 @@
 pub mod card;
 pub mod driver;
 pub mod header;
-pub mod main_container;
 pub mod onboarding;
 pub mod router;
 pub mod schedule;
@@ -25,7 +24,6 @@ pub struct DashboardStateContext(pub RwSignal<crate::pages::home::DashboardState
 use gloo_net::http::Request;
 use header::Header;
 use leptos::prelude::*;
-use main_container::MainContainer;
 use onboarding::OnboardingModal;
 use settings::SettingsModal;
 use shared::models::ConfigResponse;
@@ -91,10 +89,19 @@ pub fn render_app_tab_content_with_nav(
             <schedule::ScheduleView />
         }
         .into_any(),
-        _ => view! {
-            <MainContainer />
+        _ => {
+            if let Some(tab_sig) = active_tab {
+                view! {
+                    <crate::pages::HomeView active_tab=tab_sig />
+                }
+                .into_any()
+            } else {
+                view! {
+                    <crate::pages::HomeView />
+                }
+                .into_any()
+            }
         }
-        .into_any(),
     }
 }
 
