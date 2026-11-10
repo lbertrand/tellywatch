@@ -3211,6 +3211,31 @@ body {
   width: 100%;
 }
 
+.home-page-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0 0.5rem;
+}
+
+.home-page-header .page-title,
+.home-page-header .hero-title,
+.home-page-header .home-title {
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.home-page-header .page-subtitle,
+.home-page-header .hero-subtitle,
+.home-page-header .home-subtitle {
+  font-size: 1rem;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
 .horizontal-row {
   display: flex;
   flex-direction: column;

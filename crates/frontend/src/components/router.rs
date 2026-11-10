@@ -8,18 +8,18 @@ std::thread_local! {
 }
 
 /// Normalizes and parses a tab name or route identifier from a URL hash string.
-/// Defaults to "discover" if absent, empty, or unknown.
+/// Defaults to "home" if absent, empty, or unknown, and normalizes legacy "discover" to "home".
 pub fn parse_tab_from_hash(hash: &str) -> String {
     let clean = hash.trim_start_matches(['#', '/']).trim().to_lowercase();
     if clean.starts_with("show/") || clean.starts_with("shows/") {
         return clean;
     }
     match clean.as_str() {
-        "home" => "home".to_string(),
         "schedule" => "schedule".to_string(),
         "watchlist" => "watchlist".to_string(),
         "settings" => "settings".to_string(),
-        _ => "discover".to_string(),
+        "home" | "discover" | "" => "home".to_string(),
+        _ => "home".to_string(),
     }
 }
 
@@ -29,8 +29,8 @@ pub fn sync_url_hash(tab_name: &str) {
         .trim_start_matches(['#', '/'])
         .trim()
         .to_lowercase();
-    let target = if clean.is_empty() {
-        "discover".to_string()
+    let target = if clean.is_empty() || clean == "discover" {
+        "home".to_string()
     } else {
         clean
     };
@@ -142,7 +142,8 @@ pub fn handle_app_hash_change(
     _show_settings: RwSignal<bool>,
 ) {
     let tab = parse_tab_from_hash(hash);
-    active_tab.set(tab);
+    active_tab.set(tab.clone());
+    sync_url_hash(&tab);
 }
 
 /// Handles tab selection inside the main App shell.
@@ -152,8 +153,13 @@ pub fn handle_app_tab_select(
     _show_settings: RwSignal<bool>,
 ) {
     let clean = tab.trim_start_matches(['#', '/']).trim().to_string();
-    active_tab.set(clean.clone());
-    sync_url_hash(&clean);
+    let normalized = if clean.eq_ignore_ascii_case("discover") || clean.is_empty() {
+        "home".to_string()
+    } else {
+        clean
+    };
+    active_tab.set(normalized.clone());
+    sync_url_hash(&normalized);
 }
 
 /// Handles closing the settings modal and resetting active tab if currently on settings.

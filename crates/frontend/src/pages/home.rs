@@ -77,7 +77,11 @@ pub fn HomeView(
     };
 
     view! {
-        <main class="midnight-main home-view dashboard-hero" aria-label="UK TV Dashboard">
+        <main class="midnight-main home-view" aria-label="UK TV Dashboard">
+            <header class="home-page-header page-header">
+                <h1 class="home-title hero-title page-title">"UK TV Dashboard"</h1>
+                <p class="home-subtitle hero-subtitle page-subtitle">"Track UK broadcast premieres and streaming drops without compromise"</p>
+            </header>
             {move || {
                 match state_signal.get() {
                     DashboardState::Loading => {
@@ -85,6 +89,7 @@ pub fn HomeView(
                             <div class="home-loading-state" aria-busy="true">
                                 <HorizontalRow title="Up Next".to_string() is_loading=true skeleton_count=5 />
                                 <HorizontalRow title="Upcoming Drops".to_string() is_loading=true skeleton_count=5 />
+                                <HorizontalRow title="New Series Premieres".to_string() is_loading=true skeleton_count=5 />
                                 <HorizontalRow title="Trending in UK".to_string() is_loading=true skeleton_count=5 />
                             </div>
                         }.into_any()
@@ -121,6 +126,7 @@ pub fn HomeView(
                         let has_tracked_shows = !up_next_entries.is_empty();
                         let up_next_suppress = RwSignal::new(false);
                         let drops_suppress = RwSignal::new(false);
+                        let premieres_suppress = RwSignal::new(false);
                         let trending_suppress = RwSignal::new(false);
 
                         view! {
@@ -199,6 +205,47 @@ pub fn HomeView(
                                     }.into_any()
                                 } else {
                                     view! { <span class="upcoming-drops-empty" /> }.into_any()
+                                }}
+
+                                {if !data.premieres.is_empty() {
+                                    view! {
+                                        <HorizontalRow
+                                            title="New Series Premieres".to_string()
+                                            row_id="premieres-row".to_string()
+                                            suppress_next_click=premieres_suppress
+                                        >
+                                            {data.premieres.into_iter().map(|drop| {
+                                                let show_id = drop.show_id.clone().unwrap_or_else(|| drop.show_title.clone());
+                                                let id_clone = show_id.clone();
+                                                let drop_subtitle = if drop.drop_subtitle.trim().is_empty() {
+                                                    drop.air_date.clone()
+                                                } else {
+                                                    drop.drop_subtitle.clone()
+                                                };
+                                                let card_view = PureShowCard(PureShowCardProps {
+                                                    id: show_id.clone(),
+                                                    title: drop.show_title.clone(),
+                                                    poster_url: drop.poster_url.clone(),
+                                                    provider_name: Some(drop.provider_name.clone()),
+                                                    provider_id: Some(drop.provider_id.clone()),
+                                                    season_count: None,
+                                                    up_next: None,
+                                                    upcoming_drop: Some(drop_subtitle),
+                                                    progress_percentage: None,
+                                                    in_watchlist: Some(drop.in_watchlist),
+                                                    on_watchlist_toggle: Some(make_watchlist_toggle(premieres_suppress)),
+                                                    on_click: Some(make_card_click(id_clone.clone(), premieres_suppress)),
+                                                });
+                                                view! {
+                                                    <div class="scroll-card-wrapper" data-show-id=show_id>
+                                                        {card_view}
+                                                    </div>
+                                                }
+                                            }).collect_view()}
+                                        </HorizontalRow>
+                                    }.into_any()
+                                } else {
+                                    view! { <span class="premieres-empty new-series-premieres-empty" /> }.into_any()
                                 }}
 
                                 {if !data.trending_shows.is_empty() {

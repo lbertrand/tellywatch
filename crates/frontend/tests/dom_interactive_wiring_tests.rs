@@ -58,7 +58,7 @@ mod native_interactive_wiring_tests {
                                     .contains("href=\"#discover\" class=\"nav-tab active\"")
                         );
                         assert!(html_init.contains("href=\"#watchlist\" class=\"nav-tab\""));
-                        assert!(html_init.contains("welcome-hero"));
+                        assert!(html_init.contains("home-view"));
                         assert!(!html_init.contains("schedule-container"));
                         assert!(!html_init.contains("watchlist-container"));
 
@@ -77,7 +77,7 @@ mod native_interactive_wiring_tests {
                                 || html_schedule.contains("UK TV Broadcast"),
                             "Schedule hero title must be visible"
                         );
-                        assert!(!html_schedule.contains("welcome-hero"));
+                        assert!(!html_schedule.contains("home-view"));
                         assert_eq!(
                             frontend::components::get_current_url_hash(),
                             Some("schedule".to_string())
@@ -110,8 +110,8 @@ mod native_interactive_wiring_tests {
                         // WHEN user selects Discover tab
                         handle_app_tab_select("discover".to_string(), active_tab, show_settings);
 
-                        // THEN Discover/Home tab gains active class, Discover view container is restored,
-                        // and window.location.hash is updated to #discover
+                        // THEN Discover/Home tab gains active class, Home view container is mounted,
+                        // and window.location.hash is normalized to #home
                         let html_discover = render_shell();
                         assert!(
                             html_discover.contains("href=\"#home\" class=\"nav-tab active\"")
@@ -119,11 +119,11 @@ mod native_interactive_wiring_tests {
                                     .contains("href=\"#discover\" class=\"nav-tab active\"")
                         );
                         assert!(html_discover.contains("href=\"#watchlist\" class=\"nav-tab\""));
-                        assert!(html_discover.contains("welcome-hero"));
+                        assert!(html_discover.contains("home-view"));
                         assert!(!html_discover.contains("watchlist-container"));
                         assert_eq!(
                             frontend::components::get_current_url_hash(),
-                            Some("discover".to_string())
+                            Some("home".to_string())
                         );
 
                         // WHEN user selects Settings tab
@@ -276,15 +276,15 @@ mod native_interactive_wiring_tests {
                         // (simulated by dispatching hashchange event with #discover)
                         driver.dispatch_hash_change("#discover");
 
-                        // THEN active_tab updates to "discover"
-                        assert_eq!(driver.active_tab.get(), "discover");
+                        // THEN active_tab updates to "home" (legacy #discover normalized to #home)
+                        assert_eq!(driver.active_tab.get(), "home");
                         let html_discover = driver.render();
                         assert!(
                             html_discover.contains("href=\"#home\" class=\"nav-tab active\"")
                                 || html_discover
                                     .contains("href=\"#discover\" class=\"nav-tab active\"")
                         );
-                        assert!(html_discover.contains("welcome-hero"));
+                        assert!(html_discover.contains("home-view"));
                         assert!(!html_discover.contains("schedule-container"));
                     })
                     .await;
@@ -773,16 +773,16 @@ mod native_interactive_wiring_tests {
                         assert!(!driver.show_settings.get());
 
                         driver.select_tab("discover");
-                        assert_eq!(driver.active_tab.get(), "discover");
+                        assert_eq!(driver.active_tab.get(), "home");
 
                         driver.select_tab("a[href=\"#discover\"]");
-                        assert_eq!(driver.active_tab.get(), "discover");
+                        assert_eq!(driver.active_tab.get(), "home");
 
                         driver.select_tab("#discover");
-                        assert_eq!(driver.active_tab.get(), "discover");
+                        assert_eq!(driver.active_tab.get(), "home");
 
                         driver.select_tab("unknown_fallback");
-                        assert_eq!(driver.active_tab.get(), "discover");
+                        assert_eq!(driver.active_tab.get(), "home");
 
                         // Trigger settings modal explicitly via TMDB key update action
                         driver.select_tab("settings");
@@ -889,7 +889,7 @@ mod native_interactive_wiring_tests {
                         })
                         .into_view()
                         .to_html();
-                        assert!(html_unknown.contains("welcome-hero"));
+                        assert!(html_unknown.contains("home-view"));
                     })
                     .await;
             }
