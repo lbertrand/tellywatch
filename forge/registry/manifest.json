@@ -1345,7 +1345,7 @@
             {
               "id": "T03",
               "title": "Home Page Open Spacing & Premieres Horizontal Row",
-              "status": "IN_PROGRESS",
+              "status": "REVIEW",
               "depends_on": [
                 "T02"
               ],
