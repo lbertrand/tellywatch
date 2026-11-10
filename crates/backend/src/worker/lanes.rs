@@ -110,8 +110,10 @@ pub(crate) async fn run_lane1(
             )
             .await
             {
-                Ok(_) => {
-                    telemetry.catalog.record_processed(1);
+                Ok(outcome) => {
+                    if outcome.is_some() {
+                        telemetry.catalog.record_processed(1);
+                    }
                     telemetry.catalog.set_state("idle");
                     tracing::debug!("Worker coordinator Lane 1 processed priority show: {show_id}");
                 }
@@ -146,12 +148,20 @@ pub(crate) async fn run_lane1(
                 )
                 .await
                 {
-                    Ok(_) => {
-                        telemetry.catalog.record_processed(1);
+                    Ok(outcome) => {
+                        if outcome.is_some() {
+                            telemetry.catalog.record_processed(1);
+                        }
                         telemetry.catalog.set_state("idle");
                         tracing::debug!(
                             "Worker coordinator Lane 1 processed delta show: {show_id}"
                         );
+                        tokio::select! {
+                            _ = shutdown_rx.changed() => {
+                                if *shutdown_rx.borrow() { break; }
+                            }
+                            _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+                        }
                     }
                     Err(e) => {
                         telemetry.catalog.record_error();
@@ -194,8 +204,10 @@ pub(crate) async fn run_lane1(
                             initial_backoff,
                             max_backoff,
                         ).await {
-                            Ok(_) => {
-                                telemetry.catalog.record_processed(1);
+                            Ok(outcome) => {
+                                if outcome.is_some() {
+                                    telemetry.catalog.record_processed(1);
+                                }
                                 telemetry.catalog.set_state("idle");
                                 tracing::debug!("Worker coordinator Lane 1 processed priority show: {show_id}");
                             }

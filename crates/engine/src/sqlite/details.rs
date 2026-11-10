@@ -438,7 +438,7 @@ impl ShowDetailStore for SqliteEngine {
     async fn get_shows_needing_update(&self, limit: usize) -> Result<Vec<String>, EngineError> {
         let pool = self.acquire_details_pool().await?;
         let rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT id FROM shows INDEXED BY idx_shows_needs_update WHERE needs_update = 1 ORDER BY priority DESC, popularity DESC LIMIT ?"
+            "SELECT id FROM shows INDEXED BY idx_shows_needs_update WHERE needs_update = 1 AND metadata_status != 2 AND (last_attempted_at IS NULL OR last_attempted_at < datetime('now', '-15 minutes')) ORDER BY priority DESC, popularity DESC LIMIT ?"
         )
         .bind(limit as i64)
         .fetch_all(&pool)
@@ -461,7 +461,7 @@ impl ShowDetailStore for SqliteEngine {
     async fn mark_show_unavailable(&self, show_id: &str) -> Result<(), EngineError> {
         let pool = self.acquire_details_pool().await?;
         sqlx::query(
-            "UPDATE shows SET metadata_status = 2, episodes_status = 2, last_attempted_at = CURRENT_TIMESTAMP WHERE id = ?",
+            "UPDATE shows SET metadata_status = 2, episodes_status = 2, needs_update = 0, last_attempted_at = CURRENT_TIMESTAMP WHERE id = ?",
         )
         .bind(show_id)
         .execute(&pool)

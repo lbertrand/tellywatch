@@ -474,6 +474,7 @@ impl crate::traits::ShowDetailStore for MockShowDetailStore {
 
     async fn mark_show_unavailable(&self, show_id: &str) -> Result<(), EngineError> {
         self.unavailable.write().await.insert(show_id.to_string());
+        self.stale_shows.write().await.remove(show_id);
         Ok(())
     }
 }
