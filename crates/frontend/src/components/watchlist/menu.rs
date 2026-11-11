@@ -3,7 +3,9 @@
 use leptos::prelude::*;
 use shared::models::ShowProgress;
 
-use super::api::{handle_reset_progress, request_mark_season_watched, request_reset_progress};
+use super::api::handle_reset_progress;
+#[cfg(target_arch = "wasm32")]
+use super::api::{request_mark_season_watched, request_reset_progress};
 
 /// Floating 3-dot secondary action menu rendered on the card.
 #[component]
