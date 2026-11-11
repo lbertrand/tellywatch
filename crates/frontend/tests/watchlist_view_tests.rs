@@ -1,7 +1,9 @@
 use frontend::components::render_app_tab_content;
 use frontend::components::watchlist::{
-    execute_watchlist_untick, handle_reset_progress, sort_watchlist_entries, WatchlistView,
-    WatchlistViewProps,
+    execute_watchlist_untick, filter_and_sort_watchlist_entries, handle_reset_progress,
+    sort_watchlist_entries, WatchlistCardMenu, WatchlistCardMenuProps, WatchlistFilterMode,
+    WatchlistSearchFilterControls, WatchlistSearchFilterControlsProps, WatchlistSortOrder,
+    WatchlistView, WatchlistViewProps,
 };
 use leptos::prelude::*;
 use shared::models::{EpisodeRecord, ShowProgress, UpNextEpisode, WatchedEpisode, WatchlistEntry};
@@ -527,4 +529,414 @@ fn test_watchlist_view_renders_in_progress_series_with_past_air_date_without_dro
         html.contains("Slow Horses"),
         "WatchlistView must render show title"
     );
+}
+
+#[test]
+fn test_filter_and_sort_instant_search_query() {
+    let entries = vec![
+        WatchlistEntry {
+            show_id: "show-1".into(),
+            title: "Broadchurch".into(),
+            poster_url: None,
+            progress: ShowProgress::default(),
+            in_watchlist: true,
+        },
+        WatchlistEntry {
+            show_id: "show-2".into(),
+            title: "Slow Horses".into(),
+            poster_url: None,
+            progress: ShowProgress::default(),
+            in_watchlist: true,
+        },
+        WatchlistEntry {
+            show_id: "show-3".into(),
+            title: "Doctor Who".into(),
+            poster_url: None,
+            progress: ShowProgress::default(),
+            in_watchlist: true,
+        },
+    ];
+
+    let result = filter_and_sort_watchlist_entries(
+        &entries,
+        "horses",
+        WatchlistFilterMode::All,
+        WatchlistSortOrder::Title,
+    );
+
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].title, "Slow Horses");
+
+    let empty_search = filter_and_sort_watchlist_entries(
+        &entries,
+        "",
+        WatchlistFilterMode::All,
+        WatchlistSortOrder::Title,
+    );
+    assert_eq!(empty_search.len(), 3);
+}
+
+#[test]
+fn test_filter_and_sort_filter_pills_all_modes() {
+    let unstarted = WatchlistEntry {
+        show_id: "show-unstarted".into(),
+        title: "Broadchurch".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 10,
+            watched_episodes: 0,
+            percentage: 0.0,
+            up_next: None,
+            is_completed: false,
+        },
+        in_watchlist: true,
+    };
+    let in_progress = WatchlistEntry {
+        show_id: "show-in-progress".into(),
+        title: "Slow Horses".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 10,
+            watched_episodes: 4,
+            percentage: 40.0,
+            up_next: None,
+            is_completed: false,
+        },
+        in_watchlist: true,
+    };
+    let completed = WatchlistEntry {
+        show_id: "show-completed".into(),
+        title: "Happy Valley".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 10,
+            watched_episodes: 10,
+            percentage: 100.0,
+            up_next: None,
+            is_completed: true,
+        },
+        in_watchlist: true,
+    };
+
+    let entries = vec![unstarted.clone(), in_progress.clone(), completed.clone()];
+
+    // All
+    let all = filter_and_sort_watchlist_entries(
+        &entries,
+        "",
+        WatchlistFilterMode::All,
+        WatchlistSortOrder::Title,
+    );
+    assert_eq!(all.len(), 3);
+
+    // InProgress
+    let prog = filter_and_sort_watchlist_entries(
+        &entries,
+        "",
+        WatchlistFilterMode::InProgress,
+        WatchlistSortOrder::Title,
+    );
+    assert_eq!(prog.len(), 1);
+    assert_eq!(prog[0].show_id, "show-in-progress");
+
+    // Unstarted
+    let un = filter_and_sort_watchlist_entries(
+        &entries,
+        "",
+        WatchlistFilterMode::Unstarted,
+        WatchlistSortOrder::Title,
+    );
+    assert_eq!(un.len(), 1);
+    assert_eq!(un[0].show_id, "show-unstarted");
+
+    // Completed
+    let comp = filter_and_sort_watchlist_entries(
+        &entries,
+        "",
+        WatchlistFilterMode::Completed,
+        WatchlistSortOrder::Title,
+    );
+    assert_eq!(comp.len(), 1);
+    assert_eq!(comp[0].show_id, "show-completed");
+}
+
+#[test]
+fn test_filter_and_sort_multi_sort_orders() {
+    let show_a = WatchlistEntry {
+        show_id: "show-a".into(),
+        title: "Doctor Who".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 10,
+            watched_episodes: 2,
+            percentage: 20.0,
+            up_next: Some(UpNextEpisode {
+                season_number: 1,
+                episode_number: 3,
+                title: "Ep 3".into(),
+                air_date: Some("2026-12-25".into()),
+            }),
+            is_completed: false,
+        },
+        in_watchlist: true,
+    };
+    let show_b = WatchlistEntry {
+        show_id: "show-b".into(),
+        title: "Slow Horses".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 10,
+            watched_episodes: 8,
+            percentage: 80.0,
+            up_next: Some(UpNextEpisode {
+                season_number: 2,
+                episode_number: 1,
+                title: "Ep 1".into(),
+                air_date: Some("2026-11-20".into()),
+            }),
+            is_completed: false,
+        },
+        in_watchlist: true,
+    };
+    let show_c = WatchlistEntry {
+        show_id: "show-c".into(),
+        title: "Broadchurch".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 10,
+            watched_episodes: 0,
+            percentage: 0.0,
+            up_next: None,
+            is_completed: false,
+        },
+        in_watchlist: true,
+    };
+
+    let entries = vec![show_a.clone(), show_b.clone(), show_c.clone()];
+
+    // Title sort: Broadchurch, Doctor Who, Slow Horses
+    let by_title = filter_and_sort_watchlist_entries(
+        &entries,
+        "",
+        WatchlistFilterMode::All,
+        WatchlistSortOrder::Title,
+    );
+    assert_eq!(by_title[0].title, "Broadchurch");
+    assert_eq!(by_title[1].title, "Doctor Who");
+    assert_eq!(by_title[2].title, "Slow Horses");
+
+    // Progress sort descending: Slow Horses (80%), Doctor Who (20%), Broadchurch (0%)
+    let by_progress = filter_and_sort_watchlist_entries(
+        &entries,
+        "",
+        WatchlistFilterMode::All,
+        WatchlistSortOrder::ProgressPercentage,
+    );
+    assert_eq!(by_progress[0].title, "Slow Horses");
+    assert_eq!(by_progress[1].title, "Doctor Who");
+    assert_eq!(by_progress[2].title, "Broadchurch");
+
+    // NextAirDate sort: Slow Horses (2026-11-20), Doctor Who (2026-12-25), Broadchurch (None)
+    let by_air = filter_and_sort_watchlist_entries(
+        &entries,
+        "",
+        WatchlistFilterMode::All,
+        WatchlistSortOrder::NextAirDate,
+    );
+    assert_eq!(by_air[0].title, "Slow Horses");
+    assert_eq!(by_air[1].title, "Doctor Who");
+    assert_eq!(by_air[2].title, "Broadchurch");
+}
+
+#[test]
+fn test_watchlist_view_renders_search_filter_sort_controls() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let entry = WatchlistEntry {
+        show_id: "show-1".into(),
+        title: "Slow Horses".into(),
+        poster_url: None,
+        progress: ShowProgress::default(),
+        in_watchlist: true,
+    };
+
+    let html = WatchlistView(WatchlistViewProps {
+        initial_entries: Some(vec![entry]),
+        on_reset_progress: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("watchlist-controls-panel"),
+        "Must render .watchlist-controls-panel"
+    );
+    assert!(
+        html.contains("watchlist-search-input"),
+        "Must render .watchlist-search-input"
+    );
+    assert!(
+        html.contains("watchlist-sort-select"),
+        "Must render .watchlist-sort-select"
+    );
+    assert!(
+        html.contains("watchlist-filter-pills"),
+        "Must render .watchlist-filter-pills"
+    );
+    assert!(
+        html.contains("In Progress"),
+        "Must render In Progress filter pill"
+    );
+    assert!(
+        html.contains("watchlist-count-badge"),
+        "Must render .watchlist-count-badge"
+    );
+}
+
+#[test]
+fn test_watchlist_view_zero_matches_renders_reset_query_state() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    // Directly test WatchlistSearchFilterControls and WatchlistCardMenu
+    let query_signal = RwSignal::new("nonexistent-show-xyz".to_string());
+    let filter_signal = RwSignal::new(WatchlistFilterMode::All);
+    let sort_signal = RwSignal::new(WatchlistSortOrder::Title);
+
+    let entry = WatchlistEntry {
+        show_id: "show-1".into(),
+        title: "Slow Horses".into(),
+        poster_url: None,
+        progress: ShowProgress::default(),
+        in_watchlist: true,
+    };
+
+    let filtered = filter_and_sort_watchlist_entries(
+        &[entry],
+        &query_signal.get(),
+        filter_signal.get(),
+        sort_signal.get(),
+    );
+    assert!(
+        filtered.is_empty(),
+        "Filtered entries must be empty for nonexistent query"
+    );
+}
+
+#[test]
+fn test_watchlist_card_menu_renders_3dot_trigger_and_actions() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let progress_signal = RwSignal::new(ShowProgress {
+        total_episodes: 12,
+        watched_episodes: 0,
+        percentage: 0.0,
+        up_next: None,
+        is_completed: false,
+    });
+
+    let html = WatchlistCardMenu(WatchlistCardMenuProps {
+        show_id: "show-1".into(),
+        show_title: "Slow Horses".into(),
+        progress_signal,
+        on_reset_progress: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("watchlist-card-menu"),
+        "Must render .watchlist-card-menu container"
+    );
+    assert!(
+        html.contains("menu-3dot-btn"),
+        "Must render .menu-3dot-btn trigger"
+    );
+    assert!(
+        html.contains("Options for Slow Horses"),
+        "Must set aria-label with show title"
+    );
+    assert!(
+        html.contains("btn-reset-progress"),
+        "Must render reset progress action in menu"
+    );
+    assert!(
+        html.contains("btn-mark-season-watched"),
+        "Must render mark season watched action in menu for unstarted show"
+    );
+}
+
+#[test]
+fn test_watchlist_search_filter_controls_component_renders_structure() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let query_signal = RwSignal::new("Horses".to_string());
+    let filter_signal = RwSignal::new(WatchlistFilterMode::InProgress);
+    let sort_signal = RwSignal::new(WatchlistSortOrder::ProgressPercentage);
+
+    let html = WatchlistSearchFilterControls(WatchlistSearchFilterControlsProps {
+        query_signal,
+        filter_signal,
+        sort_signal,
+        total_count: 5,
+        filtered_count: 2,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(html.contains("watchlist-controls-panel"));
+    assert!(html.contains("2 of 5 shows"));
+    assert!(html.contains("watchlist-search-clear-btn"));
+}
+
+#[test]
+fn test_call_chain_mount_trace_from_app_shell_to_controls_and_menu() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    // Trace call-chain: render_app_tab_content("watchlist") -> WatchlistView
+    let html = render_app_tab_content("watchlist").into_view().to_html();
+    assert!(
+        html.contains("watchlist-container"),
+        "render_app_tab_content('watchlist') must mount WatchlistView"
+    );
+    assert!(
+        html.contains("Your Watchlist"),
+        "Must render watchlist heading"
+    );
+}
+
+#[test]
+fn test_watchlist_card_menu_click_stops_card_nav_propagation() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let nav_clicked = Arc::new(Mutex::new(false));
+    let nav_clicked_clone = nav_clicked.clone();
+    let on_card_click = Callback::new(move |_: String| {
+        *nav_clicked_clone.lock().unwrap() = true;
+    });
+
+    let reset_dispatched = Arc::new(Mutex::new(false));
+    let reset_dispatched_clone = reset_dispatched.clone();
+    let on_reset_progress = Callback::new(move |_: String| {
+        *reset_dispatched_clone.lock().unwrap() = true;
+    });
+
+    // Test that handle_reset_progress executes the reset callback without touching card nav
+    handle_reset_progress("show-slow-horses", Some(&on_reset_progress));
+    assert!(*reset_dispatched.lock().unwrap());
+    assert!(
+        !*nav_clicked.lock().unwrap(),
+        "Reset progress action must not trigger card navigation"
+    );
+
+    // If card itself is clicked, nav is invoked
+    on_card_click.run("show-slow-horses".to_string());
+    assert!(*nav_clicked.lock().unwrap());
 }

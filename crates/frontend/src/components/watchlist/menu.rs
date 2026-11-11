@@ -1,0 +1,113 @@
+//! Floating 3-dot secondary action menu rendered on the card.
+
+use leptos::prelude::*;
+use shared::models::ShowProgress;
+
+use super::api::{handle_reset_progress, request_mark_season_watched, request_reset_progress};
+
+/// Floating 3-dot secondary action menu rendered on the card.
+#[component]
+pub fn WatchlistCardMenu(
+    #[prop(into)] show_id: String,
+    #[prop(into)] show_title: String,
+    progress_signal: RwSignal<ShowProgress>,
+    #[prop(optional)] on_reset_progress: Option<Callback<String>>,
+) -> impl IntoView {
+    let is_open = RwSignal::new(false);
+    let id_reset = show_id.clone();
+    let title_aria = show_title.clone();
+
+    let toggle_menu = move |ev: leptos::web_sys::MouseEvent| {
+        ev.stop_propagation();
+        is_open.update(|open| *open = !*open);
+    };
+
+    let handle_reset = move |ev: leptos::web_sys::MouseEvent| {
+        ev.stop_propagation();
+        is_open.set(false);
+        handle_reset_progress(&id_reset, on_reset_progress.as_ref());
+        progress_signal.update(|p| {
+            p.watched_episodes = 0;
+            p.percentage = 0.0;
+            p.is_completed = false;
+        });
+        #[cfg(target_arch = "wasm32")]
+        {
+            let id_clone = id_reset.clone();
+            leptos::task::spawn_local(async move {
+                if let Ok(updated) = request_reset_progress(&id_clone).await {
+                    progress_signal.set(updated);
+                }
+            });
+        }
+    };
+
+    let show_id_season = show_id.clone();
+
+    view! {
+        <div class="watchlist-card-menu" role="menu">
+            <button
+                type="button"
+                class="watchlist-card-menu-trigger menu-3dot-btn"
+                aria-label=format!("Options for {}", title_aria)
+                aria-expanded=move || if is_open.get() { "true" } else { "false" }
+                on:click=toggle_menu
+            >
+                "⋮"
+            </button>
+            <div
+                class=move || {
+                    if is_open.get() {
+                        "watchlist-menu-dropdown is-open"
+                    } else {
+                        "watchlist-menu-dropdown is-hidden"
+                    }
+                }
+            >
+                <button
+                    type="button"
+                    class="watchlist-menu-item watchlist-reset-btn btn-reset-progress"
+                    aria-label=format!("Reset progress for {}", show_title)
+                    on:click=handle_reset
+                >
+                    "Reset Progress"
+                </button>
+                {
+                    let season_show_id = show_id_season.clone();
+                    let season_title = show_title.clone();
+                    move || {
+                        let p = progress_signal.get();
+                        if p.watched_episodes == 0 {
+                            let _sid = season_show_id.clone();
+                            let handle_season_click = move |ev: leptos::web_sys::MouseEvent| {
+                                ev.stop_propagation();
+                                is_open.set(false);
+                                #[cfg(target_arch = "wasm32")]
+                                {
+                                    let id_clone = _sid.clone();
+                                    leptos::task::spawn_local(async move {
+                                        if let Ok(updated) = request_mark_season_watched(&id_clone, 1).await {
+                                            progress_signal.set(updated);
+                                        }
+                                    });
+                                }
+                            };
+                            view! {
+                                <button
+                                    type="button"
+                                    class="watchlist-menu-item watchlist-season-btn btn-mark-season-watched"
+                                    aria-label=format!("Mark Season 1 Watched for {}", season_title)
+                                    on:click=handle_season_click
+                                >
+                                    "Mark S1 Watched"
+                                </button>
+                            }.into_any()
+                        } else {
+                            view! { <span class="season-already-watched" /> }.into_any()
+                        }
+                    }
+                }
+            </div>
+        </div>
+    }
+}
