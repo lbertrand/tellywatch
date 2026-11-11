@@ -163,6 +163,8 @@ impl crate::traits::WatchlistStore for MockWatchlistStore {
                 air_date: ep.air_date,
                 overview: ep.overview,
                 watched,
+                still_path: ep.still_path,
+                runtime: ep.runtime,
             });
         }
 

@@ -255,6 +255,20 @@ pub fn format_next_episode_countdown(air_date: &str) -> String {
     crate::utils::date::format_next_episode_countdown(air_date)
 }
 
+/// Determines if a show is an international series originating outside the UK.
+pub fn is_non_uk_show(origin_country: Option<&str>) -> bool {
+    if let Some(country) = origin_country.map(str::trim).filter(|c| !c.is_empty()) {
+        !country.eq_ignore_ascii_case("GB") && !country.eq_ignore_ascii_case("UK")
+    } else {
+        false
+    }
+}
+
+/// Evaluates whether a rich show detail lacks confirmed UK schedule / provider metadata.
+pub fn lacks_confirmed_uk_schedule(detail: &RichShowDetail) -> bool {
+    detail.provider_links.is_empty() && detail.provider_ids.is_empty()
+}
+
 /// Hero Banner component for Show Detail view.
 /// Renders full-width backdrop, title, BBFC classification badge, UK streaming links,
 /// interactive watchlist toggle, and synopsis overview.
@@ -338,6 +352,21 @@ pub fn HeroBanner(
                             {BbfcBadge(BbfcBadgeProps {
                                 rating: detail.bbfc_rating.clone(),
                             })}
+                            {if let Some(ref country) = detail.origin_country.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                                if is_non_uk_show(Some(country)) {
+                                    let country_upper = country.to_uppercase();
+                                    let country_display = country_upper.clone();
+                                    view! {
+                                        <span class="origin-country-badge" data-origin=country_upper>
+                                            {country_display}
+                                        </span>
+                                    }.into_any()
+                                } else {
+                                    view! { <span class="no-origin-badge" style="display: none;" /> }.into_any()
+                                }
+                            } else {
+                                view! { <span class="no-origin-badge" style="display: none;" /> }.into_any()
+                            }}
                             {if is_caught_up.unwrap_or(false) {
                                 view! {
                                     <span class="hero-caught-up-badge series-caught-up-badge badge-caught-up" data-status="caught-up">
@@ -348,6 +377,17 @@ pub fn HeroBanner(
                                 view! { <span class="no-caught-up-badge" /> }.into_any()
                             }}
                         </div>
+
+                        {if is_non_uk_show(detail.origin_country.as_deref()) && lacks_confirmed_uk_schedule(&detail) {
+                            view! {
+                                <div class="uk-air-date-disclaimer" data-disclaimer="unconfirmed">
+                                    <span class="disclaimer-icon" aria-hidden="true">"ℹ"</span>
+                                    <span class="disclaimer-text">"UK air date unconfirmed"</span>
+                                </div>
+                            }.into_any()
+                        } else {
+                            view! { <span class="no-disclaimer" style="display: none;" /> }.into_any()
+                        }}
 
                         {if let Some(next_episode) = detail.next_episode_to_air.as_ref() {
                             let episode_label = format!("S{}:E{}", next_episode.season_number, next_episode.episode_number);
