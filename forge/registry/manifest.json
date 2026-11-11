@@ -1375,6 +1375,7 @@
             {
               "id": "T06",
               "title": "Assembly, Shell Mounting & Capstone E2E Proof",
+              "status": "READY",
               "depends_on": [
                 "T03",
                 "T04",
