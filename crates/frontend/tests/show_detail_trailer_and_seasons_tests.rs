@@ -203,6 +203,8 @@ mod when_rendering_season_accordion {
                         air_date: Some("2022-04-01".into()),
                         overview: Some("Intro episode".into()),
                         watched: true,
+                        still_path: None,
+                        runtime: None,
                     },
                     EpisodeDetail {
                         season_number: 1,
@@ -211,6 +213,8 @@ mod when_rendering_season_accordion {
                         air_date: Some("2022-04-08".into()),
                         overview: None,
                         watched: false,
+                        still_path: None,
+                        runtime: None,
                     },
                 ],
             },
@@ -225,6 +229,8 @@ mod when_rendering_season_accordion {
                     air_date: Some("2022-12-02".into()),
                     overview: None,
                     watched: false,
+                    still_path: None,
+                    runtime: None,
                 }],
             },
         ];
@@ -321,6 +327,8 @@ mod when_rendering_show_detail_page {
                 air_date: None,
                 overview: None,
                 watched: false,
+                still_path: None,
+                runtime: None,
             }],
         }];
 
@@ -745,6 +753,8 @@ mod when_rendering_episode_row_and_actions {
             air_date: Some("2022-04-29".into()),
             overview: Some("Season finale".into()),
             watched: true,
+            still_path: None,
+            runtime: None,
         };
 
         let html = EpisodeRow(EpisodeRowProps {
@@ -775,6 +785,8 @@ mod when_rendering_episode_row_and_actions {
             air_date: None,
             overview: None,
             watched: false,
+            still_path: None,
+            runtime: None,
         };
 
         let html = EpisodeRow(EpisodeRowProps {
@@ -836,6 +848,8 @@ mod when_rendering_season_accordion_item_states {
                 air_date: Some("2022-04-01".into()),
                 overview: None,
                 watched: false,
+                still_path: None,
+                runtime: None,
             }],
         };
 
@@ -874,6 +888,8 @@ mod when_rendering_season_accordion_item_states {
                 air_date: None,
                 overview: None,
                 watched: false,
+                still_path: None,
+                runtime: None,
             }],
         };
 
@@ -912,6 +928,8 @@ mod when_rendering_season_accordion_item_states {
                     air_date: None,
                     overview: None,
                     watched: false,
+                    still_path: None,
+                    runtime: None,
                 },
                 EpisodeDetail {
                     season_number: 1,
@@ -920,6 +938,8 @@ mod when_rendering_season_accordion_item_states {
                     air_date: None,
                     overview: None,
                     watched: false,
+                    still_path: None,
+                    runtime: None,
                 },
             ],
         };
@@ -960,6 +980,8 @@ mod when_rendering_season_accordion_item_states {
                 air_date: None,
                 overview: None,
                 watched: false,
+                still_path: None,
+                runtime: None,
             },
             EpisodeDetail {
                 season_number: 1,
@@ -968,6 +990,8 @@ mod when_rendering_season_accordion_item_states {
                 air_date: None,
                 overview: None,
                 watched: false,
+                still_path: None,
+                runtime: None,
             },
         ];
 
@@ -998,6 +1022,8 @@ mod when_rendering_season_accordion_item_states {
             air_date: None,
             overview: None,
             watched: false,
+            still_path: None,
+            runtime: None,
         }];
         let episodes_signal = RwSignal::new(episodes);
         execute_mark_season_watched(episodes_signal, "test-show", 2, None);
@@ -1020,6 +1046,8 @@ mod when_rendering_season_accordion_item_states {
                 air_date: None,
                 overview: None,
                 watched: false,
+                still_path: None,
+                runtime: None,
             }],
         }];
 

@@ -484,3 +484,8 @@ pub fn SeasonAccordion(
     }
     .into_any()
 }
+
+pub use super::tabs::{
+    resolve_still_url, EpisodeCard, EpisodeCardGrid, EpisodeCardGridProps, EpisodeCardProps,
+    SeasonTabsSection, SeasonTabsSectionProps, SeasonTabsSelector, SeasonTabsSelectorProps,
+};

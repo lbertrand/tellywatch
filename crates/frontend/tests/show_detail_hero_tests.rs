@@ -115,6 +115,8 @@ mod when_viewing_season_accordion_smart_expansion {
                 air_date: Some("2026-01-01".into()),
                 overview: None,
                 watched: ep_num <= watched_count,
+                still_path: None,
+                runtime: None,
             })
             .collect();
 
@@ -310,6 +312,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: Some("2026-11-01".into()),
                     overview: None,
                     watched: true,
+                    still_path: None,
+                    runtime: None,
                 },
                 EpisodeDetail {
                     season_number: 4,
@@ -318,6 +322,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: Some("2026-11-08".into()),
                     overview: None,
                     watched: true,
+                    still_path: None,
+                    runtime: None,
                 },
                 EpisodeDetail {
                     season_number: 4,
@@ -326,6 +332,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: Some("2026-11-15".into()),
                     overview: None,
                     watched: false, // upcoming unreleased
+                    still_path: None,
+                    runtime: None,
                 },
             ],
         };
@@ -388,6 +396,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: true,
+                    still_path: None,
+                    runtime: None,
                 },
                 EpisodeDetail {
                     season_number: 1,
@@ -396,6 +406,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: true,
+                    still_path: None,
+                    runtime: None,
                 },
             ],
         };
@@ -438,6 +450,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                 air_date: None,
                 overview: None,
                 watched: true,
+                still_path: None,
+                runtime: None,
             }],
         };
         let s2 = SeasonDetail {
@@ -451,6 +465,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                 air_date: None,
                 overview: None,
                 watched: true,
+                still_path: None,
+                runtime: None,
             }],
         };
 
@@ -482,6 +498,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: true,
+                    still_path: None,
+                    runtime: None,
                 })
                 .collect(),
         };
@@ -497,6 +515,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: true,
+                    still_path: None,
+                    runtime: None,
                 })
                 .collect(),
         };
@@ -512,6 +532,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: true,
+                    still_path: None,
+                    runtime: None,
                 })
                 .collect(),
         };
@@ -527,6 +549,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: Some("2026-11-20".into()),
                     overview: None,
                     watched: false,
+                    still_path: None,
+                    runtime: None,
                 })
                 .collect(),
         };
@@ -559,6 +583,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: false,
+                    still_path: None,
+                    runtime: None,
                 })
                 .collect(),
         };
@@ -574,6 +600,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: true,
+                    still_path: None,
+                    runtime: None,
                 })
                 .collect(),
         };
@@ -595,6 +623,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: Some("2026-12-01".into()),
                     overview: None,
                     watched: false,
+                    still_path: None,
+                    runtime: None,
                 })
                 .collect(),
         };
@@ -621,6 +651,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: true,
+                    still_path: None,
+                    runtime: None,
                 },
                 EpisodeDetail {
                     season_number: 1,
@@ -629,6 +661,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: true,
+                    still_path: None,
+                    runtime: None,
                 },
             ],
         };
@@ -644,6 +678,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: Some("2026-10-01".into()),
                     overview: None,
                     watched: false, // E1 aired but unwatched!
+                    still_path: None,
+                    runtime: None,
                 },
                 EpisodeDetail {
                     season_number: 2,
@@ -652,6 +688,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: Some("2026-11-20".into()),
                     overview: None,
                     watched: false,
+                    still_path: None,
+                    runtime: None,
                 },
             ],
         };
@@ -684,6 +722,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: true,
+                    still_path: None,
+                    runtime: None,
                 },
                 EpisodeDetail {
                     season_number: 1,
@@ -692,6 +732,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: true,
+                    still_path: None,
+                    runtime: None,
                 },
             ],
         };
@@ -707,6 +749,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: false,
+                    still_path: None,
+                    runtime: None,
                 },
                 EpisodeDetail {
                     season_number: 2,
@@ -715,6 +759,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: None,
                     overview: None,
                     watched: false,
+                    still_path: None,
+                    runtime: None,
                 },
             ],
         };
@@ -730,6 +776,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: Some("2026-12-01".into()),
                     overview: None,
                     watched: false,
+                    still_path: None,
+                    runtime: None,
                 },
                 EpisodeDetail {
                     season_number: 3,
@@ -738,6 +786,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: Some("2026-12-08".into()),
                     overview: None,
                     watched: false,
+                    still_path: None,
+                    runtime: None,
                 },
             ],
         };
@@ -769,6 +819,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     air_date: Some("2026-11-20".into()),
                     overview: None,
                     watched: false,
+                    still_path: None,
+                    runtime: None,
                 })
                 .collect(),
         };
@@ -926,6 +978,8 @@ mod when_exercising_interactive_wiring_and_app_mounting {
                 air_date: Some("2026-01-01".into()),
                 overview: None,
                 watched: ep_num <= watched_count,
+                still_path: None,
+                runtime: None,
             })
             .collect();
 

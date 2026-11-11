@@ -253,8 +253,16 @@ impl WatchlistStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let episode_rows: Vec<(i64, i64, String, Option<String>, Option<String>)> = sqlx::query_as(
-            "SELECT season_number, episode_number, name, air_date, overview FROM episodes WHERE show_id = ? ORDER BY season_number ASC, episode_number ASC",
+        let episode_rows: Vec<(
+            i64,
+            i64,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<i64>,
+        )> = sqlx::query_as(
+            "SELECT season_number, episode_number, name, air_date, overview, still_path, runtime FROM episodes WHERE show_id = ? ORDER BY season_number ASC, episode_number ASC",
         )
         .bind(show_id)
         .fetch_all(&pool)
@@ -286,7 +294,16 @@ impl WatchlistStore for SqliteEngine {
             );
         }
 
-        for (season_number, episode_number, episode_name, air_date, overview) in episode_rows {
+        for (
+            season_number,
+            episode_number,
+            episode_name,
+            air_date,
+            overview,
+            still_path,
+            runtime,
+        ) in episode_rows
+        {
             let season_num_u32 = season_number as u32;
             let episode_num_u32 = episode_number as u32;
             let watched = watched_set.contains(&(season_num_u32, episode_num_u32));
@@ -300,6 +317,8 @@ impl WatchlistStore for SqliteEngine {
                 air_date,
                 overview,
                 watched,
+                still_path,
+                runtime: runtime.map(|r| r as u32),
             });
         }
 

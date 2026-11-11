@@ -3,6 +3,7 @@
 
 pub mod hero;
 pub mod seasons;
+pub mod tabs;
 pub mod trailer;
 
 use gloo_net::http::Request;
@@ -11,14 +12,17 @@ use shared::models::{RichShowDetail, SeasonDetail};
 
 pub use hero::{
     compute_watchlist_toggle_action, execute_watchlist_toggle, format_next_episode_countdown,
-    handle_internal_watchlist_toggle, handle_provider_click, request_add_to_watchlist,
-    request_check_in_watchlist, request_remove_from_watchlist, resolve_backdrop_url, BbfcBadge,
-    HeroBanner, ProviderLauncher, ShowDetailPoster, ShowDetailPosterProps, WatchlistToggle,
+    handle_internal_watchlist_toggle, handle_provider_click, is_non_uk_show,
+    lacks_confirmed_uk_schedule, request_add_to_watchlist, request_check_in_watchlist,
+    request_remove_from_watchlist, resolve_backdrop_url, BbfcBadge, HeroBanner, ProviderLauncher,
+    ShowDetailPoster, ShowDetailPosterProps, WatchlistToggle,
 };
 pub use seasons::{
     compute_episode_toggle_action, compute_season_watch_status, execute_episode_toggle,
-    is_series_caught_up, request_toggle_episode_watch, EpisodeRow, SeasonAccordion,
-    SeasonAccordionItem, SeasonWatchStatus,
+    is_series_caught_up, request_toggle_episode_watch, resolve_still_url, EpisodeCard,
+    EpisodeCardGrid, EpisodeCardGridProps, EpisodeCardProps, EpisodeRow, SeasonAccordion,
+    SeasonAccordionItem, SeasonTabsSection, SeasonTabsSectionProps, SeasonTabsSelector,
+    SeasonTabsSelectorProps, SeasonWatchStatus,
 };
 pub use trailer::{format_youtube_nocookie_embed_url, TrailerModal};
 
@@ -72,6 +76,37 @@ pub fn evaluate_polling_decision(
         Some(Err(404)) => PollingDecision::CeaseNotFound,
         Some(Err(_)) => PollingDecision::CeaseNotFound,
         None => PollingDecision::CeaseMaxAttemptsReached,
+    }
+}
+
+/// Renders top navigation bar with back to home link and show identifier badge.
+fn render_show_nav(show_id: &str) -> impl IntoView {
+    let show_id = show_id.to_string();
+    view! {
+        <div class="show-detail-nav">
+            <a href="#home" class="detail-back-link" title="Back to Home">
+                <span class="back-arrow" aria-hidden="true">"←"</span>
+                <span class="back-label">"Back to Home"</span>
+                <span class="back-catalog-alias" style="display: none;">"Back to Catalog"</span>
+            </a>
+            <div class="detail-breadcrumbs">
+                <span class="detail-eyebrow">"Show Details"</span>
+                <span class="show-id-badge">{show_id}</span>
+            </div>
+        </div>
+    }
+}
+
+/// Renders empty/fallback message when show metadata is absent.
+fn render_show_empty(fallback_id: &str) -> impl IntoView {
+    let fallback_id = fallback_id.to_string();
+    view! {
+        <section class="show-hero show-detail-empty">
+            <h1 class="show-title">"Show Details"</h1>
+            <span class="show-id-badge">{fallback_id}</span>
+            <p class="show-empty-message">"Loading show metadata or title not found in local catalog."</p>
+            <a href="#home" class="btn-primary-return">"Return to Catalog"</a>
+        </section>
     }
 }
 
@@ -144,6 +179,27 @@ pub fn render_show_detail_content_with_watchlist(
                 seasons::is_series_caught_up(&seasons_signal.get(), next_episode_for_memo.as_ref())
             });
 
+            if seasons_init.is_empty() {
+                return view! {
+                    {
+                        let active_detail = detail.clone();
+                        move || {
+                            HeroBanner(hero::HeroBannerProps {
+                                detail: active_detail.clone(),
+                                in_watchlist,
+                                is_caught_up: Some(is_caught_up.get()),
+                                on_watchlist_toggle,
+                                browser_launcher: None,
+                            })
+                        }
+                    }
+                    <section class="season-tabs-section season-accordion-section empty" aria-label="Seasons and Episodes">
+                        <p class="season-tabs-empty season-accordion-empty">"No seasons available for this title."</p>
+                    </section>
+                }
+                .into_any();
+            }
+
             let show_id_for_toggle = show_id.to_string();
             let handle_episode_toggle = Callback::new(
                 move |(season_number, episode_number, new_watched): (u32, u32, bool)| {
@@ -182,25 +238,17 @@ pub fn render_show_detail_content_with_watchlist(
                         })
                     }
                 }
-                <SeasonAccordion
+                <SeasonTabsSection
                     show_id=show_id.to_string()
-                    seasons=seasons_init
-                    next_episode_to_air=next_episode
-                    on_episode_toggle=handle_episode_toggle
-                    on_season_watched=handle_season_watched
+                    seasons_signal=seasons_signal
+                    next_episode=next_episode
+                    handle_episode_toggle=handle_episode_toggle
+                    handle_season_watched=handle_season_watched
                 />
             }
             .into_any()
         }
-        None => view! {
-            <section class="show-hero show-detail-empty">
-                <h1 class="show-title">"Show Details"</h1>
-                <span class="show-id-badge">{fallback_id.to_string()}</span>
-                <p class="show-empty-message">"Loading show metadata or title not found in local catalog."</p>
-                <a href="#discover" class="btn-primary-return">"Return to Catalog"</a>
-            </section>
-        }
-        .into_any(),
+        None => render_show_empty(fallback_id).into_any(),
     }
 }
 
@@ -236,22 +284,8 @@ pub fn ShowDetailPage(
             let fallback_id = show_id.clone();
             return view! {
                 <main class="midnight-main show-detail-container" data-show-id=show_id>
-                    <div class="show-detail-nav">
-                        <a href="#discover" class="detail-back-link">
-                            <span class="back-arrow" aria-hidden="true">"←"</span>
-                            <span class="back-label">"Back to Catalog"</span>
-                        </a>
-                        <div class="detail-breadcrumbs">
-                            <span class="detail-eyebrow">"Show Details"</span>
-                            <span class="show-id-badge">{fallback_id.clone()}</span>
-                        </div>
-                    </div>
-                    <section class="show-hero show-detail-empty">
-                        <h1 class="show-title">"Show Details"</h1>
-                        <span class="show-id-badge">{fallback_id}</span>
-                        <p class="show-empty-message">"Loading show metadata or title not found in local catalog."</p>
-                        <a href="#discover" class="btn-primary-return">"Return to Catalog"</a>
-                    </section>
+                    {render_show_nav(&fallback_id)}
+                    {render_show_empty(&fallback_id)}
                 </main>
             }
             .into_any();
@@ -261,16 +295,7 @@ pub fn ShowDetailPage(
     if let (Some(detail), Some(seasons)) = (initial_detail.clone(), initial_seasons.clone()) {
         return view! {
             <main class="midnight-main show-detail-container" data-show-id=show_id.clone()>
-                <div class="show-detail-nav">
-                    <a href="#discover" class="detail-back-link">
-                        <span class="back-arrow" aria-hidden="true">"←"</span>
-                        <span class="back-label">"Back to Catalog"</span>
-                    </a>
-                    <div class="detail-breadcrumbs">
-                        <span class="detail-eyebrow">"Show Details"</span>
-                        <span class="show-id-badge">{show_id_nav.clone()}</span>
-                    </div>
-                </div>
+                {render_show_nav(&show_id_nav)}
                 {render_show_detail_content_with_watchlist(
                     &show_id_nav,
                     &show_id_acc,
@@ -305,16 +330,7 @@ pub fn ShowDetailPage(
         let show_id_inner = show_id.clone();
         return view! {
             <main class="midnight-main show-detail-container" data-show-id=show_id>
-                <div class="show-detail-nav">
-                    <a href="#discover" class="detail-back-link">
-                        <span class="back-arrow" aria-hidden="true">"←"</span>
-                        <span class="back-label">"Back to Catalog"</span>
-                    </a>
-                    <div class="detail-breadcrumbs">
-                        <span class="detail-eyebrow">"Show Details"</span>
-                        <span class="show-id-badge">{show_id_nav.clone()}</span>
-                    </div>
-                </div>
+                {render_show_nav(&show_id_nav)}
                 <Transition fallback={
                     let detail_for_fallback = detail.clone();
                     let in_watchlist_fallback = in_watchlist_signal;
@@ -411,16 +427,7 @@ pub fn ShowDetailPage(
 
     view! {
         <main class="midnight-main show-detail-container" data-show-id=show_id>
-            <div class="show-detail-nav">
-                <a href="#discover" class="detail-back-link">
-                    <span class="back-arrow" aria-hidden="true">"←"</span>
-                    <span class="back-label">"Back to Catalog"</span>
-                </a>
-                <div class="detail-breadcrumbs">
-                    <span class="detail-eyebrow">"Show Details"</span>
-                    <span class="show-id-badge">{show_id_badge}</span>
-                </div>
-            </div>
+            {render_show_nav(&show_id_badge)}
 
             <Transition fallback=move || {
                 let fallback_id = fallback_id_1.clone();

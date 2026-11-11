@@ -111,6 +111,10 @@ pub struct EpisodeDetail {
     pub air_date: Option<String>,
     pub overview: Option<String>,
     pub watched: bool,
+    #[serde(default)]
+    pub still_path: Option<String>,
+    #[serde(default)]
+    pub runtime: Option<u32>,
 }
 
 /// Outcome of prefetching show episodes.
