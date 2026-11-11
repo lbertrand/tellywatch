@@ -1364,7 +1364,7 @@
             {
               "id": "T05",
               "title": "Show Detail Season Tabs, 16:9 Episode Card Grid & Back to Home Link",
-              "status": "APPROVED",
+              "status": "COMPLETED",
               "depends_on": [
                 "T01"
               ],
