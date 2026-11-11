@@ -7,6 +7,22 @@ use super::api::handle_reset_progress;
 #[cfg(target_arch = "wasm32")]
 use super::api::{request_mark_season_watched, request_reset_progress};
 
+/// Dispatches reset progress and isolates event propagation from triggering card navigation.
+pub fn handle_menu_reset_click(
+    show_id: &str,
+    on_reset_progress: Option<&Callback<String>>,
+    on_card_click: Option<&Callback<String>>,
+    stop_propagation: bool,
+) -> bool {
+    let handled = handle_reset_progress(show_id, on_reset_progress);
+    if !stop_propagation {
+        if let Some(cb) = on_card_click {
+            cb.run(show_id.to_string());
+        }
+    }
+    handled
+}
+
 /// Floating 3-dot secondary action menu rendered on the card.
 #[component]
 pub fn WatchlistCardMenu(
@@ -14,8 +30,9 @@ pub fn WatchlistCardMenu(
     #[prop(into)] show_title: String,
     progress_signal: RwSignal<ShowProgress>,
     #[prop(optional)] on_reset_progress: Option<Callback<String>>,
+    #[prop(optional)] initial_open: Option<bool>,
 ) -> impl IntoView {
-    let is_open = RwSignal::new(false);
+    let is_open = RwSignal::new(initial_open.unwrap_or(false));
     let id_reset = show_id.clone();
     let title_aria = show_title.clone();
 

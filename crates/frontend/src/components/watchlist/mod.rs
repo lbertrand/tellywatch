@@ -22,13 +22,16 @@ use crate::components::card::WatchlistAction;
 #[component]
 pub fn WatchlistView(
     #[prop(optional)] initial_entries: Option<Vec<WatchlistEntry>>,
+    #[prop(optional)] initial_query: Option<String>,
+    #[prop(optional)] initial_filter: Option<WatchlistFilterMode>,
+    #[prop(optional)] initial_sort: Option<WatchlistSortOrder>,
     #[prop(optional)] on_reset_progress: Option<Callback<String>>,
     #[prop(optional)] on_card_click: Option<Callback<String>>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
 ) -> impl IntoView {
-    let query_signal = RwSignal::new(String::new());
-    let filter_signal = RwSignal::new(WatchlistFilterMode::All);
-    let sort_signal = RwSignal::new(WatchlistSortOrder::InProgressFirst);
+    let query_signal = RwSignal::new(initial_query.unwrap_or_default());
+    let filter_signal = RwSignal::new(initial_filter.unwrap_or(WatchlistFilterMode::All));
+    let sort_signal = RwSignal::new(initial_sort.unwrap_or(WatchlistSortOrder::InProgressFirst));
 
     if let Some(mut entries) = initial_entries {
         sort_watchlist_entries(&mut entries);

@@ -14,6 +14,7 @@ pub fn WatchlistCardItem(
     #[prop(optional)] on_reset_progress: Option<Callback<String>>,
     #[prop(optional)] on_card_click: Option<Callback<String>>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
+    #[prop(optional)] initial_menu_open: Option<bool>,
 ) -> impl IntoView {
     let wrapper_id = entry.show_id.clone();
     let card_id = entry.show_id.clone();
@@ -72,6 +73,7 @@ pub fn WatchlistCardItem(
                 show_title: menu_title,
                 progress_signal,
                 on_reset_progress,
+                initial_open: initial_menu_open,
             })}
         </div>
     }
@@ -105,6 +107,7 @@ pub fn WatchlistGrid(
                     on_reset_progress,
                     on_card_click,
                     on_watchlist_toggle,
+                    initial_menu_open: None,
                 })
             }).collect_view()}
         </div>
