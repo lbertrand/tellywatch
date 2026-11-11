@@ -82,11 +82,12 @@ pub fn filter_and_sort_watchlist_entries(
     filter: WatchlistFilterMode,
     sort: WatchlistSortOrder,
 ) -> Vec<WatchlistEntry> {
-    let q = query.trim().to_lowercase();
+    let normalized_query = query.trim().to_lowercase();
     let mut filtered: Vec<WatchlistEntry> = entries
         .iter()
         .filter(|entry| {
-            let matches_query = q.is_empty() || entry.title.to_lowercase().contains(&q);
+            let matches_query = normalized_query.is_empty()
+                || entry.title.to_lowercase().contains(&normalized_query);
             if !matches_query {
                 return false;
             }
@@ -108,19 +109,19 @@ pub fn filter_and_sort_watchlist_entries(
         }
         WatchlistSortOrder::NextAirDate => {
             filtered.sort_by(|a, b| {
-                let a_air = a
+                let air_date_a_opt = a
                     .progress
                     .up_next
                     .as_ref()
-                    .and_then(|u| u.air_date.as_deref());
-                let b_air = b
+                    .and_then(|up_next_episode| up_next_episode.air_date.as_deref());
+                let air_date_b_opt = b
                     .progress
                     .up_next
                     .as_ref()
-                    .and_then(|u| u.air_date.as_deref());
-                match (a_air, b_air) {
-                    (Some(da), Some(db)) => da
-                        .cmp(db)
+                    .and_then(|up_next_episode| up_next_episode.air_date.as_deref());
+                match (air_date_a_opt, air_date_b_opt) {
+                    (Some(air_date_a), Some(air_date_b)) => air_date_a
+                        .cmp(air_date_b)
                         .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
                     (Some(_), None) => std::cmp::Ordering::Less,
                     (None, Some(_)) => std::cmp::Ordering::Greater,

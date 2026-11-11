@@ -1230,3 +1230,222 @@ fn test_watchlist_card_menu_click_stops_card_nav_propagation() {
         "Direct card click must invoke card navigation callback"
     );
 }
+
+#[test]
+fn test_watchlist_filter_mode_and_sort_order_all_variants_and_labels() {
+    use frontend::components::watchlist::{WatchlistFilterMode, WatchlistSortOrder};
+
+    // Filter modes
+    assert_eq!(WatchlistFilterMode::All.as_str(), "all");
+    assert_eq!(WatchlistFilterMode::All.label(), "All");
+    assert_eq!(WatchlistFilterMode::InProgress.as_str(), "in-progress");
+    assert_eq!(WatchlistFilterMode::InProgress.label(), "In Progress");
+    assert_eq!(WatchlistFilterMode::Unstarted.as_str(), "unstarted");
+    assert_eq!(WatchlistFilterMode::Unstarted.label(), "Unstarted");
+    assert_eq!(WatchlistFilterMode::Completed.as_str(), "completed");
+    assert_eq!(WatchlistFilterMode::Completed.label(), "Completed");
+
+    // Sort orders
+    assert_eq!(WatchlistSortOrder::InProgressFirst.as_str(), "in-progress");
+    assert_eq!(
+        WatchlistSortOrder::InProgressFirst.label(),
+        "In-Progress First"
+    );
+    assert_eq!(WatchlistSortOrder::NextAirDate.as_str(), "next-air-date");
+    assert_eq!(WatchlistSortOrder::NextAirDate.label(), "Next Air Date");
+    assert_eq!(WatchlistSortOrder::ProgressPercentage.as_str(), "progress");
+    assert_eq!(WatchlistSortOrder::ProgressPercentage.label(), "Progress");
+    assert_eq!(WatchlistSortOrder::Title.as_str(), "title");
+    assert_eq!(WatchlistSortOrder::Title.label(), "Title (A-Z)");
+}
+
+#[test]
+fn test_watchlist_search_controls_parse_sort_order() {
+    use frontend::components::watchlist::{parse_watchlist_sort_order, WatchlistSortOrder};
+
+    assert_eq!(
+        parse_watchlist_sort_order("next-air-date"),
+        WatchlistSortOrder::NextAirDate
+    );
+    assert_eq!(
+        parse_watchlist_sort_order("progress"),
+        WatchlistSortOrder::ProgressPercentage
+    );
+    assert_eq!(
+        parse_watchlist_sort_order("title"),
+        WatchlistSortOrder::Title
+    );
+    assert_eq!(
+        parse_watchlist_sort_order("in-progress"),
+        WatchlistSortOrder::InProgressFirst
+    );
+    assert_eq!(
+        parse_watchlist_sort_order("unknown-fallback"),
+        WatchlistSortOrder::InProgressFirst
+    );
+}
+
+#[test]
+fn test_watchlist_card_navigation_callback_and_fallback() {
+    use frontend::components::watchlist::handle_watchlist_card_navigation;
+
+    let navigated_show = Arc::new(Mutex::new(None));
+    let navigated_show_clone = navigated_show.clone();
+    let on_card_click = Callback::new(move |id: String| {
+        *navigated_show_clone.lock().unwrap() = Some(id);
+    });
+
+    let handled_callback = handle_watchlist_card_navigation("show-123", Some(&on_card_click));
+    assert!(
+        handled_callback,
+        "Must return true when custom callback is handled"
+    );
+    assert_eq!(
+        *navigated_show.lock().unwrap(),
+        Some("show-123".to_string())
+    );
+
+    let handled_hash = handle_watchlist_card_navigation("show-456", None);
+    assert!(
+        !handled_hash,
+        "Must return false when falling back to hash navigation"
+    );
+}
+
+#[test]
+fn test_watchlist_reset_local_show_progress() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    use frontend::components::watchlist::reset_local_show_progress;
+
+    let progress_signal = RwSignal::new(ShowProgress {
+        total_episodes: 20,
+        watched_episodes: 15,
+        percentage: 75.0,
+        up_next: None,
+        is_completed: true,
+    });
+
+    reset_local_show_progress(progress_signal);
+
+    let progress = progress_signal.get();
+    assert_eq!(progress.watched_episodes, 0);
+    assert_eq!(progress.percentage, 0.0);
+    assert!(!progress.is_completed);
+}
+
+#[test]
+fn test_watchlist_card_menu_shows_already_watched_branch_when_episodes_greater_than_zero() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let progress_signal = RwSignal::new(ShowProgress {
+        total_episodes: 10,
+        watched_episodes: 4,
+        percentage: 40.0,
+        up_next: None,
+        is_completed: false,
+    });
+
+    let html = WatchlistCardMenu(WatchlistCardMenuProps {
+        show_id: "show-slow-horses".into(),
+        show_title: "Slow Horses".into(),
+        progress_signal,
+        on_reset_progress: None,
+        initial_open: Some(true),
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("season-already-watched"),
+        "Must render .season-already-watched when watched_episodes > 0: {}",
+        html
+    );
+    assert!(
+        !html.contains("btn-mark-season-watched"),
+        "Must NOT render btn-mark-season-watched when already in progress"
+    );
+}
+
+#[tokio::test]
+async fn test_watchlist_fetch_watchlist_non_wasm_stub_returns_ok_vec() {
+    use frontend::components::watchlist::fetch_watchlist;
+
+    let result = fetch_watchlist().await;
+    assert!(result.is_ok(), "Non-wasm stub must return Ok");
+    assert!(
+        result.unwrap().is_empty(),
+        "Non-wasm stub must return empty vector"
+    );
+}
+
+#[test]
+fn test_watchlist_content_body_direct_rendering() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    use frontend::components::watchlist::{WatchlistContentBody, WatchlistContentBodyProps};
+
+    // 1. Empty entries test
+    let html_empty = WatchlistContentBody(WatchlistContentBodyProps {
+        all_entries: vec![],
+        query_signal: RwSignal::new(String::new()),
+        filter_signal: RwSignal::new(WatchlistFilterMode::All),
+        sort_signal: RwSignal::new(WatchlistSortOrder::InProgressFirst),
+        on_reset_progress: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(html_empty.contains("Your Watchlist is Empty"));
+
+    // 2. Populated entries with match
+    let entry = WatchlistEntry {
+        show_id: "show-slow-horses".into(),
+        title: "Slow Horses".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 12,
+            watched_episodes: 3,
+            percentage: 25.0,
+            up_next: None,
+            is_completed: false,
+        },
+        in_watchlist: true,
+    };
+
+    let html_populated = WatchlistContentBody(WatchlistContentBodyProps {
+        all_entries: vec![entry.clone()],
+        query_signal: RwSignal::new(String::new()),
+        filter_signal: RwSignal::new(WatchlistFilterMode::All),
+        sort_signal: RwSignal::new(WatchlistSortOrder::InProgressFirst),
+        on_reset_progress: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(html_populated.contains("Slow Horses"));
+    assert!(html_populated.contains("watchlist-controls-panel"));
+
+    // 3. Populated entries with zero query match
+    let html_zero = WatchlistContentBody(WatchlistContentBodyProps {
+        all_entries: vec![entry],
+        query_signal: RwSignal::new("nonexistent-title".into()),
+        filter_signal: RwSignal::new(WatchlistFilterMode::All),
+        sort_signal: RwSignal::new(WatchlistSortOrder::InProgressFirst),
+        on_reset_progress: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(html_zero.contains("watchlist-no-matches"));
+    assert!(html_zero.contains("watchlist-reset-query-btn"));
+}

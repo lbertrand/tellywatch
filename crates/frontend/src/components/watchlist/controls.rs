@@ -4,6 +4,16 @@ use leptos::prelude::*;
 
 use super::types::{WatchlistFilterMode, WatchlistSortOrder};
 
+/// Parses a select element string value into the corresponding WatchlistSortOrder.
+pub fn parse_watchlist_sort_order(selected_value: &str) -> WatchlistSortOrder {
+    match selected_value {
+        "next-air-date" => WatchlistSortOrder::NextAirDate,
+        "progress" => WatchlistSortOrder::ProgressPercentage,
+        "title" => WatchlistSortOrder::Title,
+        _ => WatchlistSortOrder::InProgressFirst,
+    }
+}
+
 /// Reactive controls rendered above the watchlist grid: instant search bar, filter pills, and sort dropdown.
 #[component]
 pub fn WatchlistSearchFilterControls(
@@ -13,9 +23,9 @@ pub fn WatchlistSearchFilterControls(
     #[prop(into)] total_count: usize,
     #[prop(into)] filtered_count: usize,
 ) -> impl IntoView {
-    let on_search_input = move |ev: leptos::web_sys::Event| {
+    let on_search_input = move |event: leptos::web_sys::Event| {
         use leptos::wasm_bindgen::JsCast;
-        if let Some(target) = ev.target() {
+        if let Some(target) = event.target() {
             if let Ok(input) = target.dyn_into::<leptos::web_sys::HtmlInputElement>() {
                 query_signal.set(input.value());
             }
@@ -26,17 +36,12 @@ pub fn WatchlistSearchFilterControls(
         query_signal.set(String::new());
     };
 
-    let on_sort_change = move |ev: leptos::web_sys::Event| {
+    let on_sort_change = move |event: leptos::web_sys::Event| {
         use leptos::wasm_bindgen::JsCast;
-        if let Some(target) = ev.target() {
+        if let Some(target) = event.target() {
             if let Ok(select) = target.dyn_into::<leptos::web_sys::HtmlSelectElement>() {
-                let val = select.value();
-                let order = match val.as_str() {
-                    "next-air-date" => WatchlistSortOrder::NextAirDate,
-                    "progress" => WatchlistSortOrder::ProgressPercentage,
-                    "title" => WatchlistSortOrder::Title,
-                    _ => WatchlistSortOrder::InProgressFirst,
-                };
+                let selected_value = select.value();
+                let order = parse_watchlist_sort_order(selected_value.as_str());
                 sort_signal.set(order);
             }
         }

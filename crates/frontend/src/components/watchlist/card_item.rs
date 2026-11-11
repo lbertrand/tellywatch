@@ -7,6 +7,21 @@ use super::menu::{WatchlistCardMenu, WatchlistCardMenuProps};
 use crate::components::card::{PureShowCard, WatchlistAction};
 use crate::components::skeleton::ScheduleSkeleton;
 
+/// Dispatches card click navigation via callback if present or falls back to hash navigation.
+pub fn handle_watchlist_card_navigation(
+    show_id: &str,
+    on_card_click: Option<&Callback<String>>,
+) -> bool {
+    if let Some(callback) = on_card_click {
+        callback.run(show_id.to_string());
+        true
+    } else {
+        let nav_target = format!("show/{show_id}");
+        crate::components::sync_url_hash(&nav_target);
+        false
+    }
+}
+
 /// Individual item card in the watchlist grid with progress and floating 3-dot action menu.
 #[component]
 pub fn WatchlistCardItem(
@@ -25,12 +40,7 @@ pub fn WatchlistCardItem(
     let progress_signal = RwSignal::new(entry.progress.clone());
 
     let handle_card_nav = move |id: String| {
-        if let Some(cb) = on_card_click.as_ref() {
-            cb.run(id);
-        } else {
-            let nav_target = format!("show/{id}");
-            crate::components::sync_url_hash(&nav_target);
-        }
+        handle_watchlist_card_navigation(&id, on_card_click.as_ref());
     };
 
     view! {

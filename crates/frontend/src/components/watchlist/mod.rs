@@ -18,6 +18,77 @@ use shared::models::WatchlistEntry;
 
 use crate::components::card::WatchlistAction;
 
+/// Content body of the WatchlistView rendering empty state, search/filter controls, and card grid.
+#[component]
+pub fn WatchlistContentBody(
+    all_entries: Vec<WatchlistEntry>,
+    query_signal: RwSignal<String>,
+    filter_signal: RwSignal<WatchlistFilterMode>,
+    sort_signal: RwSignal<WatchlistSortOrder>,
+    #[prop(optional)] on_reset_progress: Option<Callback<String>>,
+    #[prop(optional)] on_card_click: Option<Callback<String>>,
+    #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
+) -> impl IntoView {
+    if all_entries.is_empty() {
+        view! {
+            <div class="watchlist-empty-state">
+                <p class="empty-title">"Your Watchlist is Empty"</p>
+                <p class="empty-desc">
+                    "Discover UK shows and add them to your watchlist to track upcoming episodes."
+                </p>
+            </div>
+        }
+        .into_any()
+    } else {
+        let query = query_signal.get();
+        let filter = filter_signal.get();
+        let sort = sort_signal.get();
+        let filtered = filter_and_sort_watchlist_entries(&all_entries, &query, filter, sort);
+        let total = all_entries.len();
+        let count = filtered.len();
+
+        view! {
+            <div class="watchlist-view-body">
+                {WatchlistSearchFilterControls(WatchlistSearchFilterControlsProps {
+                    query_signal,
+                    filter_signal,
+                    sort_signal,
+                    total_count: total,
+                    filtered_count: count,
+                })}
+                {if filtered.is_empty() {
+                    view! {
+                        <div class="watchlist-empty-state watchlist-no-matches">
+                            <p class="empty-title">"No matching shows found"</p>
+                            <p class="empty-desc">
+                                "No shows match your search query or filter selection."
+                            </p>
+                            <button
+                                type="button"
+                                class="watchlist-reset-query-btn btn-reset-query"
+                                on:click=move |_| {
+                                    query_signal.set(String::new());
+                                    filter_signal.set(WatchlistFilterMode::All);
+                                }
+                            >
+                                "Reset Search & Filters"
+                            </button>
+                        </div>
+                    }.into_any()
+                } else {
+                    WatchlistGrid(WatchlistGridProps {
+                        entries: filtered,
+                        on_reset_progress,
+                        on_card_click,
+                        on_watchlist_toggle,
+                    }).into_any()
+                }}
+            </div>
+        }
+        .into_any()
+    }
+}
+
 /// Main WatchlistView component mounted at the `#watchlist` route.
 #[component]
 pub fn WatchlistView(
@@ -40,8 +111,8 @@ pub fn WatchlistView(
         let handle_toggle = Callback::new(move |action: WatchlistAction| {
             if let WatchlistAction::Remove(ref id) = action {
                 execute_watchlist_untick(entries_signal, id, on_watchlist_toggle.as_ref());
-            } else if let Some(cb) = on_watchlist_toggle.as_ref() {
-                cb.run(action);
+            } else if let Some(callback) = on_watchlist_toggle.as_ref() {
+                callback.run(action);
             }
         });
 
@@ -53,66 +124,20 @@ pub fn WatchlistView(
                 <div class="watchlist-content">
                     {move || {
                         let all_entries = entries_signal.get();
-                        if all_entries.is_empty() {
-                            view! {
-                                <div class="watchlist-empty-state">
-                                    <p class="empty-title">"Your Watchlist is Empty"</p>
-                                    <p class="empty-desc">
-                                        "Discover UK shows and add them to your watchlist to track upcoming episodes."
-                                    </p>
-                                </div>
-                            }.into_any()
-                        } else {
-                            let q = query_signal.get();
-                            let f = filter_signal.get();
-                            let s = sort_signal.get();
-                            let filtered = filter_and_sort_watchlist_entries(&all_entries, &q, f, s);
-                            let total = all_entries.len();
-                            let count = filtered.len();
-
-                            view! {
-                                <div class="watchlist-view-body">
-                                    {WatchlistSearchFilterControls(WatchlistSearchFilterControlsProps {
-                                        query_signal,
-                                        filter_signal,
-                                        sort_signal,
-                                        total_count: total,
-                                        filtered_count: count,
-                                    })}
-                                    {if filtered.is_empty() {
-                                        view! {
-                                            <div class="watchlist-empty-state watchlist-no-matches">
-                                                <p class="empty-title">"No matching shows found"</p>
-                                                <p class="empty-desc">
-                                                    "No shows match your search query or filter selection."
-                                                </p>
-                                                <button
-                                                    type="button"
-                                                    class="watchlist-reset-query-btn btn-reset-query"
-                                                    on:click=move |_| {
-                                                        query_signal.set(String::new());
-                                                        filter_signal.set(WatchlistFilterMode::All);
-                                                    }
-                                                >
-                                                    "Reset Search & Filters"
-                                                </button>
-                                            </div>
-                                        }.into_any()
-                                    } else {
-                                        WatchlistGrid(WatchlistGridProps {
-                                            entries: filtered,
-                                            on_reset_progress,
-                                            on_card_click,
-                                            on_watchlist_toggle: Some(handle_toggle),
-                                        }).into_any()
-                                    }}
-                                </div>
-                            }.into_any()
-                        }
+                        WatchlistContentBody(WatchlistContentBodyProps {
+                            all_entries,
+                            query_signal,
+                            filter_signal,
+                            sort_signal,
+                            on_reset_progress,
+                            on_card_click,
+                            on_watchlist_toggle: Some(handle_toggle),
+                        })
                     }}
                 </div>
             </main>
-        }.into_any();
+        }
+        .into_any();
     }
 
     let entries_signal = RwSignal::new(None::<Vec<WatchlistEntry>>);
@@ -124,11 +149,11 @@ pub fn WatchlistView(
             let target_id = id.clone();
             entries_signal.update(|opt| {
                 if let Some(list) = opt.as_mut() {
-                    list.retain(|e| e.show_id != target_id);
+                    list.retain(|entry| entry.show_id != target_id);
                 }
             });
-            if let Some(cb) = on_watchlist_toggle.as_ref() {
-                cb.run(action);
+            if let Some(callback) = on_watchlist_toggle.as_ref() {
+                callback.run(action);
             }
             #[cfg(target_arch = "wasm32")]
             {
@@ -136,8 +161,8 @@ pub fn WatchlistView(
                     let _ = request_remove_from_watchlist(&target_id).await;
                 });
             }
-        } else if let Some(cb) = on_watchlist_toggle.as_ref() {
-            cb.run(action);
+        } else if let Some(callback) = on_watchlist_toggle.as_ref() {
+            callback.run(action);
         }
     });
 
@@ -156,62 +181,15 @@ pub fn WatchlistView(
                         }
 
                         let all_entries = entries_signal.get().unwrap_or_else(|| watchlist_resource.get().unwrap_or_default());
-                        if all_entries.is_empty() {
-                            view! {
-                                <div class="watchlist-empty-state">
-                                    <p class="empty-title">"Your Watchlist is Empty"</p>
-                                    <p class="empty-desc">
-                                        "Discover UK shows and add them to your watchlist to track upcoming episodes."
-                                    </p>
-                                </div>
-                            }.into_any()
-                        } else {
-                            let q = query_signal.get();
-                            let f = filter_signal.get();
-                            let s = sort_signal.get();
-                            let filtered = filter_and_sort_watchlist_entries(&all_entries, &q, f, s);
-                            let total = all_entries.len();
-                            let count = filtered.len();
-
-                            view! {
-                                <div class="watchlist-view-body">
-                                    {WatchlistSearchFilterControls(WatchlistSearchFilterControlsProps {
-                                        query_signal,
-                                        filter_signal,
-                                        sort_signal,
-                                        total_count: total,
-                                        filtered_count: count,
-                                    })}
-                                    {if filtered.is_empty() {
-                                        view! {
-                                            <div class="watchlist-empty-state watchlist-no-matches">
-                                                <p class="empty-title">"No matching shows found"</p>
-                                                <p class="empty-desc">
-                                                    "No shows match your search query or filter selection."
-                                                </p>
-                                                <button
-                                                    type="button"
-                                                    class="watchlist-reset-query-btn btn-reset-query"
-                                                    on:click=move |_| {
-                                                        query_signal.set(String::new());
-                                                        filter_signal.set(WatchlistFilterMode::All);
-                                                    }
-                                                >
-                                                    "Reset Search & Filters"
-                                                </button>
-                                            </div>
-                                        }.into_any()
-                                    } else {
-                                        WatchlistGrid(WatchlistGridProps {
-                                            entries: filtered,
-                                            on_reset_progress,
-                                            on_card_click,
-                                            on_watchlist_toggle: Some(handle_toggle),
-                                        }).into_any()
-                                    }}
-                                </div>
-                            }.into_any()
-                        }
+                        WatchlistContentBody(WatchlistContentBodyProps {
+                            all_entries,
+                            query_signal,
+                            filter_signal,
+                            sort_signal,
+                            on_reset_progress,
+                            on_card_click,
+                            on_watchlist_toggle: Some(handle_toggle),
+                        })
                     }}
                 </Suspense>
             </div>
