@@ -439,35 +439,39 @@ pub fn HeroBanner(
                     </div>
                     <div class="show-detail-info-col hero-info-col">
                         <div class="hero-header-line">
-                            <h1 class="hero-title">
-                                <span class="hero-title-text">{title.clone()}</span>
-                                {if is_show_ended(detail.status.as_deref()) {
-                                    view! {
-                                        <span class="detail-ended-icon" title="Series Ended" aria-label="Series Ended">
-                                            <svg
-                                                class="ended-flag-icon"
-                                                width="20"
-                                                height="20"
-                                                viewBox="0 0 24 24"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                stroke-width="2.2"
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                aria-hidden="true"
-                                            >
-                                                <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1z" />
-                                                <line x1="4" y1="22" x2="4" y2="15" />
-                                            </svg>
-                                        </span>
-                                    }.into_any()
-                                } else {
-                                    view! { <span class="no-ended-icon" /> }.into_any()
-                                }}
-                            </h1>
+                            <h1 class="hero-title">{title.clone()}</h1>
                             {BbfcBadge(BbfcBadgeProps {
                                 rating: detail.bbfc_rating.clone(),
                             })}
+                            {if is_show_ended(detail.status.as_deref()) {
+                                let label = if detail.status.as_deref().map(|s| s.to_lowercase()).unwrap_or_default().contains("cancel") {
+                                    "Canceled"
+                                } else {
+                                    "Ended"
+                                };
+                                view! {
+                                    <span class="detail-ended-icon hero-status-badge badge-ended" title=format!("Series {label}")>
+                                        <svg
+                                            class="ended-flag-icon"
+                                            width="14"
+                                            height="14"
+                                            viewBox="0 0 24 24"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            stroke-width="2.2"
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                            aria-hidden="true"
+                                        >
+                                            <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1z" fill="currentColor" fill-opacity="0.3" />
+                                            <line x1="4" y1="22" x2="4" y2="15" />
+                                        </svg>
+                                        <span>{label}</span>
+                                    </span>
+                                }.into_any()
+                            } else {
+                                view! { <span class="no-ended-icon" /> }.into_any()
+                            }}
                             {if let Some(ref country) = detail.origin_country.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
                                 if is_non_uk_show(Some(country)) {
                                     let country_upper = country.to_uppercase();

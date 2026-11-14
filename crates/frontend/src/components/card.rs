@@ -345,9 +345,10 @@ pub fn PureShowCard(
                                     stroke-linejoin="round"
                                     aria-hidden="true"
                                 >
-                                    <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+                                    <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" fill="currentColor" fill-opacity="0.35" />
                                     <line x1="4" y1="22" x2="4" y2="15" />
                                 </svg>
+                                <span class="card-ended-label">"Ended"</span>
                             </span>
                         }.into_any()
                     } else {
