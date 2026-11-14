@@ -1119,5 +1119,41 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
             .expect("fetch show detail");
         assert!(detail.is_some(), "Hydrated show must be saved in detail store");
         assert_eq!(detail.unwrap().title, "Swept Show");
+
+        // Next cycle with an empty queue must yield Idle (legacy table scans disconnected)
+        let next_outcome = coordinator.run_cycle().await.expect("run second cycle");
+        assert_eq!(
+            next_outcome,
+            CycleOutcome::Idle,
+            "Coordinator must return Idle without executing legacy table scans when queue is empty"
+        );
+    }
+
+    #[tokio::test]
+    async fn given_delta_sweeper_with_queue_store_then_enqueues_tmdb_jobs_at_priority_10() {
+        use engine::traits::QueueStore;
+        use backend::worker::delta::sweep_delta_changes_with_queue;
+
+        let detail_store = Arc::new(engine::MockShowDetailStore::new());
+        let queue_store = Arc::new(engine::MockQueueStore::new());
+        let provider = Arc::new(MockDeltaChangesProvider {
+            changed: vec!["tmdb-delta-show-99".to_string()],
+        });
+
+        let changed = sweep_delta_changes_with_queue(
+            &*detail_store,
+            &*provider,
+            Some(&*queue_store),
+        )
+        .await
+        .expect("sweep delta changes");
+
+        assert_eq!(changed, vec!["tmdb-delta-show-99"]);
+
+        // Verify the show was enqueued into tmdb_jobs
+        let claimed = queue_store.claim_tmdb_jobs(1, 60).await.expect("claim jobs");
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].show_id, "tmdb-delta-show-99");
+        assert_eq!(claimed[0].priority, 10);
     }
 }

@@ -36,7 +36,10 @@ pub fn resolve_db_path() -> std::path::PathBuf {
         let test_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/test-dirs/.tellywatch");
         let _ = std::fs::create_dir_all(&test_dir);
-        test_dir.join("tellywatch.db")
+        let pid = std::process::id();
+        let tid = format!("{:?}", std::thread::current().id());
+        let clean_tid: String = tid.chars().filter(|c| c.is_alphanumeric()).collect();
+        test_dir.join(format!("tellywatch_{pid}_{clean_tid}_tellywatch.db"))
     }
     #[cfg(not(test))]
     {

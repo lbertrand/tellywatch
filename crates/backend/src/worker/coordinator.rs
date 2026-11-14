@@ -7,10 +7,11 @@ use engine::traits::{
 };
 use shared::models::{EngineError, WorkerLaneStatus};
 
-use super::delta::run_delta_sweeper;
+use super::delta::run_delta_sweeper_with_queue;
 pub use super::delta::{calculate_24h_date_window, sweep_delta_changes};
 use super::lanes::{
-    execute_hydration, run_lane1_with_queue, run_lane2, run_lane3_with_queue, run_summary_logger,
+    execute_hydration, run_lane1_with_queue, run_lane2_with_queue, run_lane3_with_queue,
+    run_summary_logger,
 };
 use super::telemetry::CoordinatorTelemetry;
 
@@ -238,7 +239,14 @@ impl WorkerCoordinator {
             return self.process_hydrate_show(&show_id, true).await;
         }
 
-        // 2. Lane 1 Delta Re-hydration
+        // If queue_store is active, all hydration is handled by tmdb_jobs above.
+        // Disconnect legacy full-table scans on shows (needs_update and get_shows_needing_hydration).
+        if self.queue_store.is_some() {
+            self.telemetry.catalog.set_state("idle");
+            return Ok(CycleOutcome::Idle);
+        }
+
+        // 2. Lane 1 Delta Re-hydration (legacy fallback when queue_store is None)
         let delta_shows = self.detail_store.get_shows_needing_update(1).await?;
         if let Some(show_id) = delta_shows.into_iter().next() {
             return self.process_hydrate_show(&show_id, false).await;
@@ -432,10 +440,11 @@ impl WorkerCoordinator {
             self.max_backoff,
             self.shutdown_rx.clone(),
         );
-        let lane2 = run_lane2(
+        let lane2 = run_lane2_with_queue(
             self.catalog_store.clone(),
             self.detail_store.clone(),
             self.hydrator.clone(),
+            self.queue_store.clone(),
             self.telemetry.clone(),
             self.lane2_concurrency,
             self.shutdown_rx.clone(),
@@ -454,9 +463,10 @@ impl WorkerCoordinator {
             self.summary_interval,
             self.shutdown_rx.clone(),
         );
-        let sweeper = run_delta_sweeper(
+        let sweeper = run_delta_sweeper_with_queue(
             self.detail_store.clone(),
             self.changes_provider.clone(),
+            self.queue_store.clone(),
             self.delta_sweep_interval,
             self.shutdown_rx.clone(),
         );

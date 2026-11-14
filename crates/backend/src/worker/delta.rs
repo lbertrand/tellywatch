@@ -21,6 +21,15 @@ pub async fn sweep_delta_changes(
     detail_store: &dyn ShowDetailStore,
     changes_provider: &dyn TmdbChangesProvider,
 ) -> Result<Vec<String>, EngineError> {
+    sweep_delta_changes_with_queue(detail_store, changes_provider, None).await
+}
+
+/// Sweeps TMDB changes for the past 24 hours, marks shows stale, and enqueues jobs into `tmdb_jobs` if queue_store is provided.
+pub async fn sweep_delta_changes_with_queue(
+    detail_store: &dyn ShowDetailStore,
+    changes_provider: &dyn TmdbChangesProvider,
+    queue_store: Option<&dyn engine::QueueStore>,
+) -> Result<Vec<String>, EngineError> {
     let now_secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -31,8 +40,13 @@ pub async fn sweep_delta_changes(
         .await?;
     if !changed_ids.is_empty() {
         detail_store.mark_show_stale_for_delta(&changed_ids).await?;
+        if let Some(q) = queue_store {
+            for id in &changed_ids {
+                let _ = q.push_tmdb_job("show", id, -1, 10, 0.0).await;
+            }
+        }
         tracing::info!(
-            "TMDB delta sweeper marked {} show(s) stale for re-hydration",
+            "TMDB delta sweeper marked and queued {} show(s) for re-hydration",
             changed_ids.len()
         );
     }
@@ -40,9 +54,20 @@ pub async fn sweep_delta_changes(
 }
 
 /// Runs the automated 24h recurring TMDB delta sweeper background loop.
+#[allow(dead_code)]
 pub(crate) async fn run_delta_sweeper(
     detail_store: Arc<dyn ShowDetailStore>,
     changes_provider: Arc<dyn TmdbChangesProvider>,
+    interval: Duration,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) {
+    run_delta_sweeper_with_queue(detail_store, changes_provider, None, interval, shutdown_rx).await
+}
+
+pub(crate) async fn run_delta_sweeper_with_queue(
+    detail_store: Arc<dyn ShowDetailStore>,
+    changes_provider: Arc<dyn TmdbChangesProvider>,
+    queue_store: Option<Arc<dyn engine::QueueStore>>,
     interval: Duration,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
@@ -59,7 +84,7 @@ pub(crate) async fn run_delta_sweeper(
                 }
             }
             _ = ticker.tick() => {
-                match sweep_delta_changes(&*detail_store, &*changes_provider).await {
+                match sweep_delta_changes_with_queue(&*detail_store, &*changes_provider, queue_store.as_deref()).await {
                     Ok(ids) => {
                         tracing::debug!(
                             "Worker coordinator completed 24h delta sweep: {} show(s) marked stale",

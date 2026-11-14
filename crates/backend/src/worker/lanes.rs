@@ -214,6 +214,19 @@ pub(crate) async fn run_lane1_with_queue(
             continue;
         }
 
+        // If persistent queue_store is active, delta updates are queued in tmdb_jobs;
+        // skip legacy get_shows_needing_update full-table scan.
+        if queue_store.is_some() {
+            telemetry.catalog.set_state("idle");
+            tokio::select! {
+                _ = shutdown_rx.changed() => {
+                    if *shutdown_rx.borrow() { break; }
+                }
+                _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+            }
+            continue;
+        }
+
         // Check delta queue
         if let Ok(delta_shows) = detail_store.get_shows_needing_update(1).await {
             if let Some(show_id) = delta_shows.into_iter().next() {
@@ -312,14 +325,44 @@ pub(crate) async fn run_lane1_with_queue(
     }
 }
 
+#[allow(dead_code)]
 pub(crate) async fn run_lane2(
     catalog_store: Arc<dyn CatalogStore>,
     detail_store: Arc<dyn ShowDetailStore>,
     hydrator: Arc<dyn RichShowHydrator>,
     telemetry: Arc<CoordinatorTelemetry>,
     concurrency: usize,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) {
+    run_lane2_with_queue(
+        catalog_store,
+        detail_store,
+        hydrator,
+        None,
+        telemetry,
+        concurrency,
+        shutdown_rx,
+    )
+    .await
+}
+
+pub(crate) async fn run_lane2_with_queue(
+    catalog_store: Arc<dyn CatalogStore>,
+    detail_store: Arc<dyn ShowDetailStore>,
+    hydrator: Arc<dyn RichShowHydrator>,
+    queue_store: Option<Arc<dyn engine::QueueStore>>,
+    telemetry: Arc<CoordinatorTelemetry>,
+    concurrency: usize,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
+    // If persistent queue_store is active, TMDB hydration is exclusively driven by tmdb_jobs in Lane 1.
+    // Disconnect legacy get_shows_needing_hydration table scans.
+    if queue_store.is_some() {
+        telemetry.catalog.set_state("idle");
+        let _ = shutdown_rx.changed().await;
+        return;
+    }
+
     let mut current_backoff = Duration::from_millis(50);
     let mut consecutive_failures = 0u32;
     let initial_backoff = Duration::from_millis(50);
