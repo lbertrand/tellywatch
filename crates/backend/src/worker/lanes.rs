@@ -17,6 +17,31 @@ pub(crate) async fn execute_hydration(
     initial_backoff: Duration,
     max_backoff: Duration,
 ) -> Result<Option<String>, EngineError> {
+    execute_hydration_with_queue(
+        show_id,
+        detail_store,
+        hydrator,
+        None,
+        1,
+        current_backoff,
+        consecutive_failures,
+        initial_backoff,
+        max_backoff,
+    )
+    .await
+}
+
+pub async fn execute_hydration_with_queue(
+    show_id: &str,
+    detail_store: &dyn ShowDetailStore,
+    hydrator: &dyn RichShowHydrator,
+    queue_store: Option<&dyn engine::QueueStore>,
+    priority: i32,
+    current_backoff: &mut Duration,
+    consecutive_failures: &mut u32,
+    initial_backoff: Duration,
+    max_backoff: Duration,
+) -> Result<Option<String>, EngineError> {
     match hydrator.fetch_unified_show_detail(show_id).await {
         Ok(outcome) => {
             *consecutive_failures = 0;
@@ -26,6 +51,45 @@ pub(crate) async fn execute_hydration(
                     detail_store
                         .upsert_rich_show_detail(&p.detail, &p.seasons, &p.episodes)
                         .await?;
+
+                    if let Some(q) = queue_store {
+                        let popularity = p.detail.popularity.unwrap_or(0.0);
+                        let latest_sn = p
+                            .seasons
+                            .iter()
+                            .map(|s| s.season_number)
+                            .max()
+                            .unwrap_or(0);
+
+                        // Enqueue sync_season jobs for remaining seasons in reverse order
+                        for s in p.seasons.iter().rev() {
+                            let s_priority = if s.season_number == latest_sn {
+                                priority.max(30)
+                            } else if s.season_number > 0 {
+                                (priority / 2).max(10) + (s.season_number as i32).min(20)
+                            } else {
+                                1
+                            };
+                            let _ = q
+                                .push_tmdb_job(
+                                    "season",
+                                    show_id,
+                                    s.season_number as i32,
+                                    s_priority,
+                                    popularity,
+                                )
+                                .await;
+                        }
+
+                        // Enqueue image_jobs for already hydrated episode stills
+                        for ep in &p.episodes {
+                            if let Some(ref still) = ep.still_path {
+                                let img_priority = if ep.season_number == latest_sn { 25 } else { 10 };
+                                let _ = q.push_image_job(show_id, "still", still, img_priority).await;
+                            }
+                        }
+                    }
+
                     Ok(Some(show_id.to_string()))
                 }
                 engine::tmdb::details::RichHydrationOutcome::Unavailable => {
@@ -50,6 +114,76 @@ pub(crate) async fn execute_hydration(
                     "TMDB API returned 401 Unauthorized for show {show_id}: please check your TMDB API key in settings or configuration"
                 );
             }
+            let is_upstream_overload = err_msg.contains("500")
+                || err_msg.contains("502")
+                || err_msg.contains("503")
+                || err_msg.contains("504")
+                || err_msg.contains("network request failed")
+                || err_msg.contains("error sending request")
+                || err_msg.contains("timed out")
+                || err_msg.contains("429");
+
+            if is_locked {
+                let jitter_ms = (100 + ((*consecutive_failures % 5) * 50)) as u64;
+                *current_backoff = Duration::from_millis(jitter_ms);
+            } else if is_upstream_overload {
+                let multiplier =
+                    2u32.saturating_pow((*consecutive_failures).saturating_sub(1).min(4));
+                *current_backoff = (Duration::from_secs(3) * multiplier).min(max_backoff);
+            } else {
+                let multiplier = 2u32.saturating_pow((*consecutive_failures).min(6));
+                *current_backoff = (initial_backoff * multiplier).min(max_backoff);
+            }
+            Err(error)
+        }
+    }
+}
+
+pub async fn execute_season_hydration(
+    show_id: &str,
+    season_number: u32,
+    detail_store: &dyn ShowDetailStore,
+    hydrator: &dyn RichShowHydrator,
+    queue_store: Option<&dyn engine::QueueStore>,
+    priority: i32,
+    current_backoff: &mut Duration,
+    consecutive_failures: &mut u32,
+    initial_backoff: Duration,
+    max_backoff: Duration,
+) -> Result<Option<String>, EngineError> {
+    match hydrator.fetch_season_details(show_id, season_number).await {
+        Ok(Some((season, episodes))) => {
+            *consecutive_failures = 0;
+            *current_backoff = initial_backoff;
+            detail_store
+                .upsert_season_and_episodes(show_id, &season, &episodes)
+                .await?;
+
+            if let Some(q) = queue_store {
+                for ep in &episodes {
+                    if let Some(ref still) = ep.still_path {
+                        let _ = q.push_image_job(show_id, "still", still, priority).await;
+                    }
+                }
+            }
+            Ok(Some(show_id.to_string()))
+        }
+        Ok(None) => {
+            *consecutive_failures = 0;
+            *current_backoff = initial_backoff;
+            Ok(None)
+        }
+        Err(error) => {
+            let err_msg = error.to_string();
+            let is_locked = err_msg.contains("locked")
+                || err_msg.contains("busy")
+                || err_msg.contains("code: 5");
+
+            if !is_locked {
+                let _ = detail_store.record_last_attempted(show_id).await;
+            }
+
+            *consecutive_failures += 1;
             let is_upstream_overload = err_msg.contains("500")
                 || err_msg.contains("502")
                 || err_msg.contains("503")
@@ -120,17 +254,36 @@ pub(crate) async fn run_lane1_with_queue(
             if let Ok(jobs) = q.claim_tmdb_jobs(1, 120).await {
                 if let Some(job) = jobs.into_iter().next() {
                     telemetry.catalog.set_state("active");
-                    match execute_hydration(
-                        &job.show_id,
-                        &*detail_store,
-                        &*hydrator,
-                        &mut current_backoff,
-                        &mut consecutive_failures,
-                        initial_backoff,
-                        max_backoff,
-                    )
-                    .await
-                    {
+                    let res = if job.job_type == "season" && job.season_number >= 0 {
+                        execute_season_hydration(
+                            &job.show_id,
+                            job.season_number as u32,
+                            &*detail_store,
+                            &*hydrator,
+                            Some(&**q),
+                            job.priority,
+                            &mut current_backoff,
+                            &mut consecutive_failures,
+                            initial_backoff,
+                            max_backoff,
+                        )
+                        .await
+                    } else {
+                        execute_hydration_with_queue(
+                            &job.show_id,
+                            &*detail_store,
+                            &*hydrator,
+                            Some(&**q),
+                            job.priority,
+                            &mut current_backoff,
+                            &mut consecutive_failures,
+                            initial_backoff,
+                            max_backoff,
+                        )
+                        .await
+                    };
+
+                    match res {
                         Ok(outcome) => {
                             let _ = q.complete_tmdb_job(job.id).await;
                             if outcome.is_some() {
@@ -138,9 +291,10 @@ pub(crate) async fn run_lane1_with_queue(
                             }
                             telemetry.catalog.set_state("idle");
                             tracing::debug!(
-                                "Worker coordinator Lane 1 processed queued job {}: {}",
+                                "Worker coordinator Lane 1 processed queued job {}: {} ({})",
                                 job.id,
-                                job.show_id
+                                job.show_id,
+                                job.job_type
                             );
                             tokio::select! {
                                 _ = shutdown_rx.changed() => {
@@ -155,9 +309,10 @@ pub(crate) async fn run_lane1_with_queue(
                                 .await;
                             telemetry.catalog.record_error();
                             tracing::warn!(
-                                "Worker coordinator Lane 1 queued job {} error for {}: {e}",
+                                "Worker coordinator Lane 1 queued job {} error for {} ({}): {e}",
                                 job.id,
-                                job.show_id
+                                job.show_id,
+                                job.job_type
                             );
                             tokio::select! {
                                 _ = shutdown_rx.changed() => {
@@ -543,6 +698,11 @@ pub(crate) async fn run_lane3_with_queue(
     concurrency: usize,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
+    let http_client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap_or_default();
+
     loop {
         if *shutdown_rx.borrow() {
             break;
@@ -557,14 +717,95 @@ pub(crate) async fn run_lane3_with_queue(
                         if *shutdown_rx.borrow() {
                             break;
                         }
-                        let filename = format!("{}.jpg", job.show_id);
-                        let has_img = match job.image_type.as_str() {
-                            "poster" => image_store.has_poster(&filename).await.unwrap_or(false),
-                            "backdrop" => image_store.has_backdrop(&filename).await.unwrap_or(false),
-                            "still" => image_store.has_still(&filename).await.unwrap_or(false),
-                            _ => image_store.has_poster(&filename).await.unwrap_or(false),
+                        let raw_url = job.image_url.trim();
+                        if raw_url.is_empty() || raw_url == "none" {
+                            let _ = q.complete_image_job(job.id).await;
+                            continue;
+                        }
+
+                        let outcome = match job.image_type.as_str() {
+                            "still" => {
+                                let filename = engine::LocalImageStore::sanitize_still_filename(raw_url);
+                                if image_store.has_still(&filename).await.unwrap_or(false) {
+                                    true
+                                } else {
+                                    let full_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+                                        raw_url.to_string()
+                                    } else {
+                                        format!("https://image.tmdb.org/t/p/w780/{}", raw_url.trim_start_matches('/'))
+                                    };
+                                    match http_client.get(&full_url).send().await {
+                                        Ok(resp) if resp.status().is_success() => {
+                                            if let Ok(bytes) = resp.bytes().await {
+                                                image_store.save_still_bytes(&filename, &bytes).await.is_ok()
+                                            } else {
+                                                false
+                                            }
+                                        }
+                                        Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => {
+                                            let _ = q.fail_image_job(job.id, None).await;
+                                            continue;
+                                        }
+                                        _ => false,
+                                    }
+                                }
+                            }
+                            "poster" => {
+                                let filename = format!("{}.jpg", job.show_id);
+                                if image_store.has_poster(&filename).await.unwrap_or(false) {
+                                    true
+                                } else {
+                                    let full_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+                                        raw_url.to_string()
+                                    } else {
+                                        format!("https://image.tmdb.org/t/p/w500/{}", raw_url.trim_start_matches('/'))
+                                    };
+                                    match http_client.get(&full_url).send().await {
+                                        Ok(resp) if resp.status().is_success() => {
+                                            if let Ok(bytes) = resp.bytes().await {
+                                                image_store.save_poster_bytes(&filename, &bytes).await.is_ok()
+                                            } else {
+                                                false
+                                            }
+                                        }
+                                        Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => {
+                                            let _ = q.fail_image_job(job.id, None).await;
+                                            continue;
+                                        }
+                                        _ => false,
+                                    }
+                                }
+                            }
+                            "backdrop" => {
+                                let filename = format!("{}.jpg", job.show_id);
+                                if image_store.has_backdrop(&filename).await.unwrap_or(false) {
+                                    true
+                                } else {
+                                    let full_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+                                        raw_url.to_string()
+                                    } else {
+                                        format!("https://image.tmdb.org/t/p/w1280/{}", raw_url.trim_start_matches('/'))
+                                    };
+                                    match http_client.get(&full_url).send().await {
+                                        Ok(resp) if resp.status().is_success() => {
+                                            if let Ok(bytes) = resp.bytes().await {
+                                                image_store.save_backdrop_bytes(&filename, &bytes).await.is_ok()
+                                            } else {
+                                                false
+                                            }
+                                        }
+                                        Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => {
+                                            let _ = q.fail_image_job(job.id, None).await;
+                                            continue;
+                                        }
+                                        _ => false,
+                                    }
+                                }
+                            }
+                            _ => true,
                         };
-                        if has_img {
+
+                        if outcome {
                             let _ = q.complete_image_job(job.id).await;
                             processed += 1;
                         } else {

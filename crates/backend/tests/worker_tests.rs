@@ -1156,4 +1156,145 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
         assert_eq!(claimed[0].show_id, "tmdb-delta-show-99");
         assert_eq!(claimed[0].priority, 10);
     }
+
+    #[tokio::test]
+    async fn given_show_hydration_with_queue_store_then_enqueues_season_jobs_and_still_jobs() {
+        use backend::worker::lanes::{execute_hydration_with_queue, execute_season_hydration};
+        use engine::traits::QueueStore;
+
+        struct MultiSeasonHydrator;
+        #[async_trait]
+        impl engine::traits::RichShowHydrator for MultiSeasonHydrator {
+            async fn fetch_unified_show_detail(
+                &self,
+                show_id: &str,
+            ) -> Result<engine::tmdb::details::RichHydrationOutcome, shared::models::EngineError> {
+                let detail = shared::models::RichShowDetail {
+                    id: show_id.to_string(),
+                    title: "Multi Season Show".to_string(),
+                    popularity: Some(85.0),
+                    ..Default::default()
+                };
+                let seasons = vec![
+                    shared::models::SeasonSummary {
+                        season_number: 1,
+                        episode_count: 10,
+                        name: "Season 1".to_string(),
+                        poster_url: None,
+                        overview: None,
+                    },
+                    shared::models::SeasonSummary {
+                        season_number: 2,
+                        episode_count: 8,
+                        name: "Season 2".to_string(),
+                        poster_url: None,
+                        overview: None,
+                    },
+                ];
+                let episodes = vec![shared::models::EpisodeRecord {
+                    show_id: show_id.to_string(),
+                    season_number: 2,
+                    episode_number: 1,
+                    name: "S2E1".to_string(),
+                    air_date: Some("2026-01-01".to_string()),
+                    overview: None,
+                    still_path: Some("/still_s2_e1.jpg".to_string()),
+                    runtime: None,
+                }];
+                Ok(engine::tmdb::details::RichHydrationOutcome::Hydrated(
+                    engine::tmdb::details::HydratedShowPayload {
+                        detail,
+                        seasons,
+                        episodes,
+                    },
+                ))
+            }
+
+            async fn fetch_season_details(
+                &self,
+                show_id: &str,
+                season_number: u32,
+            ) -> Result<Option<(shared::models::SeasonSummary, Vec<shared::models::EpisodeRecord>)>, shared::models::EngineError> {
+                let season = shared::models::SeasonSummary {
+                    season_number,
+                    episode_count: 5,
+                    name: format!("Season {season_number}"),
+                    poster_url: None,
+                    overview: None,
+                };
+                let episodes = vec![shared::models::EpisodeRecord {
+                    show_id: show_id.to_string(),
+                    season_number,
+                    episode_number: 1,
+                    name: format!("S{season_number}E1"),
+                    air_date: Some("2025-01-01".to_string()),
+                    overview: None,
+                    still_path: Some(format!("/still_s{season_number}_e1.jpg")),
+                    runtime: None,
+                }];
+                Ok(Some((season, episodes)))
+            }
+        }
+
+        let detail_store = Arc::new(engine::MockShowDetailStore::new());
+        let queue_store = Arc::new(engine::MockQueueStore::new());
+        let hydrator = MultiSeasonHydrator;
+        let mut backoff = Duration::from_millis(100);
+        let mut failures = 0u32;
+
+        // 1. Execute show hydration with queue store
+        let res = execute_hydration_with_queue(
+            "multi-show-1",
+            &*detail_store,
+            &hydrator,
+            Some(&*queue_store),
+            50,
+            &mut backoff,
+            &mut failures,
+            Duration::from_millis(100),
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("execute show hydration");
+
+        assert_eq!(res, Some("multi-show-1".to_string()));
+
+        // Verify tmdb_jobs queue has season jobs for seasons in reverse order
+        let claimed_seasons = queue_store.claim_tmdb_jobs(10, 60).await.expect("claim season jobs");
+        assert_eq!(claimed_seasons.len(), 2);
+        assert_eq!(claimed_seasons[0].job_type, "season");
+        assert_eq!(claimed_seasons[0].season_number, 2); // Season 2 has higher priority
+        assert_eq!(claimed_seasons[1].job_type, "season");
+        assert_eq!(claimed_seasons[1].season_number, 1);
+
+        // Verify image_jobs queue received the episode still
+        let claimed_images = queue_store.claim_image_jobs(10, 60).await.expect("claim image jobs");
+        assert_eq!(claimed_images.len(), 1);
+        assert_eq!(claimed_images[0].image_type, "still");
+        assert_eq!(claimed_images[0].image_url, "/still_s2_e1.jpg");
+
+        // 2. Execute season hydration for season 1
+        let season_res = execute_season_hydration(
+            "multi-show-1",
+            1,
+            &*detail_store,
+            &hydrator,
+            Some(&*queue_store),
+            20,
+            &mut backoff,
+            &mut failures,
+            Duration::from_millis(100),
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("execute season hydration");
+
+        assert_eq!(season_res, Some("multi-show-1".to_string()));
+
+        // Verify still for season 1 episode was dropped into image_jobs
+        let claimed_s1_images = queue_store.claim_image_jobs(10, 60).await.expect("claim image jobs");
+        assert_eq!(claimed_s1_images.len(), 1);
+        assert_eq!(claimed_s1_images[0].image_type, "still");
+        assert_eq!(claimed_s1_images[0].image_url, "/still_s1_e1.jpg");
+    }
 }

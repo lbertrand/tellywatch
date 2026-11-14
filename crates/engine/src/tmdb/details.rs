@@ -285,6 +285,103 @@ impl TmdbRichHydrator {
         let payload = parse_unified_payload(&json, id, season_count.max(number_of_seasons));
         Ok(RichHydrationOutcome::Hydrated(payload))
     }
+
+    pub async fn fetch_season_details(
+        &self,
+        show_id: &str,
+        season_number: u32,
+    ) -> Result<Option<(SeasonSummary, Vec<EpisodeRecord>)>, EngineError> {
+        let id = show_id.trim();
+        if id.is_empty() {
+            return Err(EngineError::ConnectionFailed("show_id must not be empty".into()));
+        }
+        let key_opt = self.resolve_api_key().await;
+        let base = self.base_url.trim_end_matches('/');
+        let pfx = if base.ends_with("/3") { "" } else { "/3" };
+        let season_url = format!("{base}{pfx}/tv/{id}/season/{season_number}");
+        let mut req = self
+            .client
+            .get(&season_url)
+            .header(reqwest::header::ACCEPT, "application/json");
+
+        if let Some(ref key) = key_opt {
+            req = if key.starts_with("eyJ") {
+                req.header(reqwest::header::AUTHORIZATION, format!("Bearer {key}"))
+            } else {
+                req.query(&[("api_key", key.as_str())])
+            };
+        }
+
+        let redact = |e: reqwest::Error| {
+            let s = e.to_string();
+            key_opt
+                .as_deref()
+                .map_or(s.clone(), |k| s.replace(k, "[REDACTED]"))
+        };
+
+        let resp = req.send().await.map_err(|e| {
+            EngineError::ConnectionFailed(format!("TMDB season request failed: {}", redact(e)))
+        })?;
+
+        let st = resp.status();
+        if st == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !st.is_success() {
+            let msg = format!("TMDB season fetch failed (HTTP {}: {st})", st.as_u16());
+            return Err(EngineError::ConnectionFailed(msg));
+        }
+
+        let json: serde_json::Value = resp.json().await.map_err(|e| {
+            EngineError::ConnectionFailed(format!("Failed to parse TMDB season JSON: {}", redact(e)))
+        })?;
+
+        let season_name = json
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&format!("Season {season_number}"))
+            .to_string();
+        let overview = json
+            .get("overview")
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string);
+        let poster_url = json
+            .get("poster_path")
+            .and_then(|p| p.as_str())
+            .map(|p| format!("https://image.tmdb.org/t/p/w500{}", p.trim_start_matches('/')));
+
+        let mut episodes = Vec::new();
+        if let Some(arr) = json.get("episodes").and_then(|v| v.as_array()) {
+            for ep in arr {
+                let episode_number = ep.get("episode_number").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                let name = ep.get("name").and_then(|v| v.as_str()).unwrap_or("Episode").to_string();
+                let air_date = ep.get("air_date").and_then(|v| v.as_str()).map(ToString::to_string);
+                let ep_overview = ep.get("overview").and_then(|v| v.as_str()).map(ToString::to_string);
+                let still_path = ep.get("still_path").and_then(|v| v.as_str()).map(ToString::to_string);
+                let runtime = ep.get("runtime").and_then(|v| v.as_u64()).map(|v| v as u32);
+                episodes.push(EpisodeRecord {
+                    show_id: id.to_string(),
+                    season_number,
+                    episode_number,
+                    name,
+                    air_date,
+                    overview: ep_overview,
+                    still_path,
+                    runtime,
+                });
+            }
+        }
+
+        let season_summary = SeasonSummary {
+            season_number,
+            episode_count: episodes.len() as u32,
+            name: season_name,
+            poster_url,
+            overview,
+        };
+
+        Ok(Some((season_summary, episodes)))
+    }
 }
 
 #[async_trait]
@@ -294,6 +391,14 @@ impl RichShowHydrator for TmdbRichHydrator {
         show_id: &str,
     ) -> Result<RichHydrationOutcome, EngineError> {
         self.fetch_unified_show_detail(show_id).await
+    }
+
+    async fn fetch_season_details(
+        &self,
+        show_id: &str,
+        season_number: u32,
+    ) -> Result<Option<(SeasonSummary, Vec<EpisodeRecord>)>, EngineError> {
+        self.fetch_season_details(show_id, season_number).await
     }
 }
 
@@ -319,5 +424,15 @@ impl RichShowHydrator for TmdbClient {
         show_id: &str,
     ) -> Result<RichHydrationOutcome, EngineError> {
         self.fetch_unified_show_detail(show_id).await
+    }
+
+    async fn fetch_season_details(
+        &self,
+        show_id: &str,
+        season_number: u32,
+    ) -> Result<Option<(SeasonSummary, Vec<EpisodeRecord>)>, EngineError> {
+        self.rich_hydrator()
+            .fetch_season_details(show_id, season_number)
+            .await
     }
 }

@@ -9,6 +9,16 @@ pub trait RichShowHydrator: Send + Sync {
         &self,
         show_id: &str,
     ) -> Result<crate::tmdb::details::RichHydrationOutcome, EngineError>;
+
+    /// Fetches season summary and episode details for a specific show and season.
+    async fn fetch_season_details(
+        &self,
+        show_id: &str,
+        season_number: u32,
+    ) -> Result<Option<(SeasonSummary, Vec<EpisodeRecord>)>, EngineError> {
+        let _ = (show_id, season_number);
+        Ok(None)
+    }
 }
 
 /// Rich show details persistence and delta staleness interface.
@@ -25,6 +35,17 @@ pub trait ShowDetailStore: Send + Sync {
         seasons: &[SeasonSummary],
         episodes: &[EpisodeRecord],
     ) -> Result<(), EngineError>;
+
+    /// Atomically persists or updates a single season and its episodes for `show_id`.
+    async fn upsert_season_and_episodes(
+        &self,
+        show_id: &str,
+        season: &SeasonSummary,
+        episodes: &[EpisodeRecord],
+    ) -> Result<(), EngineError> {
+        let _ = (show_id, season, episodes);
+        Ok(())
+    }
 
     /// Marks matching shows as stale (`needs_update = 1` and `priority = 1`) for delta updates
     /// without resetting `metadata_status`.
