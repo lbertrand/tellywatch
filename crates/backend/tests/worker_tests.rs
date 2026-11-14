@@ -1063,4 +1063,61 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
             "Lane 1 must rehydrate show flagged by automated delta sweeper"
         );
     }
+
+    #[tokio::test]
+    async fn given_show_in_tmdb_jobs_queue_when_coordinator_cycles_then_hydrates_and_completes_job() {
+        use engine::traits::{QueueStore, ShowDetailStore};
+
+        let catalog_store = Arc::new(MockCatalogStore::new());
+        let detail_store = Arc::new(engine::MockShowDetailStore::new());
+        let queue_store = Arc::new(engine::MockQueueStore::new());
+        let (_priority_tx, priority_rx) = tokio::sync::mpsc::channel(1);
+
+        queue_store
+            .push_tmdb_job("show", "tmdb-queued-show-42", 0, 100, 50.0)
+            .await
+            .expect("push job to queue");
+
+        assert!(
+            queue_store
+                .is_show_pending_hydration("tmdb-queued-show-42")
+                .await
+                .expect("check pending hydration"),
+            "Show must be pending hydration initially"
+        );
+
+        let mut coordinator = WorkerCoordinator::new(
+            detail_store.clone(),
+            catalog_store,
+            Arc::new(MockImageStore::new()),
+            Arc::new(DeltaTestHydrator),
+            Arc::new(FailingEnricher),
+            priority_rx,
+        )
+        .with_queue_store(queue_store.clone());
+
+        let outcome = coordinator.run_cycle().await.expect("run coordination cycle");
+        assert!(
+            matches!(outcome, CycleOutcome::Lane1Priority(ref id) if id == "tmdb-queued-show-42"),
+            "Expected Lane1Priority for queued job, got {:?}",
+            outcome
+        );
+
+        // Verify the job was marked completed in the queue
+        assert!(
+            !queue_store
+                .is_show_pending_hydration("tmdb-queued-show-42")
+                .await
+                .expect("check pending hydration after completion"),
+            "Show should no longer be pending hydration once completed"
+        );
+
+        // Verify detail store now has the hydrated show
+        let detail = detail_store
+            .get_show_detail("tmdb-queued-show-42")
+            .await
+            .expect("fetch show detail");
+        assert!(detail.is_some(), "Hydrated show must be saved in detail store");
+        assert_eq!(detail.unwrap().title, "Swept Show");
+    }
 }
