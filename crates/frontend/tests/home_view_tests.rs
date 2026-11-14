@@ -118,6 +118,7 @@ mod when_dashboard_has_shows {
                     is_completed: false,
                 },
                 in_watchlist: true,
+                status: None,
             };
 
             let data = DashboardData {
@@ -180,6 +181,7 @@ mod when_dashboard_has_shows {
                     is_completed: false,
                 },
                 in_watchlist: true,
+                status: None,
             };
 
             let data = DashboardData {
@@ -502,6 +504,7 @@ mod when_dashboard_has_shows {
                     is_completed: false,
                 },
                 in_watchlist: true,
+                status: None,
             };
 
             let drop = UpcomingDropCard {
@@ -643,6 +646,7 @@ mod when_navigating_and_interacting {
                             is_completed: false,
                         },
                         in_watchlist: true,
+                status: None,
                     };
                     let dashboard_data = DashboardData {
                         up_next: vec![up_next_entry],
@@ -777,6 +781,7 @@ mod when_navigating_and_interacting {
                     is_completed: false,
                 },
                 in_watchlist: true,
+                status: None,
             };
             let dashboard_data = DashboardData {
                 up_next: vec![up_next_entry],
@@ -1073,6 +1078,7 @@ mod when_navigating_and_interacting {
                     is_completed: false,
                 },
                 in_watchlist: false,
+                status: None,
             };
 
             let continue_entry = WatchlistEntry {
@@ -1088,6 +1094,7 @@ mod when_navigating_and_interacting {
                     is_completed: false,
                 },
                 in_watchlist: false,
+                status: None,
             };
 
             let drop = UpcomingDropCard {

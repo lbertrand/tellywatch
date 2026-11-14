@@ -984,6 +984,7 @@ mod when_testing_watchlist_models {
                 is_completed: true,
             },
             in_watchlist: true,
+            status: Some("Ended".into()),
         };
 
         let json = serde_json::to_string(&entry).unwrap();

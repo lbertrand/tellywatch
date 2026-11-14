@@ -83,6 +83,7 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     let in_progress_show = WatchlistEntry {
@@ -103,6 +104,7 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     let completed_show = WatchlistEntry {
@@ -118,6 +120,7 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     let mut entries = vec![
@@ -205,6 +208,7 @@ fn test_sort_watchlist_entries_alphabetical_tie_breaker_and_case_insensitive() {
             },
             provider_ids: vec![],
             in_watchlist: true,
+            status: None,
         },
         WatchlistEntry {
             show_id: "show-a".into(),
@@ -219,6 +223,7 @@ fn test_sort_watchlist_entries_alphabetical_tie_breaker_and_case_insensitive() {
             },
             provider_ids: vec![],
             in_watchlist: true,
+            status: None,
         },
         WatchlistEntry {
             show_id: "show-b".into(),
@@ -233,6 +238,7 @@ fn test_sort_watchlist_entries_alphabetical_tie_breaker_and_case_insensitive() {
             },
             provider_ids: vec![],
             in_watchlist: true,
+            status: None,
         },
     ];
 
@@ -269,6 +275,7 @@ fn test_watchlist_card_item_renders_card_and_action_buttons() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     let html = WatchlistCardItem(WatchlistCardItemProps {
@@ -338,6 +345,7 @@ fn test_execute_watchlist_untick_removes_show_and_dispatches_remove_action() {
             progress: ShowProgress::default(),
             provider_ids: vec![],
             in_watchlist: true,
+            status: None,
         },
         WatchlistEntry {
             show_id: "show-2".into(),
@@ -346,6 +354,7 @@ fn test_execute_watchlist_untick_removes_show_and_dispatches_remove_action() {
             progress: ShowProgress::default(),
             provider_ids: vec![],
             in_watchlist: true,
+            status: None,
         },
     ];
 
@@ -381,6 +390,7 @@ fn test_watchlist_view_untick_transitions_to_empty_state_when_last_show_removed(
         progress: ShowProgress::default(),
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     let entries_signal = RwSignal::new(vec![entry]);
@@ -403,6 +413,7 @@ fn test_execute_watchlist_untick_returns_false_for_nonexistent_show() {
         progress: ShowProgress::default(),
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     }];
     let entries_signal = RwSignal::new(entries);
     let removed = execute_watchlist_untick(entries_signal, "nonexistent", None);
@@ -465,6 +476,7 @@ fn test_watchlist_view_renders_returning_series_with_upcoming_drop_subtitle() {
         progress,
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     let html = WatchlistView(WatchlistViewProps {
@@ -529,6 +541,7 @@ fn test_watchlist_view_renders_in_progress_series_with_past_air_date_without_dro
         progress,
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     let html = WatchlistView(WatchlistViewProps {
@@ -569,6 +582,7 @@ fn test_filter_and_sort_instant_search_query() {
             progress: ShowProgress::default(),
             provider_ids: vec![],
             in_watchlist: true,
+            status: None,
         },
         WatchlistEntry {
             show_id: "show-2".into(),
@@ -577,6 +591,7 @@ fn test_filter_and_sort_instant_search_query() {
             progress: ShowProgress::default(),
             provider_ids: vec![],
             in_watchlist: true,
+            status: None,
         },
         WatchlistEntry {
             show_id: "show-3".into(),
@@ -585,6 +600,7 @@ fn test_filter_and_sort_instant_search_query() {
             progress: ShowProgress::default(),
             provider_ids: vec![],
             in_watchlist: true,
+            status: None,
         },
     ];
 
@@ -622,6 +638,7 @@ fn test_filter_and_sort_filter_pills_all_modes() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: Some("Returning Series".into()),
     };
     let in_progress = WatchlistEntry {
         show_id: "show-in-progress".into(),
@@ -636,6 +653,7 @@ fn test_filter_and_sort_filter_pills_all_modes() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: Some("Returning Series".into()),
     };
     let completed = WatchlistEntry {
         show_id: "show-completed".into(),
@@ -650,6 +668,7 @@ fn test_filter_and_sort_filter_pills_all_modes() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: Some("Ended".into()),
     };
 
     let entries = vec![unstarted.clone(), in_progress.clone(), completed.clone()];
@@ -662,6 +681,27 @@ fn test_filter_and_sort_filter_pills_all_modes() {
         WatchlistSortOrder::Title,
     );
     assert_eq!(all.len(), 3);
+
+    // Ongoing
+    let ongoing = filter_and_sort_watchlist_entries(
+        &entries,
+        "",
+        WatchlistFilterMode::Ongoing,
+        WatchlistSortOrder::Title,
+    );
+    assert_eq!(ongoing.len(), 2);
+    assert_eq!(ongoing[0].show_id, "show-unstarted");
+    assert_eq!(ongoing[1].show_id, "show-in-progress");
+
+    // Ended
+    let ended = filter_and_sort_watchlist_entries(
+        &entries,
+        "",
+        WatchlistFilterMode::Ended,
+        WatchlistSortOrder::Title,
+    );
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0].show_id, "show-completed");
 
     // InProgress
     let prog = filter_and_sort_watchlist_entries(
@@ -714,6 +754,7 @@ fn test_filter_and_sort_multi_sort_orders() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
     let show_b = WatchlistEntry {
         show_id: "show-b".into(),
@@ -733,6 +774,7 @@ fn test_filter_and_sort_multi_sort_orders() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
     let show_c = WatchlistEntry {
         show_id: "show-c".into(),
@@ -747,6 +789,7 @@ fn test_filter_and_sort_multi_sort_orders() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     let entries = vec![show_a.clone(), show_b.clone(), show_c.clone()];
@@ -797,6 +840,7 @@ fn test_watchlist_view_renders_search_filter_sort_controls() {
         progress: ShowProgress::default(),
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     let html = WatchlistView(WatchlistViewProps {
@@ -861,6 +905,7 @@ fn test_watchlist_view_zero_matches_renders_reset_query_state() {
         progress: ShowProgress::default(),
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     let html = WatchlistView(WatchlistViewProps {
@@ -924,6 +969,7 @@ fn test_watchlist_view_search_query_filters_rendered_cards_in_dom() {
         progress: ShowProgress::default(),
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
     let broadchurch = WatchlistEntry {
         show_id: "show-broadchurch".into(),
@@ -932,6 +978,7 @@ fn test_watchlist_view_search_query_filters_rendered_cards_in_dom() {
         progress: ShowProgress::default(),
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     let html = WatchlistView(WatchlistViewProps {
@@ -986,6 +1033,7 @@ fn test_watchlist_view_filter_pills_filter_rendered_cards_in_dom() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
     let unstarted = WatchlistEntry {
         show_id: "show-unstarted".into(),
@@ -1000,6 +1048,7 @@ fn test_watchlist_view_filter_pills_filter_rendered_cards_in_dom() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
     let completed = WatchlistEntry {
         show_id: "show-completed".into(),
@@ -1014,6 +1063,7 @@ fn test_watchlist_view_filter_pills_filter_rendered_cards_in_dom() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     // Filter InProgress: only Slow Horses in DOM
@@ -1173,6 +1223,7 @@ fn test_watchlist_card_menu_click_stops_card_nav_propagation() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     // 1. Verify WatchlistCardItem mounts PureShowCard with clean layout and watchlist toggle,
@@ -1298,6 +1349,10 @@ fn test_watchlist_filter_mode_and_sort_order_all_variants_and_labels() {
     // Filter modes
     assert_eq!(WatchlistFilterMode::All.as_str(), "all");
     assert_eq!(WatchlistFilterMode::All.label(), "All");
+    assert_eq!(WatchlistFilterMode::Ongoing.as_str(), "ongoing");
+    assert_eq!(WatchlistFilterMode::Ongoing.label(), "Ongoing");
+    assert_eq!(WatchlistFilterMode::Ended.as_str(), "ended");
+    assert_eq!(WatchlistFilterMode::Ended.label(), "Ended");
     assert_eq!(WatchlistFilterMode::InProgress.as_str(), "in-progress");
     assert_eq!(WatchlistFilterMode::InProgress.label(), "In Progress");
     assert_eq!(WatchlistFilterMode::Unstarted.as_str(), "unstarted");
@@ -1494,6 +1549,7 @@ fn test_watchlist_content_body_direct_rendering() {
         },
         provider_ids: vec![],
         in_watchlist: true,
+        status: None,
     };
 
     let html_populated = WatchlistContentBody(WatchlistContentBodyProps {

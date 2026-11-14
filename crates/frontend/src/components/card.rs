@@ -142,6 +142,7 @@ pub fn PureShowCard(
     #[prop(into, optional)] upcoming_drop: Option<String>,
     #[prop(optional)] progress_percentage: Option<f32>,
     #[prop(optional)] in_watchlist: Option<bool>,
+    #[prop(optional)] is_ended: Option<bool>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
     #[prop(optional)] on_click: Option<Callback<String>>,
 ) -> impl IntoView {
@@ -155,6 +156,10 @@ pub fn PureShowCard(
     let show_id = id.clone();
     let show_id_click = id.clone();
 
+    let has_upcoming_drop = upcoming_drop
+        .as_ref()
+        .map(|d| !d.trim().is_empty())
+        .unwrap_or(false);
     let subtitle =
         format_card_subtitle_with_drop(up_next.as_ref(), season_count, upcoming_drop.as_deref());
 
@@ -330,6 +335,12 @@ pub fn PureShowCard(
                     view! {
                         <span class="card-up-next-badge" aria-label="Up next episode">
                             {format!("S{} E{} Next", ep.season_number, ep.episode_number)}
+                        </span>
+                    }.into_any()
+                } else if !has_upcoming_drop && is_ended.unwrap_or(false) {
+                    view! {
+                        <span class="card-status-badge card-ended-badge" aria-label="Series Ended">
+                            "Ended"
                         </span>
                     }.into_any()
                 } else {

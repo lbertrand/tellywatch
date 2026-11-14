@@ -981,6 +981,7 @@ mod when_formatting_upcoming_drop_subtitles_on_cards {
             upcoming_drop: Some("2026-11-20".into()),
             progress_percentage: None,
             in_watchlist: Some(true),
+            is_ended: None,
             on_watchlist_toggle: None,
             on_click: None,
         };

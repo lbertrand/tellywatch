@@ -58,6 +58,8 @@ pub struct WatchlistEntry {
     pub provider_ids: Vec<String>,
     pub progress: ShowProgress,
     pub in_watchlist: bool,
+    #[serde(default)]
+    pub status: Option<String>,
 }
 
 /// Season summary record for storage and UI.

@@ -38,6 +38,8 @@ pub fn WatchlistSearchFilterControls(
 
     let filter_modes = [
         WatchlistFilterMode::All,
+        WatchlistFilterMode::Ongoing,
+        WatchlistFilterMode::Ended,
         WatchlistFilterMode::InProgress,
         WatchlistFilterMode::Unstarted,
         WatchlistFilterMode::Completed,

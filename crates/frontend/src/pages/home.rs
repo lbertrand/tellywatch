@@ -152,6 +152,7 @@ pub fn HomeView(
                                                     upcoming_drop: None,
                                                     progress_percentage: Some(entry.progress.percentage),
                                                     in_watchlist: Some(entry.in_watchlist),
+                                                    is_ended: Some(crate::components::watchlist::types::is_show_ended(entry.status.as_deref())),
                                                     on_watchlist_toggle: Some(make_watchlist_toggle(up_next_suppress)),
                                                     on_click: Some(make_card_click(id_clone.clone(), up_next_suppress)),
                                                 });
@@ -194,6 +195,7 @@ pub fn HomeView(
                                                     upcoming_drop: Some(drop_subtitle),
                                                     progress_percentage: None,
                                                     in_watchlist: Some(drop.in_watchlist),
+                                                    is_ended: None,
                                                     on_watchlist_toggle: Some(make_watchlist_toggle(drops_suppress)),
                                                     on_click: Some(make_card_click(id_clone.clone(), drops_suppress)),
                                                 });
@@ -236,6 +238,7 @@ pub fn HomeView(
                                                     upcoming_drop: Some(drop_subtitle),
                                                     progress_percentage: None,
                                                     in_watchlist: Some(drop.in_watchlist),
+                                                    is_ended: None,
                                                     on_watchlist_toggle: Some(make_watchlist_toggle(premieres_suppress)),
                                                     on_click: Some(make_card_click(id_clone.clone(), premieres_suppress)),
                                                 });
@@ -272,6 +275,7 @@ pub fn HomeView(
                                                     upcoming_drop: None,
                                                     progress_percentage: None,
                                                     in_watchlist: Some(trend.in_watchlist),
+                                                    is_ended: None,
                                                     on_watchlist_toggle: Some(make_watchlist_toggle(trending_suppress)),
                                                     on_click: Some(make_card_click(id_clone.clone(), trending_suppress)),
                                                 });

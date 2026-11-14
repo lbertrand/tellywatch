@@ -62,6 +62,7 @@ impl PureShowCardInteractiveDriver {
             upcoming_drop: None,
             progress_percentage: None,
             in_watchlist: Some(self.in_watchlist.get()),
+            is_ended: None,
             on_watchlist_toggle: Some(self.on_watchlist_toggle),
             on_click: Some(self.on_click),
         };
@@ -121,6 +122,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: None,
+            is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -167,6 +169,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: Some(false),
+            is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -223,6 +226,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: None,
+            is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: None,
             };
@@ -263,6 +267,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: None,
+            is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: None,
             };
@@ -309,6 +314,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: None,
+            is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: None,
             };
@@ -360,6 +366,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: Some(45.5),
                 in_watchlist: Some(true),
+            is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -409,6 +416,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: Some(false),
+            is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -426,6 +434,68 @@ mod when_rendering_pure_show_card {
             assert!(
                 html.contains("no-progress"),
                 "Unstarted show must render no-progress placeholder"
+            );
+        }
+
+        #[test]
+        fn renders_ended_badge_when_is_ended_is_true_and_no_upcoming_drop() {
+            let _owner = Owner::new();
+            _owner.set();
+
+            let props = PureShowCardProps {
+                id: "show-succession".into(),
+                title: "Succession".into(),
+                poster_url: Some("https://example.com/succession.jpg".into()),
+                provider_name: Some("NOW".into()),
+                provider_id: Some("now_tv".into()),
+                provider_ids: None,
+                season_count: Some(4),
+                up_next: None,
+                upcoming_drop: None,
+                progress_percentage: None,
+                in_watchlist: Some(false),
+                is_ended: Some(true),
+                on_watchlist_toggle: None,
+                on_click: None,
+            };
+
+            let html = PureShowCard(props).into_view().to_html();
+            assert!(
+                html.contains("card-ended-badge"),
+                "Must render ended badge when show is ended and has no upcoming drop"
+            );
+            assert!(
+                html.contains("Ended"),
+                "Ended badge must contain text 'Ended'"
+            );
+        }
+
+        #[test]
+        fn omits_ended_badge_when_upcoming_drop_present_even_if_is_ended() {
+            let _owner = Owner::new();
+            _owner.set();
+
+            let props = PureShowCardProps {
+                id: "show-special".into(),
+                title: "Special Reunion".into(),
+                poster_url: None,
+                provider_name: None,
+                provider_id: None,
+                provider_ids: None,
+                season_count: Some(1),
+                up_next: None,
+                upcoming_drop: Some("2026-12-01".into()),
+                progress_percentage: None,
+                in_watchlist: Some(false),
+                is_ended: Some(true),
+                on_watchlist_toggle: None,
+                on_click: None,
+            };
+
+            let html = PureShowCard(props).into_view().to_html();
+            assert!(
+                !html.contains("card-ended-badge"),
+                "Must not render ended badge when upcoming drop is present"
             );
         }
 
@@ -452,6 +522,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: Some(0.0), // 0% progress
                 in_watchlist: Some(false),
+            is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -495,6 +566,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: None,
+            is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -538,6 +610,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: Some(false),
+            is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -579,6 +652,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: Some(true),
+            is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };

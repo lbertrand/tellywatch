@@ -2,11 +2,24 @@
 
 use shared::models::WatchlistEntry;
 
+/// Helper to determine if a show is ended or canceled based on its status string.
+pub fn is_show_ended(status: Option<&str>) -> bool {
+    match status {
+        Some(s) => {
+            let lower = s.trim().to_lowercase();
+            lower == "ended" || lower == "canceled" || lower == "cancelled"
+        }
+        None => false,
+    }
+}
+
 /// Filter mode for watchlist entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum WatchlistFilterMode {
     #[default]
     All,
+    Ongoing,
+    Ended,
     InProgress,
     Unstarted,
     Completed,
@@ -16,6 +29,8 @@ impl WatchlistFilterMode {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::All => "all",
+            Self::Ongoing => "ongoing",
+            Self::Ended => "ended",
             Self::InProgress => "in-progress",
             Self::Unstarted => "unstarted",
             Self::Completed => "completed",
@@ -25,6 +40,8 @@ impl WatchlistFilterMode {
     pub fn label(&self) -> &'static str {
         match self {
             Self::All => "All",
+            Self::Ongoing => "Ongoing",
+            Self::Ended => "Ended",
             Self::InProgress => "In Progress",
             Self::Unstarted => "Unstarted",
             Self::Completed => "Completed",
@@ -93,6 +110,8 @@ pub fn filter_and_sort_watchlist_entries(
             }
             match filter {
                 WatchlistFilterMode::All => true,
+                WatchlistFilterMode::Ongoing => !is_show_ended(entry.status.as_deref()),
+                WatchlistFilterMode::Ended => is_show_ended(entry.status.as_deref()),
                 WatchlistFilterMode::InProgress => {
                     entry.progress.watched_episodes > 0 && !entry.progress.is_completed
                 }

@@ -53,6 +53,7 @@ pub fn WatchlistCardItem(
                 let provider_ids = entry.provider_ids.clone();
                 move || {
                     let current_progress = progress_signal.get();
+                    let is_ended = crate::components::watchlist::types::is_show_ended(entry.status.as_deref());
                     let upcoming_drop = if current_progress.watched_episodes > 0 {
                         current_progress
                             .up_next
@@ -76,6 +77,7 @@ pub fn WatchlistCardItem(
                         upcoming_drop,
                         progress_percentage: Some(current_progress.percentage),
                         in_watchlist: Some(true),
+                        is_ended: Some(is_ended),
                         on_watchlist_toggle,
                         on_click: Some(Callback::new(handle_card_nav)),
                     })

@@ -34,6 +34,7 @@ impl crate::traits::WatchlistStore for MockWatchlistStore {
                 provider_ids: vec![],
                 progress,
                 in_watchlist: true,
+                status: None,
             });
         }
         Ok(entries)

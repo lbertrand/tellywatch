@@ -81,11 +81,12 @@ impl WatchlistStore for SqliteEngine {
 
     async fn get_watchlist(&self) -> Result<Vec<WatchlistEntry>, EngineError> {
         let pool = self.acquire_watchlist_pool().await?;
-        let show_rows: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+        let show_rows: Vec<(String, String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
             r#"
-            SELECT w.show_id, COALESCE(s.title, w.show_id), s.poster_url, s.provider_ids
+            SELECT w.show_id, COALESCE(s.title, w.show_id), s.poster_url, s.provider_ids, sd.status
             FROM watchlist w
             LEFT JOIN shows s ON w.show_id = s.id
+            LEFT JOIN show_details sd ON w.show_id = sd.show_id
             ORDER BY w.created_at DESC
             "#,
         )
@@ -94,7 +95,7 @@ impl WatchlistStore for SqliteEngine {
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
         let mut entries = Vec::with_capacity(show_rows.len());
-        for (show_id, title, poster_url, provider_ids_json) in show_rows {
+        for (show_id, title, poster_url, provider_ids_json, status) in show_rows {
             let provider_ids = provider_ids_json
                 .as_deref()
                 .and_then(|json| serde_json::from_str::<Vec<String>>(json).ok())
@@ -107,6 +108,7 @@ impl WatchlistStore for SqliteEngine {
                 provider_ids,
                 progress,
                 in_watchlist: true,
+                status,
             });
         }
         Ok(entries)

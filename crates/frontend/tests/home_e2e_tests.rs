@@ -58,6 +58,7 @@ fn sample_dashboard_data() -> DashboardData {
                 is_completed: false,
             },
             in_watchlist: true,
+            status: None,
         }],
     }
 }
