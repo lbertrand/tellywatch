@@ -75,6 +75,7 @@ fn test_catalog_state(store: Arc<dyn CatalogStore>, seeder: Arc<dyn TmdbSeeder>)
         catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
         image_store: Arc::new(engine::MockImageStore::new()),
         coordinator: None,
+        stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
     }
 }
 

@@ -96,25 +96,31 @@ impl crate::sqlite::SqliteEngine {
 impl CatalogStore for crate::sqlite::SqliteEngine {
     async fn search_shows(&self, query: &str) -> Result<Vec<ShowSearchResult>, EngineError> {
         let pool = self.acquire_pool().await?;
-        let sanitized = FtsQuerySanitizer::sanitize(query);
-
-        if sanitized.trim().len() < 2 {
+        let trimmed_query = query.trim();
+        if trimmed_query.len() < 2 {
             return Ok(Vec::new());
         }
 
-        let raw_query = query.trim().to_lowercase();
+        let sanitized = FtsQuerySanitizer::sanitize(trimmed_query);
+        if sanitized.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let raw_query = trimmed_query.to_lowercase();
         let title_fts = format!("{{title original_title}}: {sanitized}");
 
         // 1. Fast path: Search restricted to title and original_title columns
         let mut rows = Self::execute_search_query(&pool, &title_fts, &raw_query, 20).await?;
 
-        // 2. Fallback: If title matches did not fill 20 results, supplement with overview matches
-        if rows.len() < 20 {
+        // 2. Fallback: If title matches did not fill 20 results and query is at least 3 characters,
+        // supplement specifically with overview matches (instead of scanning all columns again)
+        if rows.len() < 20 && raw_query.len() >= 3 {
             let remaining = (20 - rows.len()) as i64;
             let existing_ids: std::collections::HashSet<String> =
                 rows.iter().map(|r| r.0.clone()).collect();
+            let overview_fts = format!("{{overview}}: {sanitized}");
             let overview_rows =
-                Self::execute_search_query(&pool, &sanitized, &raw_query, remaining + rows.len() as i64).await?;
+                Self::execute_search_query(&pool, &overview_fts, &raw_query, remaining + rows.len() as i64).await?;
             for row in overview_rows {
                 if !existing_ids.contains(&row.0) {
                     rows.push(row);
@@ -224,8 +230,8 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             r#"
             SELECT
                 (SELECT COUNT(*) FROM shows),
-                (SELECT COUNT(*) FROM shows WHERE metadata_status IN (1, 2)),
-                (SELECT COUNT(*) FROM shows WHERE poster_status = 1),
+                (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_metadata_status WHERE metadata_status IN (1, 2)),
+                (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_poster_status WHERE poster_status = 1),
                 (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_episodes_pacing WHERE episodes_status IN (1, 2)),
                 (SELECT COUNT(*) FROM shows INDEXED BY idx_shows_needs_update WHERE needs_update = 1),
                 (SELECT COUNT(*) FROM show_details INDEXED BY idx_show_details_backdrop_pacing WHERE backdrop_status = 1)
@@ -256,6 +262,10 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             shows_with_episodes: count_row.3 as u64,
             pending_updates: count_row.4 as u64,
         })
+    }
+
+    async fn checkpoint(&self) -> Result<(), EngineError> {
+        self.wal_checkpoint().await
     }
 
     async fn get_sync_metadata(&self) -> Result<Option<CatalogSyncMetadata>, EngineError> {

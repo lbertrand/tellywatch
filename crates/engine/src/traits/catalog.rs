@@ -291,4 +291,9 @@ pub trait CatalogStore: Send + Sync {
     async fn mark_posters_uncached(&self, _ids: &[String]) -> Result<(), EngineError> {
         Ok(())
     }
+
+    /// Performs a non-blocking SQLite WAL checkpoint to keep WAL file size bounded.
+    async fn checkpoint(&self) -> Result<(), EngineError> {
+        Ok(())
+    }
 }

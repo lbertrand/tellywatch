@@ -27,6 +27,7 @@ pub struct ServerState {
     pub queue_store: Arc<dyn QueueStore>,
     pub priority_tx: tokio::sync::mpsc::Sender<String>,
     pub coordinator: Option<Arc<crate::worker::WorkerCoordinator>>,
+    pub stats_cache: Arc<tokio::sync::RwLock<Option<(Instant, shared::models::CatalogStats)>>>,
     pub start_time: Instant,
 }
 
@@ -58,6 +59,7 @@ impl ServerState {
             queue_store: Arc::new(engine::MockQueueStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
+            stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
             start_time: Instant::now(),
         }
     }
@@ -92,6 +94,7 @@ impl ServerState {
             queue_store: Arc::new(engine::MockQueueStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
+            stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
             start_time: Instant::now(),
         }
     }
@@ -115,6 +118,7 @@ impl ServerState {
             queue_store: Arc::new(engine::MockQueueStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
+            stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
             start_time: Instant::now(),
         }
     }
@@ -141,6 +145,7 @@ impl ServerState {
             queue_store: Arc::new(engine::MockQueueStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
+            stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
             start_time: Instant::now(),
         }
     }
@@ -206,6 +211,32 @@ impl ServerState {
 
     pub fn uptime_seconds(&self) -> u64 {
         self.start_time.elapsed().as_secs()
+    }
+
+    /// Retrieves catalog statistics using a 5-second in-memory cache to prevent repeated database scans.
+    pub async fn get_cached_catalog_stats(
+        &self,
+    ) -> Result<shared::models::CatalogStats, shared::models::EngineError> {
+        if self.tmdb_seeder.is_syncing() {
+            let mut guard = self.stats_cache.write().await;
+            *guard = None;
+            return self.catalog_store.get_catalog_stats().await;
+        }
+
+        {
+            let guard = self.stats_cache.read().await;
+            if let Some((cached_at, stats)) = guard.as_ref() {
+                if cached_at.elapsed() < std::time::Duration::from_secs(5) {
+                    return Ok(stats.clone());
+                }
+            }
+        }
+        let stats = self.catalog_store.get_catalog_stats().await?;
+        {
+            let mut guard = self.stats_cache.write().await;
+            *guard = Some((Instant::now(), stats.clone()));
+        }
+        Ok(stats)
     }
 }
 
@@ -275,6 +306,35 @@ pub struct CatalogState {
     pub catalog_enricher: Arc<dyn CatalogEnricher>,
     pub image_store: Arc<dyn ImageCacheStore>,
     pub coordinator: Option<Arc<crate::worker::WorkerCoordinator>>,
+    pub stats_cache: Arc<tokio::sync::RwLock<Option<(Instant, shared::models::CatalogStats)>>>,
+}
+
+impl CatalogState {
+    /// Retrieves catalog statistics using a 5-second in-memory cache to prevent repeated database scans.
+    pub async fn get_cached_catalog_stats(
+        &self,
+    ) -> Result<shared::models::CatalogStats, shared::models::EngineError> {
+        if self.tmdb_seeder.is_syncing() {
+            let mut guard = self.stats_cache.write().await;
+            *guard = None;
+            return self.catalog_store.get_catalog_stats().await;
+        }
+
+        {
+            let guard = self.stats_cache.read().await;
+            if let Some((cached_at, stats)) = guard.as_ref() {
+                if cached_at.elapsed() < std::time::Duration::from_secs(5) {
+                    return Ok(stats.clone());
+                }
+            }
+        }
+        let stats = self.catalog_store.get_catalog_stats().await?;
+        {
+            let mut guard = self.stats_cache.write().await;
+            *guard = Some((Instant::now(), stats.clone()));
+        }
+        Ok(stats)
+    }
 }
 
 impl axum::extract::FromRef<ServerState> for CatalogState {
@@ -285,6 +345,7 @@ impl axum::extract::FromRef<ServerState> for CatalogState {
             catalog_enricher: state.catalog_enricher.clone(),
             image_store: state.image_store.clone(),
             coordinator: state.coordinator.clone(),
+            stats_cache: state.stats_cache.clone(),
         }
     }
 }

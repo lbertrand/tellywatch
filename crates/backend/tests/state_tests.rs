@@ -99,6 +99,7 @@ mod when_extracting_state_slices {
                 &cat_state.catalog_enricher
             ));
             assert!(Arc::ptr_eq(&state.image_store, &cat_state.image_store));
+            assert!(Arc::ptr_eq(&state.stats_cache, &cat_state.stats_cache));
 
             let img_state = ImageState::from_ref(&state);
             assert!(Arc::ptr_eq(&state.image_store, &img_state.image_store));
@@ -186,6 +187,10 @@ mod when_extracting_state_slices {
             assert!(Arc::ptr_eq(
                 &cat_state.image_store,
                 &cloned_cat_state.image_store
+            ));
+            assert!(Arc::ptr_eq(
+                &cat_state.stats_cache,
+                &cloned_cat_state.stats_cache
             ));
 
             let img_state = ImageState::from_ref(&cloned_state);

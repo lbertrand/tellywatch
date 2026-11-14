@@ -746,9 +746,11 @@ async fn test_run_lane3_handles_throttled_state_and_idle_and_error() {
 #[tokio::test]
 async fn test_run_summary_logger_ticks_and_shuts_down() {
     let telemetry = Arc::new(CoordinatorTelemetry::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
     let logger_handle = tokio::spawn(run_summary_logger(
+        catalog_store,
         telemetry.clone(),
         Duration::from_millis(10),
         shutdown_rx,
@@ -905,7 +907,13 @@ async fn test_lanes_initial_shutdown_exits_immediately() {
     .await;
 
     // Summary logger
-    run_summary_logger(telemetry, Duration::from_millis(50), shutdown_rx).await;
+    run_summary_logger(
+        Arc::new(MockCatalogStore::new()),
+        telemetry,
+        Duration::from_millis(50),
+        shutdown_rx,
+    )
+    .await;
 }
 
 #[tokio::test]

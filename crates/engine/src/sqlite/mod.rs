@@ -59,6 +59,18 @@ impl SqliteEngine {
     pub async fn pool(&self) -> Option<Pool<Sqlite>> {
         self.pool.read().await.clone()
     }
+
+    /// Performs a non-blocking SQLite WAL checkpoint to transfer committed WAL pages back to the database.
+    pub async fn wal_checkpoint(&self) -> Result<(), EngineError> {
+        let pool = self.pool().await.ok_or_else(|| {
+            EngineError::DatabaseError("Database pool uninitialized".to_string())
+        })?;
+        sqlx::query("PRAGMA wal_checkpoint(PASSIVE)")
+            .execute(&pool)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+        Ok(())
+    }
 }
 
 /// Embedded SQLite migration runner for the engine schema.
@@ -110,6 +122,11 @@ impl StorageEngine for SqliteEngine {
             })?;
 
         SqliteMigrator::run(&pool).await?;
+
+        // Ensure WAL autocheckpoint is active at standard 1000-page threshold
+        let _ = sqlx::query("PRAGMA wal_autocheckpoint = 1000")
+            .execute(&pool)
+            .await;
 
         info!(path = %self.db_path.display(), "SQLite storage engine initialized with WAL mode");
 

@@ -645,6 +645,7 @@ pub(crate) async fn run_lane3_with_queue(
 }
 
 pub(crate) async fn run_summary_logger(
+    catalog_store: Arc<dyn CatalogStore>,
     telemetry: Arc<CoordinatorTelemetry>,
     interval: Duration,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
@@ -670,6 +671,11 @@ pub(crate) async fn run_summary_logger(
                     img.state, img.processed_count, img.error_count, img.is_throttled,
                 );
                 telemetry.record_summary_log(Instant::now());
+
+                // Periodic SQLite WAL checkpoint to keep WAL bounded under heavy background writes
+                if let Err(error) = catalog_store.checkpoint().await {
+                    tracing::debug!("Periodic WAL checkpoint notice: {error}");
+                }
             }
         }
     }

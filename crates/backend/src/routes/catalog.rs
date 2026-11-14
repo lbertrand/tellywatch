@@ -84,8 +84,7 @@ pub async fn get_catalog_status_handler(
     State(state): State<CatalogState>,
 ) -> Result<Json<CatalogStatusResponse>, (StatusCode, String)> {
     let stats = state
-        .catalog_store
-        .get_catalog_stats()
+        .get_cached_catalog_stats()
         .await
         .map_err(|error| {
             (

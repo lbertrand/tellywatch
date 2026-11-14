@@ -459,6 +459,7 @@ impl WorkerCoordinator {
             self.shutdown_rx.clone(),
         );
         let summary = run_summary_logger(
+            self.catalog_store.clone(),
             self.telemetry.clone(),
             self.summary_interval,
             self.shutdown_rx.clone(),

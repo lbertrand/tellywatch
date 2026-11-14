@@ -26,10 +26,9 @@ pub async fn system_status_handler(
         uptime_seconds: state.uptime_seconds(),
     };
 
-    // 2. Catalog Status
+    // 2. Catalog Status (using 5-second in-memory cache to prevent database load on rapid polling)
     let stats = state
-        .catalog_store
-        .get_catalog_stats()
+        .get_cached_catalog_stats()
         .await
         .map_err(|error| {
             (
