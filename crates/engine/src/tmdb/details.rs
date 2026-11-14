@@ -133,7 +133,7 @@ impl TmdbRichHydrator {
     }
 
     pub fn with_season_count(mut self, seasons: usize) -> Self {
-        self.max_seasons = seasons.min(MAX_APPENDED_SEASONS);
+        self.max_seasons = seasons;
         self
     }
 
@@ -162,7 +162,12 @@ impl TmdbRichHydrator {
     pub fn build_append_to_response(season_count: usize) -> String {
         let mut out =
             String::from("external_ids,content_ratings,videos,watch/providers,translations");
-        for n in 1..=season_count.min(MAX_APPENDED_SEASONS) {
+        let start = if season_count > MAX_APPENDED_SEASONS {
+            season_count - MAX_APPENDED_SEASONS + 1
+        } else {
+            1
+        };
+        for n in start..=season_count.max(1) {
             out.push_str(&format!(",season/{n}"));
         }
         out
@@ -225,11 +230,39 @@ impl TmdbRichHydrator {
             return Err(EngineError::ConnectionFailed(msg));
         }
 
-        let json: serde_json::Value = resp.json().await.map_err(|e| {
+        let mut json: serde_json::Value = resp.json().await.map_err(|e| {
             EngineError::ConnectionFailed(format!("Failed to parse TMDB JSON: {}", redact(e)))
         })?;
 
-        let payload = parse_unified_payload(&json, id, season_count.min(MAX_APPENDED_SEASONS));
+        let number_of_seasons = json
+            .get("number_of_seasons")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as usize;
+        if number_of_seasons > 0 && json.get(&format!("season/{number_of_seasons}")).is_none() {
+            let season_url = format!("{base}{pfx}/tv/{id}/season/{number_of_seasons}");
+            let mut s_req = self
+                .client
+                .get(&season_url)
+                .header(reqwest::header::ACCEPT, "application/json");
+            if let Some(ref key) = key_opt {
+                s_req = if key.starts_with("eyJ") {
+                    s_req.header(reqwest::header::AUTHORIZATION, format!("Bearer {key}"))
+                } else {
+                    s_req.query(&[("api_key", key.as_str())])
+                };
+            }
+            if let Ok(s_resp) = s_req.send().await {
+                if s_resp.status().is_success() {
+                    if let Ok(season_json) = s_resp.json::<serde_json::Value>().await {
+                        if let Some(obj) = json.as_object_mut() {
+                            obj.insert(format!("season/{number_of_seasons}"), season_json);
+                        }
+                    }
+                }
+            }
+        }
+
+        let payload = parse_unified_payload(&json, id, season_count.max(number_of_seasons));
         Ok(RichHydrationOutcome::Hydrated(payload))
     }
 }

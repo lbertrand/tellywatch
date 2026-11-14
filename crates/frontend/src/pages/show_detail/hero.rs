@@ -8,6 +8,7 @@ use shared::models::{ProviderDeepLink, RichShowDetail};
 use std::sync::Arc;
 
 use crate::components::card::WatchlistAction;
+use crate::components::watchlist::types::is_show_ended;
 use crate::utils::browser::{BrowserLauncher, SystemBrowserLauncher};
 pub use crate::views::show_detail::{ShowDetailPoster, ShowDetailPosterProps};
 
@@ -438,7 +439,32 @@ pub fn HeroBanner(
                     </div>
                     <div class="show-detail-info-col hero-info-col">
                         <div class="hero-header-line">
-                            <h1 class="hero-title">{title.clone()}</h1>
+                            <h1 class="hero-title">
+                                <span class="hero-title-text">{title.clone()}</span>
+                                {if is_show_ended(detail.status.as_deref()) {
+                                    view! {
+                                        <span class="detail-ended-icon" title="Series Ended" aria-label="Series Ended">
+                                            <svg
+                                                class="ended-flag-icon"
+                                                width="20"
+                                                height="20"
+                                                viewBox="0 0 24 24"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                stroke-width="2.2"
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                aria-hidden="true"
+                                            >
+                                                <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1z" />
+                                                <line x1="4" y1="22" x2="4" y2="15" />
+                                            </svg>
+                                        </span>
+                                    }.into_any()
+                                } else {
+                                    view! { <span class="no-ended-icon" /> }.into_any()
+                                }}
+                            </h1>
                             {BbfcBadge(BbfcBadgeProps {
                                 rating: detail.bbfc_rating.clone(),
                             })}

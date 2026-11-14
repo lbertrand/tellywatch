@@ -9,7 +9,6 @@ use crate::pure::{parse_bbfc_rating, ProviderNormalizer};
 use crate::shell::tmdb_adapter::map_tmdb_id_to_provider;
 use crate::tmdb::details::{
     HydratedShowPayload, DEFAULT_TMDB_BACKDROP_BASE_URL, DEFAULT_TMDB_POSTER_BASE_URL,
-    MAX_APPENDED_SEASONS,
 };
 
 pub(crate) fn clean_str(val: Option<&serde_json::Value>) -> Option<String> {
@@ -229,9 +228,8 @@ pub(crate) fn parse_next_episode_to_air(json: &serde_json::Value) -> Option<Next
 pub(crate) fn parse_seasons_and_episodes(
     json: &serde_json::Value,
     show_id: &str,
-    clamped_seasons: usize,
+    _clamped_seasons: usize,
 ) -> (Vec<SeasonSummary>, Vec<EpisodeRecord>) {
-    let max_s = clamped_seasons.min(MAX_APPENDED_SEASONS) as u32;
     let mk_season = |season_number: u32,
                      episode_count: u32,
                      name: String,
@@ -253,46 +251,50 @@ pub(crate) fn parse_seasons_and_episodes(
             let name = str_field(s, "name").unwrap_or_else(|| format!("Season {sn}"));
             let poster_url = format_media_url(s, "poster_path", DEFAULT_TMDB_POSTER_BASE_URL);
             let overview = str_field(s, "overview");
-            (1..=max_s)
-                .contains(&sn)
-                .then(|| mk_season(sn, ec, name, poster_url, overview))
+            (sn > 0).then(|| mk_season(sn, ec, name, poster_url, overview))
         })
         .collect();
 
     let mut episodes = Vec::new();
-    for sn in 1..=max_s {
-        if let Some((so, ep_arr)) = json
-            .get(format!("season/{sn}"))
-            .and_then(|so| Some((so, so.get("episodes")?.as_array()?)))
-        {
-            let mut ec = 0u32;
-            for ep in ep_arr {
-                let en = u32_field(ep, "episode_number");
-                if en > 0 {
-                    ec += 1;
-                    let mut rec = EpisodeRecord::default();
-                    (rec.show_id, rec.season_number, rec.episode_number) =
-                        (show_id.to_string(), sn, en);
-                    rec.name = str_field(ep, "name").unwrap_or_else(|| format!("Episode {en}"));
-                    (rec.air_date, rec.overview) =
-                        (str_field(ep, "air_date"), str_field(ep, "overview"));
-                    rec.still_path = str_field(ep, "still_path");
-                    rec.runtime = ep.get("runtime").and_then(|r| r.as_u64()).map(|r| r as u32);
-                    episodes.push(rec);
+    if let Some(obj) = json.as_object() {
+        for (k, so) in obj {
+            if let Some(sn_str) = k.strip_prefix("season/") {
+                if let Ok(sn) = sn_str.parse::<u32>() {
+                    if let Some(ep_arr) = so.get("episodes").and_then(|e| e.as_array()) {
+                        let mut ec = 0u32;
+                        for ep in ep_arr {
+                            let en = u32_field(ep, "episode_number");
+                            if en > 0 {
+                                ec += 1;
+                                let mut rec = EpisodeRecord::default();
+                                (rec.show_id, rec.season_number, rec.episode_number) =
+                                    (show_id.to_string(), sn, en);
+                                rec.name = str_field(ep, "name").unwrap_or_else(|| format!("Episode {en}"));
+                                (rec.air_date, rec.overview) =
+                                    (str_field(ep, "air_date"), str_field(ep, "overview"));
+                                rec.still_path = str_field(ep, "still_path");
+                                rec.runtime = ep.get("runtime").and_then(|r| r.as_u64()).map(|r| r as u32);
+                                episodes.push(rec);
+                            }
+                        }
+                        if !seasons.iter().any(|s| s.season_number == sn) {
+                            let poster_url = format_media_url(so, "poster_path", DEFAULT_TMDB_POSTER_BASE_URL);
+                            let overview = str_field(so, "overview");
+                            seasons.push(mk_season(
+                                sn,
+                                ec,
+                                str_field(so, "name").unwrap_or_else(|| format!("Season {sn}")),
+                                poster_url,
+                                overview,
+                            ));
+                        }
+                    }
                 }
-            }
-            if !seasons.iter().any(|s| s.season_number == sn) {
-                let poster_url = format_media_url(so, "poster_path", DEFAULT_TMDB_POSTER_BASE_URL);
-                let overview = str_field(so, "overview");
-                seasons.push(mk_season(
-                    sn,
-                    ec,
-                    str_field(so, "name").unwrap_or_else(|| format!("Season {sn}")),
-                    poster_url,
-                    overview,
-                ));
             }
         }
     }
+
+    seasons.sort_by_key(|s| s.season_number);
+    episodes.sort_by_key(|ep| (ep.season_number, ep.episode_number));
     (seasons, episodes)
 }

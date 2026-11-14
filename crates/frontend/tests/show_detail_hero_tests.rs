@@ -1632,4 +1632,92 @@ mod when_verifying_four_state_surface_completeness {
         assert!(html.contains("BBC One"), "Must render broadcast network 'BBC One'");
         assert!(html.contains("data-provider=\"BBC One\""), "Must bind provider attribute to BBC One");
     }
+
+    #[test]
+    fn test_hero_banner_renders_detail_ended_icon_when_status_is_ended() {
+        let detail = RichShowDetail {
+            id: "ended-show-1".into(),
+            title: "Succession".into(),
+            status: Some("Ended".into()),
+            ..Default::default()
+        };
+
+        let html = HeroBanner(HeroBannerProps {
+            detail,
+            in_watchlist: None,
+            is_caught_up: None,
+            is_series_watched: None,
+            on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
+            browser_launcher: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("detail-ended-icon"),
+            "HeroBanner must render .detail-ended-icon when status is Ended: {html}"
+        );
+        assert!(
+            html.contains("ended-flag-icon"),
+            "HeroBanner must render .ended-flag-icon SVG flag when status is Ended: {html}"
+        );
+    }
+
+    #[test]
+    fn test_hero_banner_renders_detail_ended_icon_when_status_is_canceled() {
+        let detail = RichShowDetail {
+            id: "canceled-show-1".into(),
+            title: "1899".into(),
+            status: Some("Canceled".into()),
+            ..Default::default()
+        };
+
+        let html = HeroBanner(HeroBannerProps {
+            detail,
+            in_watchlist: None,
+            is_caught_up: None,
+            is_series_watched: None,
+            on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
+            browser_launcher: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("detail-ended-icon"),
+            "HeroBanner must render .detail-ended-icon when status is Canceled: {html}"
+        );
+    }
+
+    #[test]
+    fn test_hero_banner_omits_detail_ended_icon_when_status_is_returning_series() {
+        let detail = RichShowDetail {
+            id: "ongoing-show-1".into(),
+            title: "Slow Horses".into(),
+            status: Some("Returning Series".into()),
+            ..Default::default()
+        };
+
+        let html = HeroBanner(HeroBannerProps {
+            detail,
+            in_watchlist: None,
+            is_caught_up: None,
+            is_series_watched: None,
+            on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
+            browser_launcher: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            !html.contains("detail-ended-icon"),
+            "HeroBanner must omit .detail-ended-icon when status is Returning Series: {html}"
+        );
+    }
 }

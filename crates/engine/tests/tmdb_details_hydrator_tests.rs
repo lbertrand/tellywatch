@@ -92,18 +92,114 @@ mod when_hydrating_unified_show_detail {
                 parts.iter().filter(|p| p.starts_with("season/")).collect();
 
             assert_eq!(season_parts.len(), MAX_APPENDED_SEASONS);
-            assert!(parts.contains(&"season/1"));
-            assert!(parts.contains(&"season/15"));
-            assert!(!parts.contains(&"season/16"));
-            assert!(!parts.contains(&"season/25"));
+            assert!(parts.contains(&"season/11"));
+            assert!(parts.contains(&"season/25"));
+            assert!(!parts.contains(&"season/1"));
+            assert!(!parts.contains(&"season/10"));
+            assert!(!parts.contains(&"season/26"));
 
             match outcome {
                 RichHydrationOutcome::Hydrated(payload) => {
                     assert_eq!(payload.id, "456");
                     assert_eq!(payload.title, "The Simpsons");
-                    assert_eq!(payload.seasons.len(), 15);
-                    assert_eq!(payload.episodes.len(), 15);
-                    assert!(payload.episodes.iter().all(|ep| ep.season_number <= 15));
+                    assert_eq!(payload.seasons.len(), 25);
+                    assert_eq!(payload.episodes.len(), 25);
+                }
+                other => panic!("Expected Hydrated outcome, got {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn it_fetches_and_attaches_latest_season_when_exceeding_15_seasons() {
+            let app = Router::new()
+                .route(
+                    "/3/tv/{id}",
+                    get(|Path(id): Path<String>| async move {
+                        assert_eq!(id, "1220");
+                        let mut body = serde_json::json!({
+                            "id": 1220,
+                            "name": "The Graham Norton Show",
+                            "first_air_date": "2007-02-22",
+                            "overview": "Graham Norton talk show.",
+                            "number_of_seasons": 34,
+                            "seasons": (1..=34).map(|n| serde_json::json!({
+                                "season_number": n,
+                                "episode_count": 10,
+                                "name": format!("Season {n}")
+                            })).collect::<Vec<_>>()
+                        });
+                        // Simulate default 1..=15 appended seasons
+                        if let Some(obj) = body.as_object_mut() {
+                            for n in 1..=15 {
+                                obj.insert(
+                                    format!("season/{n}"),
+                                    serde_json::json!({
+                                        "episodes": [{
+                                            "episode_number": 1,
+                                            "name": format!("S{n}E1"),
+                                            "air_date": "2007-02-22"
+                                        }]
+                                    }),
+                                );
+                            }
+                        }
+                        Json(body)
+                    }),
+                )
+                .route(
+                    "/3/tv/{id}/season/{season_number}",
+                    get(|Path((id, s_num)): Path<(String, u32)>| async move {
+                        assert_eq!(id, "1220");
+                        assert_eq!(s_num, 34);
+                        Json(serde_json::json!({
+                            "season_number": 34,
+                            "episodes": [
+                                {
+                                    "episode_number": 1,
+                                    "name": "Episode 1",
+                                    "air_date": "2026-09-25",
+                                    "still_path": "/still_s34_e1.jpg"
+                                },
+                                {
+                                    "episode_number": 2,
+                                    "name": "Episode 2",
+                                    "air_date": "2026-10-02",
+                                    "still_path": "/still_s34_e2.jpg"
+                                }
+                            ]
+                        }))
+                    }),
+                );
+
+            let (base_url, server) = spawn_mock_server(app).await;
+            let hydrator = TmdbRichHydrator::new().with_base_url(base_url);
+
+            let outcome = hydrator
+                .fetch_unified_show_detail("1220")
+                .await
+                .expect("Expected 34-season show hydration to succeed");
+            server.abort();
+
+            match outcome {
+                RichHydrationOutcome::Hydrated(payload) => {
+                    assert_eq!(payload.id, "1220");
+                    assert_eq!(payload.title, "The Graham Norton Show");
+                    assert_eq!(payload.seasons.len(), 34);
+
+                    let s34_eps: Vec<_> = payload
+                        .episodes
+                        .iter()
+                        .filter(|ep| ep.season_number == 34)
+                        .collect();
+                    assert_eq!(s34_eps.len(), 2);
+                    assert_eq!(
+                        s34_eps[0].still_path.as_deref(),
+                        Some("/still_s34_e1.jpg")
+                    );
+                    assert_eq!(
+                        s34_eps[1].still_path.as_deref(),
+                        Some("/still_s34_e2.jpg")
+                    );
                 }
                 other => panic!("Expected Hydrated outcome, got {other:?}"),
             }
