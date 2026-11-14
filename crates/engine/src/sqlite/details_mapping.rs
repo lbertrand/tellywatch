@@ -47,6 +47,8 @@ pub(crate) fn parse_next_episode(
         episode_number: e as u32,
         name: name.unwrap_or_else(|| format!("Episode {e}")),
         air_date: date,
+        air_time: None,
+        network_name: None,
     })
 }
 

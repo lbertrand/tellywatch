@@ -346,13 +346,15 @@ impl ShowDetailStore for SqliteEngine {
         });
 
         // 1. Check if schedule_items has an upcoming episode on an enabled provider
-        let uk_schedule_next: Option<(i64, i64, String, String)> = sqlx::query_as(
+        let uk_schedule_next: Option<(i64, i64, String, String, Option<String>, Option<String>)> = sqlx::query_as(
             r#"
             SELECT
                 s.season_number,
                 s.episode_number,
                 s.episode_title,
-                s.air_date
+                s.air_date,
+                s.air_time,
+                s.network_name
             FROM schedule_items s
             JOIN user_subscriptions u ON s.provider_id = u.provider_id
             WHERE (s.show_id = ? OR LOWER(TRIM(s.show_title)) = LOWER(TRIM(?)))
@@ -368,12 +370,14 @@ impl ShowDetailStore for SqliteEngine {
         .await
         .unwrap_or(None);
 
-        let next_episode_to_air = if let Some((s_num, ep_num, title, air_date)) = uk_schedule_next {
+        let next_episode_to_air = if let Some((s_num, ep_num, title, air_date, air_time, network_name)) = uk_schedule_next {
             Some(NextEpisodeAirInfo {
                 season_number: s_num as u32,
                 episode_number: ep_num as u32,
                 name: title,
                 air_date,
+                air_time: air_time.filter(|t| !t.trim().is_empty()),
+                network_name: network_name.filter(|n| !n.trim().is_empty()),
             })
         } else {
             // Check if there are upcoming schedule items for this show ONLY on inaccessible providers

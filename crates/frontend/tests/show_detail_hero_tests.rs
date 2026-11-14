@@ -36,7 +36,7 @@ mod when_rendering_show_detail_hero_with_next_episode_to_air {
                 season_number: 4,
                 episode_number: 1,
                 name: "Identity Theft".into(),
-                air_date: "2026-11-20".into(),
+                air_date: "2026-11-20".into(), ..Default::default()
             }),
             ..Default::default()
         };
@@ -345,7 +345,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 4,
             episode_number: 3,
             name: "Ep 3".into(),
-            air_date: "2026-11-15".into(),
+            air_date: "2026-11-15".into(), ..Default::default()
         };
 
         let status = compute_season_watch_status(&s4, Some(&next_ep));
@@ -477,7 +477,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 2,
             episode_number: 2,
             name: "S2E2".into(),
-            air_date: "2026-11-20".into(),
+            air_date: "2026-11-20".into(), ..Default::default()
         };
 
         let is_cu = is_series_caught_up(&[s1, s2], Some(&next_ep));
@@ -562,7 +562,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 4,
             episode_number: 1,
             name: "S4E1".into(),
-            air_date: "2026-11-20".into(),
+            air_date: "2026-11-20".into(), ..Default::default()
         };
 
         let is_cu = is_series_caught_up(&[s1, s2, s3, s4], Some(&next_ep));
@@ -612,7 +612,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 2,
             episode_number: 1,
             name: "S2E1".into(),
-            air_date: "2026-12-01".into(),
+            air_date: "2026-12-01".into(), ..Default::default()
         };
         let s2 = SeasonDetail {
             season_number: 2,
@@ -700,7 +700,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 2,
             episode_number: 2,
             name: "S2E2".into(),
-            air_date: "2026-11-20".into(),
+            air_date: "2026-11-20".into(), ..Default::default()
         };
 
         let is_cu = is_series_caught_up(&[s1, s2], Some(&next_ep));
@@ -798,7 +798,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 3,
             episode_number: 1,
             name: "S3E1".into(),
-            air_date: "2026-12-01".into(),
+            air_date: "2026-12-01".into(), ..Default::default()
         };
 
         let is_cu = is_series_caught_up(&[s1, s2, s3], Some(&next_ep));
@@ -831,7 +831,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 1,
             episode_number: 1,
             name: "S1E1".into(),
-            air_date: "2026-11-20".into(),
+            air_date: "2026-11-20".into(), ..Default::default()
         };
 
         let is_caught_up = is_series_caught_up(&[s1], Some(&next_episode));
@@ -1172,7 +1172,7 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             season_number: 2,
             episode_number: 3,
             name: "Episode 3".into(),
-            air_date: "2099-11-20".into(),
+            air_date: "2099-11-20".into(), ..Default::default()
         };
 
         // When Season 2 has all aired episodes watched and upcoming ep 3 remaining
@@ -1228,7 +1228,7 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             season_number: 2,
             episode_number: 3,
             name: "Episode 3".into(),
-            air_date: "2099-11-20".into(),
+            air_date: "2099-11-20".into(), ..Default::default()
         };
 
         let detail = RichShowDetail {
@@ -1305,7 +1305,7 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             season_number: 3,
             episode_number: 1,
             name: "The Final Round".into(),
-            air_date: "2026-11-20".into(),
+            air_date: "2026-11-20".into(), ..Default::default()
         };
 
         let detail = RichShowDetail {
@@ -1404,7 +1404,7 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             season_number: 3,
             episode_number: 1,
             name: "The Final Round".into(),
-            air_date: "2026-11-20".into(),
+            air_date: "2026-11-20".into(), ..Default::default()
         };
 
         let detail = RichShowDetail {
@@ -1494,7 +1494,7 @@ mod when_verifying_four_state_surface_completeness {
                 season_number: 1,
                 episode_number: 1,
                 name: "Premiere".into(),
-                air_date: "2026-11-20".into(),
+                air_date: "2026-11-20".into(), ..Default::default()
             }),
             ..Default::default()
         };
@@ -1539,7 +1539,7 @@ mod when_verifying_four_state_surface_completeness {
                 season_number: 1,
                 episode_number: 1,
                 name: "Pilot".into(),
-                air_date: "2026-11-20".into(),
+                air_date: "2026-11-20".into(), ..Default::default()
             }),
             ..Default::default()
         };
@@ -1593,5 +1593,42 @@ mod when_verifying_four_state_surface_completeness {
             html.contains("Return to Catalog"),
             "Must render Return to Catalog link"
         );
+    }
+
+    #[test]
+    fn bdd_hero_banner_renders_air_time_and_network_name_for_linear_broadcast() {
+        let _owner = Owner::new();
+        _owner.set();
+
+        let detail = RichShowDetail {
+            id: "race-across-the-world".into(),
+            title: "Celebrity Race Across the World".into(),
+            next_episode_to_air: Some(NextEpisodeAirInfo {
+                season_number: 4,
+                episode_number: 3,
+                name: "Episode 3".into(),
+                air_date: "2099-11-20".into(),
+                air_time: Some("20:00".into()),
+                network_name: Some("BBC One".into()),
+            }),
+            ..Default::default()
+        };
+
+        let html = HeroBanner(HeroBannerProps {
+            detail,
+            in_watchlist: None,
+            is_caught_up: None,
+            is_series_watched: None,
+            on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
+            browser_launcher: None,
+        })
+        .into_view()
+        .to_html();
+
+        assert!(html.contains("at 20:00"), "Must render broadcast time 'at 20:00'");
+        assert!(html.contains("BBC One"), "Must render broadcast network 'BBC One'");
+        assert!(html.contains("data-provider=\"BBC One\""), "Must bind provider attribute to BBC One");
     }
 }

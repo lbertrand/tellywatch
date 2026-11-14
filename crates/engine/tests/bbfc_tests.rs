@@ -119,6 +119,7 @@ fn given_rich_show_detail_dtos_when_populated_with_parsed_bbfc_rating_then_seria
         episode_number: 2,
         name: "Footprints".to_string(),
         air_date: "2024-09-11".to_string(),
+        ..Default::default()
     };
 
     let detail = RichShowDetail {

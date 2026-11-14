@@ -359,6 +359,7 @@ mod when_hydrating_unified_show_detail {
                     episode_number: 2,
                     name: "Footprints".to_string(),
                     air_date: "2024-09-11".to_string(),
+                    ..Default::default()
                 })
             );
 

@@ -55,6 +55,7 @@ async fn given_rich_show_detail_when_upserted_then_details_videos_providers_and_
             episode_number: 16,
             name: "Felina".to_string(),
             air_date: "2013-09-29".to_string(),
+            ..Default::default()
         }),
         imdb_id: Some("tt0903747".to_string()),
         tvdb_id: Some("81189".to_string()),
@@ -445,6 +446,7 @@ async fn given_edge_cases_and_re_upserts_when_executed_then_handles_nulls_fallba
             episode_number: 4,
             name: "Episode 4".to_string(),
             air_date: "2026-11-01".to_string(),
+            ..Default::default()
         })
     );
 
@@ -478,6 +480,7 @@ async fn test_foreign_show_suppresses_tmdb_next_episode_without_uk_schedule() {
             episode_number: 6,
             name: "A Date with Fate".to_string(),
             air_date: "2026-11-09".to_string(),
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -541,6 +544,8 @@ async fn test_foreign_show_suppresses_tmdb_next_episode_without_uk_schedule() {
             episode_number: 1,
             name: "The Maltese Falconer".to_string(),
             air_date: expected_date,
+            air_time: Some("20:00".to_string()),
+            network_name: None,
         })
     );
 }
@@ -604,8 +609,70 @@ async fn test_foreign_show_with_enabled_uk_provider_in_show_providers_returns_ne
             episode_number: 3,
             name: "Ain't That Good News".to_string(),
             air_date: "2026-11-15".to_string(),
+            air_time: None,
+            network_name: None,
         }),
         "Foreign show available on an enabled UK provider must expose next_episode_to_air"
+    );
+}
+
+#[tokio::test]
+async fn test_uk_schedule_item_includes_air_time_and_network_name_in_next_episode() {
+    let (_dir, engine) = init_test_engine().await;
+    let pool = engine.pool().await.unwrap();
+
+    sqlx::query(
+        "INSERT INTO shows (id, title, origin_country, original_network, provider_ids) VALUES ('race-1', 'Celebrity Race Across the World', 'GB', 'BBC One', '[\"bbc_iplayer\"]')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT OR IGNORE INTO all_providers (id, name, provider_type) VALUES ('bbc_iplayer', 'BBC iPlayer', 'free_to_air')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('bbc_iplayer', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        r#"
+        INSERT INTO schedule_items (id, show_id, show_title, season_number, episode_number, episode_title, air_date, air_time, provider_id, network_name)
+        VALUES ('sched-race-1', 'race-1', 'Celebrity Race Across the World', 4, 3, 'Episode 3', DATE('now', '+1 day'), '20:00', 'bbc_iplayer', 'BBC One')
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let expected_date: String = sqlx::query_scalar("SELECT DATE('now', '+1 day')")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let detail = engine
+        .get_show_detail("race-1")
+        .await
+        .unwrap()
+        .expect("detail exists");
+
+    assert_eq!(
+        detail.next_episode_to_air,
+        Some(NextEpisodeAirInfo {
+            season_number: 4,
+            episode_number: 3,
+            name: "Episode 3".to_string(),
+            air_date: expected_date,
+            air_time: Some("20:00".to_string()),
+            network_name: Some("BBC One".to_string()),
+        })
     );
 }
 

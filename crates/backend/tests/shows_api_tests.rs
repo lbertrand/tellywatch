@@ -165,6 +165,7 @@ mod when_querying_show_details {
                     episode_number: 1,
                     name: "Winter Coming".to_string(),
                     air_date: "2026-11-01".to_string(),
+                    ..Default::default()
                 }),
                 imdb_id: Some("tt5875444".to_string()),
                 tvdb_id: Some("371980".to_string()),

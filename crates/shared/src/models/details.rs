@@ -27,6 +27,10 @@ pub struct NextEpisodeAirInfo {
     pub episode_number: u32,
     pub name: String,
     pub air_date: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air_time: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_name: Option<String>,
 }
 
 /// Rich show detail payload combining local catalog metadata, UK BBFC certification,
