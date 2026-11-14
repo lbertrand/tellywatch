@@ -33,21 +33,7 @@ pub async fn get_show_detail(
                 .await
                 .unwrap_or(false);
 
-            let is_stale_returning = detail.status.as_deref() == Some("Returning Series")
-                && match &detail.next_episode_to_air {
-                    None => true,
-                    Some(ep) => {
-                        let now_secs = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_secs())
-                            .unwrap_or(0);
-                        let (y, m, d) = engine::pure::daily_export::days_to_ymd(now_secs / 86400);
-                        let today = format!("{y:04}-{m:02}-{d:02}");
-                        ep.air_date.as_str() <= today.as_str()
-                    }
-                };
-
-            if (unhydrated || is_stale_returning) && !in_queue {
+            if unhydrated && !in_queue {
                 let _ = state
                     .queue_store
                     .push_tmdb_job(
