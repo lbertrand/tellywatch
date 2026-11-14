@@ -873,19 +873,16 @@ impl WatchlistStore for SqliteEngine {
 
     async fn get_shows_missing_episodes(&self, limit: usize) -> Result<Vec<String>, EngineError> {
         let pool = self.acquire_watchlist_pool().await?;
-        let pending_val = EpisodeSyncStatus::Pending.as_db_value();
 
         let rows: Vec<(String,)> = sqlx::query_as(
             r#"
             SELECT id
             FROM shows
-            INDEXED BY idx_shows_episodes_pacing
-            WHERE episodes_status = ?
+            WHERE NOT EXISTS (SELECT 1 FROM seasons WHERE show_id = shows.id)
             ORDER BY popularity DESC, rowid ASC
             LIMIT ?
             "#,
         )
-        .bind(pending_val)
         .bind(limit as i64)
         .fetch_all(&pool)
         .await
@@ -963,16 +960,12 @@ impl WatchlistStore for SqliteEngine {
                 .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
             }
 
-            // 3. Mark episodes_status to Completed in shows
-            let completed_val = EpisodeSyncStatus::Completed.as_db_value();
-            sqlx::query(
-                "UPDATE shows SET episodes_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            )
-            .bind(completed_val)
-            .bind(show_id)
-            .execute(&mut *conn)
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+            // 3. Touch updated_at in shows
+            sqlx::query("UPDATE shows SET updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+                .bind(show_id)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
             sqlx::query("COMMIT")
                 .execute(&mut *conn)
@@ -996,15 +989,15 @@ impl WatchlistStore for SqliteEngine {
         status: EpisodeSyncStatus,
     ) -> Result<(), EngineError> {
         let pool = self.acquire_watchlist_pool().await?;
-        let status_val = status.as_db_value();
-        sqlx::query(
-            "UPDATE shows SET episodes_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-        )
-        .bind(status_val)
-        .bind(show_id)
-        .execute(&pool)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        if status == EpisodeSyncStatus::Unavailable {
+            sqlx::query(
+                "INSERT INTO seasons (show_id, season_number, episode_count, name) VALUES (?, 0, 0, 'Unavailable') ON CONFLICT(show_id, season_number) DO NOTHING",
+            )
+            .bind(show_id)
+            .execute(&pool)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        }
         Ok(())
     }
 }

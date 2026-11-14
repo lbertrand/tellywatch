@@ -1,5 +1,4 @@
 use engine::sqlite::SqliteEngine;
-use engine::traits::StorageEngine;
 
 #[tokio::test]
 async fn test_migration_0030_backfills_job_queues_and_registers_triggers() {
@@ -7,7 +6,10 @@ async fn test_migration_0030_backfills_job_queues_and_registers_triggers() {
     let db_path = temp_dir.path().join("test_migration_0030.db");
 
     let engine = SqliteEngine::new(&db_path);
-    engine.initialize().await.expect("initialize engine");
+    engine
+        .initialize_up_to(30)
+        .await
+        .expect("initialize engine up to 30");
 
     let pool = engine.pool().await.expect("acquire pool");
 
@@ -85,7 +87,10 @@ async fn test_migration_0030_backfills_pre_existing_shows() {
     let temp_dir = tempfile::tempdir().unwrap();
     let db_path = temp_dir.path().join("test_migration_0030_backfill.db");
     let engine = SqliteEngine::new(&db_path);
-    engine.initialize().await.expect("initialize engine");
+    engine
+        .initialize_up_to(30)
+        .await
+        .expect("initialize engine up to 30");
 
     assert!(
         engine::sqlite::SqliteMigrator::has_migration(30),

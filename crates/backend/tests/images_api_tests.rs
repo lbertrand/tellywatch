@@ -209,10 +209,18 @@ mod when_serving_cached_poster_images {
                 "https://image.tmdb.org/t/p/w500/slow_horses.jpg"
             );
 
-            // Verify poster_status was reset to 0 in database!
+            // Verify show poster_url routes through proxy while raw TMDB URL is retained
             let show_after = sqlite.get_show_by_id("slow-horses").await.unwrap().unwrap();
             assert_eq!(
                 show_after.poster_url.as_deref(),
+                Some("/api/v1/images/posters/slow-horses.jpg")
+            );
+            assert_eq!(
+                sqlite
+                    .get_raw_poster_url("slow-horses")
+                    .await
+                    .unwrap()
+                    .as_deref(),
                 Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg")
             );
         }

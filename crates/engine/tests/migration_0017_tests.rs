@@ -2,12 +2,11 @@ use engine::sqlite::{SqliteEngine, SqliteMigrator};
 use engine::traits::StorageEngine;
 use tempfile::tempdir;
 
-async fn init_test_engine() -> (tempfile::TempDir, SqliteEngine) {
+async fn init_test_engine() -> (tempfile::TempDir, sqlx::Pool<sqlx::Sqlite>) {
     let dir = tempdir().expect("create temp dir");
-    let db_path = dir.path().join("migration_0017_test.db");
-    let engine = SqliteEngine::new(&db_path);
-    engine.initialize().await.expect("initialize SqliteEngine");
-    (dir, engine)
+    let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.expect("connect");
+    SqliteMigrator::run_up_to(&pool, 17).await.expect("migrate up to 17");
+    (dir, pool)
 }
 
 mod when_migration_0017_executes_on_cold_database_boot {
@@ -15,8 +14,7 @@ mod when_migration_0017_executes_on_cold_database_boot {
 
     #[tokio::test]
     async fn it_creates_show_details_show_videos_and_show_providers_tables_with_expected_columns() {
-        let (_dir, engine) = init_test_engine().await;
-        let pool = engine.pool().await.expect("pool should be initialized");
+        let (_dir, pool) = init_test_engine().await;
 
         assert!(
             SqliteMigrator::has_migration(17),
@@ -107,8 +105,7 @@ mod when_migration_0017_executes_on_cold_database_boot {
     #[tokio::test]
     async fn it_alters_shows_with_priority_needs_update_and_last_attempted_at_and_creates_pacing_index(
     ) {
-        let (_dir, engine) = init_test_engine().await;
-        let pool = engine.pool().await.expect("pool should be initialized");
+        let (_dir, pool) = init_test_engine().await;
 
         // cid, name, type, notnull, dflt_value, pk
         let cols: Vec<(i64, String, String, i64, Option<String>, i64)> =
@@ -202,8 +199,7 @@ mod when_migration_0017_executes_on_cold_database_boot {
 
     #[tokio::test]
     async fn it_enforces_foreign_key_cascade_from_shows_to_details_videos_and_providers() {
-        let (_dir, engine) = init_test_engine().await;
-        let pool = engine.pool().await.expect("pool should be initialized");
+        let (_dir, pool) = init_test_engine().await;
 
         // 1. Inspect PRAGMA foreign_key_list for all three tables
         for (table, pragma_sql) in [

@@ -155,15 +155,14 @@ mod when_syncing_catalog {
             assert_eq!(outcome, SyncOutcome::Success);
 
             let pool = engine.pool().await.unwrap();
-            let (meta_status, poster_status): (i64, i64) = sqlx::query_as(
-                "SELECT metadata_status, poster_status FROM shows WHERE id = '9901'",
+            let job_count: (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM tmdb_jobs WHERE show_id = '9901' AND status = 0",
             )
             .fetch_one(&pool)
             .await
             .unwrap();
 
-            assert_eq!(meta_status, 0, "metadata_status must be initialized to 0");
-            assert_eq!(poster_status, 0, "poster_status must be initialized to 0");
+            assert_eq!(job_count.0, 1, "tmdb_jobs must have pending job for show 9901");
         }
     }
 

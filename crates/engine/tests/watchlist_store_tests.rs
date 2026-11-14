@@ -16,7 +16,13 @@ async fn create_test_engine() -> (tempfile::TempDir, SqliteEngine) {
 
 #[tokio::test]
 async fn test_migration_0016_creates_tables_and_indexes() {
-    let (_dir, engine) = create_test_engine().await;
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("test_migration_0016.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine
+        .initialize_up_to(16)
+        .await
+        .expect("Failed to initialize up to migration 16");
     let pool = engine.pool().await.expect("Pool should be initialized");
 
     // 1. Verify tables exist
@@ -113,21 +119,25 @@ async fn test_get_shows_missing_episodes() {
     let (_dir, engine) = create_test_engine().await;
     let pool = engine.pool().await.unwrap();
 
-    // Insert shows with varying episodes_status and popularity
-    // episodes_status: 0 = Pending, 1 = Completed
-    sqlx::query("INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('s1', 'Show 1', 10.0, 0)")
+    // Insert shows with varying popularity
+    // s3 has seasons, s1, s2, s4 have no seasons
+    sqlx::query("INSERT INTO shows (id, title, popularity) VALUES ('s1', 'Show 1', 10.0)")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('s2', 'Show 2', 50.0, 0)")
+    sqlx::query("INSERT INTO shows (id, title, popularity) VALUES ('s2', 'Show 2', 50.0)")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('s3', 'Show 3', 30.0, 1)")
+    sqlx::query("INSERT INTO shows (id, title, popularity) VALUES ('s3', 'Show 3', 30.0)")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('s4', 'Show 4', 70.0, 0)")
+    sqlx::query("INSERT INTO seasons (show_id, season_number, episode_count, name) VALUES ('s3', 1, 10, 'Season 1')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO shows (id, title, popularity) VALUES ('s4', 'Show 4', 70.0)")
         .execute(&pool)
         .await
         .unwrap();
@@ -150,7 +160,7 @@ async fn test_upsert_seasons_and_episodes_bulk() {
     let (_dir, engine) = create_test_engine().await;
     let pool = engine.pool().await.unwrap();
 
-    sqlx::query("INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('show-10', 'Sherlock', 80.0, 0)")
+    sqlx::query("INSERT INTO shows (id, title, popularity) VALUES ('show-10', 'Sherlock', 80.0)")
         .execute(&pool)
         .await
         .unwrap();
@@ -204,14 +214,6 @@ async fn test_upsert_seasons_and_episodes_bulk() {
         .upsert_seasons_and_episodes_bulk("show-10", &seasons, &episodes)
         .await
         .unwrap();
-
-    // Verify episodes_status is now Completed (2)
-    let status_row: (i64,) =
-        sqlx::query_as("SELECT episodes_status FROM shows WHERE id = 'show-10'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(status_row.0, EpisodeSyncStatus::Completed.as_db_value());
 
     // Verify seasons count and episode count
     let s_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM seasons WHERE show_id = 'show-10'")
@@ -413,7 +415,7 @@ async fn test_mark_episodes_status() {
     let (_dir, engine) = create_test_engine().await;
     let pool = engine.pool().await.unwrap();
 
-    sqlx::query("INSERT INTO shows (id, title, episodes_status) VALUES ('show-50', 'Luther', 0)")
+    sqlx::query("INSERT INTO shows (id, title) VALUES ('show-50', 'Luther')")
         .execute(&pool)
         .await
         .unwrap();
@@ -422,29 +424,17 @@ async fn test_mark_episodes_status() {
     let missing = engine.get_shows_missing_episodes(10).await.unwrap();
     assert!(missing.contains(&"show-50".to_string()));
 
-    // Mark status as Completed
+    // Mark status as Completed (no-op)
     engine
         .mark_episodes_status("show-50", EpisodeSyncStatus::Completed)
         .await
         .unwrap();
-    let row_completed: (i64,) =
-        sqlx::query_as("SELECT episodes_status FROM shows WHERE id = 'show-50'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(row_completed.0, EpisodeSyncStatus::Completed.as_db_value());
 
-    // Mark status as Unavailable
+    // Mark status as Unavailable (inserts sentinel season)
     engine
         .mark_episodes_status("show-50", EpisodeSyncStatus::Unavailable)
         .await
         .unwrap();
-    let row_unavail: (i64,) =
-        sqlx::query_as("SELECT episodes_status FROM shows WHERE id = 'show-50'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(row_unavail.0, EpisodeSyncStatus::Unavailable.as_db_value());
 
     // Now it should no longer be missing
     let missing_after = engine.get_shows_missing_episodes(10).await.unwrap();

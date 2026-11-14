@@ -5,7 +5,7 @@ use axum::{Json, Router};
 use engine::sqlite::SqliteEngine;
 use engine::tmdb::episodes::EpisodePrefetcher;
 use engine::traits::{ConfigStore, StorageEngine, WatchlistStore};
-use shared::models::{EpisodeBatchOutcome, EpisodePrefetchOutcome, EpisodeSyncStatus};
+use shared::models::{EpisodeBatchOutcome, EpisodePrefetchOutcome};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,7 +25,7 @@ mod when_prefetching_episodes_in_batch {
 
             let pool = engine.pool().await.unwrap();
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('1399', 'Game of Thrones', 100.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('1399', 'Game of Thrones', 100.0)",
             )
             .execute(&pool)
             .await
@@ -98,12 +98,19 @@ mod when_prefetching_episodes_in_batch {
             let progress = engine.get_show_progress("1399").await.unwrap().unwrap();
             assert_eq!(progress.total_episodes, 2);
 
-            // Verify episodes_status is updated to Completed in sqlite
-            let row: (i64,) = sqlx::query_as("SELECT episodes_status FROM shows WHERE id = '1399'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-            assert_eq!(row.0, EpisodeSyncStatus::Completed.as_db_value());
+            // Verify seasons and episodes are persisted in sqlite
+            let seasons_count: (i64,) =
+                sqlx::query_as("SELECT COUNT(*) FROM seasons WHERE show_id = '1399'")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(seasons_count.0, 1);
+            let episodes_count: (i64,) =
+                sqlx::query_as("SELECT COUNT(*) FROM episodes WHERE show_id = '1399'")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(episodes_count.0, 2);
         }
     }
 
@@ -119,7 +126,7 @@ mod when_prefetching_episodes_in_batch {
 
             let pool = engine.pool().await.unwrap();
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('offline-batch-1', 'Offline Batch Show', 10.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('offline-batch-1', 'Offline Batch Show', 10.0)",
             )
             .execute(&pool)
             .await
@@ -134,13 +141,14 @@ mod when_prefetching_episodes_in_batch {
             assert_eq!(outcome.shows_processed, 0);
             assert_eq!(outcome.skipped, 1);
 
-            // Verify status remains Pending (0)
-            let row: (i64,) =
-                sqlx::query_as("SELECT episodes_status FROM shows WHERE id = 'offline-batch-1'")
-                    .fetch_one(&pool)
-                    .await
-                    .unwrap();
-            assert_eq!(row.0, EpisodeSyncStatus::Pending.as_db_value());
+            // Verify no seasons exist yet for offline show
+            let seasons_count: (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM seasons WHERE show_id = 'offline-batch-1'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(seasons_count.0, 0);
         }
 
         #[tokio::test]
@@ -152,7 +160,7 @@ mod when_prefetching_episodes_in_batch {
 
             let pool = engine.pool().await.unwrap();
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('offline-single-1', 'Offline Single Show', 10.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('offline-single-1', 'Offline Single Show', 10.0)",
             )
             .execute(&pool)
             .await
@@ -168,12 +176,13 @@ mod when_prefetching_episodes_in_batch {
                 .unwrap();
             assert_eq!(outcome, EpisodePrefetchOutcome::OfflineQueued);
 
-            let row: (i64,) =
-                sqlx::query_as("SELECT episodes_status FROM shows WHERE id = 'offline-single-1'")
-                    .fetch_one(&pool)
-                    .await
-                    .unwrap();
-            assert_eq!(row.0, EpisodeSyncStatus::Pending.as_db_value());
+            let seasons_count: (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM seasons WHERE show_id = 'offline-single-1'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(seasons_count.0, 0);
         }
     }
 }
@@ -193,7 +202,7 @@ mod when_handling_priority_queue {
 
             let pool = engine.pool().await.unwrap();
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('priority-1', 'Breaking Bad', 95.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('priority-1', 'Breaking Bad', 95.0)",
             )
             .execute(&pool)
             .await
@@ -285,13 +294,13 @@ mod when_handling_priority_queue {
 
             // Insert 2 background catalog shows missing episodes (popularity 100, 90)
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('catalog-show-1', 'Catalog Show 1', 100.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('catalog-show-1', 'Catalog Show 1', 100.0)",
             )
             .execute(&pool)
             .await
             .unwrap();
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('catalog-show-2', 'Catalog Show 2', 90.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('catalog-show-2', 'Catalog Show 2', 90.0)",
             )
             .execute(&pool)
             .await
@@ -299,7 +308,7 @@ mod when_handling_priority_queue {
 
             // Insert 1 priority watchlist show (lower popularity 10.0, would be last in catalog query order)
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('priority-show-1', 'Priority Show 1', 10.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('priority-show-1', 'Priority Show 1', 10.0)",
             )
             .execute(&pool)
             .await
@@ -392,16 +401,13 @@ mod when_handling_priority_queue {
 
             // Verify all 3 shows completed their episodes in SQLite
             for id in &["priority-show-1", "catalog-show-1", "catalog-show-2"] {
-                let row: (i64,) = sqlx::query_as("SELECT episodes_status FROM shows WHERE id = $1")
-                    .bind(id)
-                    .fetch_one(&pool)
-                    .await
-                    .unwrap();
-                assert_eq!(
-                    row.0,
-                    EpisodeSyncStatus::Completed.as_db_value(),
-                    "Show {id} status should be Completed"
-                );
+                let count: (i64,) =
+                    sqlx::query_as("SELECT COUNT(*) FROM seasons WHERE show_id = $1")
+                        .bind(id)
+                        .fetch_one(&pool)
+                        .await
+                        .unwrap();
+                assert!(count.0 > 0, "Show {id} should have seasons stored");
             }
         }
     }
@@ -422,7 +428,7 @@ mod when_encountering_errors {
 
             let pool = engine.pool().await.unwrap();
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('ghost-show', 'Ghost', 10.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('ghost-show', 'Ghost', 10.0)",
             )
             .execute(&pool)
             .await
@@ -446,13 +452,13 @@ mod when_encountering_errors {
             assert_eq!(outcome.shows_processed, 1);
             assert_eq!(outcome.unavailable, 1);
 
-            // Verify episodes_status is marked Unavailable
-            let row: (i64,) =
-                sqlx::query_as("SELECT episodes_status FROM shows WHERE id = 'ghost-show'")
+            // Verify show has an unavailable sentinel season
+            let count: (i64,) =
+                sqlx::query_as("SELECT COUNT(*) FROM seasons WHERE show_id = 'ghost-show'")
                     .fetch_one(&pool)
                     .await
                     .unwrap();
-            assert_eq!(row.0, EpisodeSyncStatus::Unavailable.as_db_value());
+            assert_eq!(count.0, 1);
         }
         #[tokio::test]
         async fn it_handles_season_404_gracefully_and_stores_available_seasons() {
@@ -463,7 +469,7 @@ mod when_encountering_errors {
 
             let pool = engine.pool().await.unwrap();
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('partial-show', 'Partial Show', 50.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('partial-show', 'Partial Show', 50.0)",
             )
             .execute(&pool)
             .await
@@ -688,7 +694,7 @@ mod when_prefetching_with_http_statuses {
 
             let pool = engine.pool().await.unwrap();
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('400-show', 'Client Error Show', 10.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('400-show', 'Client Error Show', 10.0)",
             )
             .execute(&pool)
             .await
@@ -714,12 +720,12 @@ mod when_prefetching_with_http_statuses {
 
             assert_eq!(outcome, EpisodePrefetchOutcome::Unavailable);
 
-            let row: (i64,) =
-                sqlx::query_as("SELECT episodes_status FROM shows WHERE id = '400-show'")
+            let count: (i64,) =
+                sqlx::query_as("SELECT COUNT(*) FROM seasons WHERE show_id = '400-show'")
                     .fetch_one(&pool)
                     .await
                     .unwrap();
-            assert_eq!(row.0, EpisodeSyncStatus::Unavailable.as_db_value());
+            assert_eq!(count.0, 1);
         }
     }
 }
@@ -739,7 +745,7 @@ mod when_handling_batch_queue_permutations {
 
             let pool = engine.pool().await.unwrap();
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('p-unavail', 'Unavail', 10.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('p-unavail', 'Unavail', 10.0)",
             )
             .execute(&pool)
             .await
@@ -801,13 +807,13 @@ mod when_handling_batch_queue_permutations {
 
             let pool = engine.pool().await.unwrap();
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('c-unavail', 'Catalog Unavail', 100.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('c-unavail', 'Catalog Unavail', 100.0)",
             )
             .execute(&pool)
             .await
             .unwrap();
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('c-offline', 'Catalog Offline', 90.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('c-offline', 'Catalog Offline', 90.0)",
             )
             .execute(&pool)
             .await
@@ -853,7 +859,7 @@ mod when_handling_batch_queue_permutations {
 
             let pool = engine.pool().await.unwrap();
             sqlx::query(
-                "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ('c-invalid-json', 'Invalid JSON Show', 100.0, 0)",
+                "INSERT INTO shows (id, title, popularity) VALUES ('c-invalid-json', 'Invalid JSON Show', 100.0)",
             )
             .execute(&pool)
             .await

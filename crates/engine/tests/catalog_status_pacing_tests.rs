@@ -1,6 +1,6 @@
 use engine::sqlite::SqliteEngine;
 use engine::traits::{
-    CatalogStore, PosterStatus, ShowMetadataUpdate, ShowSyncStatus, StorageEngine,
+    CatalogStore, StorageEngine,
 };
 
 async fn init_engine(dir: &tempfile::TempDir) -> SqliteEngine {
@@ -15,7 +15,8 @@ mod when_applying_migration_0012 {
     #[tokio::test]
     async fn test_columns_are_renamed_and_composite_indexes_exist() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = init_engine(&dir).await;
+        let engine = SqliteEngine::new(dir.path().join("status_pacing_m12.db"));
+        engine.initialize_up_to(12).await.expect("initialize engine up to 12");
         let pool = engine.pool().await.unwrap();
 
         let cols: Vec<(i64, String, String, i64, Option<String>, i64)> =
@@ -79,7 +80,8 @@ mod when_querying_missing_metadata {
     #[tokio::test]
     async fn test_pacing_query_uses_composite_index_without_temp_btree() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = init_engine(&dir).await;
+        let engine = SqliteEngine::new(dir.path().join("status_pacing_q.db"));
+        engine.initialize_up_to(12).await.expect("initialize engine up to 12");
         let pool = engine.pool().await.unwrap();
 
         let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
@@ -106,34 +108,21 @@ mod when_querying_missing_metadata {
             "{poster_joined}"
         );
         assert!(!poster_joined.contains("TEMP B-TREE"), "{poster_joined}");
-
-        sqlx::query(
-            "INSERT INTO shows (id, title, popularity, metadata_status) VALUES ('a','A',1.0,0),('b','B',9.0,0),('c','C',5.0,1)",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        let rows = engine.get_shows_missing_metadata(10).await.unwrap();
-        let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(ids, vec!["b", "a"]);
     }
 }
 
 mod when_mapping_poster_status {
     use super::*;
 
-    async fn poster_for(status: i64, url: Option<&str>) -> Option<String> {
+    async fn poster_for(url: Option<&str>) -> Option<String> {
         let dir = tempfile::tempdir().unwrap();
         let engine = init_engine(&dir).await;
         let pool = engine.pool().await.unwrap();
-        sqlx::query(
-            "INSERT INTO shows (id, title, poster_url, poster_status) VALUES ('s1','S',?,?)",
-        )
-        .bind(url)
-        .bind(status)
-        .execute(&pool)
-        .await
-        .unwrap();
+        sqlx::query("INSERT INTO shows (id, title, poster_url) VALUES ('s1','S',?)")
+            .bind(url)
+            .execute(&pool)
+            .await
+            .unwrap();
         engine
             .get_show_by_id("s1")
             .await
@@ -145,20 +134,24 @@ mod when_mapping_poster_status {
     const REMOTE: &str = "https://image.tmdb.org/t/p/w500/test.jpg";
 
     #[tokio::test]
-    async fn test_status_2_resolves_to_none_even_with_url() {
-        assert_eq!(poster_for(2, Some(REMOTE)).await, None);
+    async fn test_none_url_resolves_to_none() {
+        assert_eq!(poster_for(Some("none")).await, None);
+        assert_eq!(poster_for(None).await, None);
     }
 
     #[tokio::test]
-    async fn test_status_0_resolves_to_remote_url() {
-        assert_eq!(poster_for(0, Some(REMOTE)).await, Some(REMOTE.to_string()));
-    }
-
-    #[tokio::test]
-    async fn test_status_1_resolves_to_local_cache_path() {
+    async fn test_remote_url_resolves_to_local_redirect_route() {
         assert_eq!(
-            poster_for(1, Some(REMOTE)).await,
+            poster_for(Some(REMOTE)).await,
             Some("/api/v1/images/posters/s1.jpg".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn test_local_path_resolves_to_local_path() {
+        assert_eq!(
+            poster_for(Some("/local/img.jpg")).await,
+            Some("/local/img.jpg".to_string())
         );
     }
 }
@@ -171,29 +164,12 @@ mod when_no_poster_is_reported_through_the_domain_api {
         let dir = tempfile::tempdir().unwrap();
         let engine = init_engine(&dir).await;
         let pool = engine.pool().await.unwrap();
-        sqlx::query("INSERT INTO shows (id, title) VALUES ('s1','S')")
+        sqlx::query("INSERT INTO shows (id, title, poster_url) VALUES ('s1','S', 'none')")
             .execute(&pool)
             .await
             .unwrap();
 
-        engine
-            .update_shows_metadata_batch(&[ShowMetadataUpdate {
-                id: "s1".to_string(),
-                poster_status: Some(PosterStatus::Unavailable),
-                metadata_status: Some(ShowSyncStatus::Completed),
-                ..Default::default()
-            }])
-            .await
-            .unwrap();
-
-        let (status,): (i64,) = sqlx::query_as("SELECT poster_status FROM shows WHERE id = 's1'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(status, 2);
         let show = engine.get_show_by_id("s1").await.unwrap().unwrap();
         assert_eq!(show.poster_url, None);
-        let candidates = engine.get_shows_needing_image_cache(10).await.unwrap();
-        assert!(candidates.is_empty());
     }
 }

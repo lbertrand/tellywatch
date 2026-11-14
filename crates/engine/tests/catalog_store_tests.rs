@@ -323,7 +323,7 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
             id: "show_unhydrated_2".into(),
             title: "Unhydrated Show 2".into(),
             release_year: Some(2020),
-            overview: Some("Some overview".into()),
+            overview: None,
             poster_url: Some("https://image.tmdb.org/t/p/w500/remote.jpg".into()),
             provider_ids: vec![],
             popularity: None,
@@ -344,8 +344,9 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
     ];
 
     engine.upsert_shows(&shows).await.unwrap();
-    engine
-        .mark_posters_cached(&["show_hydrated_3".to_string()])
+    let pool = engine.pool().await.unwrap();
+    sqlx::query("INSERT INTO show_details (show_id) VALUES ('show_hydrated_3')")
+        .execute(&pool)
         .await
         .unwrap();
 
@@ -573,8 +574,9 @@ async fn test_sqlite_catalog_store_unhydrated_shows_popularity_descending() {
         },
     ];
     engine.upsert_shows(&shows).await.unwrap();
-    engine
-        .mark_posters_cached(&["hydrated_pop".to_string()])
+    let pool = engine.pool().await.unwrap();
+    sqlx::query("INSERT INTO show_details (show_id) VALUES ('hydrated_pop')")
+        .execute(&pool)
         .await
         .unwrap();
 
@@ -773,6 +775,10 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
     let r1 = engine.get_show_by_id("show_r1").await.unwrap().unwrap();
     assert_eq!(
         r1.poster_url,
+        Some("/api/v1/images/posters/show_r1.jpg".into())
+    );
+    assert_eq!(
+        engine.get_raw_poster_url("show_r1").await.unwrap(),
         Some("https://image.tmdb.org/t/p/w500/andor.jpg".into())
     );
     assert_eq!(
@@ -818,20 +824,28 @@ async fn test_get_catalog_stats_episodes_telemetry() {
     assert_eq!(empty_stats.total_shows, 0);
     assert_eq!(empty_stats.shows_with_episodes, 0);
 
-    // GIVEN a SQLite database with 10 shows where 4 have episodes_status = 1
+    // GIVEN a SQLite database with 10 shows where 4 have episodes in seasons table
     let pool = engine.pool().await.expect("Failed to acquire pool");
     for i in 1..=10 {
-        let ep_status = if i <= 4 { 1 } else { 0 };
         sqlx::query(
-            "INSERT INTO shows (id, title, popularity, episodes_status) VALUES ($1, $2, $3, $4)",
+            "INSERT INTO shows (id, title, popularity) VALUES ($1, $2, $3)",
         )
         .bind(format!("show-{i}"))
         .bind(format!("Show {i}"))
         .bind(10.0 * i as f64)
-        .bind(ep_status)
         .execute(&pool)
         .await
         .expect("Failed to insert show");
+
+        if i <= 4 {
+            sqlx::query(
+                "INSERT INTO seasons (show_id, season_number, name) VALUES ($1, 1, 'Season 1')",
+            )
+            .bind(format!("show-{i}"))
+            .execute(&pool)
+            .await
+            .expect("Failed to insert season");
+        }
     }
 
     // WHEN get_catalog_stats is executed

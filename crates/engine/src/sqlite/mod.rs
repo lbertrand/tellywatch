@@ -93,11 +93,25 @@ impl SqliteMigrator {
             EngineError::MigrationError(format!("Failed to run migrations: {error}"))
         })
     }
+
+    /// Executes migrations up to and including the specified version against the provided SQLite connection pool.
+    pub async fn run_up_to(pool: &Pool<Sqlite>, max_version: i64) -> Result<(), EngineError> {
+        let mut migrator = Self::migrator();
+        let filtered: Vec<_> = migrator
+            .iter()
+            .filter(|m| m.version <= max_version)
+            .cloned()
+            .collect();
+        migrator.migrations = std::borrow::Cow::Owned(filtered);
+        migrator.run(pool).await.map_err(|error| {
+            EngineError::MigrationError(format!("Failed to run migrations: {error}"))
+        })
+    }
 }
 
-#[async_trait]
-impl StorageEngine for SqliteEngine {
-    async fn initialize(&self) -> Result<(), EngineError> {
+impl SqliteEngine {
+    /// Initializes SQLite storage engine and executes migrations up to and including the specified version.
+    pub async fn initialize_up_to(&self, max_version: i64) -> Result<(), EngineError> {
         if let Some(parent) = self.db_path.parent() {
             tokio::fs::create_dir_all(parent).await.map_err(|error| {
                 EngineError::DatabaseError(format!("Failed to create database directory: {error}"))
@@ -121,7 +135,7 @@ impl StorageEngine for SqliteEngine {
                 EngineError::DatabaseError(format!("Failed to connect to SQLite: {error}"))
             })?;
 
-        SqliteMigrator::run(&pool).await?;
+        SqliteMigrator::run_up_to(&pool, max_version).await?;
 
         // Ensure WAL autocheckpoint is active at standard 1000-page threshold
         let _ = sqlx::query("PRAGMA wal_autocheckpoint = 1000")
@@ -134,6 +148,13 @@ impl StorageEngine for SqliteEngine {
         *guard = Some(pool);
 
         Ok(())
+    }
+}
+
+#[async_trait]
+impl StorageEngine for SqliteEngine {
+    async fn initialize(&self) -> Result<(), EngineError> {
+        self.initialize_up_to(i64::MAX).await
     }
 
     async fn check_health(&self) -> Result<DbStatus, EngineError> {

@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use shared::models::{
-    EngineError, EpisodeRecord, EpisodeSyncStatus, NextEpisodeAirInfo, ProviderDeepLink,
-    RichShowDetail, SeasonSummary, TrailerMetadata,
+    EngineError, EpisodeRecord, NextEpisodeAirInfo, ProviderDeepLink, RichShowDetail,
+    SeasonSummary, TrailerMetadata,
 };
 use sqlx::{Pool, Sqlite, SqliteConnection};
 use std::collections::HashSet;
@@ -10,7 +10,7 @@ use crate::sqlite::details_mapping::{
     parse_next_episode, upsert_show_videos_and_providers, ShowDetailRow,
 };
 use crate::sqlite::SqliteEngine;
-use crate::traits::{ShowDetailStore, ShowSyncStatus};
+use crate::traits::ShowDetailStore;
 
 impl SqliteEngine {
     async fn acquire_details_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
@@ -62,9 +62,8 @@ async fn upsert_show_base_and_details(
     sqlx::query(
         r#"INSERT INTO shows (
             id, title, original_title, origin_country, original_network, release_year, overview, poster_url, provider_ids, popularity,
-            imdb_id, tvdb_id, metadata_status, episodes_status, needs_update,
-            last_attempted_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            imdb_id, tvdb_id, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             original_title = COALESCE(excluded.original_title, shows.original_title),
@@ -77,10 +76,6 @@ async fn upsert_show_base_and_details(
             popularity = COALESCE(excluded.popularity, shows.popularity),
             imdb_id = COALESCE(excluded.imdb_id, shows.imdb_id),
             tvdb_id = COALESCE(excluded.tvdb_id, shows.tvdb_id),
-            metadata_status = excluded.metadata_status,
-            episodes_status = excluded.episodes_status,
-            needs_update = 0,
-            last_attempted_at = CURRENT_TIMESTAMP,
             updated_at = CURRENT_TIMESTAMP"#,
     )
     .bind(&detail.id)
@@ -95,8 +90,6 @@ async fn upsert_show_base_and_details(
     .bind(detail.popularity)
     .bind(&detail.imdb_id)
     .bind(&detail.tvdb_id)
-    .bind(ShowSyncStatus::Completed.as_db_value())
-    .bind(EpisodeSyncStatus::Completed.as_db_value())
     .execute(&mut *conn)
     .await
     .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
@@ -117,13 +110,12 @@ async fn upsert_show_base_and_details(
 
     sqlx::query(
         r#"INSERT INTO show_details (
-            show_id, original_title, origin_country, original_network, backdrop_url, backdrop_status, tagline, status, bbfc_rating, genres,
+            show_id, original_title, origin_country, original_network, backdrop_url, tagline, status, bbfc_rating, genres,
             episode_run_time, vote_average, next_episode_to_air,
             next_episode_season, next_episode_number, next_episode_name, next_episode_air_date,
             updated_at
         ) VALUES (
             ?, ?, ?, ?, ?,
-            CASE WHEN ? IS NULL OR ? = '' OR ? = 'none' THEN 2 ELSE 0 END,
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP
         )
         ON CONFLICT(show_id) DO UPDATE SET
@@ -131,11 +123,6 @@ async fn upsert_show_base_and_details(
             origin_country = excluded.origin_country,
             original_network = excluded.original_network,
             backdrop_url = excluded.backdrop_url,
-            backdrop_status = CASE
-                WHEN excluded.backdrop_url IS NULL OR excluded.backdrop_url = '' OR excluded.backdrop_url = 'none' THEN 2
-                WHEN show_details.backdrop_url != excluded.backdrop_url THEN 0
-                ELSE show_details.backdrop_status
-            END,
             tagline = excluded.tagline,
             status = excluded.status,
             bbfc_rating = excluded.bbfc_rating,
@@ -153,9 +140,6 @@ async fn upsert_show_base_and_details(
     .bind(&detail.original_title)
     .bind(&detail.origin_country)
     .bind(&detail.original_network)
-    .bind(&detail.backdrop_url)
-    .bind(&detail.backdrop_url)
-    .bind(&detail.backdrop_url)
     .bind(&detail.backdrop_url)
     .bind(&detail.tagline)
     .bind(&detail.status)
@@ -611,6 +595,11 @@ impl ShowDetailStore for SqliteEngine {
                 upsert_show_base_and_details(&mut conn, detail).await?;
                 upsert_show_videos_and_providers(&mut conn, detail).await?;
                 upsert_seasons_and_episodes(&mut conn, &detail.id, seasons, episodes).await?;
+                sqlx::query("DELETE FROM tmdb_jobs WHERE show_id = ? AND job_type = 'show'")
+                    .bind(&detail.id)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
                 sqlx::query("COMMIT")
                     .execute(&mut *conn)
                     .await
@@ -696,13 +685,25 @@ impl ShowDetailStore for SqliteEngine {
 
         for chunk in show_ids.chunks(500) {
             let mut qb = sqlx::QueryBuilder::new(
-                "UPDATE shows SET needs_update = 1, priority = MAX(priority, 1), updated_at = CURRENT_TIMESTAMP WHERE id IN (",
+                "INSERT INTO tmdb_jobs (priority, popularity, job_type, show_id, season_number, status, scheduled_at) ",
             );
-            let mut sep = qb.separated(", ");
-            for id in chunk {
-                sep.push_bind(id);
-            }
-            sep.push_unseparated(")");
+            qb.push_values(chunk, |mut b, id| {
+                b.push_bind(10i64)
+                    .push("COALESCE((SELECT popularity FROM shows WHERE id = ")
+                    .push_bind_unseparated(id)
+                    .push_unseparated("), 0.0)")
+                    .push_bind("show")
+                    .push_bind(id)
+                    .push_bind(-1i64)
+                    .push_bind(0i64)
+                    .push("CURRENT_TIMESTAMP");
+            });
+            qb.push(
+                " ON CONFLICT(job_type, show_id, season_number) DO UPDATE SET \
+                 priority = MAX(tmdb_jobs.priority, 10), \
+                 status = CASE WHEN tmdb_jobs.status = 2 THEN 0 ELSE tmdb_jobs.status END, \
+                 scheduled_at = CURRENT_TIMESTAMP",
+            );
             qb.build()
                 .execute(&pool)
                 .await
@@ -715,7 +716,7 @@ impl ShowDetailStore for SqliteEngine {
     async fn get_shows_needing_update(&self, limit: usize) -> Result<Vec<String>, EngineError> {
         let pool = self.acquire_details_pool().await?;
         let rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT id FROM shows INDEXED BY idx_shows_needs_update WHERE needs_update = 1 AND metadata_status != 2 AND (last_attempted_at IS NULL OR last_attempted_at < datetime('now', '-15 minutes')) ORDER BY priority DESC, popularity DESC LIMIT ?"
+            "SELECT show_id FROM tmdb_jobs WHERE status = 0 AND job_type = 'show' AND priority >= 10 ORDER BY priority DESC, popularity DESC LIMIT ?",
         )
         .bind(limit as i64)
         .fetch_all(&pool)
@@ -727,7 +728,7 @@ impl ShowDetailStore for SqliteEngine {
 
     async fn record_last_attempted(&self, show_id: &str) -> Result<(), EngineError> {
         let pool = self.acquire_details_pool().await?;
-        sqlx::query("UPDATE shows SET last_attempted_at = CURRENT_TIMESTAMP WHERE id = ?")
+        sqlx::query("UPDATE tmdb_jobs SET attempts = attempts + 1 WHERE show_id = ? AND status = 0")
             .bind(show_id)
             .execute(&pool)
             .await
@@ -737,13 +738,11 @@ impl ShowDetailStore for SqliteEngine {
 
     async fn mark_show_unavailable(&self, show_id: &str) -> Result<(), EngineError> {
         let pool = self.acquire_details_pool().await?;
-        sqlx::query(
-            "UPDATE shows SET metadata_status = 2, episodes_status = 2, needs_update = 0, last_attempted_at = CURRENT_TIMESTAMP WHERE id = ?",
-        )
-        .bind(show_id)
-        .execute(&pool)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        sqlx::query("DELETE FROM tmdb_jobs WHERE show_id = ?")
+            .bind(show_id)
+            .execute(&pool)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
         Ok(())
     }
 }

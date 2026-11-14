@@ -66,6 +66,7 @@ pub async fn enrich_query_shows(
             for (show_ref, has_local_poster_ref) in &shows_needing_enrichment {
                 let sem = semaphore.clone();
                 let client = client.clone();
+                let store = store.clone();
                 let image_store = image_store.clone();
                 let base_url = base_url.clone();
                 let image_base_url = image_base_url.clone();
@@ -153,26 +154,30 @@ pub async fn enrich_query_shows(
                             metadata_status: Some(ShowSyncStatus::Unavailable),
                             ..Default::default()
                         });
-                    } else if let Some(ref remote_url) = show
-                        .poster_url
-                        .as_deref()
-                        .filter(|u| !u.starts_with('/') && *u != "none")
-                    {
-                        let download_url = if remote_url.starts_with("http://")
-                            || remote_url.starts_with("https://")
-                        {
-                            remote_url.to_string()
-                        } else {
-                            format!(
-                                "{}/{}",
-                                image_base_url.trim_end_matches('/'),
-                                remote_url.trim_start_matches('/')
-                            )
-                        };
+                    } else {
+                        let raw_poster = store.get_raw_poster_url(&show.id).await.ok().flatten();
+                        let candidate_url = show
+                            .poster_url
+                            .as_deref()
+                            .filter(|u| !u.starts_with('/') && *u != "none")
+                            .or(raw_poster.as_deref());
 
-                        let mut saved_poster_url = None;
-                        let mut poster_unavailable = false;
-                        if let Ok(resp) = client.get(&download_url).send().await {
+                        if let Some(remote_url) = candidate_url {
+                            let download_url = if remote_url.starts_with("http://")
+                                || remote_url.starts_with("https://")
+                            {
+                                remote_url.to_string()
+                            } else {
+                                format!(
+                                    "{}/{}",
+                                    image_base_url.trim_end_matches('/'),
+                                    remote_url.trim_start_matches('/')
+                                )
+                            };
+
+                            let mut saved_poster_url = None;
+                            let mut poster_unavailable = false;
+                            if let Ok(resp) = client.get(&download_url).send().await {
                             if resp.status().is_success() {
                                 if let Ok(bytes) = resp.bytes().await {
                                     if let Ok(local_url) =
@@ -224,9 +229,10 @@ pub async fn enrich_query_shows(
                             });
                         }
                     }
+                }
 
-                    None
-                });
+                None
+            });
             }
 
             let mut updates = Vec::new();

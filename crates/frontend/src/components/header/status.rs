@@ -85,7 +85,7 @@ pub fn compute_status_dot_class_with_latch(
     latch: Option<&StatusHysteresisLatch>,
 ) -> &'static str {
     if let Some(cat) = catalog {
-        if cat.is_syncing {
+        if cat.is_syncing || cat.pending_updates > 0 || cat.stats.pending_updates > 0 {
             return "dot-syncing";
         }
     }
@@ -126,34 +126,24 @@ pub fn compute_status_tooltip(
     latch: Option<&StatusHysteresisLatch>,
 ) -> String {
     if let Some(catalog_status) = catalog {
-        let detailed = catalog_status.stats.detailed_shows;
-        let images = catalog_status.stats.cached_images;
-        let total = catalog_status.stats.total_shows;
-        let is_syncing = catalog_status.is_syncing;
-
-        let meta_pct = if total > 0 {
-            (detailed as f64 / total as f64) * 100.0
+        let total = catalog_status.total_shows;
+        let pending = if catalog_status.pending_updates > 0 {
+            catalog_status.pending_updates
         } else {
-            0.0
+            catalog_status.stats.pending_updates
         };
-        let img_pct = if total > 0 {
-            (images as f64 / total as f64) * 100.0
-        } else {
-            0.0
-        };
+        let is_syncing = catalog_status.is_syncing || pending > 0;
 
-        let sync_label = if is_syncing {
-            " • Prefetcher active"
+        let sync_desc = if is_syncing && pending > 0 {
+            format!("Syncing ({} remaining)", format_number(pending))
+        } else if is_syncing {
+            "Syncing".to_string()
         } else {
-            ""
+            "Up to date".to_string()
         };
 
         format!(
-            "{} metadata ({:.1}%) • {} images cached ({:.1}%) of {} indexed{sync_label} • SQLite WAL Connected",
-            format_number(detailed),
-            meta_pct,
-            format_number(images),
-            img_pct,
+            "{} shows indexed • {sync_desc} • SQLite WAL Connected",
             format_number(total),
         )
     } else if health.is_some() || latch.is_some_and(|latch| latch.is_connected()) {

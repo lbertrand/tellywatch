@@ -25,11 +25,11 @@ async fn test_migration_0025_dual_title_support_and_search() {
     // 2. Insert test shows representing Money Heist (71446), Squid Game (93405), and an English show with missing original_title
     sqlx::query(
         r#"
-        INSERT INTO shows (id, title, original_title, metadata_status, episodes_status, needs_update, popularity, origin_country)
+        INSERT INTO shows (id, title, original_title, popularity, origin_country)
         VALUES
-            ('71446', 'La casa de papel', 'La casa de papel', 1, 1, 0, 80.0, 'ES'),
-            ('93405', '오징어 게임', '오징어 게임', 1, 1, 0, 90.0, 'KR'),
-            ('99999', 'Slow Horses', NULL, 1, 1, 0, 75.0, 'GB')
+            ('71446', 'La casa de papel', 'La casa de papel', 80.0, 'ES'),
+            ('93405', '오징어 게임', '오징어 게임', 90.0, 'KR'),
+            ('99999', 'Slow Horses', NULL, 75.0, 'GB')
         ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             original_title = excluded.original_title

@@ -692,20 +692,16 @@ mod when_coordinating_worker_lanes {
             }
 
             let pool = sqlite_engine.pool().await.unwrap();
-            let row: (i64, Option<String>) = sqlx::query_as(
-                "SELECT metadata_status, last_attempted_at FROM shows WHERE id = 'timeout-show-1'",
+            let attempts: i64 = sqlx::query_scalar(
+                "SELECT attempts FROM tmdb_jobs WHERE show_id = 'timeout-show-1'",
             )
             .fetch_one(&pool)
             .await
             .unwrap();
 
-            assert_eq!(
-                row.0, 0,
-                "metadata_status must remain 0 (pending) on transient failure"
-            );
             assert!(
-                row.1.is_some(),
-                "last_attempted_at must be populated in SQLite"
+                attempts >= 1,
+                "tmdb_jobs attempts must be incremented upon transient failure"
             );
         }
     }

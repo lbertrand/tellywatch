@@ -55,6 +55,7 @@ pub async fn prefetch_metadata(
                     FetchTmdbOutcome::NotFound => {
                         let update = ShowMetadataUpdate {
                             id: show.id,
+                            overview: Some("none".to_string()),
                             metadata_status: Some(ShowSyncStatus::Unavailable),
                             ..Default::default()
                         };
@@ -184,6 +185,7 @@ pub async fn cache_remote_images(
                                 {
                                     poster_unavail = Some(ShowMetadataUpdate {
                                         id: show.id.clone(),
+                                        poster_url: Some("none".to_string()),
                                         poster_status: Some(PosterStatus::Unavailable),
                                         ..Default::default()
                                     });

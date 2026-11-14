@@ -415,7 +415,7 @@ mod when_prefetching_top_popular_shows {
                 .await
                 .expect("Prefetch should succeed");
             assert_eq!(outcome_skip.shows_enriched, 0);
-            assert_eq!(outcome_skip.skipped, 1);
+            assert_eq!(outcome_skip.skipped, 10);
         }
     }
 
@@ -661,10 +661,14 @@ mod when_enriching_search_queries {
                 .unwrap();
 
             assert_eq!(results.len(), 1);
-            // Returns immediate unblocked match with original remote URL
+            // Returns immediate unblocked match with local proxy URL while raw URL matches remote
             let expected_url = format!("http://{addr}/posters/st.jpg");
             assert_eq!(
                 results[0].poster_url.as_deref(),
+                Some("/api/v1/images/posters/101.jpg")
+            );
+            assert_eq!(
+                engine.get_raw_poster_url("101").await.unwrap().as_deref(),
                 Some(expected_url.as_str())
             );
 

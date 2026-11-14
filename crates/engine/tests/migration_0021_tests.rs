@@ -12,6 +12,17 @@ async fn init_test_engine() -> (tempfile::TempDir, SqliteEngine) {
     (dir, engine)
 }
 
+async fn init_test_engine_21() -> (tempfile::TempDir, SqliteEngine) {
+    let dir = tempdir().expect("create temp dir");
+    let db_path = dir.path().join("migration_0021_historical.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine
+        .initialize_up_to(21)
+        .await
+        .expect("initialize up to 21");
+    (dir, engine)
+}
+
 #[tokio::test]
 async fn test_migration_0021_schema_columns_and_rehydration_flag() {
     let (_dir, engine) = init_test_engine().await;
@@ -106,7 +117,7 @@ async fn test_migration_0021_schema_columns_and_rehydration_flag() {
 
 #[tokio::test]
 async fn test_migration_0021_rehydrates_preexisting_shows() {
-    let (_dir, engine) = init_test_engine().await;
+    let (_dir, engine) = init_test_engine_21().await;
     let pool = engine.pool().await.expect("pool should be initialized");
 
     // Insert a show with metadata_status = 1 and needs_update = 0
@@ -146,8 +157,8 @@ async fn test_shows_fts_dual_title_search() {
 
     // Insert show with English title and Japanese original_title
     sqlx::query(
-        r#"INSERT INTO shows (id, title, original_title, overview, release_year, provider_ids, popularity, metadata_status, episodes_status, needs_update)
-           VALUES ('anime-1', 'Attack on Titan', 'Shingeki no Kyojin', 'Colossal Titans breach the wall.', 2013, '[]', 95.0, 1, 1, 0)"#
+        r#"INSERT INTO shows (id, title, original_title, overview, release_year, provider_ids, popularity)
+           VALUES ('anime-1', 'Attack on Titan', 'Shingeki no Kyojin', 'Colossal Titans breach the wall.', 2013, '[]', 95.0)"#
     )
     .execute(&pool)
     .await

@@ -4,7 +4,7 @@ use axum::Router;
 use engine::cache::LocalImageStore;
 use engine::sqlite::SqliteEngine;
 use engine::tmdb::prefetch::TmdbPrefetcher;
-use engine::traits::{CatalogEnricher, CatalogStore, PosterStatus, ShowSyncStatus, StorageEngine};
+use engine::traits::{CatalogEnricher, CatalogStore, StorageEngine};
 use shared::models::ShowSearchResult;
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -61,24 +61,24 @@ mod when_prefetching_metadata {
             assert_eq!(outcome.skipped, 1);
             assert!(!outcome.is_throttled);
 
-            // THEN the worker updates metadata_status = 2 and never queries TMDB for that show again
+            // THEN the worker updates overview = 'none' and never queries TMDB for that show again
             let pool = engine.pool().await.unwrap();
-            let (status,): (i64,) =
-                sqlx::query_as("SELECT metadata_status FROM shows WHERE id = 'show_404'")
+            let (overview,): (Option<String>,) =
+                sqlx::query_as("SELECT overview FROM shows WHERE id = 'show_404'")
                     .fetch_one(&pool)
                     .await
                     .unwrap();
 
             assert_eq!(
-                status,
-                ShowSyncStatus::Unavailable.as_db_value(),
-                "metadata_status must be marked 2 (Unavailable) on 404"
+                overview.as_deref(),
+                Some("none"),
+                "overview must be marked 'none' (Unavailable) on 404"
             );
 
             let missing_after = engine.get_shows_missing_metadata(10).await.unwrap();
             assert!(
                 missing_after.is_empty(),
-                "Show with metadata_status = 2 must not be returned by get_shows_missing_metadata"
+                "Show with overview = 'none' must not be returned by get_shows_missing_metadata"
             );
         }
     }
@@ -127,7 +127,7 @@ mod when_prefetching_metadata {
             let outcome = prefetcher.prefetch_metadata(&engine, 10).await.unwrap();
             server.abort();
 
-            // THEN the worker leaves metadata_status = 0 and applies cooldown throttling
+            // THEN the worker leaves overview = None and applies cooldown throttling
             assert!(
                 outcome.is_throttled,
                 "is_throttled must be true when TMDB returns 500"
@@ -135,16 +135,15 @@ mod when_prefetching_metadata {
             assert_eq!(outcome.shows_enriched, 0);
 
             let pool = engine.pool().await.unwrap();
-            let (status,): (i64,) =
-                sqlx::query_as("SELECT metadata_status FROM shows WHERE id = 'show_500'")
+            let (overview,): (Option<String>,) =
+                sqlx::query_as("SELECT overview FROM shows WHERE id = 'show_500'")
                     .fetch_one(&pool)
                     .await
                     .unwrap();
 
             assert_eq!(
-                status,
-                ShowSyncStatus::Pending.as_db_value(),
-                "metadata_status must remain 0 (Pending) on 500 server error"
+                overview, None,
+                "overview must remain None (Pending) on 500 server error"
             );
         }
     }
@@ -213,31 +212,26 @@ mod when_caching_remote_images {
             assert_eq!(outcome.skipped, 1);
             assert!(!outcome.is_throttled);
 
-            // THEN the worker updates poster_status = 2 and leaves shows.poster_url intact without crashing
+            // THEN the worker updates poster_url = 'none' and leaves it clean
             let pool = engine.pool().await.unwrap();
-            let (db_poster_status, db_poster_url): (i64, Option<String>) = sqlx::query_as(
-                "SELECT poster_status, poster_url FROM shows WHERE id = 'show_img_404'",
+            let (db_poster_url,): (Option<String>,) = sqlx::query_as(
+                "SELECT poster_url FROM shows WHERE id = 'show_img_404'",
             )
             .fetch_one(&pool)
             .await
             .unwrap();
 
             assert_eq!(
-                db_poster_status,
-                PosterStatus::Unavailable.as_db_value(),
-                "poster_status must be marked 2 (Unavailable) on 404"
-            );
-            assert_eq!(
                 db_poster_url.as_deref(),
-                Some(remote_url.as_str()),
-                "shows.poster_url must remain intact in SQLite"
+                Some("none"),
+                "shows.poster_url must be 'none' (Unavailable) on 404"
             );
 
-            // And it is never returned by get_shows_needing_image_cache again
-            let needs_cache_after = engine.get_shows_needing_image_cache(10).await.unwrap();
+            // And it is never returned by get_shows_needing_artwork_cache again
+            let needs_cache_after = engine.get_shows_needing_artwork_cache(10).await.unwrap();
             assert!(
                 needs_cache_after.is_empty(),
-                "Show with poster_status = 2 must not be returned by get_shows_needing_image_cache"
+                "Show with poster_url = 'none' must not be returned by get_shows_needing_artwork_cache"
             );
         }
     }
@@ -295,7 +289,7 @@ mod when_caching_remote_images {
                 .unwrap();
             server.abort();
 
-            // THEN the worker leaves poster_status = 0 and applies cooldown throttling
+            // THEN the worker leaves poster_url unchanged and applies cooldown throttling
             assert!(
                 outcome.is_throttled,
                 "is_throttled must be true when image CDN returns 500"
@@ -303,18 +297,13 @@ mod when_caching_remote_images {
             assert_eq!(outcome.shows_enriched, 0);
 
             let pool = engine.pool().await.unwrap();
-            let (db_poster_status, db_poster_url): (i64, Option<String>) = sqlx::query_as(
-                "SELECT poster_status, poster_url FROM shows WHERE id = 'show_img_500'",
+            let (db_poster_url,): (Option<String>,) = sqlx::query_as(
+                "SELECT poster_url FROM shows WHERE id = 'show_img_500'",
             )
             .fetch_one(&pool)
             .await
             .unwrap();
 
-            assert_eq!(
-                db_poster_status,
-                PosterStatus::Remote.as_db_value(),
-                "poster_status must remain 0 (Remote) on 500 error"
-            );
             assert_eq!(
                 db_poster_url.as_deref(),
                 Some(remote_url.as_str()),
@@ -393,28 +382,23 @@ mod when_receiving_terminal_4xx_client_errors {
             server.abort();
 
             let pool = engine.pool().await.unwrap();
-            let (db_meta_status, db_poster_status, db_poster_url): (i64, i64, Option<String>) =
+            let (db_overview, db_poster_url): (Option<String>, Option<String>) =
                 sqlx::query_as(
-                    "SELECT metadata_status, poster_status, poster_url FROM shows WHERE id = 'show_4xx'",
+                    "SELECT overview, poster_url FROM shows WHERE id = 'show_4xx'",
                 )
                 .fetch_one(&pool)
                 .await
                 .unwrap();
 
             assert_eq!(
-                db_meta_status,
-                ShowSyncStatus::Unavailable.as_db_value(),
-                "metadata_status must be 2 (Unavailable) on 4xx"
-            );
-            assert_eq!(
-                db_poster_status,
-                PosterStatus::Unavailable.as_db_value(),
-                "poster_status must be 2 (Unavailable) on 4xx"
+                db_overview.as_deref(),
+                Some("none"),
+                "overview must be 'none' (Unavailable) on 4xx"
             );
             assert_eq!(
                 db_poster_url.as_deref(),
-                Some(remote_url.as_str()),
-                "poster_url must be preserved"
+                Some("none"),
+                "poster_url must be 'none' (Unavailable) on 4xx"
             );
         }
     }
@@ -492,17 +476,17 @@ mod when_batch_prefetching {
             assert_eq!(outcome.skipped, 1);
             assert!(!outcome.is_throttled);
 
-            // THEN the 404 show is marked with status 2
+            // THEN the 404 show is marked with overview = 'none'
             let pool = engine.pool().await.unwrap();
-            let (status_42,): (i64,) =
-                sqlx::query_as("SELECT metadata_status FROM shows WHERE id = 'show_42'")
+            let (overview_42,): (Option<String>,) =
+                sqlx::query_as("SELECT overview FROM shows WHERE id = 'show_42'")
                     .fetch_one(&pool)
                     .await
                     .unwrap();
             assert_eq!(
-                status_42,
-                ShowSyncStatus::Unavailable.as_db_value(),
-                "show_42 must have metadata_status = 2"
+                overview_42.as_deref(),
+                Some("none"),
+                "show_42 must have overview = 'none'"
             );
 
             // And subsequent batch queries advance without looping on the same show

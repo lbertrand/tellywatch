@@ -567,13 +567,12 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
             .unwrap();
 
         let pool = sqlite_engine.pool().await.unwrap();
-        let row: (i64, i64) =
-            sqlx::query_as("SELECT metadata_status, episodes_status FROM shows WHERE id = '999'")
+        let (initial_detail_count,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM show_details WHERE show_id = '999'")
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert_eq!(row.0, 0, "Initial metadata_status must be 0 (Pending)");
-        assert_eq!(row.1, 0, "Initial episodes_status must be 0 (Pending)");
+        assert_eq!(initial_detail_count, 0, "Initial show must have no rich details");
 
         struct UnifiedMockHydrator;
         #[async_trait]
@@ -635,23 +634,13 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
 
         assert_eq!(telemetry.catalog.processed_count(), 1);
 
-        let after_row: (i64, i64, Option<String>) = sqlx::query_as(
-            "SELECT metadata_status, episodes_status, overview FROM shows WHERE id = '999'",
+        let after_row: (Option<String>,) = sqlx::query_as(
+            "SELECT overview FROM shows WHERE id = '999'",
         )
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(
-            engine::traits::ShowSyncStatus::from_db_value(after_row.0),
-            engine::traits::ShowSyncStatus::Completed,
-            "metadata_status must transition to Completed"
-        );
-        assert_eq!(
-            shared::models::EpisodeSyncStatus::from_db_value(after_row.1),
-            shared::models::EpisodeSyncStatus::Completed,
-            "episodes_status must transition to Completed"
-        );
-        assert_eq!(after_row.2, Some("Rich Overview".to_string()));
+        assert_eq!(after_row.0, Some("Rich Overview".to_string()));
 
         let ep_count: (i64,) =
             sqlx::query_as("SELECT COUNT(*) FROM episodes WHERE show_id = '999'")
@@ -672,11 +661,11 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
         let sqlite_engine = Arc::new(engine::SqliteEngine::new(db_path));
         sqlite_engine.initialize().await.unwrap();
 
-        // Show already has metadata (status = 1), but missing episodes (status = 0)
+        // Show missing rich metadata and episodes
         let pool = sqlite_engine.pool().await.unwrap();
         sqlx::query(
-            r#"INSERT INTO shows (id, title, popularity, metadata_status, episodes_status, needs_update)
-               VALUES ('show_missing_episodes', 'Has Meta No Ep', 90.0, 1, 0, 0)"#,
+            r#"INSERT INTO shows (id, title, popularity)
+               VALUES ('show_missing_episodes', 'Has Meta No Ep', 90.0)"#,
         )
         .execute(&pool)
         .await
@@ -697,6 +686,7 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
                 let detail = RichShowDetail {
                     id: show_id.to_string(),
                     title: "Has Meta No Ep".to_string(),
+                    overview: Some("Now has overview".to_string()),
                     ..Default::default()
                 };
                 let seasons = vec![SeasonSummary {
@@ -753,18 +743,13 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
 
         assert_eq!(telemetry.catalog.processed_count(), 1);
 
-        let after_row: (i64, i64) = sqlx::query_as(
-            "SELECT metadata_status, episodes_status FROM shows WHERE id = 'show_missing_episodes'",
+        let ep_count: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM episodes WHERE show_id = 'show_missing_episodes'",
         )
         .fetch_one(&pool)
         .await
         .unwrap();
-
-        assert_eq!(after_row.0, 1, "metadata_status must remain Completed");
-        assert_eq!(
-            after_row.1, 1,
-            "episodes_status must transition to Completed (1)"
-        );
+        assert_eq!(ep_count.0, 2, "episodes must be hydrated");
 
         // Now get_shows_needing_hydration should return empty
         let needing_after = sqlite_engine.get_shows_needing_hydration(10).await.unwrap();
@@ -850,6 +835,7 @@ mod bdd_unified_lane2_catalog_data_telemetry {
                 detail: RichShowDetail {
                     id: show_id.to_string(),
                     title: "Show Title".to_string(),
+                    overview: Some("Hydrated Overview".to_string()),
                     ..Default::default()
                 },
                 seasons: vec![SeasonSummary {

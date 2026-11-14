@@ -464,7 +464,20 @@ fn bdd_given_catalog_when_computing_status_tooltip_then_formats_metadata_and_ima
     );
     assert_eq!(
         tooltip,
-        "85 metadata (85.0%) • 40 images cached (40.0%) of 100 indexed • Prefetcher active • SQLite WAL Connected"
+        "100 shows indexed • Syncing • SQLite WAL Connected"
+    );
+
+    let mut idle_catalog = sample_catalog();
+    idle_catalog.is_syncing = false;
+    idle_catalog.pending_updates = 0;
+    let idle_tooltip = frontend::components::header::status::compute_status_tooltip(
+        Some(&healthy),
+        Some(&idle_catalog),
+        None,
+    );
+    assert_eq!(
+        idle_tooltip,
+        "100 shows indexed • Up to date • SQLite WAL Connected"
     );
 
     // Degraded / dropped poll with latch connected
@@ -685,16 +698,19 @@ fn test_compute_status_tooltip_handles_all_permutations() {
 
     // Total == 0 branch with sync false
     let mut zero_cat = CatalogStatusResponse::default();
+    zero_cat.total_shows = 0;
     zero_cat.stats.total_shows = 0;
     zero_cat.is_syncing = false;
+    zero_cat.pending_updates = 0;
     let tooltip_zero = frontend::components::header::status::compute_status_tooltip(
         Some(&healthy),
         Some(&zero_cat),
         None,
     );
-    assert!(tooltip_zero.contains("0 metadata (0.0%)"));
-    assert!(tooltip_zero.contains("0 images cached (0.0%) of 0 indexed"));
-    assert!(!tooltip_zero.contains("Prefetcher active"));
+    assert_eq!(
+        tooltip_zero,
+        "0 shows indexed • Up to date • SQLite WAL Connected"
+    );
 
     // Catalog is None, health is Some
     let tooltip_health_only =
