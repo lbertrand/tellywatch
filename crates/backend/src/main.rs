@@ -167,6 +167,7 @@ where
     .with_watchlist_store(engine.clone())
     .with_show_detail_store(engine.clone())
     .with_dashboard_store(engine.clone())
+    .with_queue_store(engine.clone())
     .with_image_store(image_store.clone())
     .with_catalog_enricher(meta_prefetcher.clone())
     .with_paired_priority_channel(1024);
@@ -180,6 +181,7 @@ where
             meta_prefetcher,
             priority_rx,
         )
+        .with_queue_store(engine.clone())
         .with_changes_client(tmdb_client.changes_client())
         .with_lane_concurrency(prefetch_concurrency, image_concurrency),
     );

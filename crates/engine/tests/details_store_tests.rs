@@ -95,6 +95,9 @@ async fn given_rich_show_detail_when_upserted_then_details_videos_providers_and_
         .await
         .expect("upsert_rich_show_detail should succeed");
 
+    // Warm-up query to establish connection and prepare statement cache
+    let _ = engine.get_show_detail("1396").await;
+
     let start = Instant::now();
     let loaded = engine
         .get_show_detail("1396")

@@ -9,7 +9,9 @@ use shared::models::{EngineError, WorkerLaneStatus};
 
 use super::delta::run_delta_sweeper;
 pub use super::delta::{calculate_24h_date_window, sweep_delta_changes};
-use super::lanes::{execute_hydration, run_lane1, run_lane2, run_lane3, run_summary_logger};
+use super::lanes::{
+    execute_hydration, run_lane1_with_queue, run_lane2, run_lane3_with_queue, run_summary_logger,
+};
 use super::telemetry::CoordinatorTelemetry;
 
 /// Outcome of a single coordinator execution cycle across the 3 lanes.
@@ -40,6 +42,7 @@ pub struct WorkerCoordinator {
     enricher: Arc<dyn CatalogEnricher>,
     changes_provider: Arc<dyn TmdbChangesProvider>,
     priority_rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<String>>>,
+    queue_store: Option<Arc<dyn engine::QueueStore>>,
     telemetry: Arc<CoordinatorTelemetry>,
     current_backoff: Duration,
     initial_backoff: Duration,
@@ -71,6 +74,7 @@ impl WorkerCoordinator {
             enricher,
             changes_provider: Arc::new(engine::tmdb::changes::TmdbChangesClient::new()),
             priority_rx: Arc::new(tokio::sync::Mutex::new(priority_rx)),
+            queue_store: None,
             telemetry: Arc::new(CoordinatorTelemetry::new()),
             current_backoff: Duration::from_millis(50),
             initial_backoff: Duration::from_millis(50),
@@ -88,6 +92,11 @@ impl WorkerCoordinator {
     pub fn with_lane_concurrency(mut self, lane2: usize, lane3: usize) -> Self {
         self.lane2_concurrency = lane2.clamp(1, 8);
         self.lane3_concurrency = lane3.clamp(1, 4);
+        self
+    }
+
+    pub fn with_queue_store(mut self, queue_store: Arc<dyn engine::QueueStore>) -> Self {
+        self.queue_store = Some(queue_store);
         self
     }
 
@@ -191,6 +200,34 @@ impl WorkerCoordinator {
 
     /// Executes a single priority-ordered coordination cycle.
     pub async fn run_cycle(&mut self) -> Result<CycleOutcome, EngineError> {
+        // 0. Drain persistent TMDB job queue first if available
+        let queued_job = if let Some(ref q) = self.queue_store {
+            q.claim_tmdb_jobs(1, 120)
+                .await
+                .ok()
+                .and_then(|jobs| jobs.into_iter().next())
+        } else {
+            None
+        };
+
+        if let Some(job) = queued_job {
+            let is_priority = job.priority >= 100;
+            let outcome = self.process_hydrate_show(&job.show_id, is_priority).await;
+            if let Some(ref q) = self.queue_store {
+                match &outcome {
+                    Ok(CycleOutcome::Lane1Priority(_)) | Ok(CycleOutcome::Lane1Delta(_)) => {
+                        let _ = q.complete_tmdb_job(job.id).await;
+                    }
+                    _ => {
+                        let _ = q
+                            .fail_tmdb_job(job.id, Some(self.current_backoff.as_secs().max(5)))
+                            .await;
+                    }
+                }
+            }
+            return outcome;
+        }
+
         // 1. Drain Lane 1 Priority Channel ahead of background queues
         let maybe_show = if let Ok(mut rx) = self.priority_rx.try_lock() {
             rx.try_recv().ok()
@@ -385,10 +422,11 @@ impl WorkerCoordinator {
 
     /// Runs the coordinator loop continuously until cancelled.
     pub async fn run_loop(&mut self) {
-        let lane1 = run_lane1(
+        let lane1 = run_lane1_with_queue(
             self.priority_rx.clone(),
             self.detail_store.clone(),
             self.hydrator.clone(),
+            self.queue_store.clone(),
             self.telemetry.clone(),
             self.initial_backoff,
             self.max_backoff,
@@ -402,10 +440,11 @@ impl WorkerCoordinator {
             self.lane2_concurrency,
             self.shutdown_rx.clone(),
         );
-        let lane3 = run_lane3(
+        let lane3 = run_lane3_with_queue(
             self.catalog_store.clone(),
             self.image_store.clone(),
             self.enricher.clone(),
+            self.queue_store.clone(),
             self.telemetry.clone(),
             self.lane3_concurrency,
             self.shutdown_rx.clone(),

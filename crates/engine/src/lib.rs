@@ -12,7 +12,7 @@ pub use cache::{ImageCacheStore, LocalImageStore, MockImageStore};
 pub use config::fs::FsConfigStore;
 pub use config::mock::MockConfigStore;
 pub use mock::{
-    MockCatalogStore, MockDashboardStore, MockScheduleStore, MockShowDetailStore,
+    MockCatalogStore, MockDashboardStore, MockQueueStore, MockScheduleStore, MockShowDetailStore,
     MockStorageEngine, MockSubscriptionStore, MockTmdbSeeder, MockWatchlistStore,
 };
 
@@ -38,11 +38,11 @@ pub use tmdb::seeder::TmdbExportSeeder;
 pub use tmdb::trending::TrendingProvider;
 
 pub use traits::{
-    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, ExternalProviderSource,
-    MetadataProvider, PosterStatus, RichShowHydrator, ScheduleProvider, ScheduleStore,
-    ShowArtworkTarget, ShowDetailStore, ShowMetadataUpdate, ShowSyncStatus, StorageEngine,
-    SubscriptionStore, TmdbChangesProvider, TmdbSeeder, TmdbValidator, ValidatorError,
-    WatchlistStore,
+    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, ExternalProviderSource, ImageJob,
+    MetadataProvider, PosterStatus, QueueStats, QueueStore, RichShowHydrator, ScheduleProvider,
+    ScheduleStore, SeasonProviderRecord, ShowArtworkTarget, ShowDetailStore, ShowMetadataUpdate,
+    ShowSyncStatus, StorageEngine, SubscriptionStore, TmdbChangesProvider, TmdbJob, TmdbSeeder,
+    TmdbValidator, ValidatorError, WatchlistStore,
 };
 
 pub use tvmaze::{MockScheduleProvider, TvMazeClient};

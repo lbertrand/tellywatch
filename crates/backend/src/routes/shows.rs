@@ -27,11 +27,27 @@ pub async fn get_show_detail(
         Ok(Some(mut detail)) => {
             let canonical_id = detail.id.clone();
             let unhydrated = is_unhydrated(&detail);
+            let in_queue = state
+                .queue_store
+                .is_show_pending_hydration(&canonical_id)
+                .await
+                .unwrap_or(false);
+
             if unhydrated {
+                let _ = state
+                    .queue_store
+                    .push_tmdb_job(
+                        "sync_show",
+                        &canonical_id,
+                        -1,
+                        100,
+                        detail.popularity.unwrap_or(0.0),
+                    )
+                    .await;
                 let _ = state.priority_tx.try_send(canonical_id.clone());
             }
             detail.is_hydrated = !unhydrated;
-            detail.is_pending_hydration = unhydrated;
+            detail.is_pending_hydration = unhydrated || in_queue;
             if detail.poster_url.is_some() {
                 detail.poster_url = Some(format!("/api/v1/images/posters/{canonical_id}.jpg"));
             }
@@ -42,6 +58,7 @@ pub async fn get_show_detail(
         }
         Ok(None) => match state.catalog_store.get_show_by_id(&id).await {
             Ok(Some(catalog_show)) => {
+                let popularity = catalog_show.popularity.unwrap_or(0.0);
                 let rich = RichShowDetail {
                     id: catalog_show.id.clone(),
                     title: catalog_show.title,
@@ -56,6 +73,10 @@ pub async fn get_show_detail(
                     is_pending_hydration: true,
                     ..Default::default()
                 };
+                let _ = state
+                    .queue_store
+                    .push_tmdb_job("sync_show", &id, -1, 100, popularity)
+                    .await;
                 let _ = state.priority_tx.try_send(id.clone());
                 Ok(Json(rich))
             }

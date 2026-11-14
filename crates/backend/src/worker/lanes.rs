@@ -75,10 +75,34 @@ pub(crate) async fn execute_hydration(
     }
 }
 
+#[allow(dead_code)]
 pub(crate) async fn run_lane1(
     priority_rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<String>>>,
     detail_store: Arc<dyn ShowDetailStore>,
     hydrator: Arc<dyn RichShowHydrator>,
+    telemetry: Arc<CoordinatorTelemetry>,
+    initial_backoff: Duration,
+    max_backoff: Duration,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) {
+    run_lane1_with_queue(
+        priority_rx,
+        detail_store,
+        hydrator,
+        None,
+        telemetry,
+        initial_backoff,
+        max_backoff,
+        shutdown_rx,
+    )
+    .await
+}
+
+pub(crate) async fn run_lane1_with_queue(
+    priority_rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<String>>>,
+    detail_store: Arc<dyn ShowDetailStore>,
+    hydrator: Arc<dyn RichShowHydrator>,
+    queue_store: Option<Arc<dyn engine::QueueStore>>,
     telemetry: Arc<CoordinatorTelemetry>,
     initial_backoff: Duration,
     max_backoff: Duration,
@@ -89,6 +113,63 @@ pub(crate) async fn run_lane1(
     loop {
         if *shutdown_rx.borrow() {
             break;
+        }
+
+        // Check persistent tmdb_jobs queue first if available
+        if let Some(ref q) = queue_store {
+            if let Ok(jobs) = q.claim_tmdb_jobs(1, 120).await {
+                if let Some(job) = jobs.into_iter().next() {
+                    telemetry.catalog.set_state("active");
+                    match execute_hydration(
+                        &job.show_id,
+                        &*detail_store,
+                        &*hydrator,
+                        &mut current_backoff,
+                        &mut consecutive_failures,
+                        initial_backoff,
+                        max_backoff,
+                    )
+                    .await
+                    {
+                        Ok(outcome) => {
+                            let _ = q.complete_tmdb_job(job.id).await;
+                            if outcome.is_some() {
+                                telemetry.catalog.record_processed(1);
+                            }
+                            telemetry.catalog.set_state("idle");
+                            tracing::debug!(
+                                "Worker coordinator Lane 1 processed queued job {}: {}",
+                                job.id,
+                                job.show_id
+                            );
+                            tokio::select! {
+                                _ = shutdown_rx.changed() => {
+                                    if *shutdown_rx.borrow() { break; }
+                                }
+                                _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+                            }
+                        }
+                        Err(e) => {
+                            let _ = q
+                                .fail_tmdb_job(job.id, Some(current_backoff.as_secs().max(5)))
+                                .await;
+                            telemetry.catalog.record_error();
+                            tracing::warn!(
+                                "Worker coordinator Lane 1 queued job {} error for {}: {e}",
+                                job.id,
+                                job.show_id
+                            );
+                            tokio::select! {
+                                _ = shutdown_rx.changed() => {
+                                    if *shutdown_rx.borrow() { break; }
+                                }
+                                _ = tokio::time::sleep(current_backoff) => {}
+                            }
+                        }
+                    }
+                    continue;
+                }
+            }
         }
 
         // Check priority channel
@@ -389,10 +470,32 @@ pub(crate) async fn run_lane2(
     }
 }
 
+#[allow(dead_code)]
 pub(crate) async fn run_lane3(
     catalog_store: Arc<dyn CatalogStore>,
     image_store: Arc<dyn ImageCacheStore>,
     enricher: Arc<dyn CatalogEnricher>,
+    telemetry: Arc<CoordinatorTelemetry>,
+    concurrency: usize,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) {
+    run_lane3_with_queue(
+        catalog_store,
+        image_store,
+        enricher,
+        None,
+        telemetry,
+        concurrency,
+        shutdown_rx,
+    )
+    .await
+}
+
+pub(crate) async fn run_lane3_with_queue(
+    catalog_store: Arc<dyn CatalogStore>,
+    image_store: Arc<dyn ImageCacheStore>,
+    enricher: Arc<dyn CatalogEnricher>,
+    queue_store: Option<Arc<dyn engine::QueueStore>>,
     telemetry: Arc<CoordinatorTelemetry>,
     concurrency: usize,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
@@ -401,6 +504,38 @@ pub(crate) async fn run_lane3(
         if *shutdown_rx.borrow() {
             break;
         }
+
+        // Check persistent image_jobs queue first if available
+        if let Some(ref q) = queue_store {
+            if let Ok(jobs) = q.claim_image_jobs(concurrency, 120).await {
+                if !jobs.is_empty() {
+                    let mut processed = 0;
+                    for job in &jobs {
+                        if *shutdown_rx.borrow() {
+                            break;
+                        }
+                        let filename = format!("{}.jpg", job.show_id);
+                        let has_img = match job.image_type.as_str() {
+                            "poster" => image_store.has_poster(&filename).await.unwrap_or(false),
+                            "backdrop" => image_store.has_backdrop(&filename).await.unwrap_or(false),
+                            "still" => image_store.has_still(&filename).await.unwrap_or(false),
+                            _ => image_store.has_poster(&filename).await.unwrap_or(false),
+                        };
+                        if has_img {
+                            let _ = q.complete_image_job(job.id).await;
+                            processed += 1;
+                        } else {
+                            let _ = q.fail_image_job(job.id, Some(30)).await;
+                        }
+                    }
+
+                    if processed > 0 {
+                        telemetry.images.record_processed(processed as u64);
+                    }
+                }
+            }
+        }
+
         telemetry.images.set_state("active");
         let sweep_result = tokio::select! {
             _ = shutdown_rx.changed() => {
