@@ -458,7 +458,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     }
   });
 
-  test('GIVEN the application header, WHEN an automated user hovers over the ambient status dot, THEN the telemetry card displays valid completion metrics for Catalog Data and Poster Cache', async ({ appPage }) => {
+  test('GIVEN the application header, WHEN an automated user hovers over the ambient status dot, THEN the telemetry card displays valid completion metrics for Catalog and Queue', async ({ appPage }) => {
     // Locate the ambient dot indicator in the header
     const ambientDot = appPage.locator('.ambient-dot-indicator');
     await expect(ambientDot).toBeVisible();
@@ -473,27 +473,13 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     // Event: Hover over the ambient telemetry indicator
     await ambientDot.hover();
 
-    // Observable Outcome: Telemetry card opens and displays rich completion metrics
+    // Observable Outcome: Telemetry card opens and displays metrics
     await expect(telemetryCard).toBeVisible();
-    const lanes = telemetryCard.locator('.telemetry-lane');
-    await expect(lanes).toHaveCount(2);
-
-    // Verify both pipelines by name and that percentage and pending counts are present
-    const laneNames = telemetryCard.locator('.telemetry-lane-name');
-    await expect(laneNames.nth(0)).toHaveText('Catalog Data');
-    await expect(laneNames.nth(1)).toHaveText('Poster Cache');
-
-    const lanePercents = telemetryCard.locator('.telemetry-lane-percent');
-    await expect(lanePercents).toHaveCount(2);
-    for (let i = 0; i < 2; i++) {
-      await expect(lanePercents.nth(i)).toHaveText(/\d+(\.\d+)?%/);
-    }
-
-    const lanePending = telemetryCard.locator('.telemetry-lane-pending');
-    await expect(lanePending).toHaveCount(2);
-    for (let i = 0; i < 2; i++) {
-      await expect(lanePending.nth(i)).toHaveText(/\d+ pending/);
-    }
+    await expect(telemetryCard.locator('.telemetry-metric')).toHaveCount(3);
+    await expect(telemetryCard).toContainText('Shows Indexed');
+    await expect(telemetryCard).toContainText('Queue');
+    await expect(telemetryCard).toContainText('Engine');
+    await expect(telemetryCard).toContainText('SQLite WAL');
 
     // Verify last sync display
     await expect(telemetryCard.locator('.telemetry-last-sync')).toBeVisible();

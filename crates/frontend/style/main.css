@@ -254,6 +254,31 @@ body {
   height: 0.5rem;
 }
 
+.status-pill-text {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.telemetry-metric {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.telemetry-metric .telemetry-label {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.telemetry-metric .telemetry-value {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .telemetry-lane {
   display: grid;
   grid-template-columns: auto 5rem 1fr auto auto;

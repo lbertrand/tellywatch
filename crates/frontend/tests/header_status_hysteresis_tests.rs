@@ -311,10 +311,11 @@ async fn bdd_given_sync_when_user_hovers_then_telemetry_card_reveals_lane_detail
             let html = driver.render();
             assert!(html.contains("telemetry-card"));
             assert!(html.contains("role=\"tooltip\""));
-            assert!(html.contains("42.0%"));
-            assert!(html.contains("20.0%"));
-            assert!(html.contains("58 pending"));
-            assert!(html.contains("working"));
+            assert!(html.contains("Shows Indexed"));
+            assert!(html.contains("100"));
+            assert!(html.contains("Queue"));
+            assert!(html.contains("Syncing"));
+            assert!(html.contains("SQLite WAL"));
             assert!(html.contains("Last sync"));
 
             driver.unhover();

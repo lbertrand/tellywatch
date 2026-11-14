@@ -99,7 +99,7 @@ async fn bdd_given_header_when_mounted_then_exactly_one_ambient_dot_visible_with
 }
 
 #[tokio::test]
-async fn bdd_given_hover_on_ambient_dot_when_hovered_then_displays_dual_pipeline_metrics() {
+async fn bdd_given_hover_on_ambient_dot_when_hovered_then_displays_catalog_and_queue_metrics() {
     let local = tokio::task::LocalSet::new();
     local
         .run_until(async {
@@ -114,27 +114,22 @@ async fn bdd_given_hover_on_ambient_dot_when_hovered_then_displays_dual_pipeline
             driver.hover();
             let html = driver.render();
 
-            // THEN a popover card displays dual pipeline metrics (Catalog Data & Poster Cache)
+            // THEN a popover card displays catalog and queue metrics
             assert!(
                 html.contains("telemetry-card"),
                 "Popover card must be visible on hover"
             );
             assert!(
-                html.contains("Catalog Data"),
-                "Card must display 'Catalog Data' pipeline"
+                html.contains("Shows Indexed"),
+                "Card must display 'Shows Indexed'"
             );
+            assert!(html.contains("100"));
+            assert!(html.contains("Queue"), "Card must display 'Queue'");
             assert!(
-                html.contains("Poster Cache"),
-                "Card must display 'Poster Cache' pipeline"
+                html.contains("Engine"),
+                "Card must display 'Engine'"
             );
-
-            // Telemetry values for Catalog Data: 85% / 15 pending
-            assert!(html.contains("85.0%"));
-            assert!(html.contains("15 pending"));
-
-            // Telemetry values for Poster Cache: 40/50 = 80.0% / 10 pending
-            assert!(html.contains("80.0%"));
-            assert!(html.contains("10 pending"));
+            assert!(html.contains("SQLite WAL"));
 
             // Last sync timestamp
             assert!(html.contains("Last sync"));
@@ -187,7 +182,10 @@ async fn bdd_ambient_status_dot_keyboard_focus_toggles_card() {
             let render = move || {
                 AmbientStatusDot(AmbientStatusDotProps {
                     dot_class,
-                    pipelines,
+                    pipelines: Some(pipelines),
+                    total_shows: None,
+                    pending_jobs: None,
+                    is_syncing: None,
                     last_synced_at: last_synced,
                     card_open,
                 })

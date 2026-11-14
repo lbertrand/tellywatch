@@ -254,6 +254,31 @@ pub fn HeaderStatusIndicator(
 
     let pipelines =
         Signal::derive(move || compute_pipeline_views(&dot_class.get(), catalog.get().as_ref()));
+    let total_shows = Signal::derive(move || {
+        catalog
+            .get()
+            .map(|c| {
+                if c.total_shows > 0 {
+                    c.total_shows
+                } else {
+                    c.stats.total_shows
+                }
+            })
+            .unwrap_or(0)
+    });
+    let pending_jobs = Signal::derive(move || {
+        catalog
+            .get()
+            .map(|c| {
+                if c.pending_updates > 0 {
+                    c.pending_updates
+                } else {
+                    c.stats.pending_updates
+                }
+            })
+            .unwrap_or(0)
+    });
+    let is_syncing = Signal::derive(move || catalog.get().map(|c| c.is_syncing).unwrap_or(false));
     let last_synced_at = Signal::derive(move || {
         catalog
             .get()
@@ -351,9 +376,21 @@ pub fn HeaderStatusIndicator(
                 <AmbientStatusDot
                     dot_class=dot_class
                     pipelines=pipelines
+                    total_shows=total_shows
+                    pending_jobs=pending_jobs
+                    is_syncing=is_syncing
                     last_synced_at=last_synced_at
                     card_open=card_open
                 />
+                <span class="status-pill-text">
+                    {move || {
+                        format_header_status_summary(
+                            total_shows.get(),
+                            pending_jobs.get(),
+                            is_syncing.get(),
+                        )
+                    }}
+                </span>
             </div>
         </div>
     }
@@ -421,6 +458,8 @@ mod tests {
         assert!(html.contains("header-status-pill"));
         assert!(html.contains("dot-connected"));
         assert!(html.contains("ambient-status-dot"));
+        assert!(html.contains("status-pill-text"));
+        assert!(html.contains("232,524 shows • Idle"));
         assert!(!html.contains("status-counts"));
         assert!(!html.contains("title="));
     }

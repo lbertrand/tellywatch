@@ -4,6 +4,7 @@ use leptos::prelude::*;
 use shared::models::{CatalogStatusResponse, WorkerLaneStatus};
 
 use crate::components::settings::format_last_synced;
+use super::status_format::format_number;
 
 const LANE_NAMES: [&str; 3] = ["Metadata", "Images", "Episodes"];
 const PIPELINE_NAMES: [&str; 2] = ["Catalog Data", "Poster Cache"];
@@ -187,11 +188,14 @@ pub fn set_card_open(card_open: RwSignal<bool>, open: bool) {
     card_open.set(open);
 }
 
-/// Single ambient status dot with an accessible hover card showing dual pipelines.
+/// Single ambient status dot with an accessible hover card showing catalog and queue telemetry.
 #[component]
 pub fn AmbientStatusDot(
     #[prop(into)] dot_class: Signal<String>,
-    #[prop(into)] pipelines: Signal<[PipelineView; 2]>,
+    #[prop(optional)] pipelines: Option<Signal<[PipelineView; 2]>>,
+    #[prop(optional)] total_shows: Option<Signal<u64>>,
+    #[prop(optional)] pending_jobs: Option<Signal<u64>>,
+    #[prop(optional)] is_syncing: Option<Signal<bool>>,
     #[prop(into)] last_synced_at: Signal<Option<String>>,
     card_open: RwSignal<bool>,
 ) -> impl IntoView {
@@ -223,25 +227,54 @@ pub fn AmbientStatusDot(
                                 on:mouseenter=move |_| set_card_open(card_open, true)
                                 on:mouseleave=move |_| set_card_open(card_open, false)
                             >
-                                {pipelines
-                                    .get()
-                                    .into_iter()
-                                    .map(|pipeline| {
-                                        view! {
-                                            <div class="telemetry-lane" data-pipeline=pipeline.name.clone()>
-                                                <span class=format!("status-dot {}", pipeline.dot_class) />
-                                                <span class="telemetry-lane-name">{pipeline.name.clone()}</span>
-                                                <span class="telemetry-lane-state">{pipeline.state.clone()}</span>
-                                                <span class="telemetry-lane-percent">
-                                                    {format!("{:.1}%", pipeline.percent)}
-                                                </span>
-                                                <span class="telemetry-lane-pending">
-                                                    {format!("{} pending", pipeline.pending)}
-                                                </span>
-                                            </div>
-                                        }
-                                    })
-                                    .collect_view()}
+                                {if let Some(total_sig) = total_shows {
+                                    let pending_val = pending_jobs.map(|p| p.get()).unwrap_or(0);
+                                    let syncing_val = is_syncing.map(|s| s.get()).unwrap_or(false);
+                                    let queue_text = if pending_val > 0 {
+                                        format!("{} remaining", format_number(pending_val))
+                                    } else if syncing_val {
+                                        "Syncing".to_string()
+                                    } else {
+                                        "Idle (0 pending)".to_string()
+                                    };
+                                    view! {
+                                        <div class="telemetry-metric">
+                                            <span class="telemetry-label">"Shows Indexed"</span>
+                                            <span class="telemetry-value">{format_number(total_sig.get())}</span>
+                                        </div>
+                                        <div class="telemetry-metric">
+                                            <span class="telemetry-label">"Queue"</span>
+                                            <span class="telemetry-value">{queue_text}</span>
+                                        </div>
+                                        <div class="telemetry-metric">
+                                            <span class="telemetry-label">"Engine"</span>
+                                            <span class="telemetry-value">"SQLite WAL"</span>
+                                        </div>
+                                    }.into_any()
+                                } else if let Some(pipelines_sig) = pipelines {
+                                    pipelines_sig
+                                        .get()
+                                        .into_iter()
+                                        .map(|pipeline| {
+                                            view! {
+                                                <div class="telemetry-lane" data-pipeline=pipeline.name.clone()>
+                                                    <span class=format!("status-dot {}", pipeline.dot_class) />
+                                                    <span class="telemetry-lane-name">{pipeline.name.clone()}</span>
+                                                    <span class="telemetry-lane-state">{pipeline.state.clone()}</span>
+                                                    <span class="telemetry-lane-percent">
+                                                        {format!("{:.1}%", pipeline.percent)}
+                                                    </span>
+                                                    <span class="telemetry-lane-pending">
+                                                        {format!("{} pending", pipeline.pending)}
+                                                    </span>
+                                                </div>
+                                            }
+                                        })
+                                        .collect_view()
+                                        .into_any()
+                                } else {
+                                    view! {}.into_any()
+                                }}
                                 <div class="telemetry-last-sync">
                                     {format!(
                                         "Last sync: {}",

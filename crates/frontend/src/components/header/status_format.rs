@@ -44,6 +44,21 @@ pub fn format_catalog_ratio(detailed: u64, total: u64) -> String {
     }
 }
 
+/// Formats total shows and pending queue jobs into a compact header status summary string.
+pub fn format_header_status_summary(total: u64, pending: u64, is_syncing: bool) -> String {
+    if total == 0 {
+        return "Connecting...".to_string();
+    }
+    let total_fmt = format_number(total);
+    if pending > 0 {
+        format!("{total_fmt} shows • {pending} remaining")
+    } else if is_syncing {
+        format!("{total_fmt} shows • Syncing")
+    } else {
+        format!("{total_fmt} shows • Idle")
+    }
+}
+
 /// Formats metadata, images, and total catalog shows into a compact multi-metric header string.
 pub fn format_header_status(detailed: u64, cached_images: u64, total: u64) -> String {
     if total == 0 {
@@ -63,6 +78,23 @@ pub fn format_updating_badge(pending: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_format_header_status_summary() {
+        assert_eq!(format_header_status_summary(0, 0, false), "Connecting...");
+        assert_eq!(
+            format_header_status_summary(232524, 0, false),
+            "232,524 shows • Idle"
+        );
+        assert_eq!(
+            format_header_status_summary(232524, 15, true),
+            "232,524 shows • 15 remaining"
+        );
+        assert_eq!(
+            format_header_status_summary(232524, 0, true),
+            "232,524 shows • Syncing"
+        );
+    }
 
     #[test]
     fn format_number_adds_commas_correctly() {
