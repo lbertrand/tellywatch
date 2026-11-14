@@ -165,11 +165,27 @@ fn is_future_or_today_from(date_str: &str, current_days_since_epoch: i64) -> boo
     target.days_since_epoch >= current_days_since_epoch
 }
 
+/// Checks whether a civil date string (YYYY-MM-DD) represents a future date strictly after today
+/// relative to the given number of days since the Unix epoch.
+fn is_strictly_future_from(date_str: &str, current_days_since_epoch: i64) -> bool {
+    let Some(target) = parse_civil_date(date_str) else {
+        return false;
+    };
+    target.days_since_epoch > current_days_since_epoch
+}
+
 /// Checks whether a civil date string (YYYY-MM-DD) represents today or a future date
 /// relative to the system clock.
 pub fn is_future_or_today(date_str: &str) -> bool {
     let current_days = (current_epoch_seconds() / 86400) as i64;
     is_future_or_today_from(date_str, current_days)
+}
+
+/// Checks whether a civil date string (YYYY-MM-DD) represents a future date strictly after today
+/// relative to the system clock.
+pub fn is_strictly_future(date_str: &str) -> bool {
+    let current_days = (current_epoch_seconds() / 86400) as i64;
+    is_strictly_future_from(date_str, current_days)
 }
 
 /// Formats the countdown / air date string for an upcoming next episode (e.g. "Airs Fri, 20 Nov (2026-11-20)").

@@ -13,6 +13,98 @@ pub fn is_show_ended(status: Option<&str>) -> bool {
     }
 }
 
+/// Helper to determine if a show is ended/canceled AND fully watched.
+/// Only completed ended shows are partitioned into the collapsible archive.
+pub fn is_show_ended_and_completed(entry: &WatchlistEntry) -> bool {
+    is_show_ended(entry.status.as_deref()) && entry.progress.is_completed
+}
+
+/// Priority rank for active watchlist entries:
+/// 0: Ready in-progress (Netflix drops / released episodes in progress)
+/// 1: Ready unstarted (episodes available now, unstarted)
+/// 2: Airing soon (scheduled in the future, ordered soonest date first)
+/// 3: Caught up (ongoing series, all aired episodes watched, waiting for next season)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ActiveWatchlistPriority {
+    ReadyInProgress = 0,
+    ReadyUnstarted = 1,
+    AiringSoon = 2,
+    CaughtUp = 3,
+}
+
+/// Classifies an active entry into its priority tier and optional air date.
+pub fn classify_active_entry(entry: &WatchlistEntry) -> (ActiveWatchlistPriority, Option<String>) {
+    if entry.progress.is_completed {
+        return (ActiveWatchlistPriority::CaughtUp, None);
+    }
+
+    if let Some(ref up_next) = entry.progress.up_next {
+        if let Some(ref air_date) = up_next.air_date {
+            if crate::utils::date::is_strictly_future(air_date) {
+                return (ActiveWatchlistPriority::AiringSoon, Some(air_date.clone()));
+            }
+        }
+    }
+
+    // Has unwatched episodes available now (or no future restriction)
+    if entry.progress.watched_episodes > 0 {
+        (ActiveWatchlistPriority::ReadyInProgress, None)
+    } else if entry.progress.total_episodes == 0 && entry.progress.up_next.is_none() {
+        (ActiveWatchlistPriority::CaughtUp, None)
+    } else {
+        (ActiveWatchlistPriority::ReadyUnstarted, None)
+    }
+}
+
+/// Sorts active watchlist entries placing:
+/// 1. Ready in-progress (Netflix drops / available now)
+/// 2. Ready unstarted
+/// 3. Airing soon (soonest air date first)
+/// 4. Caught up
+/// Ties broken by title (case-insensitive A–Z).
+pub fn sort_active_watchlist_entries(entries: &mut [WatchlistEntry]) {
+    entries.sort_by(|a, b| {
+        let (prio_a, date_a) = classify_active_entry(a);
+        let (prio_b, date_b) = classify_active_entry(b);
+        if prio_a != prio_b {
+            return prio_a.cmp(&prio_b);
+        }
+        if prio_a == ActiveWatchlistPriority::AiringSoon {
+            match (&date_a, &date_b) {
+                (Some(da), Some(db)) => {
+                    let ord = da.cmp(db);
+                    if ord != std::cmp::Ordering::Equal {
+                        return ord;
+                    }
+                }
+                (Some(_), None) => return std::cmp::Ordering::Less,
+                (None, Some(_)) => return std::cmp::Ordering::Greater,
+                (None, None) => {}
+            }
+        }
+        a.title.to_lowercase().cmp(&b.title.to_lowercase())
+    });
+}
+
+/// Splits watchlist entries into active shows (smart priority order)
+/// and ended-completed shows (A–Z alphabetical archive).
+pub fn partition_watchlist_entries(
+    mut entries: Vec<WatchlistEntry>,
+) -> (Vec<WatchlistEntry>, Vec<WatchlistEntry>) {
+    let mut active = Vec::new();
+    let mut ended_completed = Vec::new();
+    for entry in entries.drain(..) {
+        if is_show_ended_and_completed(&entry) {
+            ended_completed.push(entry);
+        } else {
+            active.push(entry);
+        }
+    }
+    sort_active_watchlist_entries(&mut active);
+    ended_completed.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    (active, ended_completed)
+}
+
 /// Filter mode for watchlist entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum WatchlistFilterMode {
@@ -79,15 +171,37 @@ impl WatchlistSortOrder {
     }
 }
 
-/// Sorts watchlist entries placing in-progress titles first, then by title.
+/// Sorts watchlist entries placing active shows first in priority order,
+/// then completed-ended titles in alphabetical order.
 pub fn sort_watchlist_entries(entries: &mut [WatchlistEntry]) {
     entries.sort_by(|a, b| {
-        let a_in_progress = a.progress.watched_episodes > 0 && !a.progress.is_completed;
-        let b_in_progress = b.progress.watched_episodes > 0 && !b.progress.is_completed;
-        match (a_in_progress, b_in_progress) {
-            (true, false) => std::cmp::Ordering::Less,
-            (false, true) => std::cmp::Ordering::Greater,
-            _ => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
+        let a_archived = is_show_ended_and_completed(a);
+        let b_archived = is_show_ended_and_completed(b);
+        match (a_archived, b_archived) {
+            (true, false) => std::cmp::Ordering::Greater,
+            (false, true) => std::cmp::Ordering::Less,
+            (true, true) => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
+            (false, false) => {
+                let (prio_a, date_a) = classify_active_entry(a);
+                let (prio_b, date_b) = classify_active_entry(b);
+                if prio_a != prio_b {
+                    return prio_a.cmp(&prio_b);
+                }
+                if prio_a == ActiveWatchlistPriority::AiringSoon {
+                    match (&date_a, &date_b) {
+                        (Some(da), Some(db)) => {
+                            let ord = da.cmp(db);
+                            if ord != std::cmp::Ordering::Equal {
+                                return ord;
+                            }
+                        }
+                        (Some(_), None) => return std::cmp::Ordering::Less,
+                        (None, Some(_)) => return std::cmp::Ordering::Greater,
+                        (None, None) => {}
+                    }
+                }
+                a.title.to_lowercase().cmp(&b.title.to_lowercase())
+            }
         }
     });
 }

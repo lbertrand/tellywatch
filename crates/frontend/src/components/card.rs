@@ -323,7 +323,32 @@ pub fn PureShowCard(
             </div>
 
             <div class="card-info">
-                <h3 class="card-title">{title}</h3>
+                <h3 class="card-title">
+                    <span class="card-title-text">{title}</span>
+                    {if !has_upcoming_drop && is_ended.unwrap_or(false) {
+                        view! {
+                            <span class="card-ended-icon" title="Series Ended" aria-label="Series Ended">
+                                <svg
+                                    class="ended-flag-icon"
+                                    width="12"
+                                    height="12"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2.2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    aria-hidden="true"
+                                >
+                                    <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+                                    <line x1="4" y1="22" x2="4" y2="15" />
+                                </svg>
+                            </span>
+                        }.into_any()
+                    } else {
+                        view! { <span class="no-ended-icon" /> }.into_any()
+                    }}
+                </h3>
                 {if let Some(sub) = subtitle {
                     view! {
                         <p class="card-subtitle">{sub}</p>
@@ -335,12 +360,6 @@ pub fn PureShowCard(
                     view! {
                         <span class="card-up-next-badge" aria-label="Up next episode">
                             {format!("S{} E{} Next", ep.season_number, ep.episode_number)}
-                        </span>
-                    }.into_any()
-                } else if !has_upcoming_drop && is_ended.unwrap_or(false) {
-                    view! {
-                        <span class="card-status-badge card-ended-badge" aria-label="Series Ended">
-                            "Ended"
                         </span>
                     }.into_any()
                 } else {

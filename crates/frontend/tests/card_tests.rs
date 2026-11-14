@@ -438,7 +438,7 @@ mod when_rendering_pure_show_card {
         }
 
         #[test]
-        fn renders_ended_badge_when_is_ended_is_true_and_no_upcoming_drop() {
+        fn renders_ended_icon_when_is_ended_is_true_and_no_upcoming_drop() {
             let _owner = Owner::new();
             _owner.set();
 
@@ -461,17 +461,17 @@ mod when_rendering_pure_show_card {
 
             let html = PureShowCard(props).into_view().to_html();
             assert!(
-                html.contains("card-ended-badge"),
-                "Must render ended badge when show is ended and has no upcoming drop"
+                html.contains("card-ended-icon"),
+                "Must render ended icon when show is ended and has no upcoming drop"
             );
             assert!(
-                html.contains("Ended"),
-                "Ended badge must contain text 'Ended'"
+                html.contains("Series Ended"),
+                "Ended indicator must have 'Series Ended' aria-label/title"
             );
         }
 
         #[test]
-        fn omits_ended_badge_when_upcoming_drop_present_even_if_is_ended() {
+        fn omits_ended_icon_when_upcoming_drop_present_even_if_is_ended() {
             let _owner = Owner::new();
             _owner.set();
 
@@ -494,8 +494,8 @@ mod when_rendering_pure_show_card {
 
             let html = PureShowCard(props).into_view().to_html();
             assert!(
-                !html.contains("card-ended-badge"),
-                "Must not render ended badge when upcoming drop is present"
+                !html.contains("card-ended-icon"),
+                "Must not render ended icon when upcoming drop is present"
             );
         }
 

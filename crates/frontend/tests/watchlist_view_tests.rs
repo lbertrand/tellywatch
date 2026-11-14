@@ -864,20 +864,8 @@ fn test_watchlist_view_renders_search_filter_sort_controls() {
         "Must render .watchlist-search-input"
     );
     assert!(
-        html.contains("watchlist-sort-pills"),
-        "Must render .watchlist-sort-pills"
-    );
-    assert!(
-        html.contains("Active First"),
-        "Must render Active First sort pill"
-    );
-    assert!(
         html.contains("watchlist-pills-bar"),
         "Must render single-line .watchlist-pills-bar container"
-    );
-    assert!(
-        html.contains("watchlist-control-divider"),
-        "Must render .watchlist-control-divider between filter and sort groups"
     );
     assert!(
         html.contains("watchlist-filter-pills"),
@@ -1672,5 +1660,276 @@ fn test_watchlist_controls_count_badge_reflects_signals() {
         html_all.contains("4 shows"),
         "Count badge must display '4 shows' when filtered equals total: {}",
         html_all
+    );
+}
+
+#[test]
+fn test_partition_watchlist_keeps_uncompleted_ended_in_active_and_moves_completed_ended_to_archive() {
+    use frontend::components::watchlist::{partition_watchlist_entries, is_show_ended_and_completed};
+
+    let entries = vec![
+        // 1. Ongoing in-progress show
+        WatchlistEntry {
+            show_id: "slow-horses".into(),
+            title: "Slow Horses".into(),
+            poster_url: None,
+            progress: ShowProgress {
+                total_episodes: 24,
+                watched_episodes: 10,
+                percentage: 41.6,
+                up_next: Some(UpNextEpisode {
+                    season_number: 2,
+                    episode_number: 5,
+                    title: "Ep 5".into(),
+                    air_date: Some("2024-01-01".into()),
+                }),
+                is_completed: false,
+            },
+            provider_ids: vec![],
+            in_watchlist: true,
+            status: Some("Returning Series".into()),
+        },
+        // 2. Ended show BUT NOT completed (user still watching!)
+        WatchlistEntry {
+            show_id: "the-wire".into(),
+            title: "The Wire".into(),
+            poster_url: None,
+            progress: ShowProgress {
+                total_episodes: 60,
+                watched_episodes: 15,
+                percentage: 25.0,
+                up_next: Some(UpNextEpisode {
+                    season_number: 2,
+                    episode_number: 3,
+                    title: "Ep 3".into(),
+                    air_date: Some("2003-06-15".into()),
+                }),
+                is_completed: false,
+            },
+            provider_ids: vec![],
+            in_watchlist: true,
+            status: Some("Ended".into()),
+        },
+        // 3. Ended show that IS completed (finished in full)
+        WatchlistEntry {
+            show_id: "succession".into(),
+            title: "Succession".into(),
+            poster_url: None,
+            progress: ShowProgress {
+                total_episodes: 39,
+                watched_episodes: 39,
+                percentage: 100.0,
+                up_next: None,
+                is_completed: true,
+            },
+            provider_ids: vec![],
+            in_watchlist: true,
+            status: Some("Ended".into()),
+        },
+    ];
+
+    assert!(!is_show_ended_and_completed(&entries[0]));
+    assert!(!is_show_ended_and_completed(&entries[1]));
+    assert!(is_show_ended_and_completed(&entries[2]));
+
+    let (active, archive) = partition_watchlist_entries(entries);
+
+    // Active contains both the ongoing show and the uncompleted ended show!
+    assert_eq!(active.len(), 2);
+    let active_titles: Vec<&str> = active.iter().map(|e| e.title.as_str()).collect();
+    assert!(active_titles.contains(&"Slow Horses"));
+    assert!(active_titles.contains(&"The Wire"));
+
+    // Archive contains ONLY the completed ended show!
+    assert_eq!(archive.len(), 1);
+    assert_eq!(archive[0].title, "Succession");
+}
+
+#[test]
+fn test_smart_sorting_prioritizes_netflix_past_air_date_over_future_airing() {
+    use frontend::components::watchlist::{sort_active_watchlist_entries, classify_active_entry, ActiveWatchlistPriority};
+
+    let mut entries = vec![
+        // Future broadcast airing in 2030 (far future)
+        WatchlistEntry {
+            show_id: "future-show".into(),
+            title: "Future Airing Series".into(),
+            poster_url: None,
+            progress: ShowProgress {
+                total_episodes: 10,
+                watched_episodes: 1,
+                percentage: 10.0,
+                up_next: Some(UpNextEpisode {
+                    season_number: 1,
+                    episode_number: 2,
+                    title: "Episode 2".into(),
+                    air_date: Some("2030-01-01".into()),
+                }),
+                is_completed: false,
+            },
+            provider_ids: vec![],
+            in_watchlist: true,
+            status: Some("Returning Series".into()),
+        },
+        // Netflix binge drop: all episodes dropped in past, user on ep 3 (ready to watch right now!)
+        WatchlistEntry {
+            show_id: "netflix-binge".into(),
+            title: "Netflix Binge Drop".into(),
+            poster_url: None,
+            progress: ShowProgress {
+                total_episodes: 8,
+                watched_episodes: 2,
+                percentage: 25.0,
+                up_next: Some(UpNextEpisode {
+                    season_number: 1,
+                    episode_number: 3,
+                    title: "Chapter 3".into(),
+                    air_date: Some("2024-05-01".into()),
+                }),
+                is_completed: false,
+            },
+            provider_ids: vec![],
+            in_watchlist: true,
+            status: Some("Returning Series".into()),
+        },
+    ];
+
+    let (prio_future, _) = classify_active_entry(&entries[0]);
+    let (prio_netflix, _) = classify_active_entry(&entries[1]);
+
+    assert_eq!(prio_future, ActiveWatchlistPriority::AiringSoon);
+    assert_eq!(prio_netflix, ActiveWatchlistPriority::ReadyInProgress);
+
+    sort_active_watchlist_entries(&mut entries);
+
+    // Netflix ready-to-watch must be first!
+    assert_eq!(entries[0].title, "Netflix Binge Drop");
+    assert_eq!(entries[1].title, "Future Airing Series");
+}
+
+#[test]
+fn test_watchlist_view_renders_collapsible_archive_section_for_completed_ended_shows() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    use frontend::components::watchlist::{WatchlistView, WatchlistViewProps};
+
+    let entries = vec![
+        WatchlistEntry {
+            show_id: "show-active".into(),
+            title: "Active Show".into(),
+            poster_url: None,
+            progress: ShowProgress {
+                total_episodes: 10,
+                watched_episodes: 5,
+                percentage: 50.0,
+                up_next: Some(UpNextEpisode {
+                    season_number: 1,
+                    episode_number: 6,
+                    title: "Ep 6".into(),
+                    air_date: Some("2024-01-01".into()),
+                }),
+                is_completed: false,
+            },
+            provider_ids: vec![],
+            in_watchlist: true,
+            status: Some("Returning Series".into()),
+        },
+        WatchlistEntry {
+            show_id: "show-ended-done".into(),
+            title: "Finished Classic".into(),
+            poster_url: None,
+            progress: ShowProgress {
+                total_episodes: 5,
+                watched_episodes: 5,
+                percentage: 100.0,
+                up_next: None,
+                is_completed: true,
+            },
+            provider_ids: vec![],
+            in_watchlist: true,
+            status: Some("Ended".into()),
+        },
+    ];
+
+    let html = WatchlistView(WatchlistViewProps {
+        initial_entries: Some(entries),
+        initial_query: None,
+        initial_filter: None,
+        initial_sort: None,
+        on_reset_progress: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("watchlist-archive-section"),
+        "Must render .watchlist-archive-section for completed ended shows"
+    );
+    assert!(
+        html.contains("watchlist-archive-toggle-btn"),
+        "Must render .watchlist-archive-toggle-btn"
+    );
+    assert!(
+        html.contains("Ended &amp; Completed") || html.contains("Ended & Completed"),
+        "Must render 'Ended & Completed' title"
+    );
+    assert!(
+        html.contains("1 shows"),
+        "Archive toggle badge must indicate 1 show"
+    );
+}
+
+#[test]
+fn test_watchlist_card_renders_ended_flag_icon_alongside_title() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    use frontend::components::watchlist::{WatchlistCardItem, WatchlistCardItemProps};
+
+    let entry = WatchlistEntry {
+        show_id: "the-wire".into(),
+        title: "The Wire".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 60,
+            watched_episodes: 10,
+            percentage: 16.6,
+            up_next: Some(UpNextEpisode {
+                season_number: 1,
+                episode_number: 11,
+                title: "Ep 11".into(),
+                air_date: Some("2002-09-01".into()),
+            }),
+            is_completed: false,
+        },
+        provider_ids: vec![],
+        in_watchlist: true,
+        status: Some("Ended".into()),
+    };
+
+    let html = WatchlistCardItem(WatchlistCardItemProps {
+        entry,
+        on_reset_progress: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+        initial_menu_open: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("card-ended-icon"),
+        "Must render .card-ended-icon alongside title when show is ended"
+    );
+    assert!(
+        html.contains("Series Ended"),
+        "Must have 'Series Ended' title/aria-label"
+    );
+    assert!(
+        !html.contains("card-ended-badge"),
+        "Must NOT render the old bulky gray card-ended-badge bar"
     );
 }
