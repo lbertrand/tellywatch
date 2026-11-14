@@ -26,6 +26,93 @@ pub fn default_display_priority() -> u32 {
     100
 }
 
+/// Returns true if the network name represents a global simultaneous SVOD platform
+/// that releases original series day-and-date in the UK.
+pub fn is_global_svod_network(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    lower.contains("netflix")
+        || lower.contains("apple tv")
+        || lower == "apple"
+        || lower.contains("prime video")
+        || lower.contains("amazon")
+        || lower.contains("disney")
+}
+
+/// Returns true if the provider ID is a global simultaneous SVOD service in the UK.
+pub fn is_global_svod_provider(id: &str) -> bool {
+    matches!(
+        id,
+        "netflix_uk"
+            | "netflix"
+            | "apple_tv_plus"
+            | "apple_tv"
+            | "prime_video_uk"
+            | "prime_video"
+            | "disney_plus_uk"
+            | "disney_plus"
+    )
+}
+
+/// Infers canonical UK provider ID from a network or service name if well-known.
+pub fn infer_uk_provider_from_network(
+    network_name: &str,
+    origin_country: Option<&str>,
+) -> Option<&'static str> {
+    let lower = network_name.trim().to_ascii_lowercase();
+    let is_uk_domestic = origin_country
+        .map(str::trim)
+        .map(|c| c.eq_ignore_ascii_case("GB") || c.eq_ignore_ascii_case("UK"))
+        .unwrap_or(false);
+
+    // Global simultaneous SVOD platforms (valid regardless of country of production)
+    if lower.contains("netflix") {
+        return Some("netflix_uk");
+    }
+    if lower.contains("apple tv") || lower == "apple" {
+        return Some("apple_tv_plus");
+    }
+    if lower.contains("prime video") || lower.contains("amazon") {
+        return Some("prime_video_uk");
+    }
+    if lower.contains("disney") {
+        return Some("disney_plus_uk");
+    }
+
+    // UK domestic broadcasters (valid for UK shows or explicitly UK networks)
+    if is_uk_domestic
+        || lower.starts_with("bbc")
+        || lower.starts_with("itv")
+        || lower.starts_with("channel 4")
+        || lower.starts_with("sky")
+    {
+        if lower.starts_with("bbc") {
+            return Some("bbc_iplayer");
+        }
+        if lower.starts_with("itv") {
+            return Some("itvx");
+        }
+        if lower.contains("channel 4") || lower == "e4" || lower == "more4" {
+            return Some("channel4");
+        }
+        if lower.contains("channel 5") || lower == "5" {
+            return Some("channel5");
+        }
+        if lower.starts_with("sky")
+            || lower.contains("sky atlantic")
+            || lower.contains("sky max")
+            || lower.contains("u&alibi")
+            || lower.contains("alibi")
+        {
+            return Some("sky_tv");
+        }
+        if lower == "now" || lower == "now tv" {
+            return Some("now_tv");
+        }
+    }
+
+    None
+}
+
 /// Returns the canonical display priority (< 50) for primary UK broadcast and streaming services.
 pub fn canonical_display_priority(id: &str) -> u32 {
     match id {
@@ -431,5 +518,41 @@ mod tests {
         assert_eq!(whitespace.channel_name(), None);
         assert_eq!(whitespace.display_badge_name(), "Apple TV+");
         assert!(!whitespace.is_linear_channel());
+    }
+
+    #[test]
+    fn test_infer_uk_provider_from_network() {
+        assert_eq!(
+            infer_uk_provider_from_network("Netflix", Some("GB")),
+            Some("netflix_uk")
+        );
+        assert_eq!(
+            infer_uk_provider_from_network("Prime Video", Some("US")),
+            Some("prime_video_uk")
+        );
+        assert_eq!(
+            infer_uk_provider_from_network("Apple TV+", Some("US")),
+            Some("apple_tv_plus")
+        );
+        assert_eq!(
+            infer_uk_provider_from_network("BBC One", Some("GB")),
+            Some("bbc_iplayer")
+        );
+        assert_eq!(
+            infer_uk_provider_from_network("CBC Television", Some("CA")),
+            None
+        );
+        assert_eq!(infer_uk_provider_from_network("NBC", Some("US")), None);
+    }
+
+    #[test]
+    fn test_is_global_svod_network() {
+        assert!(is_global_svod_network("Netflix"));
+        assert!(is_global_svod_network("Prime Video"));
+        assert!(is_global_svod_network("Apple TV+"));
+        assert!(is_global_svod_network("Disney+"));
+        assert!(!is_global_svod_network("CBC Television"));
+        assert!(!is_global_svod_network("NBC"));
+        assert!(!is_global_svod_network("BBC One"));
     }
 }

@@ -295,7 +295,37 @@ pub fn is_non_uk_show(origin_country: Option<&str>) -> bool {
 
 /// Evaluates whether a rich show detail lacks confirmed UK schedule / provider metadata.
 pub fn lacks_confirmed_uk_schedule(detail: &RichShowDetail) -> bool {
-    detail.provider_links.is_empty() && detail.provider_ids.is_empty()
+    let mut has_providers = !detail.provider_links.is_empty() || !detail.provider_ids.is_empty();
+    if !has_providers {
+        if let Some(net) = detail.original_network.as_deref() {
+            has_providers = shared::models::infer_uk_provider_from_network(
+                net,
+                detail.origin_country.as_deref(),
+            )
+            .is_some();
+        }
+    }
+    if !has_providers {
+        return true;
+    }
+
+    if is_non_uk_show(detail.origin_country.as_deref()) {
+        let is_global_svod = detail
+            .original_network
+            .as_deref()
+            .map(shared::models::is_global_svod_network)
+            .unwrap_or(false)
+            || detail
+                .provider_ids
+                .iter()
+                .any(|p| shared::models::is_global_svod_provider(p));
+
+        if !is_global_svod && detail.next_episode_to_air.is_none() {
+            return true;
+        }
+    }
+
+    false
 }
 
 /// Hero Banner component for Show Detail view.

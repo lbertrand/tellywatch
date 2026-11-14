@@ -81,9 +81,24 @@ impl WatchlistStore for SqliteEngine {
 
     async fn get_watchlist(&self) -> Result<Vec<WatchlistEntry>, EngineError> {
         let pool = self.acquire_watchlist_pool().await?;
-        let show_rows: Vec<(String, String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+        let show_rows: Vec<(
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        )> = sqlx::query_as(
             r#"
-            SELECT w.show_id, COALESCE(s.title, w.show_id), s.poster_url, s.provider_ids, sd.status
+            SELECT
+                w.show_id,
+                COALESCE(s.title, w.show_id),
+                s.poster_url,
+                s.provider_ids,
+                sd.status,
+                COALESCE(sd.origin_country, s.origin_country),
+                COALESCE(sd.original_network, s.original_network)
             FROM watchlist w
             LEFT JOIN shows s ON w.show_id = s.id
             LEFT JOIN show_details sd ON w.show_id = sd.show_id
@@ -95,11 +110,21 @@ impl WatchlistStore for SqliteEngine {
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
         let mut entries = Vec::with_capacity(show_rows.len());
-        for (show_id, title, poster_url, provider_ids_json, status) in show_rows {
-            let provider_ids = provider_ids_json
+        for (show_id, title, poster_url, provider_ids_json, status, country, network) in show_rows {
+            let mut provider_ids = provider_ids_json
                 .as_deref()
                 .and_then(|json| serde_json::from_str::<Vec<String>>(json).ok())
                 .unwrap_or_default();
+            if provider_ids.is_empty() {
+                if let Some(net) = network.as_deref() {
+                    if let Some(inferred) = shared::models::infer_uk_provider_from_network(
+                        net,
+                        country.as_deref(),
+                    ) {
+                        provider_ids.push(inferred.to_string());
+                    }
+                }
+            }
             let progress = self.get_show_progress(&show_id).await?.unwrap_or_default();
             entries.push(WatchlistEntry {
                 show_id,
@@ -185,22 +210,47 @@ impl WatchlistStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let show_info: Option<(Option<String>, Option<String>, Option<String>, Option<String>)> =
-            sqlx::query_as(
-                r#"
-                SELECT s.title, s.origin_country, s.provider_ids, d.status
-                FROM shows s
-                LEFT JOIN show_details d ON s.id = d.show_id
-                WHERE s.id = ?
-                "#,
-            )
-            .bind(&target_id)
-            .fetch_optional(&pool)
-            .await
-            .unwrap_or(None);
+        let show_info: Option<(
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        )> = sqlx::query_as(
+            r#"
+            SELECT
+                s.title,
+                COALESCE(d.origin_country, s.origin_country),
+                COALESCE(d.original_network, s.original_network),
+                s.provider_ids,
+                d.status
+            FROM shows s
+            LEFT JOIN show_details d ON s.id = d.show_id
+            WHERE s.id = ?
+            "#,
+        )
+        .bind(&target_id)
+        .fetch_optional(&pool)
+        .await
+        .unwrap_or(None);
 
-        let (title, origin_country, _provider_ids_json, status) =
-            show_info.unwrap_or((None, None, Some("[]".to_string()), None));
+        let (title, origin_country, original_network, provider_ids_json, _status) =
+            show_info.unwrap_or((None, None, None, Some("[]".to_string()), None));
+
+        let mut provider_ids: Vec<String> = provider_ids_json
+            .as_deref()
+            .and_then(|json| serde_json::from_str(json).ok())
+            .unwrap_or_default();
+        if provider_ids.is_empty() {
+            if let Some(net) = original_network.as_deref() {
+                if let Some(inferred) = shared::models::infer_uk_provider_from_network(
+                    net,
+                    origin_country.as_deref(),
+                ) {
+                    provider_ids.push(inferred.to_string());
+                }
+            }
+        }
 
         let is_foreign_show = origin_country
             .as_deref()
@@ -209,7 +259,15 @@ impl WatchlistStore for SqliteEngine {
             .map(|c| !c.eq_ignore_ascii_case("GB") && !c.eq_ignore_ascii_case("UK"))
             .unwrap_or(false);
 
-        let has_enabled_uk_provider: bool = sqlx::query_scalar(
+        let is_global_svod = original_network
+            .as_deref()
+            .map(shared::models::is_global_svod_network)
+            .unwrap_or(false)
+            || provider_ids
+                .iter()
+                .any(|p| shared::models::is_global_svod_provider(p));
+
+        let mut has_enabled_uk_provider: bool = sqlx::query_scalar(
             r#"
             SELECT EXISTS (
                 SELECT 1 FROM show_providers sp
@@ -222,6 +280,18 @@ impl WatchlistStore for SqliteEngine {
         .fetch_one(&pool)
         .await
         .unwrap_or(false);
+
+        if !has_enabled_uk_provider && !provider_ids.is_empty() {
+            let enabled_subs: Vec<String> = sqlx::query_scalar(
+                "SELECT provider_id FROM user_subscriptions WHERE is_enabled = 1",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap_or_default();
+            let subs_set: std::collections::HashSet<String> = enabled_subs.into_iter().collect();
+            has_enabled_uk_provider =
+                provider_ids.iter().any(|p| shared::models::matches_subscription(p, &subs_set));
+        }
 
         let has_inaccessible_provider_only: bool = sqlx::query_scalar(
             r#"
@@ -240,14 +310,6 @@ impl WatchlistStore for SqliteEngine {
         .fetch_one(&pool)
         .await
         .unwrap_or(false);
-
-        let is_returning_foreign = is_foreign_show
-            && status
-                .as_deref()
-                .map(|s| s.eq_ignore_ascii_case("Returning Series"))
-                .unwrap_or(false);
-
-        let is_returning_foreign_unreleased = is_returning_foreign && !has_enabled_uk_provider;
 
         let max_season = episode_rows
             .iter()
@@ -310,9 +372,22 @@ impl WatchlistStore for SqliteEngine {
                         Some(sched_date.clone())
                     } else if inaccessible_schedule_episodes.contains(&(season_num, episode_num))
                         || has_inaccessible_provider_only
-                        || (is_returning_foreign_unreleased && season_num == max_season as u32)
                     {
                         None
+                    } else if is_foreign_show {
+                        if is_global_svod {
+                            if has_enabled_uk_provider {
+                                air_date
+                            } else {
+                                None
+                            }
+                        } else if season_num == max_season as u32 {
+                            None
+                        } else if has_enabled_uk_provider {
+                            air_date
+                        } else {
+                            None
+                        }
                     } else {
                         air_date
                     };
@@ -553,22 +628,47 @@ impl WatchlistStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let show_info: Option<(Option<String>, Option<String>, Option<String>, Option<String>)> =
-            sqlx::query_as(
-                r#"
-                SELECT s.title, s.origin_country, s.provider_ids, d.status
-                FROM shows s
-                LEFT JOIN show_details d ON s.id = d.show_id
-                WHERE s.id = ?
-                "#,
-            )
-            .bind(&target_id)
-            .fetch_optional(&pool)
-            .await
-            .unwrap_or(None);
+        let show_info: Option<(
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        )> = sqlx::query_as(
+            r#"
+            SELECT
+                s.title,
+                COALESCE(d.origin_country, s.origin_country),
+                COALESCE(d.original_network, s.original_network),
+                s.provider_ids,
+                d.status
+            FROM shows s
+            LEFT JOIN show_details d ON s.id = d.show_id
+            WHERE s.id = ?
+            "#,
+        )
+        .bind(&target_id)
+        .fetch_optional(&pool)
+        .await
+        .unwrap_or(None);
 
-        let (title, origin_country, _provider_ids_json, status) =
-            show_info.unwrap_or((None, None, Some("[]".to_string()), None));
+        let (title, origin_country, original_network, provider_ids_json, _status) =
+            show_info.unwrap_or((None, None, None, Some("[]".to_string()), None));
+
+        let mut provider_ids: Vec<String> = provider_ids_json
+            .as_deref()
+            .and_then(|json| serde_json::from_str(json).ok())
+            .unwrap_or_default();
+        if provider_ids.is_empty() {
+            if let Some(net) = original_network.as_deref() {
+                if let Some(inferred) = shared::models::infer_uk_provider_from_network(
+                    net,
+                    origin_country.as_deref(),
+                ) {
+                    provider_ids.push(inferred.to_string());
+                }
+            }
+        }
 
         let is_foreign_show = origin_country
             .as_deref()
@@ -577,7 +677,15 @@ impl WatchlistStore for SqliteEngine {
             .map(|c| !c.eq_ignore_ascii_case("GB") && !c.eq_ignore_ascii_case("UK"))
             .unwrap_or(false);
 
-        let has_enabled_uk_provider: bool = sqlx::query_scalar(
+        let is_global_svod = original_network
+            .as_deref()
+            .map(shared::models::is_global_svod_network)
+            .unwrap_or(false)
+            || provider_ids
+                .iter()
+                .any(|p| shared::models::is_global_svod_provider(p));
+
+        let mut has_enabled_uk_provider: bool = sqlx::query_scalar(
             r#"
             SELECT EXISTS (
                 SELECT 1 FROM show_providers sp
@@ -590,6 +698,18 @@ impl WatchlistStore for SqliteEngine {
         .fetch_one(&pool)
         .await
         .unwrap_or(false);
+
+        if !has_enabled_uk_provider && !provider_ids.is_empty() {
+            let enabled_subs: Vec<String> = sqlx::query_scalar(
+                "SELECT provider_id FROM user_subscriptions WHERE is_enabled = 1",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap_or_default();
+            let subs_set: std::collections::HashSet<String> = enabled_subs.into_iter().collect();
+            has_enabled_uk_provider =
+                provider_ids.iter().any(|p| shared::models::matches_subscription(p, &subs_set));
+        }
 
         let has_inaccessible_provider_only: bool = sqlx::query_scalar(
             r#"
@@ -608,14 +728,6 @@ impl WatchlistStore for SqliteEngine {
         .fetch_one(&pool)
         .await
         .unwrap_or(false);
-
-        let is_returning_foreign = is_foreign_show
-            && status
-                .as_deref()
-                .map(|s| s.eq_ignore_ascii_case("Returning Series"))
-                .unwrap_or(false);
-
-        let is_returning_foreign_unreleased = is_returning_foreign && !has_enabled_uk_provider;
 
         let max_season = season_rows
             .iter()
@@ -704,9 +816,22 @@ impl WatchlistStore for SqliteEngine {
                 Some(sched_date.clone())
             } else if inaccessible_schedule_episodes.contains(&(season_num_u32, episode_num_u32))
                 || has_inaccessible_provider_only
-                || (is_returning_foreign_unreleased && season_num_u32 == max_season as u32)
             {
                 None
+            } else if is_foreign_show {
+                if is_global_svod {
+                    if has_enabled_uk_provider {
+                        air_date
+                    } else {
+                        None
+                    }
+                } else if season_num_u32 == max_season as u32 {
+                    None
+                } else if has_enabled_uk_provider {
+                    air_date
+                } else {
+                    None
+                }
             } else {
                 air_date
             };

@@ -66,10 +66,14 @@ pub fn evaluate_regional_air_date(
     has_uk_schedule: bool,
 ) -> RegionalAirDateStatus {
     let country = origin_country.map(str::trim).filter(|c| !c.is_empty());
+    let is_global_svod = original_network
+        .map(shared::models::is_global_svod_network)
+        .unwrap_or(false);
+
     match country {
         Some(c) if c.eq_ignore_ascii_case("GB") => RegionalAirDateStatus::UkOrigin,
         Some(c) => {
-            if has_uk_schedule {
+            if has_uk_schedule || is_global_svod {
                 RegionalAirDateStatus::UkVerified
             } else {
                 RegionalAirDateStatus::ForeignOriginOnly {
@@ -82,7 +86,7 @@ pub fn evaluate_regional_air_date(
             }
         }
         None => {
-            if has_uk_schedule {
+            if has_uk_schedule || is_global_svod {
                 RegionalAirDateStatus::UkVerified
             } else {
                 RegionalAirDateStatus::UkOrigin

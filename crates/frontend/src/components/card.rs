@@ -372,12 +372,20 @@ pub fn PureShowCard(
                         }.into_any()
                     } else if has_upcoming_drop {
                         view! { <span class="no-up-next" /> }.into_any()
-                    } else if up_next.is_some() {
-                        view! {
-                            <span class="card-up-next-badge card-available-badge" aria-label="Available to watch now">
-                                "Available Now"
-                            </span>
-                        }.into_any()
+                    } else if let Some(ref next_ep) = up_next {
+                        if next_ep.air_date.is_some() {
+                            view! {
+                                <span class="card-up-next-badge card-available-badge" aria-label="Available to watch now">
+                                    "Available Now"
+                                </span>
+                            }.into_any()
+                        } else {
+                            view! {
+                                <span class="card-up-next-badge card-unconfirmed-badge" aria-label="UK air date unconfirmed">
+                                    "UK Date Unconfirmed"
+                                </span>
+                            }.into_any()
+                        }
                     } else {
                         view! { <span class="no-up-next" /> }.into_any()
                     }

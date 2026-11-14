@@ -53,3 +53,20 @@ fn test_regional_air_date_none_origin() {
     let status_verified = evaluate_regional_air_date(None, None, true);
     assert_eq!(status_verified, RegionalAirDateStatus::UkVerified);
 }
+
+#[test]
+fn test_regional_air_date_foreign_global_svod_without_uk_linear_schedule() {
+    let status_prime = evaluate_regional_air_date(Some("US"), Some("Prime Video"), false);
+    assert_eq!(status_prime, RegionalAirDateStatus::UkVerified);
+    assert!(RegionalAirDateValidator::is_included_in_drops(
+        Some("US"),
+        Some("Prime Video"),
+        false
+    ));
+
+    let status_netflix = evaluate_regional_air_date(Some("US"), Some("Netflix"), false);
+    assert_eq!(status_netflix, RegionalAirDateStatus::UkVerified);
+
+    let status_apple = evaluate_regional_air_date(Some("US"), Some("Apple TV+"), false);
+    assert_eq!(status_apple, RegionalAirDateStatus::UkVerified);
+}

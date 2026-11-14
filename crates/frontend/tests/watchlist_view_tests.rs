@@ -98,7 +98,7 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
                 season_number: 2,
                 episode_number: 1,
                 title: "Last Stop".into(),
-                air_date: None,
+                air_date: Some("2023-01-01".into()),
             }),
             is_completed: false,
         },
@@ -176,6 +176,48 @@ fn test_reset_progress_dispatches_action() {
 fn test_handle_reset_progress_returns_false_when_callback_none() {
     let handled = handle_reset_progress("show-slow-horses", None);
     assert!(!handled);
+}
+
+#[test]
+fn test_watchlist_card_renders_uk_date_unconfirmed_badge_when_air_date_is_none() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let entry = WatchlistEntry {
+        show_id: "murdoch-1".into(),
+        title: "Murdoch Mysteries".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 294,
+            watched_episodes: 290,
+            percentage: 98.6,
+            up_next: Some(UpNextEpisode {
+                season_number: 20,
+                episode_number: 1,
+                title: "Episode 1".into(),
+                air_date: None,
+            }),
+            is_completed: false,
+        },
+        provider_ids: vec!["sky_tv".into()],
+        in_watchlist: true,
+        status: Some("Returning Series".into()),
+    };
+
+    let html = WatchlistCardItem(WatchlistCardItemProps {
+        entry,
+        on_reset_progress: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+        initial_menu_open: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(html.contains("Murdoch Mysteries"));
+    assert!(html.contains("S20:E1 • Episode 1"));
+    assert!(html.contains("UK Date Unconfirmed"));
+    assert!(!html.contains("Available Now"));
 }
 
 #[test]

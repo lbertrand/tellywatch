@@ -29,7 +29,7 @@ async fn upsert_show_base_and_details(
     } else {
         &detail.title
     };
-    let effective_provider_ids: Vec<String> = if !detail.provider_ids.is_empty() {
+    let mut effective_provider_ids: Vec<String> = if !detail.provider_ids.is_empty() {
         detail.provider_ids.clone()
     } else {
         detail
@@ -38,6 +38,16 @@ async fn upsert_show_base_and_details(
             .map(|l| l.provider_id.clone())
             .collect()
     };
+    if effective_provider_ids.is_empty() {
+        if let Some(net) = detail.original_network.as_deref() {
+            if let Some(inferred) = shared::models::infer_uk_provider_from_network(
+                net,
+                detail.origin_country.as_deref(),
+            ) {
+                effective_provider_ids.push(inferred.to_string());
+            }
+        }
+    }
     let provider_ids_json = serde_json::to_string(&effective_provider_ids)
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
     let genres_json = serde_json::to_string(&detail.genres)
@@ -331,6 +341,16 @@ impl ShowDetailStore for SqliteEngine {
                 .map(|l| l.provider_id.clone())
                 .collect();
         }
+        if provider_ids.is_empty() {
+            if let Some(net) = row.original_network.as_deref() {
+                if let Some(inferred) = shared::models::infer_uk_provider_from_network(
+                    net,
+                    row.origin_country.as_deref(),
+                ) {
+                    provider_ids.push(inferred.to_string());
+                }
+            }
+        }
 
         let genres: Vec<String> = row
             .genres
@@ -400,7 +420,7 @@ impl ShowDetailStore for SqliteEngine {
             .await
             .unwrap_or(false);
 
-            let has_enabled_uk_provider: bool = sqlx::query_scalar(
+            let mut has_enabled_uk_provider: bool = sqlx::query_scalar(
                 r#"
                 SELECT EXISTS (
                     SELECT 1 FROM show_providers sp
@@ -413,6 +433,18 @@ impl ShowDetailStore for SqliteEngine {
             .fetch_one(&pool)
             .await
             .unwrap_or(false);
+
+            if !has_enabled_uk_provider && !provider_ids.is_empty() {
+                let enabled_subs: Vec<String> = sqlx::query_scalar(
+                    "SELECT provider_id FROM user_subscriptions WHERE is_enabled = 1",
+                )
+                .fetch_all(&pool)
+                .await
+                .unwrap_or_default();
+                let subs_set: std::collections::HashSet<String> = enabled_subs.into_iter().collect();
+                has_enabled_uk_provider =
+                    provider_ids.iter().any(|p| shared::models::matches_subscription(p, &subs_set));
+            }
 
             let is_foreign_show = row
                 .origin_country

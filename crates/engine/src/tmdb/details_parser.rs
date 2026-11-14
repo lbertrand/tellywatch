@@ -119,6 +119,16 @@ pub(crate) fn parse_unified_payload(
             .map(|n| n as u32)
     });
     (detail.provider_ids, detail.provider_links) = parse_gb_watch_providers(json, &detail.id);
+    if detail.provider_ids.is_empty() {
+        if let Some(net) = detail.original_network.as_deref() {
+            if let Some(inferred) = shared::models::infer_uk_provider_from_network(
+                net,
+                detail.origin_country.as_deref(),
+            ) {
+                detail.provider_ids.push(inferred.to_string());
+            }
+        }
+    }
     let (seasons, episodes) = parse_seasons_and_episodes(json, &detail.id, clamped_seasons);
     HydratedShowPayload {
         detail,

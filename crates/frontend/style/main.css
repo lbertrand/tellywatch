@@ -1533,6 +1533,10 @@ body {
   color: #34d399;
 }
 
+.card-unconfirmed-badge {
+  color: #94a3b8;
+}
+
 .card-ended-badge {
   display: inline-block;
   margin-top: 0.25rem;
