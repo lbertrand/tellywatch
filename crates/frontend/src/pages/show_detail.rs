@@ -362,14 +362,34 @@ pub fn ShowDetailPage(
     let show_id_nav = show_id.clone();
     let show_id_acc = show_id.clone();
 
-    let in_watchlist_signal = RwSignal::new(initial_in_watchlist.unwrap_or(false));
+    let watchlist_ctx = use_context::<crate::components::WatchlistContext>();
+    let initial_is_in = initial_in_watchlist.unwrap_or_else(|| {
+        if let Some(ctx) = watchlist_ctx {
+            ctx.0.get_untracked().contains(&show_id)
+        } else {
+            false
+        }
+    });
+    let in_watchlist_signal = RwSignal::new(initial_is_in);
+    let show_id_for_toggle_ctx = show_id.clone();
     let on_toggle_watchlist =
-        Callback::new(move |_action: crate::components::card::WatchlistAction| {
+        Callback::new(move |action: crate::components::card::WatchlistAction| {
             in_watchlist_signal.update(|w| *w = !*w);
+            if let Some(ctx) = watchlist_ctx {
+                let id = show_id_for_toggle_ctx.clone();
+                ctx.0.update(|s| match &action {
+                    crate::components::card::WatchlistAction::Add(_) => {
+                        s.insert(id);
+                    }
+                    crate::components::card::WatchlistAction::Remove(_) => {
+                        s.remove(&id);
+                    }
+                });
+            }
         });
 
     #[cfg(target_arch = "wasm32")]
-    if initial_in_watchlist.is_none() {
+    if initial_in_watchlist.is_none() && watchlist_ctx.is_none() {
         let show_id_for_wl = show_id.clone();
         leptos::task::spawn_local(async move {
             let is_in = request_check_in_watchlist(&show_id_for_wl).await;
@@ -559,6 +579,12 @@ pub fn ShowDetailPage(
                             crate::components::sync_url_hash(&format!("show/{}", d.id));
                         }
                         set_memoized_detail.set(Some(d.clone()));
+                        if let Some(ctx) = watchlist_ctx {
+                            let set = ctx.0.get_untracked();
+                            if set.contains(&d.id) || set.contains(&d.title.trim().to_lowercase()) {
+                                in_watchlist_signal.set(true);
+                            }
+                        }
                     }
                     if let Some(Some(ref s)) = seasons_val {
                         set_memoized_seasons.set(Some(s.clone()));
