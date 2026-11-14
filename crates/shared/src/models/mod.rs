@@ -361,6 +361,14 @@ pub struct CatalogStatusResponse {
     pub worker_lanes: Vec<WorkerLaneStatus>,
 }
 
+/// Unified system status response payload combining health, catalog stats, and watchlist state.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SystemStatusResponse {
+    pub health: HealthResponse,
+    pub catalog: CatalogStatusResponse,
+    pub watchlist_show_ids: Vec<String>,
+}
+
 /// Response payload for catalog sync request.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SyncResponse {

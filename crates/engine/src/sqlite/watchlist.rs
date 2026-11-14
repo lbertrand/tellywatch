@@ -70,6 +70,15 @@ impl SqliteEngine {
 
 #[async_trait]
 impl WatchlistStore for SqliteEngine {
+    async fn get_watchlist_show_ids(&self) -> Result<Vec<String>, EngineError> {
+        let pool = self.acquire_watchlist_pool().await?;
+        let rows: Vec<(String,)> = sqlx::query_as("SELECT show_id FROM watchlist ORDER BY created_at DESC")
+            .fetch_all(&pool)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        Ok(rows.into_iter().map(|(id,)| id).collect())
+    }
+
     async fn get_watchlist(&self) -> Result<Vec<WatchlistEntry>, EngineError> {
         let pool = self.acquire_watchlist_pool().await?;
         let show_rows: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(

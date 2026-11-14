@@ -4,6 +4,8 @@
 use gloo_net::http::Request;
 use leptos::prelude::*;
 use shared::models::{CatalogStatusResponse, DbStatus, HealthResponse, HealthStatus};
+#[cfg(target_arch = "wasm32")]
+use shared::models::SystemStatusResponse;
 
 pub use super::ambient_dot::*;
 pub use super::status_driver::*;
@@ -272,17 +274,30 @@ pub fn HeaderStatusIndicator(
     {
         let ratio_text = RwSignal::new(String::new());
         let pending_updates = RwSignal::new(0);
+        let watchlist_ctx = use_context::<crate::components::WatchlistContext>();
 
         let fetch_status = move || {
             leptos::task::spawn_local(async move {
-                let health = match Request::get("/api/v1/health").send().await {
-                    Ok(res) if res.ok() => res.json::<HealthResponse>().await.ok(),
+                let status_opt = match Request::get("/api/v1/status").send().await {
+                    Ok(res) if res.ok() => res.json::<SystemStatusResponse>().await.ok(),
                     _ => None,
                 };
 
-                let catalog_poll = match Request::get("/api/v1/catalog/status").send().await {
-                    Ok(res) if res.ok() => res.json::<CatalogStatusResponse>().await.ok(),
-                    _ => None,
+                let (health, catalog_poll) = match &status_opt {
+                    Some(s) => {
+                        if let Some(ctx) = watchlist_ctx {
+                            let server_ids: std::collections::HashSet<String> =
+                                s.watchlist_show_ids.iter().cloned().collect();
+                            ctx.0.update(|ids| {
+                                ids.retain(|item| !item.chars().all(|c| c.is_ascii_digit()) || server_ids.contains(item));
+                                for id in server_ids {
+                                    ids.insert(id);
+                                }
+                            });
+                        }
+                        (Some(s.health.clone()), Some(s.catalog.clone()))
+                    }
+                    None => (None, None),
                 };
 
                 update_header_status_from_poll(
@@ -301,18 +316,35 @@ pub fn HeaderStatusIndicator(
         // Trigger immediate fetch on mount
         fetch_status();
 
-        // Periodically refresh in the background every 5 seconds
+        // Periodically refresh in the background every 15 seconds (skipping when tab is hidden)
         let interval_handle = leptos::prelude::set_interval_with_handle(
             move || {
-                fetch_status();
+                let is_hidden = leptos::web_sys::window()
+                    .and_then(|w| w.document())
+                    .map(|d| d.hidden())
+                    .unwrap_or(false);
+                if !is_hidden {
+                    fetch_status();
+                }
             },
-            std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(15),
         );
+
+        let vis_handle = window_event_listener(leptos::ev::visibilitychange, move |_| {
+            let is_hidden = leptos::web_sys::window()
+                .and_then(|w| w.document())
+                .map(|d| d.hidden())
+                .unwrap_or(false);
+            if !is_hidden {
+                fetch_status();
+            }
+        });
 
         on_cleanup(move || {
             if let Ok(handle) = interval_handle {
                 handle.clear();
             }
+            drop(vis_handle);
         });
     }
 

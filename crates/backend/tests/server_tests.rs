@@ -7,7 +7,7 @@ use backend::{
 };
 use engine::MockStorageEngine;
 use http_body_util::BodyExt;
-use shared::models::{DbStatus, HealthResponse, HealthStatus};
+use shared::models::{DbStatus, HealthResponse, HealthStatus, SystemStatusResponse};
 use std::sync::Arc;
 use tower::ServiceExt;
 
@@ -114,6 +114,31 @@ mod when_querying_health_endpoint {
             health.database,
             DbStatus::Error("Database error: pool exhausted".into())
         );
+    }
+}
+
+mod when_querying_status_endpoint {
+    use super::*;
+
+    #[tokio::test]
+    async fn returns_200_ok_and_unified_status_with_mock_engine() {
+        let (app, _) = setup_test_app_with_status(DbStatus::Connected);
+
+        let request = Request::builder()
+            .uri("/api/v1/status")
+            .body(axum::body::Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body_bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let status: SystemStatusResponse = serde_json::from_slice(&body_bytes).unwrap();
+        assert_eq!(status.health.status, HealthStatus::Ok);
+        assert_eq!(status.health.database, DbStatus::Connected);
+        assert_eq!(status.catalog.total_shows, 0);
+        assert!(status.watchlist_show_ids.is_empty());
     }
 }
 

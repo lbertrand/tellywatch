@@ -7,6 +7,12 @@ pub trait WatchlistStore: Send + Sync {
     /// Retrieves all watchlist entries with progress details.
     async fn get_watchlist(&self) -> Result<Vec<shared::models::WatchlistEntry>, EngineError>;
 
+    /// Retrieves all show IDs currently in the watchlist.
+    async fn get_watchlist_show_ids(&self) -> Result<Vec<String>, EngineError> {
+        let entries = self.get_watchlist().await?;
+        Ok(entries.into_iter().map(|e| e.show_id).collect())
+    }
+
     /// Adds a show to the watchlist.
     async fn add_to_watchlist(&self, show_id: &str) -> Result<(), EngineError>;
 

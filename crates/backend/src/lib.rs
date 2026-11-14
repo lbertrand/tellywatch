@@ -22,7 +22,7 @@ pub use routes::{
     get_show_seasons_handler, get_still_handler, get_subscriptions_handler, get_watchlist_handler,
     health_handler, remove_from_watchlist_handler, reset_watch_handler, search_handler,
     search_shows_handler, set_config_handler, sync_catalog_handler, sync_schedule_handler,
-    sync_uk_schedule, toggle_episode_watch_handler, toggle_season_watch_handler,
+    sync_uk_schedule, system_status_handler, toggle_episode_watch_handler, toggle_season_watch_handler,
     toggle_series_watch_handler, update_subscriptions_handler, CatalogState, CatalogStatusResponse,
     ConfigState, DashboardRouter, DashboardState, EpisodeWatchPayload, ImageState,
     ResetWatchPayload, ScheduleState, SeasonWatchPayload, SeriesWatchPayload, ShowsRouter,
@@ -39,6 +39,7 @@ pub use worker::{
 pub fn create_router(state: ServerState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health_handler))
+        .route("/api/v1/status", get(system_status_handler))
         .route("/api/v1/dashboard", get(get_dashboard_handler))
         .route(
             "/api/v1/config",

@@ -1,25 +1,27 @@
 use serde::{Deserialize, Serialize};
 
 /// Represents the overall health status of the application.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum HealthStatus {
+    #[default]
     Ok,
     Degraded,
     Down,
 }
 
 /// Represents the status of the storage database.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum DbStatus {
+    #[default]
     Connected,
     Disconnected,
     Error(String),
 }
 
 /// System health API response payload.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HealthResponse {
     pub status: HealthStatus,
     pub database: DbStatus,
