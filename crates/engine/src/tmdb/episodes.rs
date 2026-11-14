@@ -229,6 +229,13 @@ impl EpisodePrefetcher {
             season_numbers.push(season_number);
         }
 
+        // Fetch seasons in reverse numerical order (newest/latest seasons first, specials/season 0 last)
+        season_numbers.sort_by(|a, b| match (*a == 0, *b == 0) {
+            (true, false) => std::cmp::Ordering::Greater,
+            (false, true) => std::cmp::Ordering::Less,
+            _ => b.cmp(a),
+        });
+
         // 2. Fetch all season details (/3/tv/{id}/season/{season_number}) with bounded concurrency
         let client = &self.client;
         let base_url = &self.base_url;

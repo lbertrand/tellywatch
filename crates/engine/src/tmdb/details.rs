@@ -2,6 +2,7 @@ use crate::tmdb::client::TmdbClient;
 use crate::tmdb::details_parser::parse_unified_payload;
 use crate::traits::{ConfigStore, RichShowHydrator};
 use async_trait::async_trait;
+use futures::StreamExt;
 use shared::models::{EngineError, EpisodeRecord, RichShowDetail, SeasonSummary};
 use std::{ops::Deref, sync::Arc, time::Duration};
 
@@ -238,25 +239,44 @@ impl TmdbRichHydrator {
             .get("number_of_seasons")
             .and_then(|v| v.as_u64())
             .unwrap_or(0) as usize;
-        if number_of_seasons > 0 && json.get(&format!("season/{number_of_seasons}")).is_none() {
-            let season_url = format!("{base}{pfx}/tv/{id}/season/{number_of_seasons}");
-            let mut s_req = self
-                .client
-                .get(&season_url)
-                .header(reqwest::header::ACCEPT, "application/json");
-            if let Some(ref key) = key_opt {
-                s_req = if key.starts_with("eyJ") {
-                    s_req.header(reqwest::header::AUTHORIZATION, format!("Bearer {key}"))
-                } else {
-                    s_req.query(&[("api_key", key.as_str())])
-                };
-            }
-            if let Ok(s_resp) = s_req.send().await {
-                if s_resp.status().is_success() {
-                    if let Ok(season_json) = s_resp.json::<serde_json::Value>().await {
-                        if let Some(obj) = json.as_object_mut() {
-                            obj.insert(format!("season/{number_of_seasons}"), season_json);
+
+        // Fetch any missing seasons in reverse numerical order (newest first)
+        let missing_seasons: Vec<usize> = (1..=number_of_seasons)
+            .rev()
+            .filter(|&sn| json.get(&format!("season/{sn}")).is_none())
+            .collect();
+
+        if !missing_seasons.is_empty() {
+            let client = &self.client;
+            let key_ref = key_opt.as_deref();
+            let mut stream = futures::stream::iter(missing_seasons)
+                .map(|sn| async move {
+                    let season_url = format!("{base}{pfx}/tv/{id}/season/{sn}");
+                    let mut s_req = client
+                        .get(&season_url)
+                        .header(reqwest::header::ACCEPT, "application/json");
+                    if let Some(key) = key_ref {
+                        s_req = if key.starts_with("eyJ") {
+                            s_req.header(reqwest::header::AUTHORIZATION, format!("Bearer {key}"))
+                        } else {
+                            s_req.query(&[("api_key", key)])
+                        };
+                    }
+                    if let Ok(s_resp) = s_req.send().await {
+                        if s_resp.status().is_success() {
+                            if let Ok(season_json) = s_resp.json::<serde_json::Value>().await {
+                                return Some((sn, season_json));
+                            }
                         }
+                    }
+                    None
+                })
+                .buffer_unordered(4);
+
+            while let Some(res) = stream.next().await {
+                if let Some((sn, season_json)) = res {
+                    if let Some(obj) = json.as_object_mut() {
+                        obj.insert(format!("season/{sn}"), season_json);
                     }
                 }
             }
