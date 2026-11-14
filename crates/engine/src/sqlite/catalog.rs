@@ -44,20 +44,14 @@ impl crate::sqlite::SqliteEngine {
         }
         Ok(())
     }
-}
 
-#[async_trait]
-impl CatalogStore for crate::sqlite::SqliteEngine {
-    async fn search_shows(&self, query: &str) -> Result<Vec<ShowSearchResult>, EngineError> {
-        let pool = self.acquire_pool().await?;
-        let sanitized = FtsQuerySanitizer::sanitize(query);
-
-        if sanitized.trim().len() < 2 {
-            return Ok(Vec::new());
-        }
-
-        let raw_query = query.trim().to_lowercase();
-        let rows: Vec<ShowRowTuple> = sqlx::query_as(
+    async fn execute_search_query(
+        pool: &Pool<Sqlite>,
+        fts_expr: &str,
+        raw_query: &str,
+        limit: i64,
+    ) -> Result<Vec<ShowRowTuple>, EngineError> {
+        sqlx::query_as(
             r#"
             SELECT
                 s.id,
@@ -81,19 +75,55 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                     ELSE 4
                 END,
                 COALESCE(s.popularity, 0.0) DESC
-            LIMIT 20
+            LIMIT ?
             "#,
         )
-        .bind(&sanitized)
-        .bind(&raw_query)
-        .bind(&raw_query)
-        .bind(&raw_query)
-        .bind(&raw_query)
-        .bind(&raw_query)
-        .bind(&raw_query)
-        .fetch_all(&pool)
+        .bind(fts_expr)
+        .bind(raw_query)
+        .bind(raw_query)
+        .bind(raw_query)
+        .bind(raw_query)
+        .bind(raw_query)
+        .bind(raw_query)
+        .bind(limit)
+        .fetch_all(pool)
         .await
-        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+        .map_err(|error| EngineError::DatabaseError(error.to_string()))
+    }
+}
+
+#[async_trait]
+impl CatalogStore for crate::sqlite::SqliteEngine {
+    async fn search_shows(&self, query: &str) -> Result<Vec<ShowSearchResult>, EngineError> {
+        let pool = self.acquire_pool().await?;
+        let sanitized = FtsQuerySanitizer::sanitize(query);
+
+        if sanitized.trim().len() < 2 {
+            return Ok(Vec::new());
+        }
+
+        let raw_query = query.trim().to_lowercase();
+        let title_fts = format!("{{title original_title}}: {sanitized}");
+
+        // 1. Fast path: Search restricted to title and original_title columns
+        let mut rows = Self::execute_search_query(&pool, &title_fts, &raw_query, 20).await?;
+
+        // 2. Fallback: If title matches did not fill 20 results, supplement with overview matches
+        if rows.len() < 20 {
+            let remaining = (20 - rows.len()) as i64;
+            let existing_ids: std::collections::HashSet<String> =
+                rows.iter().map(|r| r.0.clone()).collect();
+            let overview_rows =
+                Self::execute_search_query(&pool, &sanitized, &raw_query, remaining + rows.len() as i64).await?;
+            for row in overview_rows {
+                if !existing_ids.contains(&row.0) {
+                    rows.push(row);
+                    if rows.len() >= 20 {
+                        break;
+                    }
+                }
+            }
+        }
 
         Ok(rows.into_iter().map(map_show_tuple).collect())
     }
