@@ -72,7 +72,6 @@ pub(crate) async fn run_delta_sweeper_with_queue(
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
     let mut ticker = tokio::time::interval(interval);
-    ticker.tick().await;
     loop {
         if *shutdown_rx.borrow() {
             break;
@@ -86,7 +85,7 @@ pub(crate) async fn run_delta_sweeper_with_queue(
             _ = ticker.tick() => {
                 match sweep_delta_changes_with_queue(&*detail_store, &*changes_provider, queue_store.as_deref()).await {
                     Ok(ids) => {
-                        tracing::debug!(
+                        tracing::info!(
                             "Worker coordinator completed 24h delta sweep: {} show(s) marked stale",
                             ids.len()
                         );
