@@ -64,11 +64,12 @@ pub async fn execute_hydration_with_queue(
                         // Enqueue sync_season jobs for remaining seasons in reverse order
                         for s in p.seasons.iter().rev() {
                             let s_priority = if s.season_number == latest_sn {
-                                priority.max(30)
+                                priority
                             } else if s.season_number > 0 {
-                                (priority / 2).max(10) + (s.season_number as i32).min(20)
+                                let diff = (latest_sn.saturating_sub(s.season_number) as i32).min(20);
+                                (priority - diff).max(5)
                             } else {
-                                1
+                                (priority / 2).max(1)
                             };
                             let _ = q
                                 .push_tmdb_job(
@@ -84,7 +85,12 @@ pub async fn execute_hydration_with_queue(
                         // Enqueue image_jobs for already hydrated episode stills
                         for ep in &p.episodes {
                             if let Some(ref still) = ep.still_path {
-                                let img_priority = if ep.season_number == latest_sn { 25 } else { 10 };
+                                let img_priority = if ep.season_number == latest_sn {
+                                    (priority - 5).max(1)
+                                } else {
+                                    let diff = (latest_sn.saturating_sub(ep.season_number) as i32).min(20);
+                                    (priority - 10 - diff).max(1)
+                                };
                                 let _ = q.push_image_job(show_id, "still", still, img_priority).await;
                             }
                         }
@@ -162,7 +168,8 @@ pub async fn execute_season_hydration(
             if let Some(q) = queue_store {
                 for ep in &episodes {
                     if let Some(ref still) = ep.still_path {
-                        let _ = q.push_image_job(show_id, "still", still, priority).await;
+                        let img_priority = (priority - 5).max(1);
+                        let _ = q.push_image_job(show_id, "still", still, img_priority).await;
                     }
                 }
             }
