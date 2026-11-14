@@ -56,6 +56,7 @@ impl PureShowCardInteractiveDriver {
             poster_url: Some("https://example.com/poster.jpg".into()),
             provider_name: self.provider_name.clone(),
             provider_id: Some("default".into()),
+            provider_ids: None,
             season_count: Some(2),
             up_next: None,
             upcoming_drop: None,
@@ -114,6 +115,7 @@ mod when_rendering_pure_show_card {
                 poster_url: Some("https://example.com/poster.jpg".into()),
                 provider_name: Some("BBC iPlayer".into()),
                 provider_id: Some("bbc_iplayer".into()),
+                provider_ids: None,
                 season_count: Some(4),
                 up_next: None,
                 upcoming_drop: None,
@@ -159,6 +161,7 @@ mod when_rendering_pure_show_card {
                 poster_url: Some("https://example.com/broadchurch.jpg".into()),
                 provider_name: Some("ITVX".into()),
                 provider_id: Some("itvx".into()),
+                provider_ids: None,
                 season_count: Some(3),
                 up_next: None,
                 upcoming_drop: None,
@@ -201,6 +204,127 @@ mod when_rendering_pure_show_card {
                 "Card must strictly omit 'Stream on' text CTA"
             );
         }
+
+        #[test]
+        fn normalizes_raw_or_slug_provider_names_consistently() {
+            let _owner = Owner::new();
+            _owner.set();
+
+            // GIVEN a card with raw "Sky_TV" provider name
+            let props = PureShowCardProps {
+                id: "show-sky".into(),
+                title: "Gangs of London".into(),
+                poster_url: None,
+                provider_name: Some("Sky_TV".into()),
+                provider_id: Some("sky_tv".into()),
+                provider_ids: None,
+                season_count: None,
+                up_next: None,
+                upcoming_drop: None,
+                progress_percentage: None,
+                in_watchlist: None,
+                on_watchlist_toggle: None,
+                on_click: None,
+            };
+
+            let html = PureShowCard(props).into_view().to_html();
+            assert!(
+                html.contains("Sky TV"),
+                "Raw 'Sky_TV' must be normalized to canonical 'Sky TV' in micro-badge: {}",
+                html
+            );
+            assert!(
+                !html.contains("Sky_TV"),
+                "Must not display raw 'Sky_TV' with underscores: {}",
+                html
+            );
+        }
+
+        #[test]
+        fn renders_primary_provider_with_overflow_badge_for_multiple_providers() {
+            let _owner = Owner::new();
+            _owner.set();
+
+            // GIVEN a card with multiple providers (Netflix UK, BBC iPlayer, Sky TV)
+            // BBC iPlayer has display priority 1, Sky TV has 4, Netflix UK has 5
+            let props = PureShowCardProps {
+                id: "show-multi".into(),
+                title: "Bodyguard".into(),
+                poster_url: None,
+                provider_name: None,
+                provider_id: None,
+                provider_ids: Some(vec![
+                    "netflix_uk".into(),
+                    "bbc_iplayer".into(),
+                    "sky_tv".into(),
+                ]),
+                season_count: None,
+                up_next: None,
+                upcoming_drop: None,
+                progress_percentage: None,
+                in_watchlist: None,
+                on_watchlist_toggle: None,
+                on_click: None,
+            };
+
+            let html = PureShowCard(props).into_view().to_html();
+            assert!(
+                html.contains("BBC iPlayer"),
+                "Primary provider must be top-ranked BBC iPlayer: {}",
+                html
+            );
+            assert!(
+                html.contains("+2"),
+                "Overflow pill must show +2 for two extra providers: {}",
+                html
+            );
+            assert!(
+                html.contains("badge-extra"),
+                "Must render .badge-extra container: {}",
+                html
+            );
+        }
+
+        #[test]
+        fn bumps_subscribed_provider_over_canonical_priority() {
+            let _owner = Owner::new();
+            _owner.set();
+
+            // Provide user subscriptions containing NOW only (not Sky TV)
+            let mut subs = std::collections::HashSet::new();
+            subs.insert("now_tv".to_string());
+            provide_context(frontend::components::UserSubscriptionsContext(
+                RwSignal::new(subs),
+            ));
+
+            let props = PureShowCardProps {
+                id: "walking-dead-dead-city".into(),
+                title: "The Walking Dead: Dead City".into(),
+                poster_url: None,
+                provider_name: None,
+                provider_id: None,
+                provider_ids: Some(vec!["sky_tv".into(), "now_tv".into()]),
+                season_count: None,
+                up_next: None,
+                upcoming_drop: None,
+                progress_percentage: None,
+                in_watchlist: None,
+                on_watchlist_toggle: None,
+                on_click: None,
+            };
+
+            let html = PureShowCard(props).into_view().to_html();
+            assert!(
+                html.contains("NOW"),
+                "Subscribed provider NOW must be bumped to primary badge: {}",
+                html
+            );
+            assert!(
+                html.contains("+1"),
+                "Overflow pill must show +1 for Sky TV: {}",
+                html
+            );
+        }
     }
 
     mod given_in_progress_show {
@@ -230,6 +354,7 @@ mod when_rendering_pure_show_card {
                 poster_url: Some("https://example.com/slow_horses.jpg".into()),
                 provider_name: Some("Apple TV+".into()),
                 provider_id: Some("apple_tv_plus".into()),
+                provider_ids: None,
                 season_count: Some(4),
                 up_next: Some(up_next),
                 upcoming_drop: None,
@@ -278,6 +403,7 @@ mod when_rendering_pure_show_card {
                 poster_url: Some("https://example.com/luther.jpg".into()),
                 provider_name: Some("BBC iPlayer".into()),
                 provider_id: Some("bbc_iplayer".into()),
+                provider_ids: None,
                 season_count: Some(3),
                 up_next: None,
                 upcoming_drop: None,
@@ -320,6 +446,7 @@ mod when_rendering_pure_show_card {
                 poster_url: Some("https://example.com/bodyguard.jpg".into()),
                 provider_name: Some("BBC iPlayer".into()),
                 provider_id: Some("bbc_iplayer".into()),
+                provider_ids: None,
                 season_count: Some(1),
                 up_next: None,
                 upcoming_drop: None,
@@ -362,6 +489,7 @@ mod when_rendering_pure_show_card {
                 poster_url: None,
                 provider_name: None,
                 provider_id: None,
+                provider_ids: None,
                 season_count: Some(4),
                 up_next: None,
                 upcoming_drop: None,
@@ -404,6 +532,7 @@ mod when_rendering_pure_show_card {
                 poster_url: None,
                 provider_name: None,
                 provider_id: None,
+                provider_ids: None,
                 season_count: None,
                 up_next: None,
                 upcoming_drop: None,
@@ -418,8 +547,8 @@ mod when_rendering_pure_show_card {
                 "Hover watchlist action button must exist"
             );
             assert!(
-                html_not_in.contains("+"),
-                "Unselected watchlist button must display '+'"
+                html_not_in.contains("✓"),
+                "Unselected watchlist button must display tick '✓'"
             );
             assert!(
                 !html_not_in.contains("in-watchlist"),
@@ -444,6 +573,7 @@ mod when_rendering_pure_show_card {
                 poster_url: None,
                 provider_name: None,
                 provider_id: None,
+                provider_ids: None,
                 season_count: None,
                 up_next: None,
                 upcoming_drop: None,

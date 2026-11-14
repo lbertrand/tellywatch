@@ -19,6 +19,8 @@ pub struct ShowArtworkTarget {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShowMetadataUpdate {
     pub id: String,
+    pub title: Option<String>,
+    pub original_title: Option<String>,
     pub poster_url: Option<String>,
     pub release_year: Option<u32>,
     pub overview: Option<String>,

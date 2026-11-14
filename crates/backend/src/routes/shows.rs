@@ -25,17 +25,18 @@ pub async fn get_show_detail(
 ) -> Result<Json<RichShowDetail>, (StatusCode, String)> {
     match state.show_detail_store.get_show_detail(&id).await {
         Ok(Some(mut detail)) => {
+            let canonical_id = detail.id.clone();
             let unhydrated = is_unhydrated(&detail);
             if unhydrated {
-                let _ = state.priority_tx.try_send(id.clone());
+                let _ = state.priority_tx.try_send(canonical_id.clone());
             }
             detail.is_hydrated = !unhydrated;
             detail.is_pending_hydration = unhydrated;
             if detail.poster_url.is_some() {
-                detail.poster_url = Some(format!("/api/v1/images/posters/{id}.jpg"));
+                detail.poster_url = Some(format!("/api/v1/images/posters/{canonical_id}.jpg"));
             }
             if detail.backdrop_url.is_some() {
-                detail.backdrop_url = Some(format!("/api/v1/images/backdrops/{id}.jpg"));
+                detail.backdrop_url = Some(format!("/api/v1/images/backdrops/{canonical_id}.jpg"));
             }
             Ok(Json(detail))
         }

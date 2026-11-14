@@ -975,6 +975,7 @@ mod when_testing_watchlist_models {
             show_id: "show-123".into(),
             title: "Doctor Who".into(),
             poster_url: Some("https://image.tmdb.org/t/p/w500/dw.jpg".into()),
+            provider_ids: vec!["bbc_iplayer".into()],
             progress: ShowProgress {
                 total_episodes: 10,
                 watched_episodes: 10,

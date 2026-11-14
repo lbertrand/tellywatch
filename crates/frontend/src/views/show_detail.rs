@@ -50,18 +50,20 @@ pub fn ShowDetailPoster(poster_url: Option<String>, #[prop(into)] title: String)
 
 /// Formats a provider ID into a human-friendly UK brand name.
 pub fn format_provider_name(id: &str) -> String {
-    match id {
+    let trimmed = id.trim();
+    let lower = trimmed.to_ascii_lowercase().replace(['-', ' '], "_");
+    match lower.as_str() {
         "bbc_iplayer" => "BBC iPlayer".to_string(),
         "itvx" => "ITVX".to_string(),
-        "channel4" => "Channel 4".to_string(),
-        "sky_tv" => "Sky TV".to_string(),
-        "netflix_uk" => "Netflix UK".to_string(),
-        "disney_plus_uk" => "Disney+ UK".to_string(),
-        "amazon_prime_uk" => "Prime Video UK".to_string(),
-        "apple_tv_plus" => "Apple TV+".to_string(),
-        "now_tv" => "NOW".to_string(),
-        "paramount_plus_uk" => "Paramount+ UK".to_string(),
-        other => other
+        "channel4" | "channel_4" => "Channel 4".to_string(),
+        "sky_tv" | "sky" => "Sky TV".to_string(),
+        "netflix_uk" | "netflix" => "Netflix UK".to_string(),
+        "disney_plus_uk" | "disney_plus" => "Disney+ UK".to_string(),
+        "amazon_prime_uk" | "prime_video_uk" | "prime_video" => "Prime Video UK".to_string(),
+        "apple_tv_plus" | "apple_tv" => "Apple TV+".to_string(),
+        "now_tv" | "now" => "NOW".to_string(),
+        "paramount_plus_uk" | "paramount_plus" => "Paramount+ UK".to_string(),
+        _ => trimmed
             .replace(['_', '-'], " ")
             .split_whitespace()
             .map(|word| {

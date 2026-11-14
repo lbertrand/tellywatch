@@ -134,9 +134,23 @@ pub(crate) fn map_candidate_episode_row(
 
     let matched_provider = provider_ids
         .into_iter()
-        .find(|p| enabled_providers.contains(p));
+        .find(|p| shared::models::matches_subscription(p, enabled_providers));
 
     let provider_id = matched_provider?;
+    let provider_name = match provider_id.to_ascii_lowercase().as_str() {
+        "bbc_iplayer" => "BBC iPlayer".to_string(),
+        "itvx" => "ITVX".to_string(),
+        "channel4" | "channel_4" => "Channel 4".to_string(),
+        "channel5" | "channel_5" => "Channel 5".to_string(),
+        "sky_tv" | "sky" => "Sky TV".to_string(),
+        "netflix_uk" | "netflix" => "Netflix UK".to_string(),
+        "disney_plus_uk" | "disney_plus" => "Disney+ UK".to_string(),
+        "amazon_prime_uk" | "prime_video_uk" | "prime_video" => "Prime Video UK".to_string(),
+        "apple_tv_plus" | "apple_tv" => "Apple TV+".to_string(),
+        "now_tv" | "now" => "NOW".to_string(),
+        "paramount_plus_uk" | "paramount_plus" => "Paramount+ UK".to_string(),
+        _ => provider_id.replace(['_', '-'], " "),
+    };
 
     Some(RawScheduleDrop {
         id: format!("ep-{}", id),
@@ -147,8 +161,8 @@ pub(crate) fn map_candidate_episode_row(
         episode_number: episode_number as u32,
         air_date,
         air_time: None,
-        provider_id: provider_id.clone(),
-        provider_name: provider_id,
+        provider_id,
+        provider_name,
         network_name: original_network,
         poster_url,
         is_free_to_air: false,

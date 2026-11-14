@@ -50,6 +50,10 @@ pub fn WatchlistCardMenu(
         is_open.update(|open| *open = !*open);
     };
 
+    let on_mouse_leave = move |_| {
+        is_open.set(false);
+    };
+
     let handle_reset = move |event: leptos::web_sys::MouseEvent| {
         event.stop_propagation();
         is_open.set(false);
@@ -70,7 +74,11 @@ pub fn WatchlistCardMenu(
     let show_id_season = show_id.clone();
 
     view! {
-        <div class="watchlist-card-menu" role="menu">
+        <div
+            class="watchlist-card-menu"
+            role="menu"
+            on:mouseleave=on_mouse_leave
+        >
             <button
                 type="button"
                 class="watchlist-card-menu-trigger menu-3dot-btn"

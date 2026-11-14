@@ -51,6 +51,7 @@ mod when_querying_dashboard {
                 show_id: "100".into(),
                 title: "Slow Horses".into(),
                 poster_url: Some("/sh.jpg".into()),
+                provider_ids: vec!["apple_tv_plus".into()],
                 progress: ShowProgress {
                     total_episodes: 6,
                     watched_episodes: 2,

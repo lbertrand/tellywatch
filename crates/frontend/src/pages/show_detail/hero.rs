@@ -65,11 +65,21 @@ pub async fn request_remove_from_watchlist(show_id: &str) -> Result<(), String> 
 
 /// Dispatches an HTTP request to query whether a show is in the user's watchlist.
 pub async fn request_check_in_watchlist(show_id: &str) -> bool {
+    request_check_in_watchlist_with_title(show_id, "").await
+}
+
+/// Dispatches an HTTP request to query whether a show is in the user's watchlist by ID or title.
+pub async fn request_check_in_watchlist_with_title(show_id: &str, title: &str) -> bool {
     let url = "/api/v1/watchlist";
+    let trimmed_title = title.trim();
     match Request::get(url).send().await {
         Ok(response) if response.ok() => {
             if let Ok(entries) = response.json::<Vec<shared::models::WatchlistEntry>>().await {
-                entries.iter().any(|entry| entry.show_id == show_id)
+                entries.iter().any(|entry| {
+                    entry.show_id == show_id
+                        || (!trimmed_title.is_empty()
+                            && entry.title.trim().eq_ignore_ascii_case(trimmed_title))
+                })
             } else {
                 false
             }
@@ -118,12 +128,27 @@ pub fn ProviderLauncher(
     #[prop(optional)] launcher: Option<Arc<dyn BrowserLauncher>>,
 ) -> impl IntoView {
     let active_launcher = launcher.unwrap_or_else(|| Arc::new(SystemBrowserLauncher));
+    let user_subs_ctx = use_context::<crate::components::UserSubscriptionsContext>();
+    let mut sorted_links = links;
+    if let Some(ref ctx) = user_subs_ctx {
+        let subs = ctx.0.get();
+        sorted_links.sort_by(|a, b| {
+            let a_sub = shared::models::matches_subscription(&a.provider_id, &subs);
+            let b_sub = shared::models::matches_subscription(&b.provider_id, &subs);
+            match (a_sub, b_sub) {
+                (true, false) => std::cmp::Ordering::Less,
+                (false, true) => std::cmp::Ordering::Greater,
+                _ => shared::models::canonical_display_priority(&a.provider_id)
+                    .cmp(&shared::models::canonical_display_priority(&b.provider_id)),
+            }
+        });
+    }
 
     view! {
         <div class="provider-launcher" aria-label="Available UK Streaming Providers">
             <h3 class="provider-launcher-heading">"UK Streaming & Broadcast"</h3>
             <div class="provider-launcher-list">
-                {links.into_iter().map(|link| {
+                {sorted_links.into_iter().map(|link| {
                     let launcher_clone = active_launcher.clone();
                     let url = link.url.clone();
                     let name = link.provider_name.clone();
@@ -231,7 +256,7 @@ pub fn WatchlistToggle(
                 if is_in_watchlist.get() {
                     "✓ In Watchlist"
                 } else {
-                    "+ Add to Watchlist"
+                    "✓ Add to Watchlist"
                 }
             }}
         </button>
@@ -277,7 +302,10 @@ pub fn HeroBanner(
     detail: RichShowDetail,
     #[prop(optional)] in_watchlist: Option<Signal<bool>>,
     #[prop(optional)] is_caught_up: Option<bool>,
+    #[prop(optional)] is_series_watched: Option<Signal<bool>>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
+    #[prop(optional)] on_mark_series_watched: Option<Callback<String>>,
+    #[prop(optional)] on_reset_progress: Option<Callback<String>>,
     #[prop(optional)] browser_launcher: Option<Arc<dyn BrowserLauncher>>,
 ) -> impl IntoView {
     let title = detail.title.clone();
@@ -419,6 +447,55 @@ pub fn HeroBanner(
                                 is_in_watchlist: resolved_watchlist,
                                 on_toggle: Some(internal_toggle_cb),
                             })}
+                            {if let Some(mark_series_cb) = on_mark_series_watched {
+                                let show_id_for_series = show_id.clone();
+                                let is_watched = is_series_watched.unwrap_or_else(|| Signal::derive(|| false));
+                                view! {
+                                    <button
+                                        type="button"
+                                        class=move || {
+                                            if is_watched.get() {
+                                                "hero-mark-series-btn btn-mark-series-watched in-watched"
+                                            } else {
+                                                "hero-mark-series-btn btn-mark-series-watched"
+                                            }
+                                        }
+                                        aria-label=move || {
+                                            if is_watched.get() {
+                                                "Series Watched (click to unmark)"
+                                            } else {
+                                                "Mark Series Watched"
+                                            }
+                                        }
+                                        on:click=move |_| mark_series_cb.run(show_id_for_series.clone())
+                                    >
+                                        <span class="mark-series-tick" aria-hidden="true">"✓"</span>
+                                        " "
+                                        <span class="mark-series-btn-text">
+                                            {move || if is_watched.get() { "Series Watched" } else { "Mark Series Watched" }}
+                                        </span>
+                                    </button>
+                                }.into_any()
+                            } else {
+                                view! { <span class="no-mark-series-btn" style="display: none;" /> }.into_any()
+                            }}
+                            {if let Some(reset_cb) = on_reset_progress {
+                                let show_id_for_reset = show_id.clone();
+                                view! {
+                                    <button
+                                        type="button"
+                                        class="hero-reset-progress-btn btn-reset-progress"
+                                        aria-label="Reset Watch Progress"
+                                        on:click=move |_| reset_cb.run(show_id_for_reset.clone())
+                                    >
+                                        <span class="reset-icon" aria-hidden="true">"↺"</span>
+                                        " "
+                                        <span class="reset-btn-text">"Reset Progress"</span>
+                                    </button>
+                                }.into_any()
+                            } else {
+                                view! { <span class="no-reset-btn" style="display: none;" /> }.into_any()
+                            }}
                             {if let Some(trailer) = trailer_opt {
                                 view! {
                                     <button

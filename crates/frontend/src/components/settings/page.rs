@@ -70,7 +70,13 @@ pub fn SettingsView(
             };
             match gloo_net::http::Request::post("/api/v1/config/subscriptions").json(&req) {
                 Ok(request) => match request.send().await {
-                    Ok(response) if response.ok() => {}
+                    Ok(response) if response.ok() => {
+                        if let Some(ctx) = leptos::prelude::use_context::<
+                            crate::components::UserSubscriptionsContext,
+                        >() {
+                            ctx.0.set(req.enabled_provider_ids.into_iter().collect());
+                        }
+                    }
                     _ => {
                         handle_provider_toggle_rollback(
                             providers,
@@ -111,7 +117,13 @@ pub fn SettingsView(
                 gloo_net::http::Request::post("/api/v1/config/subscriptions").json(&req)
             {
                 if let Ok(resp) = request.send().await {
-                    if !resp.ok() {
+                    if resp.ok() {
+                        if let Some(ctx) = leptos::prelude::use_context::<
+                            crate::components::UserSubscriptionsContext,
+                        >() {
+                            ctx.0.set(req.enabled_provider_ids.into_iter().collect());
+                        }
+                    } else {
                         handle_provider_toggle_rollback(
                             providers,
                             error_message,

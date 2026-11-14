@@ -24,6 +24,13 @@ pub struct SeasonWatchPayload {
     pub watched: bool,
 }
 
+/// Payload for marking an entire series watched or unwatched.
+#[derive(Debug, Deserialize)]
+pub struct SeriesWatchPayload {
+    pub show_id: String,
+    pub watched: bool,
+}
+
 /// Payload for resetting watch progress for a show.
 #[derive(Debug, Deserialize)]
 pub struct ResetWatchPayload {
@@ -173,6 +180,45 @@ pub async fn toggle_season_watch_handler(
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Failed to update season watch state: {e}"),
+            )
+        })?;
+
+    let progress = state
+        .watchlist_store
+        .get_show_progress(&payload.show_id)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to retrieve updated progress: {e}"),
+            )
+        })?
+        .unwrap_or_default();
+
+    Ok(Json(progress))
+}
+
+/// POST /api/v1/watch/series
+/// Updates all episodes in an entire series to watched/unwatched and returns the recomputed `ShowProgress`.
+pub async fn toggle_series_watch_handler(
+    State(state): State<WatchlistState>,
+    Json(payload): Json<SeriesWatchPayload>,
+) -> Result<Json<ShowProgress>, (StatusCode, String)> {
+    if payload.show_id.trim().is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Show ID cannot be empty".to_string(),
+        ));
+    }
+
+    state
+        .watchlist_store
+        .set_series_watched(&payload.show_id, payload.watched)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to update series watch state: {e}"),
             )
         })?;
 

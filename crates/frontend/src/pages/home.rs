@@ -146,6 +146,7 @@ pub fn HomeView(
                                                     poster_url: entry.poster_url.clone(),
                                                     provider_name: None,
                                                     provider_id: None,
+                                                    provider_ids: Some(entry.provider_ids.clone()),
                                                     season_count: None,
                                                     up_next: entry.progress.up_next.clone(),
                                                     upcoming_drop: None,
@@ -187,6 +188,7 @@ pub fn HomeView(
                                                     poster_url: drop.poster_url.clone(),
                                                     provider_name: Some(drop.provider_name.clone()),
                                                     provider_id: Some(drop.provider_id.clone()),
+                                                    provider_ids: None,
                                                     season_count: None,
                                                     up_next: None,
                                                     upcoming_drop: Some(drop_subtitle),
@@ -228,6 +230,7 @@ pub fn HomeView(
                                                     poster_url: drop.poster_url.clone(),
                                                     provider_name: Some(drop.provider_name.clone()),
                                                     provider_id: Some(drop.provider_id.clone()),
+                                                    provider_ids: None,
                                                     season_count: None,
                                                     up_next: None,
                                                     upcoming_drop: Some(drop_subtitle),
@@ -257,13 +260,13 @@ pub fn HomeView(
                                         >
                                             {data.trending_shows.into_iter().map(|trend| {
                                                 let id_clone = trend.id.clone();
-                                                let provider_id = trend.provider_ids.first().cloned();
                                                 let card_view = PureShowCard(PureShowCardProps {
                                                     id: trend.id.clone(),
                                                     title: trend.title.clone(),
                                                     poster_url: trend.poster_url.clone(),
                                                     provider_name: None,
-                                                    provider_id,
+                                                    provider_id: None,
+                                                    provider_ids: Some(trend.provider_ids.clone()),
                                                     season_count: None,
                                                     up_next: None,
                                                     upcoming_drop: None,

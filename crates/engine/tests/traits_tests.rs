@@ -128,6 +128,7 @@ async fn test_catalog_store_default_methods() {
         imdb_id: None,
         tvdb_id: None,
         metadata_status: Some(engine::traits::ShowSyncStatus::Completed),
+        ..Default::default()
     }];
     assert!(store.update_shows_metadata_batch(&updates).await.is_ok());
 

@@ -21,6 +21,10 @@ pub struct ActiveTabContext(pub RwSignal<String>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DashboardStateContext(pub RwSignal<crate::pages::home::DashboardState>);
 
+/// Context providing the set of enabled UK provider subscription IDs throughout the App shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UserSubscriptionsContext(pub RwSignal<std::collections::HashSet<String>>);
+
 use gloo_net::http::Request;
 use header::Header;
 use leptos::prelude::*;
@@ -196,11 +200,29 @@ pub fn App(
     provide_context(ActiveTabContext(active_tab));
     let dashboard_state = RwSignal::new(crate::pages::home::DashboardState::Loading);
     provide_context(DashboardStateContext(dashboard_state));
+    let user_subscriptions = RwSignal::new(std::collections::HashSet::<String>::new());
+    provide_context(UserSubscriptionsContext(user_subscriptions));
     let show_settings =
         show_settings.unwrap_or_else(|| RwSignal::new(initial_show_settings.unwrap_or(false)));
     let search_query = search_query.unwrap_or_else(|| RwSignal::new(String::new()));
 
     sync_document_title("TellyWatch - Local-First TV Series Tracker");
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        leptos::task::spawn_local(async move {
+            if let Ok(resp) = Request::get("/api/v1/config/subscriptions").send().await {
+                if let Ok(providers) = resp.json::<Vec<shared::models::ProviderInfo>>().await {
+                    let enabled: std::collections::HashSet<String> = providers
+                        .into_iter()
+                        .filter(|p| p.is_enabled)
+                        .map(|p| p.id)
+                        .collect();
+                    user_subscriptions.set(enabled);
+                }
+            }
+        });
+    }
 
     #[cfg(target_arch = "wasm32")]
     {

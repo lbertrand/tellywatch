@@ -81,6 +81,7 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
             }),
             is_completed: false,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -100,6 +101,7 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
             }),
             is_completed: false,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -114,6 +116,7 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
             up_next: None,
             is_completed: true,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -200,6 +203,7 @@ fn test_sort_watchlist_entries_alphabetical_tie_breaker_and_case_insensitive() {
                 up_next: None,
                 is_completed: false,
             },
+            provider_ids: vec![],
             in_watchlist: true,
         },
         WatchlistEntry {
@@ -213,6 +217,7 @@ fn test_sort_watchlist_entries_alphabetical_tie_breaker_and_case_insensitive() {
                 up_next: None,
                 is_completed: false,
             },
+            provider_ids: vec![],
             in_watchlist: true,
         },
         WatchlistEntry {
@@ -226,6 +231,7 @@ fn test_sort_watchlist_entries_alphabetical_tie_breaker_and_case_insensitive() {
                 up_next: None,
                 is_completed: false,
             },
+            provider_ids: vec![],
             in_watchlist: true,
         },
     ];
@@ -261,6 +267,7 @@ fn test_watchlist_card_item_renders_card_and_action_buttons() {
             }),
             is_completed: false,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -276,9 +283,8 @@ fn test_watchlist_card_item_renders_card_and_action_buttons() {
 
     assert!(html.contains("watchlist-card-wrapper"));
     assert!(html.contains("data-show-id=\"slow-horses\""));
-    assert!(html.contains("btn-reset-progress"));
-    assert!(html.contains("btn-mark-season-watched"));
-    assert!(html.contains("Mark S1 Watched"));
+    assert!(html.contains("pure-show-card"));
+    assert!(html.contains("watchlist-toggle-btn"));
 }
 
 #[test]
@@ -330,6 +336,7 @@ fn test_execute_watchlist_untick_removes_show_and_dispatches_remove_action() {
             title: "Show One".into(),
             poster_url: None,
             progress: ShowProgress::default(),
+            provider_ids: vec![],
             in_watchlist: true,
         },
         WatchlistEntry {
@@ -337,6 +344,7 @@ fn test_execute_watchlist_untick_removes_show_and_dispatches_remove_action() {
             title: "Show Two".into(),
             poster_url: None,
             progress: ShowProgress::default(),
+            provider_ids: vec![],
             in_watchlist: true,
         },
     ];
@@ -371,6 +379,7 @@ fn test_watchlist_view_untick_transitions_to_empty_state_when_last_show_removed(
         title: "Sole Show".into(),
         poster_url: None,
         progress: ShowProgress::default(),
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -392,6 +401,7 @@ fn test_execute_watchlist_untick_returns_false_for_nonexistent_show() {
         title: "Show One".into(),
         poster_url: None,
         progress: ShowProgress::default(),
+        provider_ids: vec![],
         in_watchlist: true,
     }];
     let entries_signal = RwSignal::new(entries);
@@ -453,6 +463,7 @@ fn test_watchlist_view_renders_returning_series_with_upcoming_drop_subtitle() {
         title: "Slow Horses".into(),
         poster_url: Some("/api/v1/images/posters/slow_horses.jpg".into()),
         progress,
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -516,6 +527,7 @@ fn test_watchlist_view_renders_in_progress_series_with_past_air_date_without_dro
         title: "Slow Horses".into(),
         poster_url: Some("/api/v1/images/posters/slow_horses.jpg".into()),
         progress,
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -555,6 +567,7 @@ fn test_filter_and_sort_instant_search_query() {
             title: "Broadchurch".into(),
             poster_url: None,
             progress: ShowProgress::default(),
+            provider_ids: vec![],
             in_watchlist: true,
         },
         WatchlistEntry {
@@ -562,6 +575,7 @@ fn test_filter_and_sort_instant_search_query() {
             title: "Slow Horses".into(),
             poster_url: None,
             progress: ShowProgress::default(),
+            provider_ids: vec![],
             in_watchlist: true,
         },
         WatchlistEntry {
@@ -569,6 +583,7 @@ fn test_filter_and_sort_instant_search_query() {
             title: "Doctor Who".into(),
             poster_url: None,
             progress: ShowProgress::default(),
+            provider_ids: vec![],
             in_watchlist: true,
         },
     ];
@@ -605,6 +620,7 @@ fn test_filter_and_sort_filter_pills_all_modes() {
             up_next: None,
             is_completed: false,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
     let in_progress = WatchlistEntry {
@@ -618,6 +634,7 @@ fn test_filter_and_sort_filter_pills_all_modes() {
             up_next: None,
             is_completed: false,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
     let completed = WatchlistEntry {
@@ -631,6 +648,7 @@ fn test_filter_and_sort_filter_pills_all_modes() {
             up_next: None,
             is_completed: true,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -694,6 +712,7 @@ fn test_filter_and_sort_multi_sort_orders() {
             }),
             is_completed: false,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
     let show_b = WatchlistEntry {
@@ -712,6 +731,7 @@ fn test_filter_and_sort_multi_sort_orders() {
             }),
             is_completed: false,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
     let show_c = WatchlistEntry {
@@ -725,6 +745,7 @@ fn test_filter_and_sort_multi_sort_orders() {
             up_next: None,
             is_completed: false,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -774,6 +795,7 @@ fn test_watchlist_view_renders_search_filter_sort_controls() {
         title: "Slow Horses".into(),
         poster_url: None,
         progress: ShowProgress::default(),
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -798,8 +820,20 @@ fn test_watchlist_view_renders_search_filter_sort_controls() {
         "Must render .watchlist-search-input"
     );
     assert!(
-        html.contains("watchlist-sort-select"),
-        "Must render .watchlist-sort-select"
+        html.contains("watchlist-sort-pills"),
+        "Must render .watchlist-sort-pills"
+    );
+    assert!(
+        html.contains("Active First"),
+        "Must render Active First sort pill"
+    );
+    assert!(
+        html.contains("watchlist-pills-bar"),
+        "Must render single-line .watchlist-pills-bar container"
+    );
+    assert!(
+        html.contains("watchlist-control-divider"),
+        "Must render .watchlist-control-divider between filter and sort groups"
     );
     assert!(
         html.contains("watchlist-filter-pills"),
@@ -825,6 +859,7 @@ fn test_watchlist_view_zero_matches_renders_reset_query_state() {
         title: "Slow Horses".into(),
         poster_url: None,
         progress: ShowProgress::default(),
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -887,6 +922,7 @@ fn test_watchlist_view_search_query_filters_rendered_cards_in_dom() {
         title: "Slow Horses".into(),
         poster_url: None,
         progress: ShowProgress::default(),
+        provider_ids: vec![],
         in_watchlist: true,
     };
     let broadchurch = WatchlistEntry {
@@ -894,6 +930,7 @@ fn test_watchlist_view_search_query_filters_rendered_cards_in_dom() {
         title: "Broadchurch".into(),
         poster_url: None,
         progress: ShowProgress::default(),
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -947,6 +984,7 @@ fn test_watchlist_view_filter_pills_filter_rendered_cards_in_dom() {
             up_next: None,
             is_completed: false,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
     let unstarted = WatchlistEntry {
@@ -960,6 +998,7 @@ fn test_watchlist_view_filter_pills_filter_rendered_cards_in_dom() {
             up_next: None,
             is_completed: false,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
     let completed = WatchlistEntry {
@@ -973,6 +1012,7 @@ fn test_watchlist_view_filter_pills_filter_rendered_cards_in_dom() {
             up_next: None,
             is_completed: true,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -1075,8 +1115,8 @@ fn test_watchlist_search_filter_controls_component_renders_structure() {
         query_signal,
         filter_signal,
         sort_signal,
-        total_count: 5,
-        filtered_count: 2,
+        total_count: 5.into(),
+        filtered_count: 2.into(),
     })
     .into_view()
     .to_html();
@@ -1131,32 +1171,52 @@ fn test_watchlist_card_menu_click_stops_card_nav_propagation() {
             up_next: None,
             is_completed: false,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
-    // 1. Verify WatchlistCardItem mounts PureShowCard and WatchlistCardMenu as siblings,
-    // ensuring the floating 3-dot trigger and dropdown are rendered as on-card overlay
-    let html_open = WatchlistCardItem(WatchlistCardItemProps {
+    // 1. Verify WatchlistCardItem mounts PureShowCard with clean layout and watchlist toggle,
+    // while secondary menu is tested via WatchlistCardMenu directly.
+    let html_card = WatchlistCardItem(WatchlistCardItemProps {
         entry: entry.clone(),
         on_reset_progress: Some(on_reset_progress.clone()),
         on_card_click: Some(on_card_click.clone()),
         on_watchlist_toggle: None,
-        initial_menu_open: Some(true),
+        initial_menu_open: None,
     })
     .into_view()
     .to_html();
 
     assert!(
-        html_open.contains("watchlist-card-wrapper"),
+        html_card.contains("watchlist-card-wrapper"),
         "Must render .watchlist-card-wrapper root"
     );
     assert!(
-        html_open.contains("pure-show-card"),
+        html_card.contains("pure-show-card"),
         "Must render .pure-show-card child"
     );
     assert!(
+        html_card.contains("watchlist-toggle-btn"),
+        "Must render unified watchlist-toggle-btn"
+    );
+    assert!(
+        !html_card.contains("menu-3dot-btn"),
+        "Must NOT render 3-dot trigger on clean show card"
+    );
+
+    let html_open = WatchlistCardMenu(WatchlistCardMenuProps {
+        show_id: "slow-horses".into(),
+        show_title: "Slow Horses".into(),
+        progress_signal: RwSignal::new(entry.progress.clone()),
+        on_reset_progress: Some(on_reset_progress.clone()),
+        initial_open: Some(true),
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
         html_open.contains("watchlist-card-menu"),
-        "Must render .watchlist-card-menu sibling"
+        "Must render .watchlist-card-menu container"
     );
     assert!(
         html_open.contains("menu-3dot-btn"),
@@ -1179,13 +1239,13 @@ fn test_watchlist_card_menu_click_stops_card_nav_propagation() {
         "THEN floating menu displays season watch action (Mark S1 Watched) for unstarted show"
     );
 
-    // Verify closed state of WatchlistCardItem
-    let html_closed = WatchlistCardItem(WatchlistCardItemProps {
-        entry,
+    // Verify closed state of WatchlistCardMenu
+    let html_closed = WatchlistCardMenu(WatchlistCardMenuProps {
+        show_id: "slow-horses".into(),
+        show_title: "Slow Horses".into(),
+        progress_signal: RwSignal::new(entry.progress),
         on_reset_progress: Some(on_reset_progress.clone()),
-        on_card_click: Some(on_card_click.clone()),
-        on_watchlist_toggle: None,
-        initial_menu_open: Some(false),
+        initial_open: Some(false),
     })
     .into_view()
     .to_html();
@@ -1246,17 +1306,20 @@ fn test_watchlist_filter_mode_and_sort_order_all_variants_and_labels() {
     assert_eq!(WatchlistFilterMode::Completed.label(), "Completed");
 
     // Sort orders
-    assert_eq!(WatchlistSortOrder::InProgressFirst.as_str(), "in-progress");
+    assert_eq!(WatchlistSortOrder::InProgressFirst.as_str(), "active-first");
+    assert_eq!(WatchlistSortOrder::InProgressFirst.label(), "Active First");
+    assert_eq!(WatchlistSortOrder::NextAirDate.as_str(), "airing-soonest");
+    assert_eq!(WatchlistSortOrder::NextAirDate.label(), "Airing Soonest");
     assert_eq!(
-        WatchlistSortOrder::InProgressFirst.label(),
-        "In-Progress First"
+        WatchlistSortOrder::ProgressPercentage.as_str(),
+        "most-watched"
     );
-    assert_eq!(WatchlistSortOrder::NextAirDate.as_str(), "next-air-date");
-    assert_eq!(WatchlistSortOrder::NextAirDate.label(), "Next Air Date");
-    assert_eq!(WatchlistSortOrder::ProgressPercentage.as_str(), "progress");
-    assert_eq!(WatchlistSortOrder::ProgressPercentage.label(), "Progress");
-    assert_eq!(WatchlistSortOrder::Title.as_str(), "title");
-    assert_eq!(WatchlistSortOrder::Title.label(), "Title (A-Z)");
+    assert_eq!(
+        WatchlistSortOrder::ProgressPercentage.label(),
+        "Most Watched"
+    );
+    assert_eq!(WatchlistSortOrder::Title.as_str(), "a-z");
+    assert_eq!(WatchlistSortOrder::Title.label(), "A–Z");
 }
 
 #[test]
@@ -1264,16 +1327,29 @@ fn test_watchlist_search_controls_parse_sort_order() {
     use frontend::components::watchlist::{parse_watchlist_sort_order, WatchlistSortOrder};
 
     assert_eq!(
+        parse_watchlist_sort_order("airing-soonest"),
+        WatchlistSortOrder::NextAirDate
+    );
+    assert_eq!(
         parse_watchlist_sort_order("next-air-date"),
         WatchlistSortOrder::NextAirDate
+    );
+    assert_eq!(
+        parse_watchlist_sort_order("most-watched"),
+        WatchlistSortOrder::ProgressPercentage
     );
     assert_eq!(
         parse_watchlist_sort_order("progress"),
         WatchlistSortOrder::ProgressPercentage
     );
+    assert_eq!(parse_watchlist_sort_order("a-z"), WatchlistSortOrder::Title);
     assert_eq!(
         parse_watchlist_sort_order("title"),
         WatchlistSortOrder::Title
+    );
+    assert_eq!(
+        parse_watchlist_sort_order("active-first"),
+        WatchlistSortOrder::InProgressFirst
     );
     assert_eq!(
         parse_watchlist_sort_order("in-progress"),
@@ -1397,6 +1473,7 @@ fn test_watchlist_content_body_direct_rendering() {
         on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
+        entries_signal: None,
     })
     .into_view()
     .to_html();
@@ -1415,6 +1492,7 @@ fn test_watchlist_content_body_direct_rendering() {
             up_next: None,
             is_completed: false,
         },
+        provider_ids: vec![],
         in_watchlist: true,
     };
 
@@ -1426,6 +1504,7 @@ fn test_watchlist_content_body_direct_rendering() {
         on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
+        entries_signal: None,
     })
     .into_view()
     .to_html();
@@ -1442,10 +1521,100 @@ fn test_watchlist_content_body_direct_rendering() {
         on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
+        entries_signal: None,
     })
     .into_view()
     .to_html();
 
     assert!(html_zero.contains("watchlist-no-matches"));
     assert!(html_zero.contains("watchlist-reset-query-btn"));
+}
+
+#[test]
+fn test_watchlist_card_menu_has_mouseleave_dismissal() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let progress_signal = RwSignal::new(ShowProgress::default());
+
+    let html = WatchlistCardMenu(WatchlistCardMenuProps {
+        show_id: "show-1".into(),
+        show_title: "Slow Horses".into(),
+        progress_signal,
+        on_reset_progress: None,
+        initial_open: Some(true),
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("watchlist-card-menu"),
+        "Must render .watchlist-card-menu container with mouseleave handler"
+    );
+    assert!(
+        html.contains("watchlist-menu-dropdown is-open"),
+        "Open state renders is-open dropdown"
+    );
+
+    let html_closed = WatchlistCardMenu(WatchlistCardMenuProps {
+        show_id: "show-1".into(),
+        show_title: "Slow Horses".into(),
+        progress_signal,
+        on_reset_progress: None,
+        initial_open: Some(false),
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html_closed.contains("watchlist-menu-dropdown is-hidden"),
+        "Closed state renders is-hidden dropdown"
+    );
+}
+
+#[test]
+fn test_watchlist_controls_count_badge_reflects_signals() {
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let query_signal = RwSignal::new(String::new());
+    let filter_signal = RwSignal::new(WatchlistFilterMode::All);
+    let sort_signal = RwSignal::new(WatchlistSortOrder::InProgressFirst);
+    let total_sig = RwSignal::new(10usize);
+    let filtered_sig = RwSignal::new(4usize);
+
+    let html = WatchlistSearchFilterControls(WatchlistSearchFilterControlsProps {
+        query_signal,
+        filter_signal,
+        sort_signal,
+        total_count: total_sig.into(),
+        filtered_count: filtered_sig.into(),
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html.contains("4 of 10 shows"),
+        "Count badge must display '4 of 10 shows': {}",
+        html
+    );
+
+    total_sig.set(4);
+    filtered_sig.set(4);
+
+    let html_all = WatchlistSearchFilterControls(WatchlistSearchFilterControlsProps {
+        query_signal,
+        filter_signal,
+        sort_signal,
+        total_count: total_sig.into(),
+        filtered_count: filtered_sig.into(),
+    })
+    .into_view()
+    .to_html();
+
+    assert!(
+        html_all.contains("4 shows"),
+        "Count badge must display '4 shows' when filtered equals total: {}",
+        html_all
+    );
 }

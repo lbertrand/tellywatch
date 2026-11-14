@@ -26,6 +26,6 @@ pub use subscriptions::{
 pub use watchlist::{
     add_to_watchlist_handler, get_show_progress_handler, get_show_seasons_handler,
     get_watchlist_handler, remove_from_watchlist_handler, reset_watch_handler,
-    toggle_episode_watch_handler, toggle_season_watch_handler, EpisodeWatchPayload,
-    ResetWatchPayload, SeasonWatchPayload, WatchlistState,
+    toggle_episode_watch_handler, toggle_season_watch_handler, toggle_series_watch_handler,
+    EpisodeWatchPayload, ResetWatchPayload, SeasonWatchPayload, SeriesWatchPayload, WatchlistState,
 };

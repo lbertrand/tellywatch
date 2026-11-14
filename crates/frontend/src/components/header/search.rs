@@ -93,6 +93,40 @@ pub fn SearchInput(
     let raw_input = RwSignal::new(debounced_query.get_untracked());
     let active_generation = RwSignal::new(0u64);
     let is_dismissed = RwSignal::new(false);
+    let container_ref = NodeRef::<leptos::html::Div>::new();
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        // Dismiss search dropdown when clicking outside the search container
+        let click_handle =
+            window_event_listener(leptos::ev::click, move |ev: leptos::web_sys::MouseEvent| {
+                if is_dismissed.get() {
+                    return;
+                }
+                if let Some(container) = container_ref.get() {
+                    if let Some(target) = ev.target() {
+                        use web_sys::wasm_bindgen::JsCast;
+                        if let Ok(node) = target.dyn_into::<leptos::web_sys::Node>() {
+                            if !container.contains(Some(&node)) {
+                                is_dismissed.set(true);
+                            }
+                        }
+                    }
+                }
+            });
+        on_cleanup(move || drop(click_handle));
+
+        // Dismiss search dropdown on Escape key
+        let key_handle = window_event_listener(
+            leptos::ev::keydown,
+            move |ev: leptos::web_sys::KeyboardEvent| {
+                if ev.key() == "Escape" && !is_dismissed.get() {
+                    is_dismissed.set(true);
+                }
+            },
+        );
+        on_cleanup(move || drop(key_handle));
+    }
 
     #[cfg(target_arch = "wasm32")]
     let search_resource = LocalResource::new(move || {
@@ -130,7 +164,7 @@ pub fn SearchInput(
         placeholder.unwrap_or_else(|| "Search UK TV shows, channels...".to_string());
 
     view! {
-        <div class="search-container">
+        <div node_ref=container_ref class="search-container">
             <input
                 type="search"
                 class="search-input"
@@ -145,6 +179,16 @@ pub fn SearchInput(
                     }
                 }
                 prop:value=move || raw_input.get()
+                on:focus=move |_| {
+                    if !raw_input.get().trim().is_empty() {
+                        is_dismissed.set(false);
+                    }
+                }
+                on:keydown=move |ev: leptos::web_sys::KeyboardEvent| {
+                    if ev.key() == "Escape" {
+                        is_dismissed.set(true);
+                    }
+                }
                 on:input=move |ev| {
                     is_dismissed.set(false);
                     let val = event_target_value(&ev);

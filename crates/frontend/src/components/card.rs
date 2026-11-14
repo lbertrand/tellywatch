@@ -136,6 +136,7 @@ pub fn PureShowCard(
     #[prop(into, optional)] poster_url: Option<String>,
     #[prop(into, optional)] provider_name: Option<String>,
     #[prop(into, optional)] provider_id: Option<String>,
+    #[prop(into, optional)] provider_ids: Option<Vec<String>>,
     #[prop(optional)] season_count: Option<u32>,
     #[prop(optional)] up_next: Option<UpNextEpisode>,
     #[prop(into, optional)] upcoming_drop: Option<String>,
@@ -169,13 +170,69 @@ pub fn PureShowCard(
         handle_card_click(&show_id_click, on_click.as_ref());
     };
 
-    let clean_provider = provider_name
-        .as_ref()
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-        .map(|p| p.to_string());
+    let mut all_providers: Vec<String> = Vec::new();
+    if let Some(ids) = provider_ids {
+        for id in ids {
+            let trimmed = id.trim();
+            if !trimmed.is_empty()
+                && !all_providers
+                    .iter()
+                    .any(|p| p.eq_ignore_ascii_case(trimmed))
+            {
+                all_providers.push(trimmed.to_string());
+            }
+        }
+    }
+    if let Some(id) = provider_id.as_deref() {
+        let trimmed = id.trim();
+        if !trimmed.is_empty()
+            && !all_providers
+                .iter()
+                .any(|p| p.eq_ignore_ascii_case(trimmed))
+        {
+            all_providers.push(trimmed.to_string());
+        }
+    }
+    if let Some(name) = provider_name.as_deref() {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() && all_providers.is_empty() {
+            all_providers.push(trimmed.to_string());
+        }
+    }
 
-    let provider_slug = provider_id.unwrap_or_else(|| "default".to_string());
+    let user_subs_ctx = use_context::<crate::components::UserSubscriptionsContext>();
+    all_providers.sort_by(|a, b| {
+        let clean_a = a.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+        let clean_b = b.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+
+        let a_sub = user_subs_ctx
+            .as_ref()
+            .map(|ctx| shared::models::matches_subscription(&clean_a, &ctx.0.get()))
+            .unwrap_or(false);
+        let b_sub = user_subs_ctx
+            .as_ref()
+            .map(|ctx| shared::models::matches_subscription(&clean_b, &ctx.0.get()))
+            .unwrap_or(false);
+
+        match (a_sub, b_sub) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => shared::models::canonical_display_priority(&clean_a)
+                .cmp(&shared::models::canonical_display_priority(&clean_b)),
+        }
+    });
+
+    let badge_info = all_providers.first().map(|first| {
+        let primary_name = crate::views::show_detail::format_provider_name(first);
+        let extra_count = all_providers.len().saturating_sub(1);
+        (primary_name, extra_count)
+    });
+
+    let provider_slug = all_providers
+        .first()
+        .cloned()
+        .or(provider_id)
+        .unwrap_or_else(|| "default".to_string());
 
     let title_aria = title.clone();
     let title_fallback = title.clone();
@@ -205,10 +262,19 @@ pub fn PureShowCard(
                     }.into_any()
                 }}
 
-                {if let Some(provider) = clean_provider {
+                {if let Some((primary_name, extra_count)) = badge_info {
                     view! {
                         <div class="provider-micro-badge">
-                            <span class="badge-label">{provider}</span>
+                            <span class="badge-label">{primary_name}</span>
+                            {if extra_count > 0 {
+                                view! {
+                                    <span class="badge-extra" aria-label=format!("{extra_count} more providers")>
+                                        {format!("+{extra_count}")}
+                                    </span>
+                                }.into_any()
+                            } else {
+                                view! { <span class="badge-extra-none" style="display: none;" /> }.into_any()
+                            }}
                         </div>
                     }.into_any()
                 } else {
@@ -236,7 +302,7 @@ pub fn PureShowCard(
                     }
                     on:click=handle_toggle
                 >
-                    {move || if in_watchlist_signal.get() { "✓" } else { "+" }}
+                    "✓"
                 </button>
 
                 {if let Some(width_str) = progress_width {

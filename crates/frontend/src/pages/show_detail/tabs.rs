@@ -115,7 +115,7 @@ pub fn EpisodeCard(
                             if watched_signal.get() {
                                 "✓ Watched"
                             } else {
-                                "Mark Watched"
+                                "✓ Mark Watched"
                             }
                         }}
                     </button>
@@ -250,25 +250,42 @@ pub fn SeasonTabsSelector(
                                     }.into_any(),
                                     _ => view! { <span class="season-status-none" style="display: none;" /> }.into_any(),
                                 }}
+                                {if let Some(on_watched_cb) = on_season_watched {
+                                    let is_completed = status == SeasonWatchStatus::Completed;
+                                    let handle_tick = move |ev: leptos::web_sys::MouseEvent| {
+                                        ev.stop_propagation();
+                                        on_watched_cb.run(season_number);
+                                    };
+                                    view! {
+                                        <span
+                                            role="button"
+                                            class=if is_completed {
+                                                "season-tab-tick-btn in-watched season-mark-watched-btn btn-mark-season-watched"
+                                            } else {
+                                                "season-tab-tick-btn season-mark-watched-btn btn-mark-season-watched"
+                                            }
+                                            title=if is_completed {
+                                                format!("Season {season_number} Watched (click to unmark)")
+                                            } else {
+                                                format!("Mark Season {season_number} Watched")
+                                            }
+                                            aria-label=if is_completed {
+                                                format!("Season {season_number} Watched")
+                                            } else {
+                                                format!("Mark Season {season_number} Watched")
+                                            }
+                                            on:click=handle_tick
+                                        >
+                                            "✓"
+                                        </span>
+                                    }.into_any()
+                                } else {
+                                    view! { <span class="no-season-tick" style="display: none;" /> }.into_any()
+                                }}
                             </button>
                         }
                     }).collect_view()}
                 </div>
-
-                {if let Some(on_watched) = on_season_watched {
-                    view! {
-                        <button
-                            type="button"
-                            class="season-mark-watched-btn btn-mark-season-watched"
-                            aria-label=move || format!("Mark Season {} Watched", active_season.get())
-                            on:click=move |_| on_watched.run(active_season.get())
-                        >
-                            "Mark Season Watched"
-                        </button>
-                    }.into_any()
-                } else {
-                    view! { <span class="no-mark-season-btn" style="display: none;" /> }.into_any()
-                }}
             </div>
         </div>
     }

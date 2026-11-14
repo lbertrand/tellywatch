@@ -39,6 +39,9 @@ pub trait WatchlistStore: Send + Sync {
         watched: bool,
     ) -> Result<(), EngineError>;
 
+    /// Marks all episodes of an entire series watched or unwatched.
+    async fn set_series_watched(&self, show_id: &str, watched: bool) -> Result<(), EngineError>;
+
     /// Clears watch progress for an entire show.
     async fn reset_show_progress(&self, show_id: &str) -> Result<(), EngineError>;
 

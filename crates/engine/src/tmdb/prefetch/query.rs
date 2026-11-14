@@ -133,6 +133,8 @@ pub async fn enrich_query_shows(
 
                         return Some(ShowMetadataUpdate {
                             id: show.id,
+                            title: fetched.title.or(Some(show.title)),
+                            original_title: fetched.original_title,
                             poster_url: remote_url_to_save,
                             release_year: fetched.release_year.or(show.release_year),
                             overview: fetched.overview.or(show.overview),
@@ -197,6 +199,7 @@ pub async fn enrich_query_shows(
                                 imdb_id: show.imdb_id,
                                 tvdb_id: show.tvdb_id,
                                 metadata_status: Some(ShowSyncStatus::Pending),
+                                ..Default::default()
                             });
                         }
 
@@ -217,6 +220,7 @@ pub async fn enrich_query_shows(
                                 imdb_id: show.imdb_id,
                                 tvdb_id: show.tvdb_id,
                                 metadata_status: Some(ShowSyncStatus::Pending),
+                                ..Default::default()
                             });
                         }
                     }

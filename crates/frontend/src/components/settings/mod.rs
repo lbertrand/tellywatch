@@ -143,7 +143,13 @@ pub fn SettingsModal(
                 gloo_net::http::Request::post("/api/v1/config/subscriptions").json(&req)
             {
                 if let Ok(res) = request.send().await {
-                    if !res.ok() {
+                    if res.ok() {
+                        if let Some(ctx) = leptos::prelude::use_context::<
+                            crate::components::UserSubscriptionsContext,
+                        >() {
+                            ctx.0.set(req.enabled_provider_ids.into_iter().collect());
+                        }
+                    } else {
                         grid::handle_provider_toggle_rollback(
                             providers,
                             sync_error,

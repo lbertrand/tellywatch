@@ -75,9 +75,9 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             WHERE shows_fts MATCH ?
             ORDER BY
                 CASE
-                    WHEN LOWER(s.title) = ? THEN 1
-                    WHEN LOWER(s.title) LIKE ? || '%' THEN 2
-                    WHEN LOWER(s.title) LIKE '%' || ? || '%' THEN 3
+                    WHEN LOWER(s.title) = ? OR LOWER(COALESCE(s.original_title, '')) = ? THEN 1
+                    WHEN LOWER(s.title) LIKE ? || '%' OR LOWER(COALESCE(s.original_title, '')) LIKE ? || '%' THEN 2
+                    WHEN LOWER(s.title) LIKE '%' || ? || '%' OR LOWER(COALESCE(s.original_title, '')) LIKE '%' || ? || '%' THEN 3
                     ELSE 4
                 END,
                 COALESCE(s.popularity, 0.0) DESC
@@ -85,6 +85,9 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             "#,
         )
         .bind(&sanitized)
+        .bind(&raw_query)
+        .bind(&raw_query)
+        .bind(&raw_query)
         .bind(&raw_query)
         .bind(&raw_query)
         .bind(&raw_query)
@@ -124,27 +127,37 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                 let res = sqlx::query(
                     r#"
                     INSERT INTO shows (
-                        id, title, release_year, overview, poster_url, provider_ids, popularity, imdb_id, tvdb_id, metadata_status, updated_at
+                        id, title, original_title, release_year, overview, poster_url, provider_ids, popularity, imdb_id, tvdb_id, metadata_status, updated_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                     ON CONFLICT(id) DO UPDATE SET
-                        title = excluded.title,
-                        release_year = excluded.release_year,
-                        overview = excluded.overview,
-                        poster_url = excluded.poster_url,
-                        provider_ids = excluded.provider_ids,
+                        title = CASE
+                            WHEN shows.metadata_status IN (1, 2) THEN shows.title
+                            WHEN shows.original_title IS NOT NULL AND shows.original_title != '' AND shows.title != shows.original_title THEN shows.title
+                            ELSE excluded.title
+                        END,
+                        original_title = CASE
+                            WHEN shows.metadata_status IN (1, 2) THEN shows.original_title
+                            WHEN shows.original_title IS NOT NULL AND shows.original_title != '' AND shows.title != shows.original_title THEN shows.original_title
+                            ELSE excluded.original_title
+                        END,
+                        release_year = COALESCE(excluded.release_year, shows.release_year),
+                        overview = COALESCE(shows.overview, excluded.overview),
+                        poster_url = COALESCE(shows.poster_url, excluded.poster_url),
+                        provider_ids = CASE WHEN shows.metadata_status IN (1, 2) THEN shows.provider_ids ELSE excluded.provider_ids END,
                         popularity = excluded.popularity,
                         imdb_id = COALESCE(excluded.imdb_id, shows.imdb_id),
                         tvdb_id = COALESCE(excluded.tvdb_id, shows.tvdb_id),
                         metadata_status = CASE WHEN shows.metadata_status = 1 OR excluded.metadata_status = 1 THEN 1 ELSE 0 END,
                         updated_at = CURRENT_TIMESTAMP
-                    WHERE shows.title != excluded.title
+                    WHERE (shows.metadata_status NOT IN (1, 2) AND shows.title != excluded.title)
                        OR shows.release_year IS NOT excluded.release_year
                        OR (excluded.imdb_id IS NOT NULL AND shows.imdb_id IS NULL)
                        OR (excluded.tvdb_id IS NOT NULL AND shows.tvdb_id IS NULL)
                     "#,
                 )
                 .bind(&show.id)
+                .bind(&show.title)
                 .bind(&show.title)
                 .bind(show.release_year.map(|y| y as i64))
                 .bind(&show.overview)
@@ -525,12 +538,14 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         let pool = self.acquire_pool().await?;
         for chunk in updates.chunks(100) {
             let mut qb = sqlx::QueryBuilder::new(
-                "WITH batch(id, poster_url, release_year, overview, poster_status, imdb_id, tvdb_id, metadata_status) AS (",
+                "WITH batch(id, title, original_title, poster_url, release_year, overview, poster_status, imdb_id, tvdb_id, metadata_status) AS (",
             );
             qb.push_values(chunk, |mut b, u| {
                 let poster_status_val = u.poster_status.map(PosterStatus::as_db_value);
                 let metadata_status_val = u.metadata_status.map(ShowSyncStatus::as_db_value);
                 b.push_bind(&u.id)
+                    .push_bind(u.title.as_deref())
+                    .push_bind(u.original_title.as_deref())
                     .push_bind(u.poster_url.as_deref())
                     .push_bind(u.release_year.map(|y| y as i64))
                     .push_bind(u.overview.as_deref())
@@ -541,6 +556,8 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             });
             qb.push(
                 ") UPDATE shows SET \
+                 title = COALESCE(batch.title, shows.title), \
+                 original_title = COALESCE(batch.original_title, shows.original_title), \
                  poster_url = COALESCE(batch.poster_url, shows.poster_url), \
                  release_year = COALESCE(batch.release_year, shows.release_year), \
                  overview = COALESCE(batch.overview, shows.overview), \
@@ -570,13 +587,24 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
 
     async fn get_show_by_id(&self, id: &str) -> Result<Option<ShowSearchResult>, EngineError> {
         let pool = self.acquire_pool().await?;
-        let row: Option<ShowRowTuple> = sqlx::query_as(
+        let mut row: Option<ShowRowTuple> = sqlx::query_as(
             "SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id FROM shows WHERE id = ?",
         )
         .bind(id)
         .fetch_optional(&pool)
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+
+        if row.is_none() {
+            row = sqlx::query_as(
+                "SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, poster_status, imdb_id, tvdb_id FROM shows WHERE LOWER(TRIM(title)) = LOWER(TRIM(?)) OR LOWER(TRIM(original_title)) = LOWER(TRIM(?)) LIMIT 1",
+            )
+            .bind(id)
+            .bind(id)
+            .fetch_optional(&pool)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+        }
 
         Ok(row.map(map_show_tuple))
     }
@@ -622,10 +650,11 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         &self,
     ) -> Result<std::collections::HashMap<String, String>, EngineError> {
         let pool = self.acquire_pool().await?;
-        let rows: Vec<(String, String)> = sqlx::query_as("SELECT id, title FROM shows")
-            .fetch_all(&pool)
-            .await
-            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, COALESCE(original_title, title) FROM shows")
+                .fetch_all(&pool)
+                .await
+                .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
         Ok(rows.into_iter().collect())
     }
 }

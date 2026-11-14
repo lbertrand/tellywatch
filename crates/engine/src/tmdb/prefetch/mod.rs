@@ -143,7 +143,8 @@ impl TmdbPrefetcher {
         show_id: &str,
     ) -> FetchTmdbOutcome {
         let base = base_url.trim_end_matches('/');
-        let mut api_url = format!("{base}/tv/{show_id}?append_to_response=external_ids");
+        let mut api_url =
+            format!("{base}/tv/{show_id}?append_to_response=external_ids,translations");
         if let Some(key) = api_key {
             api_url.push_str(&format!("&api_key={key}"));
         }
@@ -176,6 +177,43 @@ impl TmdbPrefetcher {
             Ok(j) => j,
             Err(e) => return FetchTmdbOutcome::Failed(e.to_string()),
         };
+
+        let mut title = json
+            .get("name")
+            .or_else(|| json.get("title"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let original_title = json
+            .get("original_name")
+            .or_else(|| json.get("original_title"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        if title == original_title {
+            if let Some(translations) = json
+                .get("translations")
+                .and_then(|t| t.get("translations"))
+                .and_then(|v| v.as_array())
+            {
+                for trans in translations {
+                    if trans.get("iso_639_1").and_then(|v| v.as_str()) == Some("en") {
+                        if let Some(en_name) = trans
+                            .get("data")
+                            .and_then(|d| d.get("name"))
+                            .and_then(|n| n.as_str())
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                        {
+                            title = Some(en_name);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
 
         let overview = json
             .get("overview")
@@ -225,6 +263,8 @@ impl TmdbPrefetcher {
         });
 
         FetchTmdbOutcome::Success(FetchedTmdbShow {
+            title,
+            original_title,
             poster_path,
             release_year,
             overview,
@@ -237,6 +277,8 @@ impl TmdbPrefetcher {
 /// Extracted TMDB show details with external IDs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FetchedTmdbShow {
+    pub title: Option<String>,
+    pub original_title: Option<String>,
     pub poster_path: Option<String>,
     pub release_year: Option<u32>,
     pub overview: Option<String>,

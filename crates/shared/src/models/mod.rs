@@ -71,6 +71,41 @@ pub fn is_curated_uk_provider_id(id: &str) -> bool {
     )
 }
 
+/// Checks whether a provider ID matches any enabled provider in the user's subscriptions,
+/// handling common canonical ID aliases (e.g. `now` vs `now_tv`, `netflix` vs `netflix_uk`).
+pub fn matches_subscription(
+    provider_id: &str,
+    subscriptions: &std::collections::HashSet<String>,
+) -> bool {
+    let clean = provider_id
+        .trim()
+        .to_ascii_lowercase()
+        .replace(['-', ' '], "_");
+    if subscriptions.contains(&clean) {
+        return true;
+    }
+    let alias = match clean.as_str() {
+        "now" => "now_tv",
+        "now_tv" => "now",
+        "netflix" => "netflix_uk",
+        "netflix_uk" => "netflix",
+        "prime_video" | "amazon_prime" | "amazon_prime_uk" => "prime_video_uk",
+        "prime_video_uk" => "prime_video",
+        "disney_plus" => "disney_plus_uk",
+        "disney_plus_uk" => "disney_plus",
+        "apple_tv" => "apple_tv_plus",
+        "apple_tv_plus" => "apple_tv",
+        "paramount_plus" => "paramount_plus_uk",
+        "paramount_plus_uk" => "paramount_plus",
+        "channel4" => "channel_4",
+        "channel_4" => "channel4",
+        "channel5" => "channel_5",
+        "channel_5" => "channel5",
+        _ => return false,
+    };
+    subscriptions.contains(alias)
+}
+
 /// Returns true if the given title corresponds to a curated primary UK service.
 pub fn is_curated_uk_title(title: &str) -> bool {
     matches!(

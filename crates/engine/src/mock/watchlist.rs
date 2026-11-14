@@ -31,6 +31,7 @@ impl crate::traits::WatchlistStore for MockWatchlistStore {
                 show_id: show_id.clone(),
                 title: show_id.clone(),
                 poster_url: None,
+                provider_ids: vec![],
                 progress,
                 in_watchlist: true,
             });
@@ -108,6 +109,22 @@ impl crate::traits::WatchlistStore for MockWatchlistStore {
                 .iter()
                 .filter(|e| e.season_number == season_number)
             {
+                let key = (show_id.to_string(), ep.season_number, ep.episode_number);
+                if is_watched {
+                    watched_guard.insert(key);
+                } else {
+                    watched_guard.remove(&key);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn set_series_watched(&self, show_id: &str, is_watched: bool) -> Result<(), EngineError> {
+        let episodes_guard = self.episodes.read().await;
+        let mut watched_guard = self.watched.write().await;
+        if let Some(show_episodes) = episodes_guard.get(show_id) {
+            for ep in show_episodes.iter() {
                 let key = (show_id.to_string(), ep.season_number, ep.episode_number);
                 if is_watched {
                     watched_guard.insert(key);

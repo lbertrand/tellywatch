@@ -72,6 +72,25 @@ pub(crate) fn parse_unified_payload(
     detail.original_title = ["original_name", "original_title"]
         .into_iter()
         .find_map(|k| str_field(json, k));
+
+    if detail.title == detail.original_title.as_deref().unwrap_or_default() {
+        if let Some(translations) = json
+            .get("translations")
+            .and_then(|t| t.get("translations"))
+            .and_then(|v| v.as_array())
+        {
+            for trans in translations {
+                if trans.get("iso_639_1").and_then(|v| v.as_str()) == Some("en") {
+                    if let Some(en_name) = trans.get("data").and_then(|d| str_field(d, "name")) {
+                        if !en_name.trim().is_empty() {
+                            detail.title = en_name;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
     detail.origin_country = json.get("origin_country").and_then(|v| {
         v.as_array()
             .and_then(|a| a.first())

@@ -44,6 +44,7 @@ fn sample_dashboard_data() -> DashboardData {
             show_id: "slow-horses".to_string(),
             title: "Slow Horses".to_string(),
             poster_url: Some("/images/slow_horses.jpg".to_string()),
+            provider_ids: vec![],
             progress: ShowProgress {
                 total_episodes: 12,
                 watched_episodes: 0,

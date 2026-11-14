@@ -71,6 +71,8 @@ pub async fn prefetch_metadata(
                         let has_no_poster = poster_url.is_none();
                         let update = ShowMetadataUpdate {
                             id: show.id,
+                            title: fetched.title,
+                            original_title: fetched.original_title,
                             poster_url,
                             release_year: fetched.release_year,
                             overview: fetched.overview,

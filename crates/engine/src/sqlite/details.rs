@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use shared::models::{
-    EngineError, EpisodeRecord, EpisodeSyncStatus, ProviderDeepLink, RichShowDetail, SeasonSummary,
-    TrailerMetadata,
+    EngineError, EpisodeRecord, EpisodeSyncStatus, NextEpisodeAirInfo, ProviderDeepLink,
+    RichShowDetail, SeasonSummary, TrailerMetadata,
 };
 use sqlx::{Pool, Sqlite, SqliteConnection};
 use std::collections::HashSet;
@@ -245,7 +245,7 @@ impl ShowDetailStore for SqliteEngine {
     async fn get_show_detail(&self, show_id: &str) -> Result<Option<RichShowDetail>, EngineError> {
         let pool = self.acquire_details_pool().await?;
 
-        let row: Option<ShowDetailRow> = sqlx::query_as(
+        let mut row: Option<ShowDetailRow> = sqlx::query_as(
             r#"SELECT
                 s.id, s.title,
                 COALESCE(d.original_title, s.original_title) AS original_title,
@@ -265,14 +265,40 @@ impl ShowDetailStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
+        if row.is_none() {
+            row = sqlx::query_as(
+                r#"SELECT
+                    s.id, s.title,
+                    COALESCE(d.original_title, s.original_title) AS original_title,
+                    COALESCE(d.origin_country, s.origin_country) AS origin_country,
+                    COALESCE(d.original_network, s.original_network) AS original_network,
+                    s.release_year, s.overview, s.poster_url, s.provider_ids,
+                    s.popularity, s.imdb_id, s.tvdb_id, d.backdrop_url, d.tagline, d.status,
+                    d.bbfc_rating, d.genres, d.episode_run_time, d.vote_average,
+                    d.next_episode_to_air, d.next_episode_season, d.next_episode_number,
+                    d.next_episode_name, d.next_episode_air_date
+                FROM shows s
+                LEFT JOIN show_details d ON s.id = d.show_id
+                WHERE LOWER(TRIM(s.title)) = LOWER(TRIM(?)) OR LOWER(TRIM(s.original_title)) = LOWER(TRIM(?))
+                LIMIT 1"#,
+            )
+            .bind(show_id)
+            .bind(show_id)
+            .fetch_optional(&pool)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        }
+
         let Some(row) = row else {
             return Ok(None);
         };
 
+        let resolved_id = row.id.clone();
+
         let trailer_row: Option<(String, String, String, i64)> = sqlx::query_as(
             "SELECT key, site, name, official FROM show_videos WHERE show_id = ? ORDER BY official DESC, rowid ASC LIMIT 1",
         )
-        .bind(show_id)
+        .bind(&resolved_id)
         .fetch_optional(&pool)
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
@@ -280,7 +306,7 @@ impl ShowDetailStore for SqliteEngine {
         let provider_rows: Vec<(String, String, Option<String>, String)> = sqlx::query_as(
             "SELECT provider_id, provider_name, icon_slug, url FROM show_providers WHERE show_id = ? ORDER BY rowid ASC",
         )
-        .bind(show_id)
+        .bind(&resolved_id)
         .fetch_all(&pool)
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
@@ -319,13 +345,69 @@ impl ShowDetailStore for SqliteEngine {
             official: official != 0,
         });
 
-        let next_episode_to_air = parse_next_episode(
-            row.next_episode_to_air,
-            row.next_episode_season,
-            row.next_episode_number,
-            row.next_episode_name,
-            row.next_episode_air_date,
-        );
+        // 1. Check if schedule_items has an upcoming episode on an enabled provider
+        let uk_schedule_next: Option<(i64, i64, String, String)> = sqlx::query_as(
+            r#"
+            SELECT
+                s.season_number,
+                s.episode_number,
+                s.episode_title,
+                s.air_date
+            FROM schedule_items s
+            JOIN user_subscriptions u ON s.provider_id = u.provider_id
+            WHERE (s.show_id = ? OR LOWER(TRIM(s.show_title)) = LOWER(TRIM(?)))
+              AND u.is_enabled = 1
+              AND s.air_date >= DATE('now')
+            ORDER BY s.air_date ASC, s.air_time ASC
+            LIMIT 1
+            "#,
+        )
+        .bind(&resolved_id)
+        .bind(&row.title)
+        .fetch_optional(&pool)
+        .await
+        .unwrap_or(None);
+
+        let next_episode_to_air = if let Some((s_num, ep_num, title, air_date)) = uk_schedule_next {
+            Some(NextEpisodeAirInfo {
+                season_number: s_num as u32,
+                episode_number: ep_num as u32,
+                name: title,
+                air_date,
+            })
+        } else {
+            // Check if there are upcoming schedule items for this show ONLY on inaccessible providers
+            let has_inaccessible_schedule_only: bool = sqlx::query_scalar(
+                r#"
+                SELECT EXISTS (
+                    SELECT 1 FROM schedule_items s
+                    WHERE (s.show_id = ? OR LOWER(TRIM(s.show_title)) = LOWER(TRIM(?)))
+                      AND s.air_date >= DATE('now')
+                      AND NOT EXISTS (
+                          SELECT 1 FROM user_subscriptions u
+                          WHERE u.provider_id = s.provider_id AND u.is_enabled = 1
+                      )
+                )
+                "#,
+            )
+            .bind(&resolved_id)
+            .bind(&row.title)
+            .fetch_one(&pool)
+            .await
+            .unwrap_or(false);
+
+            if has_inaccessible_schedule_only {
+                None
+            } else {
+                parse_next_episode(
+                    row.next_episode_to_air,
+                    row.next_episode_season,
+                    row.next_episode_number,
+                    row.next_episode_name,
+                    row.next_episode_air_date,
+                )
+            }
+        };
 
         Ok(Some(RichShowDetail {
             id: row.id,

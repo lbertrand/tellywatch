@@ -3,7 +3,6 @@
 use leptos::prelude::*;
 use shared::models::WatchlistEntry;
 
-use super::menu::{WatchlistCardMenu, WatchlistCardMenuProps};
 use crate::components::card::{PureShowCard, WatchlistAction};
 use crate::components::skeleton::ScheduleSkeleton;
 
@@ -22,20 +21,22 @@ pub fn handle_watchlist_card_navigation(
     }
 }
 
-/// Individual item card in the watchlist grid with progress and floating 3-dot action menu.
+/// Individual item card in the watchlist grid with clean poster and unified watchlist toggle.
 #[component]
 pub fn WatchlistCardItem(
     entry: WatchlistEntry,
-    #[prop(optional)] on_reset_progress: Option<Callback<String>>,
+    #[allow(unused_variables)]
+    #[prop(optional)]
+    on_reset_progress: Option<Callback<String>>,
     #[prop(optional)] on_card_click: Option<Callback<String>>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
-    #[prop(optional)] initial_menu_open: Option<bool>,
+    #[allow(unused_variables)]
+    #[prop(optional)]
+    initial_menu_open: Option<bool>,
 ) -> impl IntoView {
     let wrapper_id = entry.show_id.clone();
     let card_id = entry.show_id.clone();
-    let show_id_menu = entry.show_id.clone();
     let show_title = entry.title.clone();
-    let menu_title = entry.title.clone();
 
     let progress_signal = RwSignal::new(entry.progress.clone());
 
@@ -49,6 +50,7 @@ pub fn WatchlistCardItem(
                 let card_id = card_id.clone();
                 let show_title = show_title.clone();
                 let poster_url = entry.poster_url.clone();
+                let provider_ids = entry.provider_ids.clone();
                 move || {
                     let current_progress = progress_signal.get();
                     let upcoming_drop = if current_progress.watched_episodes > 0 {
@@ -68,6 +70,7 @@ pub fn WatchlistCardItem(
                         poster_url: poster_url.clone(),
                         provider_name: None,
                         provider_id: None,
+                        provider_ids: Some(provider_ids.clone()),
                         season_count: None,
                         up_next: current_progress.up_next.clone(),
                         upcoming_drop,
@@ -78,13 +81,6 @@ pub fn WatchlistCardItem(
                     })
                 }
             }
-            {WatchlistCardMenu(WatchlistCardMenuProps {
-                show_id: show_id_menu,
-                show_title: menu_title,
-                progress_signal,
-                on_reset_progress,
-                initial_open: initial_menu_open,
-            })}
         </div>
     }
 }

@@ -45,19 +45,19 @@ pub enum WatchlistSortOrder {
 impl WatchlistSortOrder {
     pub fn as_str(&self) -> &'static str {
         match self {
-            Self::InProgressFirst => "in-progress",
-            Self::NextAirDate => "next-air-date",
-            Self::ProgressPercentage => "progress",
-            Self::Title => "title",
+            Self::InProgressFirst => "active-first",
+            Self::NextAirDate => "airing-soonest",
+            Self::ProgressPercentage => "most-watched",
+            Self::Title => "a-z",
         }
     }
 
     pub fn label(&self) -> &'static str {
         match self {
-            Self::InProgressFirst => "In-Progress First",
-            Self::NextAirDate => "Next Air Date",
-            Self::ProgressPercentage => "Progress",
-            Self::Title => "Title (A-Z)",
+            Self::InProgressFirst => "Active First",
+            Self::NextAirDate => "Airing Soonest",
+            Self::ProgressPercentage => "Most Watched",
+            Self::Title => "A–Z",
         }
     }
 }

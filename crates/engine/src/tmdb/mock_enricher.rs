@@ -55,6 +55,7 @@ impl CatalogEnricher for MockCatalogEnricher {
                 imdb_id: None,
                 tvdb_id: None,
                 metadata_status: Some(ShowSyncStatus::Completed),
+                ..Default::default()
             });
             shows_enriched += 1;
         }

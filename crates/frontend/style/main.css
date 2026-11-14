@@ -912,6 +912,9 @@ body {
   position: absolute;
   top: 0.5rem;
   left: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   font-size: 0.65rem;
   font-weight: 700;
   padding: 0.15rem 0.45rem;
@@ -924,6 +927,23 @@ body {
   letter-spacing: 0.5px;
   z-index: 2;
   pointer-events: none;
+  max-width: calc(100% - 3.5rem);
+}
+
+.provider-micro-badge .badge-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.provider-micro-badge .badge-extra {
+  font-size: 0.6rem;
+  font-weight: 800;
+  color: var(--accent-primary, #818cf8);
+  background: rgba(99, 102, 241, 0.2);
+  padding: 0.05rem 0.25rem;
+  border-radius: 3px;
+  white-space: nowrap;
 }
 
 .pure-show-card .watchlist-toggle-btn {
@@ -936,7 +956,7 @@ body {
   background-color: rgba(11, 15, 25, 0.85);
   backdrop-filter: blur(4px);
   border: 1px solid rgba(255, 255, 255, 0.2);
-  color: var(--text-primary);
+  color: #8a8f98;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -944,7 +964,7 @@ body {
   cursor: pointer;
   z-index: 3;
   opacity: 0;
-  transition: opacity 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
 }
 
 .pure-show-card:hover .watchlist-toggle-btn,
@@ -953,10 +973,15 @@ body {
   opacity: 1;
 }
 
+.pure-show-card .watchlist-toggle-btn:hover {
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.4);
+}
+
 .pure-show-card .watchlist-toggle-btn.in-watchlist {
-  background-color: var(--accent-primary);
-  color: #ffffff;
-  border-color: var(--accent-primary);
+  background-color: rgba(16, 185, 129, 0.25);
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.5);
 }
 
 .card-progress-bar {
@@ -1230,14 +1255,52 @@ body {
   border-color: var(--accent-primary);
 }
 
-.watchlist-filter-pills {
+.watchlist-pills-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.watchlist-control-group {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
 }
 
-.watchlist-filter-pill {
+.watchlist-control-divider {
+  width: 1px;
+  height: 1.5rem;
+  background-color: var(--surface-border);
+  flex-shrink: 0;
+}
+
+.watchlist-control-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.watchlist-control-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted, #94a3b8);
+}
+
+.watchlist-filter-pills,
+.watchlist-sort-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+}
+
+.watchlist-filter-pill,
+.watchlist-sort-pill {
   background: var(--surface-card);
   color: var(--text-secondary);
   border: 1px solid var(--surface-border);
@@ -1247,9 +1310,11 @@ body {
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s ease-in-out;
+  white-space: nowrap;
 }
 
-.watchlist-filter-pill:hover {
+.watchlist-filter-pill:hover,
+.watchlist-sort-pill:hover {
   background: var(--surface-hover);
   color: var(--text-primary);
   border-color: var(--accent-primary);
@@ -1262,11 +1327,26 @@ body {
   font-weight: 600;
 }
 
+.watchlist-sort-pill.is-active {
+  background: rgba(99, 102, 241, 0.2);
+  color: var(--accent-primary, #818cf8);
+  border-color: var(--accent-primary, #818cf8);
+  font-weight: 600;
+  box-shadow: 0 0 10px rgba(99, 102, 241, 0.25);
+}
+
 .watchlist-count-badge {
   margin-left: auto;
   font-size: 0.8rem;
   color: var(--text-secondary);
   font-weight: 500;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .watchlist-control-divider {
+    display: none;
+  }
 }
 
 /* Zero-matches reset empty state */
@@ -1339,6 +1419,15 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+}
+
+.watchlist-menu-dropdown::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 0;
+  right: 0;
+  height: 8px;
 }
 
 .watchlist-menu-dropdown.is-hidden {
@@ -3007,11 +3096,11 @@ body {
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 4px;
+  border-radius: 50%;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid var(--surface-border);
-  color: var(--text-secondary);
-  font-size: 1rem;
+  color: #8a8f98;
+  font-size: 0.95rem;
   font-weight: bold;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -3020,15 +3109,89 @@ body {
 }
 
 .search-quick-add-btn:hover {
-  background: var(--accent-primary);
-  color: #ffffff;
-  border-color: var(--accent-primary);
+  background: rgba(74, 222, 128, 0.15);
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.4);
 }
 
 .search-quick-add-btn.in-watchlist {
   background: rgba(16, 185, 129, 0.2);
-  color: #10b981;
-  border-color: rgba(16, 185, 129, 0.4);
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.5);
+}
+
+/* Hero Mark Series Watched Button */
+.hero-actions-row .hero-mark-series-btn,
+.hero-mark-series-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1.1rem;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--surface-border);
+  color: var(--text-primary);
+  transition: all 0.15s ease;
+  box-sizing: border-box;
+}
+
+.hero-actions-row .hero-mark-series-btn:hover,
+.hero-mark-series-btn:hover {
+  background-color: rgba(74, 222, 128, 0.15);
+  border-color: rgba(74, 222, 128, 0.4);
+  color: #4ade80;
+  transform: translateY(-1px);
+}
+
+.hero-mark-series-btn .mark-series-tick {
+  color: #8a8f98;
+  font-weight: bold;
+  font-size: 0.95rem;
+  transition: color 0.15s ease;
+}
+
+.hero-mark-series-btn:hover .mark-series-tick {
+  color: #4ade80;
+}
+
+.hero-actions-row .hero-mark-series-btn.in-watched,
+.hero-mark-series-btn.in-watched {
+  background-color: rgba(16, 185, 129, 0.2);
+  border-color: rgba(74, 222, 128, 0.5);
+  color: #4ade80;
+}
+
+.hero-mark-series-btn.in-watched .mark-series-tick {
+  color: #4ade80;
+}
+
+/* Hero Reset Progress Button */
+.hero-actions-row .hero-reset-progress-btn,
+.hero-reset-progress-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1.1rem;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  border: 1px solid var(--surface-border);
+  box-sizing: border-box;
+}
+
+.hero-actions-row .hero-reset-progress-btn:hover,
+.hero-reset-progress-btn:hover {
+  background-color: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.4);
+  transform: translateY(-1px);
 }
 
 /* Watch Trailer Button */
@@ -3388,7 +3551,7 @@ body {
 .episode-air-date {
   font-size: 0.8rem;
   color: var(--text-muted);
-  margin-left: 0.5rem;
+  margin-left: 0;
 }
 
 .episode-watch-toggle {
@@ -3465,25 +3628,35 @@ body {
   flex-direction: column;
   gap: 1rem;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .season-tabs-bar-wrapper {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.75rem;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border-bottom: 1px solid var(--surface-border);
   padding-bottom: 0.75rem;
+  box-sizing: border-box;
 }
 
 .season-tabs-bar {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
-  padding-bottom: 0.25rem;
+  padding-bottom: 0.35rem;
+  padding-right: 1.5rem;
+  box-sizing: border-box;
+  -webkit-overflow-scrolling: touch;
 }
 
 .season-tab-btn {
@@ -3499,6 +3672,7 @@ body {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s ease-in-out;
 }
 
@@ -3520,6 +3694,52 @@ body {
   padding: 0.1rem 0.4rem;
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.25);
+}
+
+.season-tab-btn .season-status-badge {
+  display: none;
+}
+
+.season-tab-tick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #8a8f98;
+  font-size: 0.8rem;
+  font-weight: bold;
+  cursor: pointer;
+  margin-left: 0.25rem;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+}
+
+.season-tab-btn.active .season-tab-tick-btn {
+  background: rgba(0, 0, 0, 0.2);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.season-tab-tick-btn:hover {
+  background: rgba(74, 222, 128, 0.2);
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.5);
+}
+
+.season-tab-tick-btn.in-watched {
+  background: rgba(16, 185, 129, 0.25);
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.5);
+}
+
+.season-tab-btn.active .season-tab-tick-btn.in-watched {
+  background: rgba(74, 222, 128, 0.25);
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.6);
 }
 
 /* 16:9 Responsive Episode Card Grid */
@@ -3642,6 +3862,10 @@ body {
   gap: 0.75rem;
   font-size: 0.8rem;
   color: var(--text-muted);
+}
+
+.episode-card-submeta .episode-air-date {
+  margin-left: 0;
 }
 
 .episode-synopsis {

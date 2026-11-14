@@ -86,7 +86,10 @@ mod when_rendering_show_detail_hero_with_next_episode_to_air {
             detail,
             in_watchlist: None,
             is_caught_up: Some(false),
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()
@@ -853,6 +856,7 @@ mod when_formatting_upcoming_drop_subtitles_on_cards {
             poster_url: Some("https://example.com/poster.jpg".into()),
             provider_name: Some("Apple TV+".into()),
             provider_id: Some("apple_tv_plus".into()),
+            provider_ids: None,
             season_count: Some(4),
             up_next: None,
             upcoming_drop: Some("2026-11-20".into()),
@@ -1149,7 +1153,10 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             detail,
             in_watchlist: Some(RwSignal::new(true).into()),
             is_caught_up: Some(is_series_caught_up(&seasons_signal.get(), Some(&next_ep))),
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()

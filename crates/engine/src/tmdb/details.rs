@@ -160,7 +160,8 @@ impl TmdbRichHydrator {
     }
 
     pub fn build_append_to_response(season_count: usize) -> String {
-        let mut out = String::from("external_ids,content_ratings,videos,watch/providers");
+        let mut out =
+            String::from("external_ids,content_ratings,videos,watch/providers,translations");
         for n in 1..=season_count.min(MAX_APPENDED_SEASONS) {
             out.push_str(&format!(",season/{n}"));
         }

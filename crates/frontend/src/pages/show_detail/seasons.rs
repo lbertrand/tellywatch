@@ -37,7 +37,10 @@ pub fn compute_season_watch_status(
         SeasonWatchStatus::Unstarted
     } else if watched_count == total_episodes {
         let has_upcoming = next_episode_to_air
-            .map(|next_episode| next_episode.season_number == season.season_number)
+            .map(|next_episode| {
+                next_episode.season_number == season.season_number
+                    && crate::utils::date::is_future_or_today(&next_episode.air_date)
+            })
             .unwrap_or(false);
         if has_upcoming {
             SeasonWatchStatus::CaughtUp
@@ -45,17 +48,36 @@ pub fn compute_season_watch_status(
             SeasonWatchStatus::Completed
         }
     } else {
+        // Any unwatched episode that has already aired means the user is InProgress, NOT CaughtUp
+        let has_unwatched_aired = season.episodes.iter().any(|episode| {
+            if episode.watched {
+                return false;
+            }
+            if let Some(ref d) = episode.air_date {
+                !crate::utils::date::is_future_or_today(d)
+            } else {
+                false
+            }
+        });
+
+        if has_unwatched_aired {
+            return SeasonWatchStatus::InProgress;
+        }
+
         if let Some(next_episode) = next_episode_to_air {
             if next_episode.season_number == season.season_number {
-                let aired_episodes: Vec<&EpisodeDetail> = season
-                    .episodes
-                    .iter()
-                    .filter(|episode| episode.episode_number < next_episode.episode_number)
-                    .collect();
-                if !aired_episodes.is_empty()
-                    && aired_episodes.iter().all(|episode| episode.watched)
-                {
-                    return SeasonWatchStatus::CaughtUp;
+                let next_is_future = crate::utils::date::is_future_or_today(&next_episode.air_date);
+                if next_is_future {
+                    let aired_episodes: Vec<&EpisodeDetail> = season
+                        .episodes
+                        .iter()
+                        .filter(|episode| episode.episode_number < next_episode.episode_number)
+                        .collect();
+                    if !aired_episodes.is_empty()
+                        && aired_episodes.iter().all(|episode| episode.watched)
+                    {
+                        return SeasonWatchStatus::CaughtUp;
+                    }
                 }
             }
         }
@@ -76,6 +98,12 @@ pub fn is_series_caught_up(
     if seasons.is_empty() {
         return false;
     }
+
+    // Series is only caught up if the scheduled episode is actually in the future (today or later)
+    if !crate::utils::date::is_future_or_today(&next_episode.air_date) {
+        return false;
+    }
+
     let total_watched: usize = seasons
         .iter()
         .filter(|season| season.season_number > 0)
@@ -287,6 +315,37 @@ pub async fn request_mark_season_watched(
     } else {
         Err(format!(
             "Season watch request failed with status {}",
+            response.status()
+        ))
+    }
+}
+
+/// Dispatches an HTTP request to mark an entire series watched or unwatched for a show.
+pub async fn request_mark_series_watched(
+    show_id: &str,
+    watched: bool,
+) -> Result<shared::models::ShowProgress, String> {
+    let payload = serde_json::json!({
+        "show_id": show_id,
+        "watched": watched,
+    });
+
+    let response = Request::post("/api/v1/watch/series")
+        .header("content-type", "application/json")
+        .json(&payload)
+        .map_err(|e| format!("Serialization error: {e}"))?
+        .send()
+        .await
+        .map_err(|e| format!("Network error: {e}"))?;
+
+    if response.ok() {
+        response
+            .json::<shared::models::ShowProgress>()
+            .await
+            .map_err(|e| format!("Failed to parse series progress: {e}"))
+    } else {
+        Err(format!(
+            "Series watch request failed with status {}",
             response.status()
         ))
     }

@@ -371,6 +371,11 @@ mod when_querying_upcoming_drops {
 
             // THEN
             assert_eq!(drops.len(), 1);
+            assert_eq!(
+                drops[0].show_id,
+                Some("show-title-match".to_string()),
+                "Must resolve show_id from shows table when schedule_items.show_id is null"
+            );
             assert!(drops[0].is_priority, "Must flag priority via title match");
             assert!(
                 drops[0].in_watchlist,

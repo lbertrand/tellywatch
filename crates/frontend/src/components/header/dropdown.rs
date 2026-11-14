@@ -161,6 +161,20 @@ pub fn SearchItemCard(
     let year = show.release_year.map(|y| y.to_string());
     let in_watchlist_signal = RwSignal::new(in_watchlist.unwrap_or(false));
 
+    #[cfg(target_arch = "wasm32")]
+    if in_watchlist.is_none() {
+        let show_id_check = show.id.clone();
+        let show_title_check = title.clone();
+        leptos::task::spawn_local(async move {
+            let is_in = crate::pages::show_detail::hero::request_check_in_watchlist_with_title(
+                &show_id_check,
+                &show_title_check,
+            )
+            .await;
+            in_watchlist_signal.set(is_in);
+        });
+    }
+
     view! {
         <div
             class="search-result-card"
@@ -225,7 +239,7 @@ pub fn SearchItemCard(
                     });
                 }
             >
-                {move || if in_watchlist_signal.get() { "✓" } else { "+" }}
+                "✓"
             </button>
         </div>
     }

@@ -104,6 +104,7 @@ mod when_dashboard_has_shows {
                 show_id: "slow-horses".into(),
                 title: "Slow Horses".into(),
                 poster_url: Some("/api/v1/images/posters/slow-horses.jpg".into()),
+                provider_ids: vec![],
                 progress: ShowProgress {
                     total_episodes: 12,
                     watched_episodes: 5,
@@ -165,6 +166,7 @@ mod when_dashboard_has_shows {
                 show_id: "sherlock".into(),
                 title: "Sherlock".into(),
                 poster_url: Some("/sherlock.jpg".into()),
+                provider_ids: vec![],
                 progress: ShowProgress {
                     total_episodes: 13,
                     watched_episodes: 4,
@@ -486,6 +488,7 @@ mod when_dashboard_has_shows {
                 show_id: "slow-horses".into(),
                 title: "Slow Horses".into(),
                 poster_url: Some("/api/v1/images/posters/slow-horses.jpg".into()),
+                provider_ids: vec![],
                 progress: ShowProgress {
                     total_episodes: 12,
                     watched_episodes: 5,
@@ -631,6 +634,7 @@ mod when_navigating_and_interacting {
                         show_id: "trigger-point".into(),
                         title: "Trigger Point".into(),
                         poster_url: None,
+                        provider_ids: vec![],
                         progress: ShowProgress {
                             total_episodes: 6,
                             watched_episodes: 2,
@@ -764,6 +768,7 @@ mod when_navigating_and_interacting {
                 show_id: "trigger-point".into(),
                 title: "Trigger Point".into(),
                 poster_url: None,
+                provider_ids: vec![],
                 progress: ShowProgress {
                     total_episodes: 6,
                     watched_episodes: 2,
@@ -1059,6 +1064,7 @@ mod when_navigating_and_interacting {
                 show_id: "slow-horses".into(),
                 title: "Slow Horses".into(),
                 poster_url: None,
+                provider_ids: vec![],
                 progress: ShowProgress {
                     total_episodes: 12,
                     watched_episodes: 5,
@@ -1073,6 +1079,7 @@ mod when_navigating_and_interacting {
                 show_id: "slow-horses".into(),
                 title: "Slow Horses".into(),
                 poster_url: None,
+                provider_ids: vec![],
                 progress: ShowProgress {
                     total_episodes: 12,
                     watched_episodes: 5,

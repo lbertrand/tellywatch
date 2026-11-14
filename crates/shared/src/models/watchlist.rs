@@ -54,6 +54,8 @@ pub struct WatchlistEntry {
     pub show_id: String,
     pub title: String,
     pub poster_url: Option<String>,
+    #[serde(default)]
+    pub provider_ids: Vec<String>,
     pub progress: ShowProgress,
     pub in_watchlist: bool,
 }

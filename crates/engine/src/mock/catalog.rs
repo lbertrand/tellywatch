@@ -254,6 +254,9 @@ impl CatalogStore for MockCatalogStore {
         let mut cached = self.cached_posters.write().await;
         for u in updates {
             if let Some(show) = guard.iter_mut().find(|s| s.id == u.id) {
+                if let Some(ref t) = u.title {
+                    show.title = t.clone();
+                }
                 if let Some(ref p) = u.poster_url {
                     show.poster_url = Some(p.clone());
                 }

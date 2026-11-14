@@ -58,7 +58,11 @@ impl DashboardStore for SqliteEngine {
             r#"
             SELECT
                 s.id,
-                s.show_id,
+                COALESCE(
+                    s.show_id,
+                    (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title)) LIMIT 1),
+                    (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.original_title)) = LOWER(TRIM(s.show_title)) LIMIT 1)
+                ) as show_id,
                 s.show_title,
                 s.episode_title,
                 s.season_number,
@@ -186,7 +190,11 @@ impl DashboardStore for SqliteEngine {
             r#"
             SELECT
                 s.id,
-                s.show_id,
+                COALESCE(
+                    s.show_id,
+                    (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title)) LIMIT 1),
+                    (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.original_title)) = LOWER(TRIM(s.show_title)) LIMIT 1)
+                ) as show_id,
                 s.show_title,
                 s.episode_title,
                 s.season_number,
@@ -339,7 +347,10 @@ impl DashboardStore for SqliteEngine {
             {
                 let provider_ids: Vec<String> =
                     serde_json::from_str(&provider_ids_json).unwrap_or_default();
-                if provider_ids.iter().any(|p| enabled_providers.contains(p)) {
+                if provider_ids
+                    .iter()
+                    .any(|p| shared::models::matches_subscription(p, &enabled_providers))
+                {
                     let in_watchlist = watchlist_ids.contains(&id);
                     cards.push(TrendingShowCard {
                         id,
@@ -392,7 +403,10 @@ impl DashboardStore for SqliteEngine {
         {
             let provider_ids: Vec<String> =
                 serde_json::from_str(&provider_ids_json).unwrap_or_default();
-            if provider_ids.iter().any(|p| enabled_providers.contains(p)) {
+            if provider_ids
+                .iter()
+                .any(|p| shared::models::matches_subscription(p, &enabled_providers))
+            {
                 let in_watchlist = watchlist_ids.contains(&id);
                 cards.push(TrendingShowCard {
                     id,

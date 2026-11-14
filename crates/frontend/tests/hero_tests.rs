@@ -58,7 +58,10 @@ fn hero_banner_renders_backdrop_with_remote_tmdb_cdn_fallback() {
         detail: detail.clone(),
         in_watchlist: None,
         is_caught_up: None,
+        is_series_watched: None,
         on_watchlist_toggle: None,
+        on_mark_series_watched: None,
+        on_reset_progress: None,
         browser_launcher: None,
     })
     .into_view()
@@ -177,7 +180,7 @@ fn watchlist_toggle_renders_and_updates_state_on_click() {
     .to_html();
 
     assert!(html_unwatched.contains("watchlist-toggle-btn"));
-    assert!(html_unwatched.contains("+ Add to Watchlist"));
+    assert!(html_unwatched.contains("✓ Add to Watchlist"));
 
     // Toggle signal
     in_watchlist.set(true);
@@ -302,7 +305,10 @@ fn hero_banner_mounts_2_3_poster_card_column_alongside_synopsis() {
         detail: detail.clone(),
         in_watchlist: None,
         is_caught_up: None,
+        is_series_watched: None,
         on_watchlist_toggle: None,
+        on_mark_series_watched: None,
+        on_reset_progress: None,
         browser_launcher: None,
     })
     .into_view()
@@ -360,7 +366,10 @@ fn hero_banner_renders_fallback_silhouette_when_poster_url_is_none() {
         detail,
         in_watchlist: None,
         is_caught_up: None,
+        is_series_watched: None,
         on_watchlist_toggle: None,
+        on_mark_series_watched: None,
+        on_reset_progress: None,
         browser_launcher: None,
     })
     .into_view()

@@ -119,6 +119,7 @@ async fn given_batch_metadata_updates_when_executed_then_persists_in_sqlite() {
             imdb_id: None,
             tvdb_id: None,
             metadata_status: Some(ShowSyncStatus::Completed),
+            ..Default::default()
         },
         ShowMetadataUpdate {
             id: "show_b".into(),
@@ -129,6 +130,7 @@ async fn given_batch_metadata_updates_when_executed_then_persists_in_sqlite() {
             imdb_id: None,
             tvdb_id: None,
             metadata_status: Some(ShowSyncStatus::Completed),
+            ..Default::default()
         },
     ];
 

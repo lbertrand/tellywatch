@@ -633,6 +633,7 @@ async fn test_sqlite_fts_trigger_only_fires_on_title_or_overview_change() {
             imdb_id: None,
             tvdb_id: None,
             metadata_status: Some(engine::traits::ShowSyncStatus::Completed),
+            ..Default::default()
         }])
         .await
         .unwrap();
@@ -733,6 +734,7 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
             imdb_id: None,
             tvdb_id: None,
             metadata_status: Some(engine::traits::ShowSyncStatus::Completed),
+            ..Default::default()
         },
         engine::traits::ShowMetadataUpdate {
             id: "show_r2".into(),
@@ -745,6 +747,7 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
             imdb_id: None,
             tvdb_id: None,
             metadata_status: Some(engine::traits::ShowSyncStatus::Completed),
+            ..Default::default()
         },
     ];
     engine.update_shows_metadata_batch(&updates).await.unwrap();

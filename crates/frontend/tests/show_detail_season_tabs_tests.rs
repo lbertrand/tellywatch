@@ -129,7 +129,10 @@ mod when_rendering_origin_country_attribution {
             detail,
             in_watchlist: None,
             is_caught_up: None,
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()
@@ -175,7 +178,10 @@ mod when_rendering_origin_country_attribution {
             detail,
             in_watchlist: None,
             is_caught_up: None,
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()
@@ -209,7 +215,10 @@ mod when_rendering_origin_country_attribution {
             detail,
             in_watchlist: None,
             is_caught_up: None,
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()

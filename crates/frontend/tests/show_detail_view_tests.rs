@@ -13,9 +13,12 @@ fn format_provider_name_correctly_maps_all_uk_platforms() {
     assert_eq!(format_provider_name("itvx"), "ITVX");
     assert_eq!(format_provider_name("channel4"), "Channel 4");
     assert_eq!(format_provider_name("sky_tv"), "Sky TV");
+    assert_eq!(format_provider_name("Sky_TV"), "Sky TV");
+    assert_eq!(format_provider_name("Sky TV"), "Sky TV");
     assert_eq!(format_provider_name("netflix_uk"), "Netflix UK");
     assert_eq!(format_provider_name("disney_plus_uk"), "Disney+ UK");
     assert_eq!(format_provider_name("amazon_prime_uk"), "Prime Video UK");
+    assert_eq!(format_provider_name("prime_video_uk"), "Prime Video UK");
     assert_eq!(format_provider_name("apple_tv_plus"), "Apple TV+");
     assert_eq!(format_provider_name("now_tv"), "NOW");
     assert_eq!(format_provider_name("paramount_plus_uk"), "Paramount+ UK");

@@ -447,6 +447,21 @@ async fn given_edge_cases_and_re_upserts_when_executed_then_handles_nulls_fallba
             air_date: "2026-11-01".to_string(),
         })
     );
+
+    // Verify lookup by title and case-insensitive fallback
+    let by_title = engine
+        .get_show_detail("Edge Show Title")
+        .await
+        .expect("query by title")
+        .expect("must resolve show by exact title");
+    assert_eq!(by_title.id, "show-edge");
+
+    let by_lowercase = engine
+        .get_show_detail("edge show title")
+        .await
+        .expect("query by lowercase title")
+        .expect("must resolve show by lowercase title");
+    assert_eq!(by_lowercase.id, "show-edge");
 }
 
 #[tokio::test]

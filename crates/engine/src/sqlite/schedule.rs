@@ -43,7 +43,11 @@ impl ScheduleStore for SqliteEngine {
                 s.deep_link,
                 s.poster_url,
                 s.network_name,
-                s.show_id
+                COALESCE(
+                    s.show_id,
+                    (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title)) LIMIT 1),
+                    (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.original_title)) = LOWER(TRIM(s.show_title)) LIMIT 1)
+                ) as show_id
             FROM schedule_items s
             JOIN all_providers p ON s.provider_id = p.id
             JOIN user_subscriptions u ON s.provider_id = u.provider_id
@@ -138,7 +142,14 @@ impl ScheduleStore for SqliteEngine {
                         air_date, air_time, provider_id, is_free_to_air, deep_link, poster_url,
                         network_name, show_id
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                        COALESCE(
+                            ?,
+                            (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(?)) LIMIT 1),
+                            (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.original_title)) = LOWER(TRIM(?)) LIMIT 1)
+                        )
+                    )
                     ON CONFLICT(id) DO UPDATE SET
                         show_title = excluded.show_title,
                         episode_title = excluded.episode_title,
@@ -151,7 +162,12 @@ impl ScheduleStore for SqliteEngine {
                         deep_link = excluded.deep_link,
                         poster_url = excluded.poster_url,
                         network_name = excluded.network_name,
-                        show_id = excluded.show_id
+                        show_id = COALESCE(
+                            excluded.show_id,
+                            schedule_items.show_id,
+                            (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(excluded.show_title)) LIMIT 1),
+                            (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.original_title)) = LOWER(TRIM(excluded.show_title)) LIMIT 1)
+                        )
                     "#,
                 )
                 .bind(&item.id)
@@ -167,6 +183,8 @@ impl ScheduleStore for SqliteEngine {
                 .bind(&item.poster_url)
                 .bind(&item.network_name)
                 .bind(&item.show_id)
+                .bind(&item.show_title)
+                .bind(&item.show_title)
                 .execute(&mut *conn)
                 .await
                 .map_err(|error| EngineError::DatabaseError(error.to_string()))?;

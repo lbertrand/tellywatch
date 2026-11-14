@@ -23,10 +23,10 @@ pub use routes::{
     health_handler, remove_from_watchlist_handler, reset_watch_handler, search_handler,
     search_shows_handler, set_config_handler, sync_catalog_handler, sync_schedule_handler,
     sync_uk_schedule, toggle_episode_watch_handler, toggle_season_watch_handler,
-    update_subscriptions_handler, CatalogState, CatalogStatusResponse, ConfigState,
-    DashboardRouter, DashboardState, EpisodeWatchPayload, ImageState, ResetWatchPayload,
-    ScheduleState, SeasonWatchPayload, ShowsRouter, ShowsState, SubscriptionState, SyncResponse,
-    WatchlistState,
+    toggle_series_watch_handler, update_subscriptions_handler, CatalogState, CatalogStatusResponse,
+    ConfigState, DashboardRouter, DashboardState, EpisodeWatchPayload, ImageState,
+    ResetWatchPayload, ScheduleState, SeasonWatchPayload, SeriesWatchPayload, ShowsRouter,
+    ShowsState, SubscriptionState, SyncResponse, WatchlistState,
 };
 pub use state::ServerState;
 pub use worker::{
@@ -87,6 +87,10 @@ pub fn create_router(state: ServerState) -> Router {
         .route(
             "/api/v1/watch/season",
             axum::routing::post(toggle_season_watch_handler),
+        )
+        .route(
+            "/api/v1/watch/series",
+            axum::routing::post(toggle_series_watch_handler),
         )
         .route(
             "/api/v1/watch/reset",

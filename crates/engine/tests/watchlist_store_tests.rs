@@ -506,3 +506,104 @@ async fn test_watchlist_store_uninitialized_pool_returns_connection_failed() {
         Err(EngineError::ConnectionFailed(_))
     ));
 }
+
+#[tokio::test]
+async fn test_air_dates_use_only_accessible_providers() {
+    let (_dir, engine) = create_test_engine().await;
+    let pool = engine.pool().await.expect("Pool should be initialized");
+
+    // 1. Insert show with two UK providers: sky_tv and now_tv
+    sqlx::query(
+        "INSERT INTO shows (id, title, origin_country, provider_ids) VALUES ('dead-city', 'The Walking Dead: Dead City', 'US', '[\"sky_tv\", \"now_tv\"]')"
+    )
+    .execute(&pool)
+    .await
+    .expect("insert show");
+
+    // 2. Insert season and episode
+    let seasons = vec![SeasonSummary {
+        season_number: 2,
+        name: "Season 2".to_string(),
+        episode_count: 1,
+        overview: None,
+        poster_url: None,
+    }];
+    let episodes = vec![EpisodeRecord {
+        show_id: "dead-city".to_string(),
+        season_number: 2,
+        episode_number: 1,
+        name: "Episode 1".to_string(),
+        air_date: Some("2026-11-10".to_string()),
+        overview: None,
+        still_path: None,
+        runtime: None,
+    }];
+    engine
+        .upsert_seasons_and_episodes_bulk("dead-city", &seasons, &episodes)
+        .await
+        .expect("upsert seasons and episodes");
+
+    // 3. Insert schedule items: Now airs on 2026-11-10, Sky TV airs on 2026-11-25
+    sqlx::query(
+        r#"
+        INSERT INTO schedule_items (id, show_id, show_title, episode_title, season_number, episode_number, air_date, air_time, provider_id)
+        VALUES
+            ('sched-now', 'dead-city', 'The Walking Dead: Dead City', 'Episode 1', 2, 1, '2026-11-10', '21:00', 'now_tv'),
+            ('sched-sky', 'dead-city', 'The Walking Dead: Dead City', 'Episode 1', 2, 1, '2026-11-25', '21:00', 'sky_tv')
+        "#
+    )
+    .execute(&pool)
+    .await
+    .expect("insert schedule items");
+
+    // 4. Configure subscriptions: sky_tv enabled (1), now_tv disabled (0)
+    sqlx::query(
+        "INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('sky_tv', 1)",
+    )
+    .execute(&pool)
+    .await
+    .expect("enable sky_tv");
+    sqlx::query(
+        "INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('now_tv', 0)",
+    )
+    .execute(&pool)
+    .await
+    .expect("disable now_tv");
+
+    // 5. Verify get_show_seasons uses the accessible provider's air date (2026-11-25 from Sky TV, not 2026-11-10 from Now)
+    let seasons_detail = engine.get_show_seasons("dead-city").await.expect("seasons");
+    assert_eq!(seasons_detail.len(), 1);
+    assert_eq!(seasons_detail[0].episodes.len(), 1);
+    assert_eq!(
+        seasons_detail[0].episodes[0].air_date,
+        Some("2026-11-25".to_string()),
+        "Must use air date from the accessible provider (sky_tv), not now_tv"
+    );
+
+    // 6. Verify get_show_progress reflects the accessible provider's air date
+    let progress = engine
+        .get_show_progress("dead-city")
+        .await
+        .expect("progress")
+        .expect("has progress");
+    let up_next = progress.up_next.expect("has up_next");
+    assert_eq!(
+        up_next.air_date,
+        Some("2026-11-25".to_string()),
+        "UpNext episode must reflect accessible provider air date"
+    );
+
+    // 7. Disable sky_tv as well: Now user has NO accessible provider for this schedule item
+    sqlx::query(
+        "INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('sky_tv', 0)",
+    )
+    .execute(&pool)
+    .await
+    .expect("disable sky_tv");
+
+    let seasons_inaccessible = engine.get_show_seasons("dead-city").await.expect("seasons");
+    assert_eq!(
+        seasons_inaccessible[0].episodes[0].air_date, None,
+        "Episode scheduled only on inaccessible providers must have air_date filtered to None"
+    );
+}

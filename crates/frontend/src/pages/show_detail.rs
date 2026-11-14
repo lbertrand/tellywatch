@@ -147,17 +147,48 @@ pub fn apply_episode_watch_toggle(
     });
 }
 
-/// Marks all episodes in the specified season as watched in the seasons state signal.
-pub fn apply_season_watched(seasons_signal: RwSignal<Vec<SeasonDetail>>, season_number: u32) {
+/// Marks all episodes in the specified season as watched (or toggles to unwatched if already all watched)
+/// in the seasons state signal and returns the new watched state.
+pub fn apply_season_watched(
+    seasons_signal: RwSignal<Vec<SeasonDetail>>,
+    season_number: u32,
+) -> bool {
+    let mut new_state = true;
     seasons_signal.update(|seasons_list| {
         for season in seasons_list.iter_mut() {
             if season.season_number == season_number {
+                let all_watched =
+                    !season.episodes.is_empty() && season.episodes.iter().all(|e| e.watched);
+                new_state = !all_watched;
                 for episode in season.episodes.iter_mut() {
-                    episode.watched = true;
+                    episode.watched = new_state;
                 }
             }
         }
     });
+    new_state
+}
+
+/// Marks all episodes in the entire series as watched (or toggles to unwatched if already all watched)
+/// in the seasons state signal and returns the new watched state.
+pub fn apply_series_watched(seasons_signal: RwSignal<Vec<SeasonDetail>>) -> bool {
+    let mut new_state = true;
+    seasons_signal.update(|seasons_list| {
+        let all_watched = !seasons_list.is_empty()
+            && seasons_list
+                .iter()
+                .filter(|s| s.season_number > 0)
+                .all(|s| !s.episodes.is_empty() && s.episodes.iter().all(|e| e.watched));
+        new_state = !all_watched;
+        for season in seasons_list.iter_mut() {
+            if season.season_number > 0 {
+                for episode in season.episodes.iter_mut() {
+                    episode.watched = new_state;
+                }
+            }
+        }
+    });
+    new_state
 }
 
 /// Renders the show detail page content with explicit watchlist signal and toggle callback.
@@ -188,7 +219,10 @@ pub fn render_show_detail_content_with_watchlist(
                                 detail: active_detail.clone(),
                                 in_watchlist,
                                 is_caught_up: Some(is_caught_up.get()),
+                                is_series_watched: None,
                                 on_watchlist_toggle,
+                                on_mark_series_watched: None,
+                                on_reset_progress: None,
                                 browser_launcher: None,
                             })
                         }
@@ -221,19 +255,83 @@ pub fn render_show_detail_content_with_watchlist(
                 },
             );
 
+            #[cfg(target_arch = "wasm32")]
+            let show_id_for_watched = show_id.to_string();
             let handle_season_watched = Callback::new(move |season_number: u32| {
-                apply_season_watched(seasons_signal, season_number);
+                let _target_watched = apply_season_watched(seasons_signal, season_number);
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let sid = show_id_for_watched.clone();
+                    leptos::task::spawn_local(async move {
+                        let _ = crate::pages::show_detail::seasons::request_mark_season_watched(
+                            &sid,
+                            season_number,
+                            _target_watched,
+                        )
+                        .await;
+                    });
+                }
+            });
+
+            #[cfg(target_arch = "wasm32")]
+            let show_id_for_series_watch = show_id.to_string();
+            let handle_mark_series_watched = Callback::new(move |_id: String| {
+                let _target_watched = apply_series_watched(seasons_signal);
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let sid = show_id_for_series_watch.clone();
+                    leptos::task::spawn_local(async move {
+                        let _ = crate::pages::show_detail::seasons::request_mark_series_watched(
+                            &sid,
+                            _target_watched,
+                        )
+                        .await;
+                    });
+                }
+            });
+
+            #[cfg(target_arch = "wasm32")]
+            let show_id_for_reset = show_id.to_string();
+            let handle_reset_progress = Callback::new(move |_id: String| {
+                seasons_signal.update(|seasons| {
+                    for season in seasons {
+                        for ep in &mut season.episodes {
+                            ep.watched = false;
+                        }
+                    }
+                });
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let sid = show_id_for_reset.clone();
+                    leptos::task::spawn_local(async move {
+                        let _ = crate::components::request_reset_progress(&sid).await;
+                    });
+                }
+            });
+
+            let is_series_watched = Memo::new(move |_| {
+                let list = seasons_signal.get();
+                !list.is_empty()
+                    && list
+                        .iter()
+                        .filter(|s| s.season_number > 0)
+                        .all(|s| !s.episodes.is_empty() && s.episodes.iter().all(|e| e.watched))
             });
 
             view! {
                 {
                     let active_detail = detail.clone();
+                    let mark_series_cb = handle_mark_series_watched;
+                    let reset_cb = handle_reset_progress;
                     move || {
                         HeroBanner(hero::HeroBannerProps {
                             detail: active_detail.clone(),
                             in_watchlist,
                             is_caught_up: Some(is_caught_up.get()),
+                            is_series_watched: Some(is_series_watched.into()),
                             on_watchlist_toggle,
+                            on_mark_series_watched: Some(mark_series_cb),
+                            on_reset_progress: Some(reset_cb),
                             browser_launcher: None,
                         })
                     }
@@ -340,7 +438,10 @@ pub fn ShowDetailPage(
                             detail: detail_for_fallback.clone(),
                             in_watchlist: Some(in_watchlist_fallback.into()),
                             is_caught_up: None,
+                            is_series_watched: None,
                             on_watchlist_toggle: Some(on_watchlist_toggle_fallback),
+                            on_mark_series_watched: None,
+                            on_reset_progress: None,
                             browser_launcher: None,
                         })}
                         <div class="seasons-loading" />
@@ -371,6 +472,7 @@ pub fn ShowDetailPage(
     }
 
     let show_id_for_fetch = show_id.clone();
+    let show_id_for_url = show_id.clone();
     let fallback_id_1 = show_id.clone();
     let fallback_id_2 = show_id.clone();
 
@@ -453,6 +555,9 @@ pub fn ShowDetailPage(
                     let seasons_val = seasons_resource.get();
 
                     if let Some(Some(Ok(ref d))) = detail_val {
+                        if !d.id.is_empty() && d.id != show_id_for_url {
+                            crate::components::sync_url_hash(&format!("show/{}", d.id));
+                        }
                         set_memoized_detail.set(Some(d.clone()));
                     }
                     if let Some(Some(ref s)) = seasons_val {

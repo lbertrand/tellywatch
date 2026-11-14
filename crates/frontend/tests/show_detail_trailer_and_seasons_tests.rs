@@ -135,7 +135,10 @@ mod when_rendering_hero_banner_trailer_controls {
             detail,
             in_watchlist: None,
             is_caught_up: None,
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()
@@ -164,7 +167,10 @@ mod when_rendering_hero_banner_trailer_controls {
             detail,
             in_watchlist: None,
             is_caught_up: None,
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()
@@ -530,7 +536,10 @@ mod when_rendering_hero_banner_features {
             detail,
             in_watchlist: None,
             is_caught_up: None,
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()
@@ -555,7 +564,10 @@ mod when_rendering_hero_banner_features {
             detail: detail_with_tagline,
             in_watchlist: None,
             is_caught_up: None,
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()
@@ -573,7 +585,10 @@ mod when_rendering_hero_banner_features {
             detail: detail_whitespace,
             in_watchlist: None,
             is_caught_up: None,
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()
@@ -597,7 +612,10 @@ mod when_rendering_hero_banner_features {
             detail: detail_no_overview,
             in_watchlist: None,
             is_caught_up: None,
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()
@@ -623,7 +641,10 @@ mod when_rendering_hero_banner_features {
             detail,
             in_watchlist: None,
             is_caught_up: None,
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()
@@ -650,7 +671,10 @@ mod when_rendering_hero_banner_features {
             detail,
             in_watchlist: None,
             is_caught_up: None,
+            is_series_watched: None,
             on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()
@@ -682,7 +706,10 @@ mod when_rendering_hero_banner_features {
             detail,
             in_watchlist: Some(external_signal.read_only().into()),
             is_caught_up: None,
+            is_series_watched: None,
             on_watchlist_toggle: Some(on_toggle),
+            on_mark_series_watched: None,
+            on_reset_progress: None,
             browser_launcher: None,
         })
         .into_view()
