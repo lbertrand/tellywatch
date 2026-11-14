@@ -385,6 +385,7 @@ pub fn HeroBanner(
                             src=src
                             alt=format!("{title} Backdrop")
                             loading="eager"
+                            decoding="async"
                         />
                         <div class="hero-backdrop-overlay" />
                     </div>

@@ -74,6 +74,7 @@ pub fn EpisodeCard(
                             src=src
                             alt=format!("S{}:E{} - {} Still", season_number, episode_number, title)
                             loading="lazy"
+                            decoding="async"
                         />
                     }.into_any()
                 } else {

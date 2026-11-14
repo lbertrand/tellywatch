@@ -98,6 +98,7 @@ pub fn create_router(state: ServerState) -> Router {
             axum::routing::post(reset_watch_handler),
         )
         .fallback(static_asset_handler)
+        .layer(tower_http::compression::CompressionLayer::new())
         .with_state(state)
 }
 

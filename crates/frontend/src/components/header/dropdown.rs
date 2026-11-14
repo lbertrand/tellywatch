@@ -142,6 +142,7 @@ pub fn PosterThumbnail(
                     src=src
                     alt=title.clone()
                     loading="lazy"
+                    decoding="async"
                     data-aspect-ratio="2:3"
                     style="aspect-ratio: 2 / 3;"
                 />

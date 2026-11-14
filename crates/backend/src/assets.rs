@@ -25,6 +25,12 @@ pub async fn static_asset_handler(uri: Uri) -> impl IntoResponse {
     match EmbeddedAssets::get(target_path) {
         Some(content) => {
             let mime = mime_guess::from_path(target_path).first_or_octet_stream();
+            let cache_control = if target_path == "index.html" {
+                HeaderValue::from_static("no-cache")
+            } else {
+                HeaderValue::from_static("public, max-age=31536000, immutable")
+            };
+
             Response::builder()
                 .status(StatusCode::OK)
                 .header(
@@ -32,6 +38,7 @@ pub async fn static_asset_handler(uri: Uri) -> impl IntoResponse {
                     HeaderValue::from_str(mime.as_ref())
                         .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
                 )
+                .header(header::CACHE_CONTROL, cache_control)
                 .body(Body::from(content.data))
                 .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
         }
@@ -44,6 +51,7 @@ pub async fn static_asset_handler(uri: Uri) -> impl IntoResponse {
                         header::CONTENT_TYPE,
                         HeaderValue::from_static("text/html; charset=utf-8"),
                     )
+                    .header(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"))
                     .body(Body::from(index.data))
                     .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
             } else {

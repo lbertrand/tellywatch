@@ -228,22 +228,6 @@ pub fn App(
                 }
             }
         });
-
-        leptos::task::spawn_local(async move {
-            if let Ok(resp) = Request::get("/api/v1/watchlist").send().await {
-                if let Ok(entries) = resp.json::<Vec<shared::models::WatchlistEntry>>().await {
-                    let mut ids = std::collections::HashSet::new();
-                    for entry in entries {
-                        ids.insert(entry.show_id);
-                        let title_trimmed = entry.title.trim().to_lowercase();
-                        if !title_trimmed.is_empty() {
-                            ids.insert(title_trimmed);
-                        }
-                    }
-                    watchlist_set.set(ids);
-                }
-            }
-        });
     }
 
     #[cfg(target_arch = "wasm32")]

@@ -252,6 +252,7 @@ pub fn PureShowCard(
                             src=poster_src
                             alt=title.clone()
                             loading="lazy"
+                            decoding="async"
                         />
                     }.into_any()
                 } else {

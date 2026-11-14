@@ -22,6 +22,7 @@ pub fn ShowDetailPoster(poster_url: Option<String>, #[prop(into)] title: String)
                         src=src
                         alt=title.clone()
                         loading="eager"
+                        decoding="async"
                     />
                 }.into_any()
             } else {

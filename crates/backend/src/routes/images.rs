@@ -30,7 +30,7 @@ pub async fn get_poster_handler(
                 if let Ok(Some(remote_url)) = catalog_store.get_raw_poster_url(id).await {
                     if remote_url.starts_with("http://") || remote_url.starts_with("https://") {
                         let _ = catalog_store.mark_posters_uncached(&[id.to_string()]).await;
-                        return Ok(Redirect::temporary(&remote_url).into_response());
+                        return Ok(image_redirect_response(&remote_url));
                     }
                 }
             }
@@ -74,7 +74,7 @@ pub async fn get_backdrop_handler(
 
             if let Some(remote_url) = maybe_url {
                 if remote_url.starts_with("http://") || remote_url.starts_with("https://") {
-                    return Ok(Redirect::temporary(&remote_url).into_response());
+                    return Ok(image_redirect_response(&remote_url));
                 }
             }
             Err((
@@ -104,13 +104,22 @@ pub async fn get_still_handler(
                 format!("https://image.tmdb.org/t/p/w300/{clean}")
             };
 
-            Ok(Redirect::temporary(&remote_url).into_response())
+            Ok(image_redirect_response(&remote_url))
         }
         Err(error) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to retrieve still image: {error}"),
         )),
     }
+}
+
+fn image_redirect_response(remote_url: &str) -> Response {
+    let mut response = Redirect::temporary(remote_url).into_response();
+    response.headers_mut().insert(
+        CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=3600, stale-while-revalidate=86400"),
+    );
+    response
 }
 
 fn serve_image_bytes(filename: &str, bytes: Vec<u8>) -> Response {
@@ -124,7 +133,7 @@ fn serve_image_bytes(filename: &str, bytes: Vec<u8>) -> Response {
     }
     headers.insert(
         CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=86400"),
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
     );
 
     (StatusCode::OK, headers, bytes).into_response()
