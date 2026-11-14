@@ -421,12 +421,21 @@ pub fn HeroBanner(
                             let episode_label = format!("S{}:E{}", next_episode.season_number, next_episode.episode_number);
                             let episode_name = next_episode.name.clone();
                             let countdown_text = format_next_episode_countdown(&next_episode.air_date);
+                            let provider_badge = detail.provider_links.first().map(|p| p.provider_name.clone());
                             view! {
                                 <div class="hero-next-episode-banner next-episode-countdown" aria-label="Next Episode to Air">
                                     <span class="next-episode-tag">"Upcoming Episode"</span>
                                     <span class="next-episode-badge">{episode_label}</span>
                                     <span class="next-episode-title">{episode_name}</span>
                                     <span class="next-episode-air-date">{countdown_text}</span>
+                                    {if let Some(p_name) = provider_badge {
+                                        let p_display = p_name.clone();
+                                        view! {
+                                            <span class="next-episode-provider" data-provider=p_name>{p_display}</span>
+                                        }.into_any()
+                                    } else {
+                                        view! { <span class="no-provider" style="display: none;" /> }.into_any()
+                                    }}
                                 </div>
                             }.into_any()
                         } else {

@@ -546,6 +546,70 @@ async fn test_foreign_show_suppresses_tmdb_next_episode_without_uk_schedule() {
 }
 
 #[tokio::test]
+async fn test_foreign_show_with_enabled_uk_provider_in_show_providers_returns_next_episode() {
+    let (_dir, engine) = init_test_engine().await;
+    let pool = engine.pool().await.unwrap();
+
+    // 1. Insert foreign show (US origin) with next_episode_to_air
+    sqlx::query(
+        "INSERT INTO shows (id, title, origin_country, original_network, provider_ids) VALUES ('gilded-1', 'The Gilded Age', 'US', 'HBO', '[\"sky_tv\"]')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        r#"
+        INSERT INTO show_details (show_id, status, next_episode_season, next_episode_number, next_episode_name, next_episode_air_date)
+        VALUES ('gilded-1', 'Returning Series', 4, 3, 'Ain''t That Good News', '2026-11-15')
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // 2. Insert Sky TV into all_providers and user_subscriptions as enabled
+    sqlx::query(
+        "INSERT OR IGNORE INTO all_providers (id, name, provider_type) VALUES ('sky_tv', 'Sky TV', 'subscription')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('sky_tv', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // 3. Insert Sky TV into show_providers for gilded-1
+    sqlx::query(
+        "INSERT INTO show_providers (show_id, provider_id, provider_name, url, region) VALUES ('gilded-1', 'sky_tv', 'Sky TV', 'https://sky.com', 'GB')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // 4. Query show detail: foreign show on enabled UK provider MUST return next_episode_to_air
+    let detail = engine
+        .get_show_detail("gilded-1")
+        .await
+        .unwrap()
+        .expect("detail exists");
+    assert_eq!(
+        detail.next_episode_to_air,
+        Some(NextEpisodeAirInfo {
+            season_number: 4,
+            episode_number: 3,
+            name: "Ain't That Good News".to_string(),
+            air_date: "2026-11-15".to_string(),
+        }),
+        "Foreign show available on an enabled UK provider must expose next_episode_to_air"
+    );
+}
+
+#[tokio::test]
 async fn given_migration_0018_applied_when_inspecting_sqlite_index_info_then_idx_shows_needs_update_exists_with_partial_predicate(
 ) {
     let (_dir, engine) = init_test_engine().await;

@@ -396,6 +396,38 @@ impl ShowDetailStore for SqliteEngine {
             .await
             .unwrap_or(false);
 
+            let has_enabled_uk_provider: bool = sqlx::query_scalar(
+                r#"
+                SELECT EXISTS (
+                    SELECT 1 FROM show_providers sp
+                    JOIN user_subscriptions u ON sp.provider_id = u.provider_id
+                    WHERE sp.show_id = ? AND u.is_enabled = 1
+                )
+                "#,
+            )
+            .bind(&resolved_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap_or(false);
+
+            let has_inaccessible_provider_only: bool = sqlx::query_scalar(
+                r#"
+                SELECT EXISTS (
+                    SELECT 1 FROM show_providers sp
+                    WHERE sp.show_id = ?
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM show_providers sp
+                    JOIN user_subscriptions u ON sp.provider_id = u.provider_id
+                    WHERE sp.show_id = ? AND u.is_enabled = 1
+                )
+                "#,
+            )
+            .bind(&resolved_id)
+            .bind(&resolved_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap_or(false);
+
             let is_foreign_show = row
                 .origin_country
                 .as_deref()
@@ -404,7 +436,12 @@ impl ShowDetailStore for SqliteEngine {
                 .map(|c| !c.eq_ignore_ascii_case("GB") && !c.eq_ignore_ascii_case("UK"))
                 .unwrap_or(false);
 
-            if has_inaccessible_schedule_only || is_foreign_show {
+            let is_foreign_without_uk_access = is_foreign_show && !has_enabled_uk_provider;
+
+            if has_inaccessible_schedule_only
+                || has_inaccessible_provider_only
+                || is_foreign_without_uk_access
+            {
                 None
             } else {
                 parse_next_episode(
