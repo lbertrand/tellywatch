@@ -41,15 +41,23 @@ pub fn percent_encode(input: &str) -> String {
     encoded
 }
 
-/// Fetches show search results from `/api/v1/shows/search?q={query}`.
-pub async fn fetch_search_shows(query: &str) -> Result<Vec<ShowSearchResult>, String> {
+/// Fetches show search results from `/api/v1/shows/search?q={query}` with optional AbortSignal.
+#[cfg(target_arch = "wasm32")]
+pub async fn fetch_search_shows_with_signal(
+    query: &str,
+    signal: Option<&web_sys::AbortSignal>,
+) -> Result<Vec<ShowSearchResult>, String> {
     let trimmed = query.trim();
     if trimmed.len() < 2 {
         return Ok(Vec::new());
     }
     let encoded = percent_encode(trimmed);
     let url = format!("/api/v1/shows/search?q={encoded}");
-    let response = Request::get(&url)
+    let mut req = Request::get(&url);
+    if let Some(sig) = signal {
+        req = req.abort_signal(Some(sig));
+    }
+    let response = req
         .send()
         .await
         .map_err(|e| format!("Network error: {e}"))?;
@@ -64,6 +72,39 @@ pub async fn fetch_search_shows(query: &str) -> Result<Vec<ShowSearchResult>, St
             "Search request failed with status {}",
             response.status()
         ))
+    }
+}
+
+/// Fetches show search results from `/api/v1/shows/search?q={query}`.
+pub async fn fetch_search_shows(query: &str) -> Result<Vec<ShowSearchResult>, String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        fetch_search_shows_with_signal(query, None).await
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let trimmed = query.trim();
+        if trimmed.len() < 2 {
+            return Ok(Vec::new());
+        }
+        let encoded = percent_encode(trimmed);
+        let url = format!("/api/v1/shows/search?q={encoded}");
+        let response = Request::get(&url)
+            .send()
+            .await
+            .map_err(|e| format!("Network error: {e}"))?;
+
+        if response.ok() {
+            response
+                .json::<Vec<ShowSearchResult>>()
+                .await
+                .map_err(|e| format!("Failed to parse search response: {e}"))
+        } else {
+            Err(format!(
+                "Search request failed with status {}",
+                response.status()
+            ))
+        }
     }
 }
 
@@ -157,12 +198,23 @@ pub fn SearchItemCard(
     let show_for_click = show.clone();
     let title = show.title.clone();
     let title_for_quick_add = title.clone();
+    let title_for_click_action = title.clone();
     let show_id_for_quick_add = show.id.clone();
     let year = show.release_year.map(|y| y.to_string());
-    let in_watchlist_signal = RwSignal::new(in_watchlist.unwrap_or(false));
+
+    let watchlist_ctx = use_context::<crate::components::WatchlistContext>();
+    let is_in = in_watchlist.unwrap_or_else(|| {
+        if let Some(ctx) = watchlist_ctx {
+            let set = ctx.0.get_untracked();
+            set.contains(&show.id) || set.contains(&title.trim().to_lowercase())
+        } else {
+            false
+        }
+    });
+    let in_watchlist_signal = RwSignal::new(is_in);
 
     #[cfg(target_arch = "wasm32")]
-    if in_watchlist.is_none() {
+    if in_watchlist.is_none() && watchlist_ctx.is_none() {
         let show_id_check = show.id.clone();
         let show_title_check = title.clone();
         leptos::task::spawn_local(async move {
@@ -221,6 +273,21 @@ pub fn SearchItemCard(
                     ev.stop_propagation();
                     in_watchlist_signal.update(|w| *w = !*w);
                     let current = in_watchlist_signal.get();
+                    if let Some(ctx) = watchlist_ctx {
+                        let id = show_id_for_quick_add.clone();
+                        let norm_title = title_for_click_action.trim().to_lowercase();
+                        ctx.0.update(|s| {
+                            if current {
+                                s.insert(id);
+                                if !norm_title.is_empty() {
+                                    s.insert(norm_title);
+                                }
+                            } else {
+                                s.remove(&id);
+                                s.remove(&norm_title);
+                            }
+                        });
+                    }
                     let action = if current {
                         WatchlistAction::Add(show_id_for_quick_add.clone())
                     } else {
@@ -294,7 +361,7 @@ pub fn SearchDropdown(
                     } else {
                         view! {
                             <div class="search-dropdown-list" role="listbox">
-                                {current_results.into_iter().map(|show| {
+                                {current_results.into_iter().take(10).map(|show| {
                                     SearchItemCard(SearchItemCardProps {
                                         show,
                                         on_select: on_select_show,

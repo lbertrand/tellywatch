@@ -129,26 +129,30 @@ pub fn ProviderLauncher(
 ) -> impl IntoView {
     let active_launcher = launcher.unwrap_or_else(|| Arc::new(SystemBrowserLauncher));
     let user_subs_ctx = use_context::<crate::components::UserSubscriptionsContext>();
-    let mut sorted_links = links;
-    if let Some(ref ctx) = user_subs_ctx {
-        let subs = ctx.0.get();
-        sorted_links.sort_by(|a, b| {
-            let a_sub = shared::models::matches_subscription(&a.provider_id, &subs);
-            let b_sub = shared::models::matches_subscription(&b.provider_id, &subs);
-            match (a_sub, b_sub) {
-                (true, false) => std::cmp::Ordering::Less,
-                (false, true) => std::cmp::Ordering::Greater,
-                _ => shared::models::canonical_display_priority(&a.provider_id)
-                    .cmp(&shared::models::canonical_display_priority(&b.provider_id)),
-            }
-        });
-    }
+
+    let sorted_links = move || {
+        let mut sl = links.clone();
+        if let Some(ref ctx) = user_subs_ctx {
+            let subs = ctx.0.get();
+            sl.sort_by(|a, b| {
+                let a_sub = shared::models::matches_subscription(&a.provider_id, &subs);
+                let b_sub = shared::models::matches_subscription(&b.provider_id, &subs);
+                match (a_sub, b_sub) {
+                    (true, false) => std::cmp::Ordering::Less,
+                    (false, true) => std::cmp::Ordering::Greater,
+                    _ => shared::models::canonical_display_priority(&a.provider_id)
+                        .cmp(&shared::models::canonical_display_priority(&b.provider_id)),
+                }
+            });
+        }
+        sl
+    };
 
     view! {
         <div class="provider-launcher" aria-label="Available UK Streaming Providers">
             <h3 class="provider-launcher-heading">"UK Streaming & Broadcast"</h3>
             <div class="provider-launcher-list">
-                {sorted_links.into_iter().map(|link| {
+                {move || sorted_links().into_iter().map(|link| {
                     let launcher_clone = active_launcher.clone();
                     let url = link.url.clone();
                     let name = link.provider_name.clone();
@@ -318,7 +322,14 @@ pub fn HeroBanner(
         .map(resolve_backdrop_url)
         .filter(|s| !s.is_empty());
 
-    let internal_watchlist = RwSignal::new(false);
+    let watchlist_ctx = use_context::<crate::components::WatchlistContext>();
+    let initial_in_wl = if let Some(ctx) = watchlist_ctx {
+        let set = ctx.0.get_untracked();
+        set.contains(&detail.id) || set.contains(&detail.title.trim().to_lowercase())
+    } else {
+        false
+    };
+    let internal_watchlist = RwSignal::new(initial_in_wl);
     let resolved_watchlist: Signal<bool> =
         in_watchlist.unwrap_or_else(|| internal_watchlist.read_only().into());
 
@@ -326,7 +337,7 @@ pub fn HeroBanner(
     let on_toggle_prop = on_watchlist_toggle;
 
     #[cfg(target_arch = "wasm32")]
-    if in_watchlist.is_none() {
+    if in_watchlist.is_none() && watchlist_ctx.is_none() {
         let show_id_check = show_id.clone();
         leptos::task::spawn_local(async move {
             let is_in = request_check_in_watchlist(&show_id_check).await;
@@ -335,7 +346,27 @@ pub fn HeroBanner(
     }
 
     // Handle internal toggle state sync
+    let show_id_for_toggle = show_id.clone();
+    let title_for_toggle = title.clone();
     let internal_toggle_cb = Callback::new(move |action: WatchlistAction| {
+        if let Some(ctx) = watchlist_ctx {
+            let id = show_id_for_toggle.clone();
+            let norm_title = title_for_toggle.trim().to_lowercase();
+            ctx.0.update(|s| {
+                match &action {
+                    WatchlistAction::Add(_) => {
+                        s.insert(id);
+                        if !norm_title.is_empty() {
+                            s.insert(norm_title);
+                        }
+                    }
+                    WatchlistAction::Remove(_) => {
+                        s.remove(&id);
+                        s.remove(&norm_title);
+                    }
+                }
+            });
+        }
         handle_internal_watchlist_toggle(internal_watchlist, action, on_toggle_prop.as_ref());
     });
 

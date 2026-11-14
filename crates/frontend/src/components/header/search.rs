@@ -129,14 +129,27 @@ pub fn SearchInput(
     }
 
     #[cfg(target_arch = "wasm32")]
+    let in_flight_controller = StoredValue::new(Option::<web_sys::AbortController>::None);
+
+    #[cfg(target_arch = "wasm32")]
     let search_resource = LocalResource::new(move || {
         let q = debounced_query.get();
         async move {
+            // Cancel any previous in-flight search call immediately
+            if let Some(prev) = in_flight_controller.get_value() {
+                prev.abort();
+            }
+
             let trimmed = q.trim();
             if trimmed.len() < 2 {
+                in_flight_controller.set_value(None);
                 Vec::new()
             } else {
-                super::dropdown::fetch_search_shows(trimmed)
+                let controller = web_sys::AbortController::new().ok();
+                let signal = controller.as_ref().map(|c| c.signal());
+                in_flight_controller.set_value(controller);
+
+                super::dropdown::fetch_search_shows_with_signal(trimmed, signal.as_ref())
                     .await
                     .unwrap_or_default()
             }

@@ -25,6 +25,10 @@ pub struct DashboardStateContext(pub RwSignal<crate::pages::home::DashboardState
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UserSubscriptionsContext(pub RwSignal<std::collections::HashSet<String>>);
 
+/// Context providing the set of show IDs and normalized titles in the user's watchlist throughout the App shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WatchlistContext(pub RwSignal<std::collections::HashSet<String>>);
+
 use gloo_net::http::Request;
 use header::Header;
 use leptos::prelude::*;
@@ -202,6 +206,8 @@ pub fn App(
     provide_context(DashboardStateContext(dashboard_state));
     let user_subscriptions = RwSignal::new(std::collections::HashSet::<String>::new());
     provide_context(UserSubscriptionsContext(user_subscriptions));
+    let watchlist_set = RwSignal::new(std::collections::HashSet::<String>::new());
+    provide_context(WatchlistContext(watchlist_set));
     let show_settings =
         show_settings.unwrap_or_else(|| RwSignal::new(initial_show_settings.unwrap_or(false)));
     let search_query = search_query.unwrap_or_else(|| RwSignal::new(String::new()));
@@ -219,6 +225,22 @@ pub fn App(
                         .map(|p| p.id)
                         .collect();
                     user_subscriptions.set(enabled);
+                }
+            }
+        });
+
+        leptos::task::spawn_local(async move {
+            if let Ok(resp) = Request::get("/api/v1/watchlist").send().await {
+                if let Ok(entries) = resp.json::<Vec<shared::models::WatchlistEntry>>().await {
+                    let mut ids = std::collections::HashSet::new();
+                    for entry in entries {
+                        ids.insert(entry.show_id);
+                        let title_trimmed = entry.title.trim().to_lowercase();
+                        if !title_trimmed.is_empty() {
+                            ids.insert(title_trimmed);
+                        }
+                    }
+                    watchlist_set.set(ids);
                 }
             }
         });
