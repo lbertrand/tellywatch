@@ -174,15 +174,41 @@ impl WatchlistStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let show_info: Option<(Option<String>, Option<String>, Option<String>)> =
-            sqlx::query_as("SELECT title, origin_country, provider_ids FROM shows WHERE id = ?")
-                .bind(&target_id)
-                .fetch_optional(&pool)
-                .await
-                .unwrap_or(None);
+        let show_info: Option<(Option<String>, Option<String>, Option<String>, Option<String>)> =
+            sqlx::query_as(
+                r#"
+                SELECT s.title, s.origin_country, s.provider_ids, d.status
+                FROM shows s
+                LEFT JOIN show_details d ON s.id = d.show_id
+                WHERE s.id = ?
+                "#,
+            )
+            .bind(&target_id)
+            .fetch_optional(&pool)
+            .await
+            .unwrap_or(None);
 
-        let (title, _origin_country, _provider_ids_json) =
-            show_info.unwrap_or((None, None, Some("[]".to_string())));
+        let (title, origin_country, _provider_ids_json, status) =
+            show_info.unwrap_or((None, None, Some("[]".to_string()), None));
+
+        let is_foreign_show = origin_country
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(|c| !c.eq_ignore_ascii_case("GB") && !c.eq_ignore_ascii_case("UK"))
+            .unwrap_or(false);
+
+        let is_returning_foreign = is_foreign_show
+            && status
+                .as_deref()
+                .map(|s| s.eq_ignore_ascii_case("Returning Series"))
+                .unwrap_or(false);
+
+        let max_season = episode_rows
+            .iter()
+            .map(|(sn, _, _, _)| *sn)
+            .max()
+            .unwrap_or(0);
 
         // Fetch UK schedule items for this show on enabled providers
         let sched_rows: Vec<(i64, i64, String)> = sqlx::query_as(
@@ -238,6 +264,8 @@ impl WatchlistStore for SqliteEngine {
                     if let Some(sched_date) = schedule_air_dates.get(&(season_num, episode_num)) {
                         Some(sched_date.clone())
                     } else if inaccessible_schedule_episodes.contains(&(season_num, episode_num)) {
+                        None
+                    } else if is_returning_foreign && season_num == max_season as u32 {
                         None
                     } else {
                         air_date
@@ -479,15 +507,41 @@ impl WatchlistStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let show_info: Option<(Option<String>, Option<String>, Option<String>)> =
-            sqlx::query_as("SELECT title, origin_country, provider_ids FROM shows WHERE id = ?")
-                .bind(&target_id)
-                .fetch_optional(&pool)
-                .await
-                .unwrap_or(None);
+        let show_info: Option<(Option<String>, Option<String>, Option<String>, Option<String>)> =
+            sqlx::query_as(
+                r#"
+                SELECT s.title, s.origin_country, s.provider_ids, d.status
+                FROM shows s
+                LEFT JOIN show_details d ON s.id = d.show_id
+                WHERE s.id = ?
+                "#,
+            )
+            .bind(&target_id)
+            .fetch_optional(&pool)
+            .await
+            .unwrap_or(None);
 
-        let (title, _origin_country, _provider_ids_json) =
-            show_info.unwrap_or((None, None, Some("[]".to_string())));
+        let (title, origin_country, _provider_ids_json, status) =
+            show_info.unwrap_or((None, None, Some("[]".to_string()), None));
+
+        let is_foreign_show = origin_country
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(|c| !c.eq_ignore_ascii_case("GB") && !c.eq_ignore_ascii_case("UK"))
+            .unwrap_or(false);
+
+        let is_returning_foreign = is_foreign_show
+            && status
+                .as_deref()
+                .map(|s| s.eq_ignore_ascii_case("Returning Series"))
+                .unwrap_or(false);
+
+        let max_season = season_rows
+            .iter()
+            .map(|(sn, _, _)| *sn)
+            .max()
+            .unwrap_or(0);
 
         // Fetch UK schedule items for this show on enabled providers
         let sched_rows: Vec<(i64, i64, String)> = sqlx::query_as(
@@ -569,6 +623,8 @@ impl WatchlistStore for SqliteEngine {
             {
                 Some(sched_date.clone())
             } else if inaccessible_schedule_episodes.contains(&(season_num_u32, episode_num_u32)) {
+                None
+            } else if is_returning_foreign && season_num_u32 == max_season as u32 {
                 None
             } else {
                 air_date

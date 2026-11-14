@@ -91,16 +91,7 @@ pub fn is_series_caught_up(
     seasons: &[SeasonDetail],
     next_episode_to_air: Option<&NextEpisodeAirInfo>,
 ) -> bool {
-    let next_episode = match next_episode_to_air {
-        Some(episode_info) => episode_info,
-        None => return false,
-    };
     if seasons.is_empty() {
-        return false;
-    }
-
-    // Series is only caught up if the scheduled episode is actually in the future (today or later)
-    if !crate::utils::date::is_future_or_today(&next_episode.air_date) {
         return false;
     }
 
@@ -119,25 +110,50 @@ pub fn is_series_caught_up(
         return false;
     }
 
-    for season in seasons {
-        if season.season_number == 0 {
-            continue;
+    if let Some(next_episode) = next_episode_to_air {
+        // Series is only caught up if the scheduled episode is actually in the future (today or later)
+        if !crate::utils::date::is_future_or_today(&next_episode.air_date) {
+            return false;
         }
-        let status = compute_season_watch_status(season, Some(next_episode));
-        match status {
-            SeasonWatchStatus::InProgress => return false,
-            SeasonWatchStatus::Unstarted => {
-                if season.season_number < next_episode.season_number
-                    || (season.season_number == next_episode.season_number
-                        && next_episode.episode_number > 1)
-                {
-                    return false;
-                }
+
+        for season in seasons {
+            if season.season_number == 0 {
+                continue;
             }
-            SeasonWatchStatus::CaughtUp | SeasonWatchStatus::Completed => {}
+            let status = compute_season_watch_status(season, Some(next_episode));
+            match status {
+                SeasonWatchStatus::InProgress => return false,
+                SeasonWatchStatus::Unstarted => {
+                    if season.season_number < next_episode.season_number
+                        || (season.season_number == next_episode.season_number
+                            && next_episode.episode_number > 1)
+                    {
+                        return false;
+                    }
+                }
+                SeasonWatchStatus::CaughtUp | SeasonWatchStatus::Completed => {}
+            }
         }
+        true
+    } else {
+        // When next_episode_to_air is None (e.g. unconfirmed UK drop / returning series):
+        // If the user has watched all episodes of prior seasons, and there is at least one
+        // unstarted season (e.g. Season 20 pending UK release), the user is Caught Up!
+        let has_unstarted = seasons
+            .iter()
+            .filter(|s| s.season_number > 0)
+            .any(|s| compute_season_watch_status(s, None) == SeasonWatchStatus::Unstarted);
+
+        let all_prior_completed = seasons
+            .iter()
+            .filter(|s| s.season_number > 0)
+            .all(|s| {
+                let st = compute_season_watch_status(s, None);
+                st == SeasonWatchStatus::Completed || st == SeasonWatchStatus::Unstarted
+            });
+
+        has_unstarted && all_prior_completed
     }
-    true
 }
 
 /// Dispatches an HTTP request to toggle an episode watch state.

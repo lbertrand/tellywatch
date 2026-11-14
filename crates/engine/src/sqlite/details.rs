@@ -396,7 +396,15 @@ impl ShowDetailStore for SqliteEngine {
             .await
             .unwrap_or(false);
 
-            if has_inaccessible_schedule_only {
+            let is_foreign_show = row
+                .origin_country
+                .as_deref()
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .map(|c| !c.eq_ignore_ascii_case("GB") && !c.eq_ignore_ascii_case("UK"))
+                .unwrap_or(false);
+
+            if has_inaccessible_schedule_only || is_foreign_show {
                 None
             } else {
                 parse_next_episode(

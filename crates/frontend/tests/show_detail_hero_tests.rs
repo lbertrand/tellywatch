@@ -840,6 +840,125 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             "Unstarted series with zero watched episodes must NOT be marked caught up"
         );
     }
+
+    #[test]
+    fn bdd_case_f_returning_series_without_confirmed_uk_next_episode_is_caught_up_when_prior_seasons_completed() {
+        let s1 = SeasonDetail {
+            season_number: 1,
+            episode_count: 2,
+            name: "Season 1".into(),
+            episodes: vec![
+                EpisodeDetail {
+                    season_number: 1,
+                    episode_number: 1,
+                    name: "S1E1".into(),
+                    air_date: Some("2020-01-01".into()),
+                    overview: None,
+                    watched: true,
+                    still_path: None,
+                    runtime: None,
+                },
+                EpisodeDetail {
+                    season_number: 1,
+                    episode_number: 2,
+                    name: "S1E2".into(),
+                    air_date: Some("2020-01-08".into()),
+                    overview: None,
+                    watched: true,
+                    still_path: None,
+                    runtime: None,
+                },
+            ],
+        };
+        let s2 = SeasonDetail {
+            season_number: 2,
+            episode_count: 2,
+            name: "Season 2".into(),
+            episodes: vec![
+                EpisodeDetail {
+                    season_number: 2,
+                    episode_number: 1,
+                    name: "S2E1".into(),
+                    air_date: None,
+                    overview: None,
+                    watched: false,
+                    still_path: None,
+                    runtime: None,
+                },
+                EpisodeDetail {
+                    season_number: 2,
+                    episode_number: 2,
+                    name: "S2E2".into(),
+                    air_date: None,
+                    overview: None,
+                    watched: false,
+                    still_path: None,
+                    runtime: None,
+                },
+            ],
+        };
+
+        // When next_episode_to_air is None (UK air date unconfirmed / TBA), but prior season 1 is completed
+        let is_cu = is_series_caught_up(&[s1, s2], None);
+        assert!(
+            is_cu,
+            "Series must be marked Caught Up when all prior released seasons are completed and upcoming season is unstarted"
+        );
+    }
+
+    #[test]
+    fn bdd_case_g_returning_series_without_next_episode_not_caught_up_when_prior_season_in_progress() {
+        let s1 = SeasonDetail {
+            season_number: 1,
+            episode_count: 2,
+            name: "Season 1".into(),
+            episodes: vec![
+                EpisodeDetail {
+                    season_number: 1,
+                    episode_number: 1,
+                    name: "S1E1".into(),
+                    air_date: Some("2020-01-01".into()),
+                    overview: None,
+                    watched: true,
+                    still_path: None,
+                    runtime: None,
+                },
+                EpisodeDetail {
+                    season_number: 1,
+                    episode_number: 2,
+                    name: "S1E2".into(),
+                    air_date: Some("2020-01-08".into()),
+                    overview: None,
+                    watched: false, // unwatched!
+                    still_path: None,
+                    runtime: None,
+                },
+            ],
+        };
+        let s2 = SeasonDetail {
+            season_number: 2,
+            episode_count: 2,
+            name: "Season 2".into(),
+            episodes: vec![
+                EpisodeDetail {
+                    season_number: 2,
+                    episode_number: 1,
+                    name: "S2E1".into(),
+                    air_date: None,
+                    overview: None,
+                    watched: false,
+                    still_path: None,
+                    runtime: None,
+                },
+            ],
+        };
+
+        let is_cu = is_series_caught_up(&[s1, s2], None);
+        assert!(
+            !is_cu,
+            "Series must NOT be marked Caught Up when a prior season is still in progress"
+        );
+    }
 }
 
 mod when_formatting_upcoming_drop_subtitles_on_cards {

@@ -465,6 +465,87 @@ async fn given_edge_cases_and_re_upserts_when_executed_then_handles_nulls_fallba
 }
 
 #[tokio::test]
+async fn test_foreign_show_suppresses_tmdb_next_episode_without_uk_schedule() {
+    let (_dir, engine) = init_test_engine().await;
+
+    let foreign_show = RichShowDetail {
+        id: "murdoch-1".to_string(),
+        title: "Murdoch Mysteries".to_string(),
+        origin_country: Some("CA".to_string()),
+        original_network: Some("CBC Television".to_string()),
+        next_episode_to_air: Some(NextEpisodeAirInfo {
+            season_number: 20,
+            episode_number: 6,
+            name: "A Date with Fate".to_string(),
+            air_date: "2026-11-09".to_string(),
+        }),
+        ..Default::default()
+    };
+
+    engine
+        .upsert_rich_show_detail(&foreign_show, &[], &[])
+        .await
+        .expect("upsert foreign show detail");
+
+    // 1. Without UK schedule, next_episode_to_air must be suppressed (None)
+    let detail = engine
+        .get_show_detail("murdoch-1")
+        .await
+        .unwrap()
+        .expect("detail exists");
+    assert_eq!(
+        detail.next_episode_to_air, None,
+        "Foreign show without UK schedule item must suppress foreign origin-country next_episode_to_air"
+    );
+
+    // 2. When a UK schedule item is present on an enabled provider, it must be returned
+    let pool = engine.pool().await.unwrap();
+    sqlx::query(
+        "INSERT OR IGNORE INTO all_providers (id, name, provider_type) VALUES ('sky_tv', 'Sky TV', 'subscription')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('sky_tv', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        r#"
+        INSERT INTO schedule_items (id, show_id, show_title, season_number, episode_number, episode_title, air_date, air_time, provider_id)
+        VALUES ('sched-1', 'murdoch-1', 'Murdoch Mysteries', 20, 1, 'The Maltese Falconer', DATE('now', '+5 days'), '20:00', 'sky_tv')
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let expected_date: String = sqlx::query_scalar("SELECT DATE('now', '+5 days')")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let detail_with_uk = engine
+        .get_show_detail("murdoch-1")
+        .await
+        .unwrap()
+        .expect("detail exists");
+    assert_eq!(
+        detail_with_uk.next_episode_to_air,
+        Some(NextEpisodeAirInfo {
+            season_number: 20,
+            episode_number: 1,
+            name: "The Maltese Falconer".to_string(),
+            air_date: expected_date,
+        })
+    );
+}
+
+#[tokio::test]
 async fn given_migration_0018_applied_when_inspecting_sqlite_index_info_then_idx_shows_needs_update_exists_with_partial_predicate(
 ) {
     let (_dir, engine) = init_test_engine().await;
