@@ -31,7 +31,7 @@ pub async fn search_shows_handler(
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Vec<ShowSearchResult>>, (StatusCode, String)> {
     let search_query = query.q.as_deref().unwrap_or("").trim();
-    if search_query.len() < 2 {
+    if search_query.is_empty() {
         return Ok(Json(Vec::new()));
     }
 

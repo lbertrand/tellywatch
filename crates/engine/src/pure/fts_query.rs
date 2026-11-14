@@ -34,7 +34,13 @@ impl FtsQuerySanitizer {
                 let upper = term.to_uppercase();
                 !matches!(upper.as_str(), "AND" | "OR" | "NOT" | "NEAR")
             })
-            .map(|term| format!("\"{term}\"*"))
+            .map(|term| {
+                if term.len() == 1 {
+                    format!("\"{term}\"")
+                } else {
+                    format!("\"{term}\"*")
+                }
+            })
             .collect();
 
         terms.join(" ")
@@ -55,6 +61,13 @@ mod tests {
         assert_eq!(sanitize(""), "");
         assert_eq!(sanitize("   "), "");
         assert_eq!(sanitize("\t\n"), "");
+    }
+
+    #[test]
+    fn test_sanitize_single_character_tokens() {
+        assert_eq!(sanitize("V"), "\"V\"");
+        assert_eq!(sanitize("V Wars"), "\"V\" \"Wars\"*");
+        assert_eq!(sanitize("X"), "\"X\"");
     }
 
     #[test]

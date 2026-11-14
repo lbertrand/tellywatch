@@ -144,6 +144,39 @@ mod when_searching_shows {
             assert_eq!(results.len(), 1);
             assert_eq!(results[0].title, "Line of Duty");
         }
+
+        #[tokio::test]
+        async fn returns_matching_results_for_single_character_query_v() {
+            let store = Arc::new(MockCatalogStore::new());
+            let shows = vec![ShowSearchResult {
+                id: "show_v".into(),
+                title: "V".into(),
+                release_year: Some(1983),
+                overview: Some("Visitors from another world".into()),
+                poster_url: None,
+                provider_ids: vec!["itvx".into()],
+                popularity: Some(15.0),
+                imdb_id: None,
+                tvdb_id: None,
+            }];
+            store.upsert_shows(&shows).await.unwrap();
+
+            let state = test_catalog_state(store, Arc::new(MockTmdbSeeder::new()));
+
+            let res = search_shows_handler(
+                State(state),
+                Query(SearchQuery {
+                    q: Some("V".into()),
+                }),
+            )
+            .await;
+
+            assert!(res.is_ok());
+            let Json(results) = res.unwrap();
+            assert_eq!(results.len(), 1);
+            assert_eq!(results[0].id, "show_v");
+            assert_eq!(results[0].title, "V");
+        }
     }
 
     mod given_failing_catalog_store {

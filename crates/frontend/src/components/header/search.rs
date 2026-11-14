@@ -141,7 +141,7 @@ pub fn SearchInput(
             }
 
             let trimmed = q.trim();
-            if trimmed.len() < 2 {
+            if trimmed.is_empty() {
                 in_flight_controller.set_value(None);
                 Vec::new()
             } else {
@@ -234,7 +234,7 @@ pub fn SearchInput(
                     .into_any()
                 } else {
                     let q = debounced_query.get();
-                    if q.trim().len() < 2 {
+                    if q.trim().is_empty() {
                         view! { <span class="search-dropdown-hidden" /> }.into_any()
                     } else {
                         let open_sig = is_dropdown_open.unwrap_or_else(|| Signal::derive(|| true));

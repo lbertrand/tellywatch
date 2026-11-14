@@ -97,7 +97,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
     async fn search_shows(&self, query: &str) -> Result<Vec<ShowSearchResult>, EngineError> {
         let pool = self.acquire_pool().await?;
         let trimmed_query = query.trim();
-        if trimmed_query.len() < 2 {
+        if trimmed_query.is_empty() {
             return Ok(Vec::new());
         }
 

@@ -48,7 +48,7 @@ pub async fn fetch_search_shows_with_signal(
     signal: Option<&web_sys::AbortSignal>,
 ) -> Result<Vec<ShowSearchResult>, String> {
     let trimmed = query.trim();
-    if trimmed.len() < 2 {
+    if trimmed.is_empty() {
         return Ok(Vec::new());
     }
     let encoded = percent_encode(trimmed);
@@ -84,7 +84,7 @@ pub async fn fetch_search_shows(query: &str) -> Result<Vec<ShowSearchResult>, St
     #[cfg(not(target_arch = "wasm32"))]
     {
         let trimmed = query.trim();
-        if trimmed.len() < 2 {
+        if trimmed.is_empty() {
             return Ok(Vec::new());
         }
         let encoded = percent_encode(trimmed);

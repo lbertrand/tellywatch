@@ -47,6 +47,17 @@ async fn test_sqlite_catalog_store_search_exact_and_prefix() {
             imdb_id: None,
             tvdb_id: None,
         },
+        ShowSearchResult {
+            id: "show_v".into(),
+            title: "V".into(),
+            release_year: Some(1983),
+            overview: Some("Visitors from another world arrive on Earth.".into()),
+            poster_url: None,
+            provider_ids: vec!["itvx".into()],
+            popularity: Some(15.0),
+            imdb_id: None,
+            tvdb_id: None,
+        },
     ];
 
     engine
@@ -61,6 +72,12 @@ async fn test_sqlite_catalog_store_search_exact_and_prefix() {
     assert_eq!(results[0].title, "Doctor Who");
     assert_eq!(results[0].release_year, Some(2005));
     assert_eq!(results[0].provider_ids, vec!["bbc_iplayer".to_string()]);
+
+    // Single-character show title search (e.g. "V", "X")
+    let results = engine.search_shows("V").await.expect("Single-character search failed");
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].id, "show_v");
+    assert_eq!(results[0].title, "V");
 
     // Prefix search
     let results = engine.search_shows("slo").await.expect("Search failed");
