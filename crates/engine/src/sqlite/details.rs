@@ -414,24 +414,6 @@ impl ShowDetailStore for SqliteEngine {
             .await
             .unwrap_or(false);
 
-            let has_inaccessible_provider_only: bool = sqlx::query_scalar(
-                r#"
-                SELECT EXISTS (
-                    SELECT 1 FROM show_providers sp
-                    WHERE sp.show_id = ?
-                ) AND NOT EXISTS (
-                    SELECT 1 FROM show_providers sp
-                    JOIN user_subscriptions u ON sp.provider_id = u.provider_id
-                    WHERE sp.show_id = ? AND u.is_enabled = 1
-                )
-                "#,
-            )
-            .bind(&resolved_id)
-            .bind(&resolved_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap_or(false);
-
             let is_foreign_show = row
                 .origin_country
                 .as_deref()
@@ -442,19 +424,93 @@ impl ShowDetailStore for SqliteEngine {
 
             let is_foreign_without_uk_access = is_foreign_show && !has_enabled_uk_provider;
 
-            if has_inaccessible_schedule_only
-                || has_inaccessible_provider_only
-                || is_foreign_without_uk_access
-            {
+            if has_inaccessible_schedule_only || is_foreign_without_uk_access {
                 None
             } else {
-                parse_next_episode(
+                let parsed_show_detail_next = parse_next_episode(
                     row.next_episode_to_air,
                     row.next_episode_season,
                     row.next_episode_number,
                     row.next_episode_name,
                     row.next_episode_air_date,
-                )
+                );
+
+                let mut next_ep = parsed_show_detail_next;
+
+                let today = {
+                    let now_secs = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    crate::pure::daily_export::format_rfc3339(now_secs)[..10].to_string()
+                };
+
+                // If show_details had no next episode, or if the stored next episode is in the past,
+                // check the episodes table for the earliest upcoming episode (air_date >= DATE('now')).
+                let needs_episodes_fallback = match &next_ep {
+                    None => true,
+                    Some(ep) => ep.air_date < today,
+                };
+
+                if needs_episodes_fallback {
+                    let next_from_episodes: Option<(i64, i64, String, String)> = sqlx::query_as(
+                        r#"
+                        SELECT season_number, episode_number, name, air_date
+                        FROM episodes
+                        WHERE show_id = ?
+                          AND air_date >= DATE('now')
+                        ORDER BY air_date ASC, season_number ASC, episode_number ASC
+                        LIMIT 1
+                        "#,
+                    )
+                    .bind(&resolved_id)
+                    .fetch_optional(&pool)
+                    .await
+                    .unwrap_or(None);
+
+                    if let Some((s, e, name, air_date)) = next_from_episodes {
+                        next_ep = Some(NextEpisodeAirInfo {
+                            season_number: s as u32,
+                            episode_number: e as u32,
+                            name,
+                            air_date,
+                            air_time: None,
+                            network_name: None,
+                        });
+                    }
+                }
+
+                // Enrich with broadcast time and network from schedule_items if missing
+                if let Some(ref mut ep) = next_ep {
+                    if ep.air_time.is_none() || ep.network_name.is_none() {
+                        let show_broadcast_info: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+                            r#"
+                            SELECT s.air_time, s.network_name
+                            FROM schedule_items s
+                            WHERE (s.show_id = ? OR LOWER(TRIM(s.show_title)) = LOWER(TRIM(?)))
+                              AND s.air_time IS NOT NULL AND TRIM(s.air_time) != ''
+                            ORDER BY s.air_date DESC
+                            LIMIT 1
+                            "#,
+                        )
+                        .bind(&resolved_id)
+                        .bind(&row.title)
+                        .fetch_optional(&pool)
+                        .await
+                        .unwrap_or(None);
+
+                        if let Some((ref time, ref net)) = show_broadcast_info {
+                            if ep.air_time.is_none() {
+                                ep.air_time = time.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+                            }
+                            if ep.network_name.is_none() {
+                                ep.network_name = net.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(String::from);
+                            }
+                        }
+                    }
+                }
+
+                next_ep
             }
         };
 

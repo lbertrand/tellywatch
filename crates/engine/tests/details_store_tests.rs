@@ -677,6 +677,93 @@ async fn test_uk_schedule_item_includes_air_time_and_network_name_in_next_episod
 }
 
 #[tokio::test]
+async fn test_expired_show_details_next_episode_falls_back_to_upcoming_episodes_table() {
+    let (_dir, engine) = init_test_engine().await;
+    let pool = engine.pool().await.unwrap();
+
+    sqlx::query(
+        "INSERT INTO shows (id, title, origin_country, original_network) VALUES ('race-expired', 'Celebrity Race Across the World', 'GB', 'BBC One')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Expired candidate in show_details (e.g. S4:E3 aired 3 days ago)
+    sqlx::query(
+        r#"
+        INSERT INTO show_details (show_id, status, next_episode_season, next_episode_number, next_episode_name, next_episode_air_date)
+        VALUES ('race-expired', 'Returning Series', 4, 3, 'Episode 3', DATE('now', '-3 days'))
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO seasons (show_id, season_number, name) VALUES ('race-expired', 4, 'Season 4')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Episodes table has past episode 3 and future episodes 4 and 5
+    sqlx::query(
+        r#"
+        INSERT INTO episodes (show_id, season_number, episode_number, name, air_date)
+        VALUES
+            ('race-expired', 4, 3, 'Episode 3', DATE('now', '-3 days')),
+            ('race-expired', 4, 4, 'Episode 4', DATE('now', '+4 days')),
+            ('race-expired', 4, 5, 'Episode 5', DATE('now', '+11 days'))
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT OR IGNORE INTO all_providers (id, name, provider_type) VALUES ('bbc_iplayer', 'BBC iPlayer', 'free_to_air')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Previous broadcast schedule item with known time and network
+    sqlx::query(
+        r#"
+        INSERT INTO schedule_items (id, show_id, show_title, season_number, episode_number, episode_title, air_date, air_time, provider_id, network_name)
+        VALUES ('sched-race-past', 'race-expired', 'Celebrity Race Across the World', 4, 3, 'Episode 3', DATE('now', '-3 days'), '20:00', 'bbc_iplayer', 'BBC One')
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let expected_future_date: String = sqlx::query_scalar("SELECT DATE('now', '+4 days')")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let detail = engine
+        .get_show_detail("race-expired")
+        .await
+        .unwrap()
+        .expect("detail exists");
+
+    assert_eq!(
+        detail.next_episode_to_air,
+        Some(NextEpisodeAirInfo {
+            season_number: 4,
+            episode_number: 4,
+            name: "Episode 4".to_string(),
+            air_date: expected_future_date,
+            air_time: Some("20:00".to_string()),
+            network_name: Some("BBC One".to_string()),
+        }),
+        "Expired next_episode candidate must fall back to earliest upcoming episode in episodes table and inherit air_time/network"
+    );
+}
+
+#[tokio::test]
 async fn given_migration_0018_applied_when_inspecting_sqlite_index_info_then_idx_shows_needs_update_exists_with_partial_predicate(
 ) {
     let (_dir, engine) = init_test_engine().await;
