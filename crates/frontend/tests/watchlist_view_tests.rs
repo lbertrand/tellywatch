@@ -152,7 +152,8 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
     assert!(html.contains("Broadchurch"));
     assert!(html.contains("pure-show-card"));
     assert!(html.contains("card-progress-bar"));
-    assert!(html.contains("S2 E1 Next"));
+    assert!(html.contains("S2:E1 • Last Stop"));
+    assert!(html.contains("Available Now"));
 }
 
 #[test]

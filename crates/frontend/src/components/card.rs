@@ -40,26 +40,31 @@ pub fn format_upcoming_drop(air_date: &str) -> String {
     crate::utils::date::format_upcoming_drop(air_date)
 }
 
-/// Formats the dynamic context subtitle for a show, supporting upcoming drop subtitles for returning series.
-/// Returning series with upcoming drop: "Drops {date}"
-/// In-progress: "S{s}:E{e} • {title}"
-/// Unstarted with seasons: "1 Season" or "{n} Seasons"
+/// Formats the dynamic context subtitle for a show.
+/// When up_next is present, always formats the episode: "S{s}:E{e} • {title}"
+/// When unstarted with seasons: "1 Season" or "{n} Seasons"
+/// When no up_next and no seasons, falls back to upcoming drop: "Drops {date}"
 pub fn format_card_subtitle_with_drop(
     up_next: Option<&UpNextEpisode>,
     season_count: Option<u32>,
     upcoming_drop: Option<&str>,
 ) -> Option<String> {
-    if let Some(drop) = upcoming_drop.map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(ep) = up_next {
+        if ep.title.trim().is_empty() {
+            Some(format!("S{}:E{}", ep.season_number, ep.episode_number))
+        } else {
+            Some(format!(
+                "S{}:E{} • {}",
+                ep.season_number, ep.episode_number, ep.title
+            ))
+        }
+    } else if let Some(drop) = upcoming_drop.map(str::trim).filter(|s| !s.is_empty()) {
         let formatted = format_upcoming_drop(drop);
         if !formatted.is_empty() {
-            return Some(formatted);
+            Some(formatted)
+        } else {
+            None
         }
-    }
-    if let Some(ep) = up_next {
-        Some(format!(
-            "S{}:E{} • {}",
-            ep.season_number, ep.episode_number, ep.title
-        ))
     } else if let Some(count) = season_count {
         if count == 1 {
             Some("1 Season".to_string())
@@ -356,15 +361,27 @@ pub fn PureShowCard(
                 } else {
                     view! { <span class="no-subtitle" /> }.into_any()
                 }}
-                {if let Some(ep) = up_next.as_ref() {
-                    view! {
-                        <span class="card-up-next-badge" aria-label="Up next episode">
-                            {format!("S{} E{} Next", ep.season_number, ep.episode_number)}
-                        </span>
-                    }.into_any()
-                } else {
-                    view! { <span class="no-up-next" /> }.into_any()
-                }}
+                {
+                    let show_drop_badge = has_upcoming_drop && (up_next.is_some() || season_count.is_some());
+                    if show_drop_badge {
+                        let formatted_drop = format_upcoming_drop(upcoming_drop.as_deref().unwrap_or_default());
+                        view! {
+                            <span class="card-up-next-badge card-drop-badge" aria-label="Upcoming release">
+                                {formatted_drop}
+                            </span>
+                        }.into_any()
+                    } else if has_upcoming_drop {
+                        view! { <span class="no-up-next" /> }.into_any()
+                    } else if up_next.is_some() {
+                        view! {
+                            <span class="card-up-next-badge card-available-badge" aria-label="Available to watch now">
+                                "Available Now"
+                            </span>
+                        }.into_any()
+                    } else {
+                        view! { <span class="no-up-next" /> }.into_any()
+                    }
+                }
             </div>
         </article>
     }

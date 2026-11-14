@@ -54,16 +54,12 @@ pub fn WatchlistCardItem(
                 move || {
                     let current_progress = progress_signal.get();
                     let is_ended = crate::components::watchlist::types::is_show_ended(entry.status.as_deref());
-                    let upcoming_drop = if current_progress.watched_episodes > 0 {
-                        current_progress
-                            .up_next
-                            .as_ref()
-                            .and_then(|up_next_episode| up_next_episode.air_date.as_deref())
-                            .filter(|air_date| crate::utils::date::is_future_or_today(air_date))
-                            .map(|air_date| air_date.to_string())
-                    } else {
-                        None
-                    };
+                    let upcoming_drop = current_progress
+                        .up_next
+                        .as_ref()
+                        .and_then(|up_next_episode| up_next_episode.air_date.as_deref())
+                        .filter(|air_date| crate::utils::date::is_strictly_future(air_date))
+                        .map(|air_date| air_date.to_string());
 
                     PureShowCard(crate::components::card::PureShowCardProps {
                         id: card_id.clone(),

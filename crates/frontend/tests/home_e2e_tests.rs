@@ -288,7 +288,8 @@ async fn test_closed_loop_capstone_walkthrough_home_to_show_detail_to_watch_and_
 
             assert!(home_html.contains("home-view"));
             assert!(home_html.contains("Slow Horses"));
-            assert!(home_html.contains("S1 E1 Next"));
+            assert!(home_html.contains("S1:E1"));
+            assert!(home_html.contains("Available Now"));
 
             // 2. User navigates to show detail for slow-horses
             active_tab.set("show/slow-horses".to_string());
@@ -316,9 +317,10 @@ async fn test_closed_loop_capstone_walkthrough_home_to_show_detail_to_watch_and_
             assert!(updated_home_html.contains("home-view"));
             assert!(updated_home_html.contains("Slow Horses"));
             assert!(
-                updated_home_html.contains("S1 E2 Next"),
-                "Home dashboard must immediately reflect S1 E2 Next without reload"
+                updated_home_html.contains("S1:E2"),
+                "Home dashboard must immediately reflect S1:E2 without reload"
             );
+            assert!(updated_home_html.contains("Available Now"));
         })
         .await;
 }

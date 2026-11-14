@@ -1525,6 +1525,14 @@ body {
   color: #38bdf8;
 }
 
+.card-drop-badge {
+  color: #38bdf8;
+}
+
+.card-available-badge {
+  color: #34d399;
+}
+
 .card-ended-badge {
   display: inline-block;
   margin-top: 0.25rem;
