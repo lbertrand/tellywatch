@@ -39,13 +39,7 @@ pub enum PollingDecision {
 
 /// Evaluates whether a rich show detail represents an unhydrated record.
 pub fn is_unhydrated(detail: &RichShowDetail) -> bool {
-    if detail.is_hydrated {
-        return false;
-    }
-    if detail.is_pending_hydration {
-        return true;
-    }
-    detail.status.is_none() && detail.backdrop_url.is_none() && detail.trailer.is_none()
+    !detail.is_hydrated
 }
 
 /// Computes backoff delay in milliseconds for a given attempt index (0-based).

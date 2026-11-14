@@ -8,9 +8,9 @@ use shared::models::RichShowDetail;
 
 pub use crate::state::ShowsState;
 
-/// Evaluates whether a rich show detail represents an unhydrated record (missing deep metadata).
+/// Evaluates whether a rich show detail represents an unhydrated record.
 pub fn is_unhydrated(detail: &RichShowDetail) -> bool {
-    detail.status.is_none() && detail.backdrop_url.is_none() && detail.trailer.is_none()
+    !detail.is_hydrated
 }
 
 /// Handler for `GET /api/v1/shows/:id`.
@@ -46,7 +46,6 @@ pub async fn get_show_detail(
                     .await;
                 let _ = state.priority_tx.try_send(canonical_id.clone());
             }
-            detail.is_hydrated = !unhydrated;
             detail.is_pending_hydration = unhydrated || in_queue;
             if detail.poster_url.is_some() {
                 detail.poster_url = Some(format!("/api/v1/images/posters/{canonical_id}.jpg"));

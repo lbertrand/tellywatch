@@ -546,6 +546,8 @@ impl ShowDetailStore for SqliteEngine {
             }
         };
 
+        let is_hydrated = row.status.is_some() || row.backdrop_url.is_some();
+
         Ok(Some(RichShowDetail {
             id: row.id,
             title: row.title,
@@ -569,6 +571,7 @@ impl ShowDetailStore for SqliteEngine {
             next_episode_to_air,
             imdb_id: row.imdb_id,
             tvdb_id: row.tvdb_id,
+            is_hydrated,
             ..Default::default()
         }))
     }

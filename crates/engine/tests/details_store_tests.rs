@@ -59,6 +59,7 @@ async fn given_rich_show_detail_when_upserted_then_details_videos_providers_and_
         }),
         imdb_id: Some("tt0903747".to_string()),
         tvdb_id: Some("81189".to_string()),
+        is_hydrated: true,
         ..Default::default()
     };
 
