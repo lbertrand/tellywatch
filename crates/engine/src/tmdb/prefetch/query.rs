@@ -25,7 +25,7 @@ pub async fn enrich_query_shows(
     image_store: Arc<dyn ImageCacheStore>,
 ) -> Result<Vec<ShowSearchResult>, EngineError> {
     let trimmed = query.trim();
-    if trimmed.len() < 2 {
+    if trimmed.is_empty() {
         return Ok(Vec::new());
     }
     let mut results = store.search_shows(trimmed).await?;
