@@ -11,7 +11,7 @@ use tower::ServiceExt;
 use backend::{
     create_router, spawn_worker_coordinator, CycleOutcome, ServerState, WorkerCoordinator,
 };
-use backend::worker::delta::sweep_delta_changes_with_queue;
+use backend::worker::delta::{sweep_delta_changes_full, sweep_delta_changes_with_queue};
 use engine::cache::MockImageStore;
 use engine::sqlite::SqliteEngine;
 use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
@@ -548,4 +548,137 @@ async fn test_terminal_unavailable_show_completes_queue_without_infinite_loops()
     // Verify next coordinator cycle is Idle (no looping)
     let next_outcome = coordinator.run_cycle().await.unwrap();
     assert_eq!(next_outcome, CycleOutcome::Idle);
+}
+
+// ==============================================================================
+// TEST 6: Delta Sweep with Gap > 14 Days Enqueues Watchlist Shows for Catch-up
+// ==============================================================================
+#[tokio::test]
+async fn test_delta_sweep_gap_exceeded_enqueues_watchlist_shows() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("gap_catchup_e2e.db");
+    let engine = Arc::new(SqliteEngine::new(&db_path));
+    engine.initialize().await.unwrap();
+
+    let pool = engine.pool().await.unwrap();
+
+    // 1. Insert a show in shows & add to watchlist
+    let show = ShowSearchResult {
+        id: "watchlist-tracked-1".to_string(),
+        title: "Tracked Series".to_string(),
+        popularity: Some(80.0),
+        ..Default::default()
+    };
+    engine.upsert_shows(&[show]).await.unwrap();
+    engine.add_to_watchlist("watchlist-tracked-1").await.unwrap();
+
+    // Clear initial insert trigger job
+    sqlx::query("DELETE FROM tmdb_jobs").execute(&pool).await.unwrap();
+
+    // 2. Set last_delta_sweep_at to 25 days ago (gap exceeded > 14 days)
+    let past_timestamp = "2026-10-20T00:00:00Z";
+    engine.set_last_delta_sweep_at(past_timestamp).await.unwrap();
+
+    // Mock Changes Provider returns nothing new in the clamped 14-day window
+    let changes_provider = Arc::new(MockChangesProvider {
+        changed_ids: vec![],
+    });
+
+    // 3. Execute sweep_delta_changes_full with watchlist_store
+    let swept = sweep_delta_changes_full(
+        &*engine,
+        &*changes_provider,
+        Some(&*engine),
+        Some(&*engine),
+    )
+    .await
+    .unwrap();
+    assert!(swept.is_empty(), "TMDB changes feed returned 0 items");
+
+    // 4. Verify watchlist-tracked-1 was automatically enqueued at priority 10 due to gap > 14 days
+    let queued: Vec<(String, i32)> = sqlx::query_as(
+        "SELECT show_id, priority FROM tmdb_jobs WHERE show_id = 'watchlist-tracked-1'"
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(queued.len(), 1, "Watchlist show must be enqueued when gap exceeds 14 days");
+    assert_eq!(queued[0].0, "watchlist-tracked-1");
+    assert_eq!(queued[0].1, 10, "Watchlist catch-up job must be at priority 10");
+
+    // 5. Verify last_delta_sweep_at was updated to modern timestamp
+    let updated_ts = engine.get_last_delta_sweep_at().await.unwrap().unwrap();
+    assert_ne!(updated_ts, past_timestamp);
+}
+
+// ==============================================================================
+// TEST 7: Viewing Already-Hydrated Stale Show Enqueues Background Refresh (Priority 100)
+// ==============================================================================
+#[tokio::test]
+async fn test_viewing_hydrated_stale_show_enqueues_background_refresh() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("hydrated_stale_e2e.db");
+    let engine = Arc::new(SqliteEngine::new(&db_path));
+    engine.initialize().await.unwrap();
+
+    let pool = engine.pool().await.unwrap();
+
+    // 1. Insert show and rich details with updated_at = 48 hours ago
+    let show = ShowSearchResult {
+        id: "stale-show-88".to_string(),
+        title: "Stale Series".to_string(),
+        popularity: Some(60.0),
+        ..Default::default()
+    };
+    engine.upsert_shows(&[show]).await.unwrap();
+
+    sqlx::query(
+        "INSERT INTO show_details (show_id, tagline, status, updated_at) VALUES ('stale-show-88', 'Existing Tagline', 'Returning Series', datetime('now', '-48 hours'))"
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Clear initial trigger job
+    sqlx::query("DELETE FROM tmdb_jobs").execute(&pool).await.unwrap();
+
+    // 2. Set up Axum router
+    let (tx, mut priority_rx) = tokio::sync::mpsc::channel(10);
+    let state = ServerState::with_engine(engine.clone())
+        .with_show_detail_store(engine.clone())
+        .with_catalog_store(engine.clone())
+        .with_queue_store(engine.clone())
+        .with_priority_tx(tx);
+
+    let app = create_router(state);
+
+    // 3. User views show detail: GET /api/v1/shows/stale-show-88
+    let req = Request::builder()
+        .uri("/api/v1/shows/stale-show-88")
+        .method("GET")
+        .body(Body::empty())
+        .unwrap();
+
+    let res = app.oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    // Verify response: is_hydrated = true, is_pending_hydration = false (instant render, NO polling)
+    let body_bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let detail: RichShowDetail = serde_json::from_slice(&body_bytes).unwrap();
+    assert!(detail.is_hydrated, "Show must report is_hydrated = true for instant UI rendering");
+    assert!(!detail.is_pending_hydration, "Hydrated show must NOT cause the UI to poll");
+    assert_eq!(detail.tagline.as_deref(), Some("Existing Tagline"));
+
+    // 4. Verify priority 100 refresh job was enqueued in SQLite tmdb_jobs in background
+    let queued: (i32, String) = sqlx::query_as(
+        "SELECT priority, job_type FROM tmdb_jobs WHERE show_id = 'stale-show-88'"
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(queued.0, 100, "Background refresh must be queued at priority 100");
+    assert_eq!(queued.1, "sync_show");
+
+    // Verify priority_tx also received the notification
+    assert_eq!(priority_rx.try_recv().ok(), Some("stale-show-88".to_string()));
 }

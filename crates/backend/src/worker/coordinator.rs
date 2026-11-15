@@ -44,6 +44,7 @@ pub struct WorkerCoordinator {
     changes_provider: Arc<dyn TmdbChangesProvider>,
     priority_rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<String>>>,
     queue_store: Option<Arc<dyn engine::QueueStore>>,
+    watchlist_store: Option<Arc<dyn engine::traits::WatchlistStore>>,
     telemetry: Arc<CoordinatorTelemetry>,
     current_backoff: Duration,
     initial_backoff: Duration,
@@ -76,6 +77,7 @@ impl WorkerCoordinator {
             changes_provider: Arc::new(engine::tmdb::changes::TmdbChangesClient::new()),
             priority_rx: Arc::new(tokio::sync::Mutex::new(priority_rx)),
             queue_store: None,
+            watchlist_store: None,
             telemetry: Arc::new(CoordinatorTelemetry::new()),
             current_backoff: Duration::from_millis(50),
             initial_backoff: Duration::from_millis(50),
@@ -98,6 +100,14 @@ impl WorkerCoordinator {
 
     pub fn with_queue_store(mut self, queue_store: Arc<dyn engine::QueueStore>) -> Self {
         self.queue_store = Some(queue_store);
+        self
+    }
+
+    pub fn with_watchlist_store(
+        mut self,
+        watchlist_store: Arc<dyn engine::traits::WatchlistStore>,
+    ) -> Self {
+        self.watchlist_store = Some(watchlist_store);
         self
     }
 
@@ -141,7 +151,13 @@ impl WorkerCoordinator {
     }
 
     pub async fn run_delta_sweeper(&self) -> Result<Vec<String>, EngineError> {
-        sweep_delta_changes(&*self.detail_store, &*self.changes_provider).await
+        super::delta::sweep_delta_changes_full(
+            &*self.detail_store,
+            &*self.changes_provider,
+            self.queue_store.as_deref(),
+            self.watchlist_store.as_deref(),
+        )
+        .await
     }
 
     pub fn telemetry(&self) -> Arc<CoordinatorTelemetry> {
@@ -468,6 +484,7 @@ impl WorkerCoordinator {
             self.detail_store.clone(),
             self.changes_provider.clone(),
             self.queue_store.clone(),
+            self.watchlist_store.clone(),
             self.delta_sweep_interval,
             self.shutdown_rx.clone(),
         );

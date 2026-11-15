@@ -293,7 +293,12 @@ pub fn HeaderStatusIndicator(
 
         let fetch_status = move || {
             leptos::task::spawn_local(async move {
-                let status_opt = match Request::get("/api/v1/status").send().await {
+                let status_opt = match Request::get("/api/v1/status")
+                    .header("Cache-Control", "no-cache")
+                    .header("Pragma", "no-cache")
+                    .send()
+                    .await
+                {
                     Ok(res) if res.ok() => res.json::<SystemStatusResponse>().await.ok(),
                     _ => None,
                 };
@@ -331,7 +336,7 @@ pub fn HeaderStatusIndicator(
         // Trigger immediate fetch on mount
         fetch_status();
 
-        // Periodically refresh in the background every 15 seconds (skipping when tab is hidden)
+        // Periodically refresh in the background every 3 seconds (skipping when tab is hidden)
         let interval_handle = leptos::prelude::set_interval_with_handle(
             move || {
                 let is_hidden = leptos::web_sys::window()
@@ -342,7 +347,7 @@ pub fn HeaderStatusIndicator(
                     fetch_status();
                 }
             },
-            std::time::Duration::from_secs(15),
+            std::time::Duration::from_secs(3),
         );
 
         let vis_handle = window_event_listener(leptos::ev::visibilitychange, move |_| {

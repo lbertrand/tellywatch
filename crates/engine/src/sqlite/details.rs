@@ -745,4 +745,49 @@ impl ShowDetailStore for SqliteEngine {
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
         Ok(())
     }
+
+    async fn get_last_delta_sweep_at(&self) -> Result<Option<String>, EngineError> {
+        let pool = self.acquire_details_pool().await?;
+        let row: Option<(Option<String>,)> = sqlx::query_as(
+            "SELECT last_delta_sweep_at FROM catalog_sync_metadata WHERE id = 1",
+        )
+        .fetch_optional(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        Ok(row.and_then(|(ts,)| ts))
+    }
+
+    async fn set_last_delta_sweep_at(&self, timestamp: &str) -> Result<(), EngineError> {
+        let pool = self.acquire_details_pool().await?;
+        sqlx::query(
+            r#"
+            INSERT INTO catalog_sync_metadata (id, last_synced_at, outcome, total_synced, last_delta_sweep_at, updated_at)
+            VALUES (1, '', 'Success', 0, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(id) DO UPDATE SET
+                last_delta_sweep_at = excluded.last_delta_sweep_at,
+                updated_at = CURRENT_TIMESTAMP
+            "#,
+        )
+        .bind(timestamp)
+        .execute(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn is_show_stale(&self, show_id: &str, max_age_secs: u64) -> Result<bool, EngineError> {
+        let pool = self.acquire_details_pool().await?;
+        let age: Option<(Option<i64>,)> = sqlx::query_as(
+            "SELECT (strftime('%s', 'now') - strftime('%s', updated_at)) FROM show_details WHERE show_id = ?",
+        )
+        .bind(show_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        match age.and_then(|(sec,)| sec) {
+            Some(elapsed_secs) => Ok(elapsed_secs > max_age_secs as i64),
+            None => Ok(true),
+        }
+    }
 }

@@ -65,4 +65,19 @@ pub trait ShowDetailStore: Send + Sync {
     async fn mark_show_unavailable(&self, _show_id: &str) -> Result<(), EngineError> {
         Ok(())
     }
+
+    /// Retrieves the ISO 8601 / RFC 3339 timestamp of the last successful delta sweep, if any.
+    async fn get_last_delta_sweep_at(&self) -> Result<Option<String>, EngineError> {
+        Ok(None)
+    }
+
+    /// Sets the timestamp of the last successful delta sweep.
+    async fn set_last_delta_sweep_at(&self, _timestamp: &str) -> Result<(), EngineError> {
+        Ok(())
+    }
+
+    /// Checks whether a show's details in storage are older than `max_age_secs`.
+    async fn is_show_stale(&self, _show_id: &str, _max_age_secs: u64) -> Result<bool, EngineError> {
+        Ok(false)
+    }
 }

@@ -226,7 +226,12 @@ impl ServerState {
         {
             let guard = self.stats_cache.read().await;
             if let Some((cached_at, stats)) = guard.as_ref() {
-                if cached_at.elapsed() < std::time::Duration::from_secs(5) {
+                let ttl = if stats.pending_updates > 0 {
+                    std::time::Duration::from_secs(1)
+                } else {
+                    std::time::Duration::from_secs(5)
+                };
+                if cached_at.elapsed() < ttl {
                     return Ok(stats.clone());
                 }
             }
@@ -323,7 +328,12 @@ impl CatalogState {
         {
             let guard = self.stats_cache.read().await;
             if let Some((cached_at, stats)) = guard.as_ref() {
-                if cached_at.elapsed() < std::time::Duration::from_secs(5) {
+                let ttl = if stats.pending_updates > 0 {
+                    std::time::Duration::from_secs(1)
+                } else {
+                    std::time::Duration::from_secs(5)
+                };
+                if cached_at.elapsed() < ttl {
                     return Ok(stats.clone());
                 }
             }

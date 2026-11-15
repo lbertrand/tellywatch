@@ -51,7 +51,8 @@ pub fn format_header_status_summary(total: u64, pending: u64, is_syncing: bool) 
     }
     let total_fmt = format_number(total);
     if pending > 0 {
-        format!("{total_fmt} shows • {pending} remaining")
+        let pending_fmt = format_number(pending);
+        format!("{total_fmt} shows • {pending_fmt} remaining")
     } else if is_syncing {
         format!("{total_fmt} shows • Syncing")
     } else {
@@ -89,6 +90,10 @@ mod tests {
         assert_eq!(
             format_header_status_summary(232524, 15, true),
             "232,524 shows • 15 remaining"
+        );
+        assert_eq!(
+            format_header_status_summary(232524, 4447, true),
+            "232,524 shows • 4,447 remaining"
         );
         assert_eq!(
             format_header_status_summary(232524, 0, true),

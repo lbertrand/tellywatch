@@ -33,7 +33,17 @@ pub async fn get_show_detail(
                 .await
                 .unwrap_or(false);
 
-            if unhydrated && !in_queue {
+            let is_stale = if !unhydrated {
+                state
+                    .show_detail_store
+                    .is_show_stale(&canonical_id, 86400)
+                    .await
+                    .unwrap_or(false)
+            } else {
+                true
+            };
+
+            if (unhydrated || is_stale) && !in_queue {
                 let _ = state
                     .queue_store
                     .push_tmdb_job(
@@ -46,7 +56,7 @@ pub async fn get_show_detail(
                     .await;
                 let _ = state.priority_tx.try_send(canonical_id.clone());
             }
-            detail.is_pending_hydration = unhydrated || in_queue;
+            detail.is_pending_hydration = unhydrated;
             if detail.poster_url.is_some() {
                 detail.poster_url = Some(format!("/api/v1/images/posters/{canonical_id}.jpg"));
             }

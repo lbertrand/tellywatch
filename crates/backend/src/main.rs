@@ -185,6 +185,7 @@ where
             priority_rx,
         )
         .with_queue_store(engine.clone())
+        .with_watchlist_store(engine.clone())
         .with_changes_client(tmdb_client.changes_client())
         .with_lane_concurrency(prefetch_concurrency, image_concurrency),
     );

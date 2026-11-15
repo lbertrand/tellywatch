@@ -35,6 +35,32 @@ fn test_calculate_24h_date_window() {
     assert_eq!(end_date, "2026-10-18");
 }
 
+#[test]
+fn test_calculate_sweep_window_exact_days_and_gap_clamp() {
+    // 2026-10-18 12:00:00 UTC = 1792324800
+    let now = 1792324800;
+
+    // 1. First run / None -> 24h default, gap not exceeded
+    let (s, e, gap) = calculate_sweep_window(None, now);
+    assert_eq!(s, "2026-10-17");
+    assert_eq!(e, "2026-10-18");
+    assert!(!gap);
+
+    // 2. 3 days ago (3 * 86400 = 259200) -> 2026-10-15 to 2026-10-18, gap not exceeded
+    let last_3d = now - 3 * 86400;
+    let (s, e, gap) = calculate_sweep_window(Some(last_3d), now);
+    assert_eq!(s, "2026-10-15");
+    assert_eq!(e, "2026-10-18");
+    assert!(!gap);
+
+    // 3. 25 days ago (25 * 86400 = 2160000) -> clamped to 14 days (2026-10-04 to 2026-10-18), gap exceeded
+    let last_25d = now - 25 * 86400;
+    let (s, e, gap) = calculate_sweep_window(Some(last_25d), now);
+    assert_eq!(s, "2026-10-04");
+    assert_eq!(e, "2026-10-18");
+    assert!(gap, "Gap > 14 days must set is_gap_exceeded = true");
+}
+
 #[tokio::test]
 async fn test_sweep_delta_changes_empty_list_no_ops() {
     let detail_store = Arc::new(MockShowDetailStore::new());
