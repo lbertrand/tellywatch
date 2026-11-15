@@ -3,7 +3,7 @@ use axum::http::{Request, StatusCode};
 use backend::create_router;
 use backend::routes::CatalogStatusResponse;
 use backend::state::ServerState;
-use engine::traits::{CatalogStore, ImageCacheStore};
+use engine::traits::CatalogStore;
 use engine::StorageEngine;
 use http_body_util::BodyExt;
 use shared::models::{CatalogSyncMetadata, ShowSearchResult, SyncOutcome};
@@ -87,9 +87,6 @@ mod when_searching_shows {
             let sqlite_engine = Arc::new(engine::sqlite::SqliteEngine::new(&db_path));
             sqlite_engine.initialize().await.unwrap();
 
-            let cache_dir = temp_dir.path().join("posters_route");
-            let image_store = Arc::new(engine::cache::LocalImageStore::new(&cache_dir));
-
             // Set up mock image server with 300ms network delay
             let app_mock = axum::Router::new().route(
                 "/images/{filename}",
@@ -125,7 +122,6 @@ mod when_searching_shows {
             let prefetcher = Arc::new(engine::tmdb::prefetch::TmdbPrefetcher::new());
             let state = ServerState::with_engine(sqlite_engine.clone())
                 .with_catalog_store(sqlite_engine.clone())
-                .with_image_store(image_store.clone())
                 .with_catalog_enricher(prefetcher);
             let app = create_router(state);
 
@@ -150,20 +146,7 @@ mod when_searching_shows {
             let results: Vec<ShowSearchResult> = serde_json::from_slice(&body).unwrap();
             assert_eq!(results.len(), 1);
             assert_eq!(results[0].title, "Fast Sherlock");
-
-            // Wait for background async task to save artwork
-            let mut cached = false;
-            for _ in 0..50 {
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                if image_store.has_poster("fast_1.jpg").await.unwrap() {
-                    cached = true;
-                    break;
-                }
-            }
-            assert!(
-                cached,
-                "Poster must be cached asynchronously by background task"
-            );
+            assert!(results[0].poster_url.is_some());
 
             mock_server.abort();
         }
@@ -322,14 +305,12 @@ mod when_getting_catalog_status {
             let (_tx, priority_rx) = tokio::sync::mpsc::channel(10);
             let detail_store = Arc::new(engine::MockShowDetailStore::new());
             let catalog_store = sqlite_engine.clone();
-            let image_store = Arc::new(engine::cache::MockImageStore::new());
             let hydrator = Arc::new(engine::TmdbClient::new());
             let enricher = Arc::new(engine::MockCatalogEnricher::new());
 
             let coordinator = Arc::new(backend::WorkerCoordinator::new(
                 detail_store,
                 catalog_store,
-                image_store,
                 hydrator,
                 enricher,
                 priority_rx,

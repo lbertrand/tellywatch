@@ -250,7 +250,6 @@ pub trait CatalogEnricher: Send + Sync {
         &self,
         query: &str,
         store: Arc<dyn CatalogStore>,
-        image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError>;
 }
 

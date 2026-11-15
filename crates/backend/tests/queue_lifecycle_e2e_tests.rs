@@ -12,7 +12,6 @@ use backend::{
     create_router, spawn_worker_coordinator, CycleOutcome, ServerState, WorkerCoordinator,
 };
 use backend::worker::delta::{sweep_delta_changes_full, sweep_delta_changes_with_queue};
-use engine::cache::MockImageStore;
 use engine::sqlite::SqliteEngine;
 use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
 use engine::traits::{
@@ -103,7 +102,6 @@ impl CatalogEnricher for NoopEnricher {
         &self,
         _query: &str,
         _store: Arc<dyn CatalogStore>,
-        _image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<ShowSearchResult>, EngineError> {
         Ok(Vec::new())
     }
@@ -191,7 +189,6 @@ async fn test_daily_refresh_triggers_queue_and_worker_hydrates_sqlite_db() {
     let coordinator = WorkerCoordinator::new(
         engine.clone(),
         engine.clone(),
-        Arc::new(MockImageStore::new()),
         hydrator.clone(),
         Arc::new(NoopEnricher),
         priority_rx,
@@ -312,7 +309,6 @@ async fn test_delta_sweeper_queues_modified_shows_at_priority_10_and_updates_db(
     let mut coordinator = WorkerCoordinator::new(
         engine.clone(),
         engine.clone(),
-        Arc::new(MockImageStore::new()),
         hydrator,
         Arc::new(NoopEnricher),
         priority_rx,
@@ -421,7 +417,6 @@ async fn test_user_click_escalates_to_priority_100_and_updates_db() {
     let mut coordinator = WorkerCoordinator::new(
         engine.clone(),
         engine.clone(),
-        Arc::new(MockImageStore::new()),
         hydrator,
         Arc::new(NoopEnricher),
         priority_rx,
@@ -523,7 +518,6 @@ async fn test_terminal_unavailable_show_completes_queue_without_infinite_loops()
     let mut coordinator = WorkerCoordinator::new(
         engine.clone(),
         engine.clone(),
-        Arc::new(MockImageStore::new()),
         hydrator.clone(),
         Arc::new(NoopEnricher),
         priority_rx,
@@ -542,8 +536,10 @@ async fn test_terminal_unavailable_show_completes_queue_without_infinite_loops()
     assert_eq!(pending_after, 0, "Queue must reach 0 pending when show is unavailable");
 
     // Verify TMDB fetch was called exactly once and not re-queried
-    let fetch_counts = hydrator.fetch_counts.lock().unwrap();
-    assert_eq!(fetch_counts.get("ghost-show-404"), Some(&1));
+    {
+        let fetch_counts = hydrator.fetch_counts.lock().unwrap();
+        assert_eq!(fetch_counts.get("ghost-show-404"), Some(&1));
+    }
 
     // Verify next coordinator cycle is Idle (no looping)
     let next_outcome = coordinator.run_cycle().await.unwrap();

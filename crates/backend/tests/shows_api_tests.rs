@@ -12,7 +12,6 @@ use tower::ServiceExt;
 use backend::{
     create_router, spawn_worker_coordinator, CycleOutcome, ServerState, WorkerCoordinator,
 };
-use engine::cache::MockImageStore;
 use engine::sqlite::SqliteEngine;
 use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
 use engine::traits::{
@@ -86,7 +85,6 @@ impl CatalogEnricher for MockTestEnricher {
         &self,
         _query: &str,
         _store: Arc<dyn CatalogStore>,
-        _image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<ShowSearchResult>, EngineError> {
         Ok(Vec::new())
     }
@@ -446,12 +444,10 @@ mod when_coordinating_worker_lanes {
                 metadata_count: AtomicUsize::new(5),
                 image_count: AtomicUsize::new(0),
             });
-            let image_store = Arc::new(MockImageStore::new());
 
             let mut coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
-                image_store,
                 hydrator,
                 enricher,
                 priority_rx,
@@ -510,12 +506,10 @@ mod when_coordinating_worker_lanes {
                 metadata_count: AtomicUsize::new(0),
                 image_count: AtomicUsize::new(0),
             });
-            let image_store = Arc::new(MockImageStore::new());
 
             let mut coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
-                image_store,
                 hydrator,
                 enricher,
                 priority_rx,
@@ -551,12 +545,10 @@ mod when_coordinating_worker_lanes {
                 metadata_count: AtomicUsize::new(7),
                 image_count: AtomicUsize::new(0),
             });
-            let image_store = Arc::new(MockImageStore::new());
 
             let mut coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
-                image_store,
                 hydrator,
                 enricher,
                 priority_rx,
@@ -564,38 +556,6 @@ mod when_coordinating_worker_lanes {
 
             let outcome = coordinator.run_cycle().await.unwrap();
             assert_eq!(outcome, CycleOutcome::Lane2BackgroundSweep(7));
-        }
-    }
-
-    mod given_no_lane1_or_lane2_items_and_pending_image_caching {
-        use super::*;
-
-        #[tokio::test]
-        async fn then_lane3_image_cache_processes_images() {
-            let temp_dir = tempfile::tempdir().unwrap();
-            let db_path = temp_dir.path().join("test_lane3_cache.db");
-            let sqlite_engine = Arc::new(SqliteEngine::new(&db_path));
-            sqlite_engine.initialize().await.unwrap();
-
-            let (_tx, priority_rx) = tokio::sync::mpsc::channel(10);
-            let hydrator = Arc::new(MockTestHydrator::default());
-            let enricher = Arc::new(MockTestEnricher {
-                metadata_count: AtomicUsize::new(0),
-                image_count: AtomicUsize::new(4),
-            });
-            let image_store = Arc::new(MockImageStore::new());
-
-            let mut coordinator = WorkerCoordinator::new(
-                sqlite_engine.clone(),
-                sqlite_engine.clone(),
-                image_store,
-                hydrator,
-                enricher,
-                priority_rx,
-            );
-
-            let outcome = coordinator.run_cycle().await.unwrap();
-            assert_eq!(outcome, CycleOutcome::Lane3ImageCache(4));
         }
     }
 
@@ -615,12 +575,10 @@ mod when_coordinating_worker_lanes {
                 metadata_count: AtomicUsize::new(0),
                 image_count: AtomicUsize::new(0),
             });
-            let image_store = Arc::new(MockImageStore::new());
 
             let mut coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
-                image_store,
                 hydrator,
                 enricher,
                 priority_rx,
@@ -667,12 +625,10 @@ mod when_coordinating_worker_lanes {
                 metadata_count: AtomicUsize::new(0),
                 image_count: AtomicUsize::new(0),
             });
-            let image_store = Arc::new(MockImageStore::new());
 
             let mut coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
-                image_store,
                 hydrator,
                 enricher,
                 priority_rx,
@@ -727,12 +683,10 @@ mod when_coordinating_worker_lanes {
                 metadata_count: AtomicUsize::new(0),
                 image_count: AtomicUsize::new(0),
             });
-            let image_store = Arc::new(MockImageStore::new());
 
             let mut coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
-                image_store,
                 hydrator,
                 enricher,
                 priority_rx,
@@ -768,12 +722,10 @@ mod when_coordinating_worker_lanes {
                 metadata_count: AtomicUsize::new(0),
                 image_count: AtomicUsize::new(0),
             });
-            let image_store = Arc::new(MockImageStore::new());
 
             let coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
-                image_store,
                 hydrator,
                 enricher,
                 priority_rx,

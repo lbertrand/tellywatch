@@ -105,36 +105,11 @@ impl CatalogEnricher for MockCatalogEnricher {
         &self,
         query: &str,
         store: Arc<dyn CatalogStore>,
-        image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<ShowSearchResult>, EngineError> {
         let mut results = store.search_shows(query).await?;
         for show in &mut results {
-            let filename = format!("{}.jpg", show.id);
-            if let Ok(true) = image_store.has_poster(&filename).await {
-                show.poster_url = Some(format!("/api/v1/images/posters/{filename}"));
-            } else if !self.is_offline.load(Ordering::SeqCst) {
-                let dummy_bytes = vec![0xFF, 0xD8, 0xFF, 0xE0];
-                let store = store.clone();
-                let image_store = image_store.clone();
-                let show_id = show.id.clone();
-                let release_year = show.release_year;
-                let overview = show.overview.clone();
-                tokio::spawn(async move {
-                    if let Ok(local_url) =
-                        image_store.save_poster_bytes(&filename, &dummy_bytes).await
-                    {
-                        let _ = store
-                            .update_show_metadata(
-                                &show_id,
-                                Some(&local_url),
-                                release_year,
-                                overview.as_deref(),
-                                None,
-                                None,
-                            )
-                            .await;
-                    }
-                });
+            if show.poster_url.is_none() && !self.is_offline.load(Ordering::SeqCst) {
+                show.poster_url = Some(format!("https://image.tmdb.org/t/p/w500/{}.jpg", show.id));
             }
         }
         Ok(results)
@@ -144,14 +119,12 @@ impl CatalogEnricher for MockCatalogEnricher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cache::mock_image_store::MockImageStore;
     use crate::mock::MockCatalogStore;
 
     #[tokio::test]
     async fn test_mock_catalog_enricher_online_and_offline() {
         let enricher = MockCatalogEnricher::new();
         let store = Arc::new(MockCatalogStore::new());
-        let image_store = Arc::new(MockImageStore::new());
 
         store
             .upsert_shows(&[ShowSearchResult {
@@ -183,21 +156,15 @@ mod tests {
         assert_eq!(outcome_offline.shows_enriched, 0);
         assert_eq!(offline_enricher.call_count(), 1);
 
-        // Pre-cache poster to verify immediate local URL assignment
-        image_store
-            .save_poster_bytes("1.jpg", &[0xFF, 0xD8, 0xFF, 0xE0])
-            .await
-            .unwrap();
-
         // Enrich query
         let enriched_query = enricher
-            .enrich_query("Test", store.clone(), image_store.clone())
+            .enrich_query("Test", store.clone())
             .await
             .unwrap();
         assert_eq!(enriched_query.len(), 1);
         assert_eq!(
             enriched_query[0].poster_url.as_deref(),
-            Some("/api/v1/images/posters/1.jpg")
+            Some("https://image.tmdb.org/t/p/w500/1.jpg")
         );
     }
 }

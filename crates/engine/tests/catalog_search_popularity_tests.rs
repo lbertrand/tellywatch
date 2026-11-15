@@ -5,8 +5,8 @@ use axum::{
     Json, Router,
 };
 use engine::{
-    CatalogEnricher, CatalogStore, ImageCacheStore, LocalImageStore, ShowMetadataUpdate,
-    ShowSyncStatus, SqliteEngine, StorageEngine, TmdbPrefetcher,
+    CatalogEnricher, CatalogStore, ShowMetadataUpdate, ShowSyncStatus, SqliteEngine,
+    StorageEngine, TmdbPrefetcher,
 };
 use shared::models::ShowSearchResult;
 use std::net::SocketAddr;
@@ -158,8 +158,6 @@ async fn given_search_results_with_details_missing_when_enriched_then_batches_up
 {
     let temp_dir = tempfile::tempdir().unwrap();
     let db_path = temp_dir.path().join("test_concurrent_enrich.db");
-    let cache_dir = temp_dir.path().join("cache");
-    let image_store = Arc::new(LocalImageStore::new(&cache_dir));
     let engine = Arc::new(SqliteEngine::new(&db_path));
     engine.initialize().await.unwrap();
 
@@ -242,7 +240,7 @@ async fn given_search_results_with_details_missing_when_enriched_then_batches_up
         .with_api_key("valid_key");
 
     let initial = prefetcher
-        .enrich_query("Planet", engine.clone(), image_store.clone())
+        .enrich_query("Planet", engine.clone())
         .await
         .unwrap();
     assert_eq!(initial.len(), 2);
@@ -253,11 +251,7 @@ async fn given_search_results_with_details_missing_when_enriched_then_batches_up
         tokio::time::sleep(std::time::Duration::from_millis(30)).await;
         let s1 = engine.get_show_by_id("101").await.unwrap().unwrap();
         let s2 = engine.get_show_by_id("102").await.unwrap().unwrap();
-        if s1.release_year == Some(2006)
-            && s2.release_year == Some(2001)
-            && image_store.has_poster("101.jpg").await.unwrap()
-            && image_store.has_poster("102.jpg").await.unwrap()
-        {
+        if s1.release_year == Some(2006) && s2.release_year == Some(2001) {
             both_hydrated = true;
             break;
         }

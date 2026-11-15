@@ -197,9 +197,6 @@ mod when_enriching_search_queries_just_in_time {
         let engine = Arc::new(SqliteEngine::new(&db_path));
         engine.initialize().await.unwrap();
 
-        let cache_dir = temp_dir.path().join("posters_jit");
-        let image_store = Arc::new(LocalImageStore::new(&cache_dir));
-
         let app = Router::new()
             .route(
                 "/3/tv/{id}",
@@ -258,7 +255,7 @@ mod when_enriching_search_queries_just_in_time {
             in_flight: &in_flight,
         };
 
-        let search_results = enrich_query_shows(ctx, "Doctor", engine.clone(), image_store.clone())
+        let search_results = enrich_query_shows(ctx, "Doctor", engine.clone())
             .await
             .unwrap();
 

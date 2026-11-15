@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use backend::worker::*;
-use engine::cache::MockImageStore;
 use engine::traits::{CatalogEnricher, CatalogStore, ImageCacheStore};
 use engine::{MockCatalogStore, MockTmdbSeeder};
 use shared::models::{EngineError, PrefetchOutcome};
@@ -32,7 +31,6 @@ impl CatalogEnricher for FailingEnricher {
         &self,
         _query: &str,
         _store: std::sync::Arc<dyn CatalogStore>,
-        _image_store: std::sync::Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
         Ok(Vec::new())
     }
@@ -108,18 +106,15 @@ async fn provider_sync_worker_logs_info_on_success() {
 async fn prefetch_worker_logs_error_on_enrichment_failure() {
     let enricher = Arc::new(FailingEnricher);
     let store = Arc::new(MockCatalogStore::new());
-    let image_store = Arc::new(MockImageStore::new());
-    let handle = spawn_tmdb_prefetch_worker(enricher, store, image_store);
+    let handle = spawn_tmdb_prefetch_worker(enricher, store);
     assert!(handle.await.is_ok());
 }
 
 #[tokio::test]
 async fn decoupled_prefetch_workers_execute_with_independent_enrichers() {
     let meta_enricher = Arc::new(FailingEnricher);
-    let img_enricher = Arc::new(FailingEnricher);
     let store = Arc::new(MockCatalogStore::new());
-    let image_store = Arc::new(MockImageStore::new());
-    let handle = spawn_decoupled_prefetch_workers(meta_enricher, img_enricher, store, image_store);
+    let handle = spawn_decoupled_prefetch_workers(meta_enricher, store);
     assert!(handle.await.is_ok());
 }
 
@@ -167,7 +162,6 @@ impl CatalogEnricher for BlockingEnricher {
         &self,
         _query: &str,
         _store: std::sync::Arc<dyn CatalogStore>,
-        _image_store: std::sync::Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
         Ok(Vec::new())
     }
@@ -196,14 +190,12 @@ async fn coordinator_lane_concurrency_bounds_and_configuration() {
     let (_tx, rx) = tokio::sync::mpsc::channel(1);
     let detail_store = Arc::new(engine::MockShowDetailStore::new());
     let catalog_store = Arc::new(MockCatalogStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(engine::TmdbClient::new());
     let enricher = Arc::new(FailingEnricher);
 
     let coordinator = WorkerCoordinator::new(
         detail_store.clone(),
         catalog_store.clone(),
-        image_store,
         hydrator,
         enricher,
         rx,
@@ -217,7 +209,6 @@ async fn coordinator_lane_concurrency_bounds_and_configuration() {
     let coordinator2 = WorkerCoordinator::new(
         detail_store,
         catalog_store,
-        Arc::new(MockImageStore::new()),
         Arc::new(engine::TmdbClient::new()),
         Arc::new(FailingEnricher),
         rx2,
@@ -232,7 +223,6 @@ async fn coordinator_lane_concurrency_bounds_and_configuration() {
 async fn server_state_paired_priority_channel_delivers_to_coordinator() {
     let detail_store = Arc::new(engine::MockShowDetailStore::new());
     let catalog_store = Arc::new(MockCatalogStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrated = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let hydrator = Arc::new(FastHydrator {
         hydrated: hydrated.clone(),
@@ -246,7 +236,6 @@ async fn server_state_paired_priority_channel_delivers_to_coordinator() {
     let mut coordinator = WorkerCoordinator::new(
         detail_store,
         catalog_store,
-        image_store,
         hydrator,
         enricher,
         priority_rx,
@@ -292,14 +281,12 @@ async fn coordinator_60s_summary_log_emits_at_most_once_per_interval() {
     let (_tx, rx) = tokio::sync::mpsc::channel(1);
     let detail_store = Arc::new(engine::MockShowDetailStore::new());
     let catalog_store = Arc::new(MockCatalogStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(engine::TmdbClient::new());
     let enricher = Arc::new(FailingEnricher);
 
     let coordinator = WorkerCoordinator::new(
         detail_store,
         catalog_store,
-        image_store,
         hydrator,
         enricher,
         rx,
@@ -343,14 +330,12 @@ async fn coordinator_records_errors_and_throttling_immediately() {
         }])
         .await
         .unwrap();
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(FailingHydrator);
     let enricher = Arc::new(FailingEnricher);
 
     let mut coordinator = WorkerCoordinator::new(
         detail_store,
         catalog_store,
-        image_store,
         hydrator,
         enricher,
         rx,
@@ -512,7 +497,6 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
         let coordinator = WorkerCoordinator::new(
             sqlite_engine.clone(),
             sqlite_engine.clone(),
-            Arc::new(MockImageStore::new()),
             Arc::new(UnifiedMockHydrator),
             Arc::new(FailingEnricher),
             priority_rx,
@@ -620,7 +604,6 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
         let coordinator = WorkerCoordinator::new(
             sqlite_engine.clone(),
             sqlite_engine.clone(),
-            Arc::new(MockImageStore::new()),
             Arc::new(EpMockHydrator),
             Arc::new(FailingEnricher),
             priority_rx,
@@ -689,7 +672,6 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
         let coordinator = WorkerCoordinator::new(
             detail_store,
             catalog_store,
-            Arc::new(MockImageStore::new()),
             Arc::new(AuthFailingHydrator),
             Arc::new(FailingEnricher),
             priority_rx,
@@ -773,7 +755,6 @@ mod bdd_unified_lane2_catalog_data_telemetry {
         let coordinator = WorkerCoordinator::new(
             sqlite_engine.clone(),
             sqlite_engine.clone(),
-            Arc::new(MockImageStore::new()),
             Arc::new(SuccessMockHydrator),
             Arc::new(FailingEnricher),
             priority_rx,
@@ -802,7 +783,6 @@ mod bdd_unified_lane2_catalog_data_telemetry {
         let coordinator = WorkerCoordinator::new(
             detail_store,
             catalog_store,
-            Arc::new(MockImageStore::new()),
             Arc::new(SuccessMockHydrator),
             Arc::new(FailingEnricher),
             priority_rx,
@@ -832,7 +812,6 @@ mod bdd_unified_lane2_catalog_data_telemetry {
         let coordinator = WorkerCoordinator::new(
             detail_store,
             catalog_store,
-            Arc::new(MockImageStore::new()),
             Arc::new(SuccessMockHydrator),
             Arc::new(FailingEnricher),
             priority_rx,
@@ -918,7 +897,6 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
         let coordinator = WorkerCoordinator::new(
             detail_store.clone(),
             catalog_store,
-            Arc::new(MockImageStore::new()),
             Arc::new(DeltaTestHydrator),
             Arc::new(FailingEnricher),
             priority_rx,
@@ -972,7 +950,6 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
         let mut coordinator = WorkerCoordinator::new(
             detail_store.clone(),
             catalog_store,
-            Arc::new(MockImageStore::new()),
             Arc::new(DeltaTestHydrator),
             Arc::new(FailingEnricher),
             priority_rx,

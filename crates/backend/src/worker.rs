@@ -79,17 +79,13 @@ pub fn spawn_provider_sync_worker<
     })
 }
 
-/// Spawns decoupled background TMDB workers with independent enrichers for metadata and image caching.
+/// Spawns background TMDB metadata prefetch worker.
 pub fn spawn_decoupled_prefetch_workers<
     M: engine::traits::CatalogEnricher + 'static,
-    P: engine::traits::CatalogEnricher + 'static,
     E: engine::traits::CatalogStore + 'static,
-    I: engine::traits::ImageCacheStore + 'static,
 >(
     meta_prefetcher: Arc<M>,
-    _img_prefetcher: Arc<P>,
     store: Arc<E>,
-    _image_store: Arc<I>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let meta_store = store.clone();
@@ -133,17 +129,15 @@ pub fn spawn_decoupled_prefetch_workers<
     })
 }
 
-/// Spawns background TMDB workers sharing a single enricher (backward-compatible delegate).
+/// Spawns background TMDB workers sharing a single enricher.
 pub fn spawn_tmdb_prefetch_worker<
     P: engine::traits::CatalogEnricher + 'static,
     E: engine::traits::CatalogStore + 'static,
-    I: engine::traits::ImageCacheStore + 'static,
 >(
     prefetcher: Arc<P>,
     store: Arc<E>,
-    image_store: Arc<I>,
 ) -> tokio::task::JoinHandle<()> {
-    spawn_decoupled_prefetch_workers(prefetcher.clone(), prefetcher, store, image_store)
+    spawn_decoupled_prefetch_workers(prefetcher, store)
 }
 
 /// Spawns background Episode prefetch worker with bounded batch cycle loop.

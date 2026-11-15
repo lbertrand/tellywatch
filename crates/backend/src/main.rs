@@ -5,7 +5,7 @@ use backend::{
     SystemBrowserLauncher, TellywatchApp, WorkerCoordinator,
 };
 use engine::{
-    ConfigStore, FsConfigStore, MockImageStore, SqliteEngine, StorageEngine, TmdbClient,
+    ConfigStore, FsConfigStore, SqliteEngine, StorageEngine, TmdbClient,
     TmdbExportSeeder, TmdbPrefetcher, TmdbScheduleAdapter, TrendingProvider, TvMazeClient,
 };
 
@@ -78,9 +78,6 @@ pub fn resolve_config_store() -> FsConfigStore {
         .unwrap_or_else(|_| FsConfigStore::with_path(resolve_fallback_config_path()))
 }
 
-pub fn resolve_image_store() -> MockImageStore {
-    MockImageStore::new()
-}
 
 pub async fn run_app_with_shutdown<L: BrowserLauncher, F>(
     bind_addr: &str,
@@ -127,7 +124,6 @@ where
 
     // Spawn background TMDB cumulative snapshot seeder worker followed by WorkerCoordinator:
     let seeder = Arc::new(TmdbExportSeeder::new());
-    let image_store = Arc::new(resolve_image_store());
     let prefetch_concurrency = config_store
         .get_prefetch_concurrency()
         .await
@@ -163,7 +159,6 @@ where
     .with_show_detail_store(engine.clone())
     .with_dashboard_store(engine.clone())
     .with_queue_store(engine.clone())
-    .with_image_store(image_store.clone())
     .with_catalog_enricher(meta_prefetcher.clone())
     .with_paired_priority_channel(1024);
 
@@ -171,7 +166,6 @@ where
         WorkerCoordinator::new(
             engine.clone(),
             engine.clone(),
-            image_store,
             tmdb_client.clone(),
             meta_prefetcher,
             priority_rx,

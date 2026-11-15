@@ -111,7 +111,7 @@ mod when_resolving_stores {
     use super::*;
 
     #[test]
-    fn returns_valid_config_and_image_stores() {
+    fn returns_valid_config_store() {
         assert!(resolve_fallback_config_path()
             .to_string_lossy()
             .contains("tellywatch.toml"));
@@ -119,7 +119,6 @@ mod when_resolving_stores {
             .config_path()
             .to_string_lossy()
             .contains("tellywatch.toml"));
-        let _ = resolve_image_store();
     }
 }
 

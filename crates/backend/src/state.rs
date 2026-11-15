@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use engine::{
-    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, ImageCacheStore, MetadataProvider,
-    QueueStore, ScheduleProvider, ScheduleStore, ShowDetailStore, StorageEngine, SubscriptionStore,
-    TmdbSeeder, TmdbValidator, WatchlistStore,
+    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, MetadataProvider, QueueStore,
+    ScheduleProvider, ScheduleStore, ShowDetailStore, StorageEngine, SubscriptionStore, TmdbSeeder,
+    TmdbValidator, WatchlistStore,
 };
 
 /// Application state shared across Axum routes.
@@ -23,7 +23,6 @@ pub struct ServerState {
     pub tmdb_provider: Arc<dyn MetadataProvider>,
     pub tmdb_seeder: Arc<dyn TmdbSeeder>,
     pub catalog_enricher: Arc<dyn CatalogEnricher>,
-    pub image_store: Arc<dyn ImageCacheStore>,
     pub queue_store: Arc<dyn QueueStore>,
     pub priority_tx: tokio::sync::mpsc::Sender<String>,
     pub coordinator: Option<Arc<crate::worker::WorkerCoordinator>>,
@@ -55,7 +54,6 @@ impl ServerState {
             tmdb_provider,
             tmdb_seeder: Arc::new(engine::MockTmdbSeeder::new()),
             catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
-            image_store: Arc::new(engine::MockImageStore::new()),
             queue_store: Arc::new(engine::MockQueueStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
@@ -90,7 +88,6 @@ impl ServerState {
             tmdb_provider,
             tmdb_seeder,
             catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
-            image_store: Arc::new(engine::MockImageStore::new()),
             queue_store: Arc::new(engine::MockQueueStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
@@ -114,7 +111,6 @@ impl ServerState {
             tmdb_provider: Arc::new(engine::shell::MockMetadataProvider::new()),
             tmdb_seeder: Arc::new(engine::MockTmdbSeeder::new()),
             catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
-            image_store: Arc::new(engine::MockImageStore::new()),
             queue_store: Arc::new(engine::MockQueueStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
@@ -141,7 +137,6 @@ impl ServerState {
             tmdb_provider: Arc::new(engine::shell::MockMetadataProvider::new()),
             tmdb_seeder: Arc::new(engine::MockTmdbSeeder::new()),
             catalog_enricher: Arc::new(engine::MockCatalogEnricher::new()),
-            image_store: Arc::new(engine::MockImageStore::new()),
             queue_store: Arc::new(engine::MockQueueStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
@@ -196,11 +191,6 @@ impl ServerState {
 
     pub fn with_catalog_enricher(mut self, catalog_enricher: Arc<dyn CatalogEnricher>) -> Self {
         self.catalog_enricher = catalog_enricher;
-        self
-    }
-
-    pub fn with_image_store(mut self, image_store: Arc<dyn ImageCacheStore>) -> Self {
-        self.image_store = image_store;
         self
     }
 
@@ -309,7 +299,6 @@ pub struct CatalogState {
     pub catalog_store: Arc<dyn CatalogStore>,
     pub tmdb_seeder: Arc<dyn TmdbSeeder>,
     pub catalog_enricher: Arc<dyn CatalogEnricher>,
-    pub image_store: Arc<dyn ImageCacheStore>,
     pub coordinator: Option<Arc<crate::worker::WorkerCoordinator>>,
     pub stats_cache: Arc<tokio::sync::RwLock<Option<(Instant, shared::models::CatalogStats)>>>,
 }
@@ -353,7 +342,6 @@ impl axum::extract::FromRef<ServerState> for CatalogState {
             catalog_store: state.catalog_store.clone(),
             tmdb_seeder: state.tmdb_seeder.clone(),
             catalog_enricher: state.catalog_enricher.clone(),
-            image_store: state.image_store.clone(),
             coordinator: state.coordinator.clone(),
             stats_cache: state.stats_cache.clone(),
         }

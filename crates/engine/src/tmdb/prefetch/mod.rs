@@ -318,7 +318,6 @@ impl CatalogEnricher for TmdbPrefetcher {
         &self,
         query_str: &str,
         store: Arc<dyn CatalogStore>,
-        image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<ShowSearchResult>, EngineError> {
         let api_key_opt = self.resolve_api_key().await;
         let ctx = query::QueryEnrichContext {
@@ -328,7 +327,7 @@ impl CatalogEnricher for TmdbPrefetcher {
             api_key: api_key_opt,
             in_flight: &self.in_flight,
         };
-        query::enrich_query_shows(ctx, query_str, store, image_store).await
+        query::enrich_query_shows(ctx, query_str, store).await
     }
 }
 

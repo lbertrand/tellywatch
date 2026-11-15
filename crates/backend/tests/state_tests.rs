@@ -6,7 +6,7 @@ use backend::state::{
     WatchlistState,
 };
 use engine::{
-    CatalogStore, ConfigStore, ImageCacheStore, MetadataProvider, MockConfigStore,
+    CatalogStore, ConfigStore, MetadataProvider, MockConfigStore,
     MockScheduleProvider, MockScheduleStore, MockStorageEngine, MockSubscriptionStore,
     MockTmdbValidator, ScheduleProvider, ScheduleStore, SubscriptionStore, TmdbSeeder,
     TmdbValidator, WatchlistStore,
@@ -98,7 +98,6 @@ mod when_extracting_state_slices {
                 &state.catalog_enricher,
                 &cat_state.catalog_enricher
             ));
-            assert!(Arc::ptr_eq(&state.image_store, &cat_state.image_store));
             assert!(Arc::ptr_eq(&state.stats_cache, &cat_state.stats_cache));
 
             let wl_state = WatchlistState::from_ref(&state);
@@ -182,10 +181,6 @@ mod when_extracting_state_slices {
                 &cloned_cat_state.catalog_enricher
             ));
             assert!(Arc::ptr_eq(
-                &cat_state.image_store,
-                &cloned_cat_state.image_store
-            ));
-            assert!(Arc::ptr_eq(
                 &cat_state.stats_cache,
                 &cloned_cat_state.stats_cache
             ));
@@ -232,11 +227,6 @@ mod when_extracting_state_slices {
             assert!(Arc::ptr_eq(&state.schedule_provider, &schedule_provider));
             assert!(Arc::ptr_eq(&state.tmdb_provider, &tmdb_provider));
             assert!(Arc::ptr_eq(&state.tmdb_seeder, &tmdb_seeder));
-
-            let custom_img_store: Arc<dyn ImageCacheStore> =
-                Arc::new(engine::MockImageStore::new());
-            let state_with_img = state.clone().with_image_store(custom_img_store.clone());
-            assert!(Arc::ptr_eq(&state_with_img.image_store, &custom_img_store));
 
             let custom_wl_store: Arc<dyn WatchlistStore> =
                 Arc::new(engine::MockWatchlistStore::new());

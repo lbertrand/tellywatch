@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use engine::cache::MockImageStore;
 use engine::mock::{MockCatalogStore, MockShowDetailStore};
 use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
 use engine::traits::{CatalogEnricher, CatalogStore, ImageCacheStore, RichShowHydrator};
@@ -56,7 +55,6 @@ impl CatalogEnricher for MockEnricher {
         &self,
         _query: &str,
         _store: Arc<dyn CatalogStore>,
-        _image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
         Ok(Vec::new())
     }
@@ -78,7 +76,6 @@ fn sample_payload() -> HydratedShowPayload {
 async fn test_run_cycle_priority_channel() {
     let detail_store = Arc::new(MockShowDetailStore::new());
     let catalog_store = Arc::new(MockCatalogStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(MockHydrator {
         outcome: Ok(RichHydrationOutcome::Hydrated(sample_payload())),
     });
@@ -92,7 +89,6 @@ async fn test_run_cycle_priority_channel() {
     let mut coordinator = WorkerCoordinator::new(
         detail_store,
         catalog_store,
-        image_store,
         hydrator,
         enricher,
         priority_rx,
@@ -115,7 +111,6 @@ async fn test_run_cycle_delta_rehydration() {
         .unwrap();
 
     let catalog_store = Arc::new(MockCatalogStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(MockHydrator {
         outcome: Ok(RichHydrationOutcome::Hydrated(sample_payload())),
     });
@@ -128,7 +123,6 @@ async fn test_run_cycle_delta_rehydration() {
     let mut coordinator = WorkerCoordinator::new(
         detail_store,
         catalog_store,
-        image_store,
         hydrator,
         enricher,
         priority_rx,
@@ -147,7 +141,6 @@ async fn test_run_cycle_lane1_transient_failure() {
         .unwrap();
 
     let catalog_store = Arc::new(MockCatalogStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(MockHydrator {
         outcome: Err(EngineError::ConnectionFailed("TMDB timeout".to_string())),
     });
@@ -160,7 +153,6 @@ async fn test_run_cycle_lane1_transient_failure() {
     let mut coordinator = WorkerCoordinator::new(
         detail_store,
         catalog_store,
-        image_store,
         hydrator,
         enricher,
         priority_rx,
@@ -190,7 +182,6 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_success_and_unavailable()
         .unwrap();
 
     let detail_store = Arc::new(MockShowDetailStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(MockHydrator {
         outcome: Ok(RichHydrationOutcome::Hydrated(sample_payload())),
     });
@@ -203,7 +194,6 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_success_and_unavailable()
     let mut coordinator = WorkerCoordinator::new(
         detail_store.clone(),
         catalog_store.clone(),
-        image_store.clone(),
         hydrator,
         enricher.clone(),
         priority_rx,
@@ -231,7 +221,6 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_success_and_unavailable()
     let mut coordinator2 = WorkerCoordinator::new(
         detail_store,
         catalog_store,
-        image_store,
         unavail_hydrator,
         enricher,
         rx2,
@@ -255,7 +244,6 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_errors() {
         .unwrap();
 
     let detail_store = Arc::new(MockShowDetailStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let enricher = Arc::new(MockEnricher {
         meta_outcome: Ok(PrefetchOutcome::default()),
         image_outcome: Ok(PrefetchOutcome::default()),
@@ -271,7 +259,6 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_errors() {
     let mut coord1 = WorkerCoordinator::new(
         detail_store.clone(),
         catalog_store.clone(),
-        image_store.clone(),
         hydrator_401,
         enricher.clone(),
         rx1,
@@ -290,7 +277,6 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_errors() {
     let mut coord2 = WorkerCoordinator::new(
         detail_store.clone(),
         catalog_store.clone(),
-        image_store.clone(),
         hydrator_429,
         enricher.clone(),
         rx2,
@@ -307,7 +293,6 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_errors() {
     let mut coord3 = WorkerCoordinator::new(
         detail_store,
         catalog_store,
-        image_store,
         hydrator_generic,
         enricher,
         rx3,
@@ -320,7 +305,6 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_errors() {
 async fn test_run_cycle_fallback_prefetch_and_image_cache_branches() {
     let catalog_store = Arc::new(MockCatalogStore::new());
     let detail_store = Arc::new(MockShowDetailStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(MockHydrator {
         outcome: Ok(RichHydrationOutcome::Unavailable),
     });
@@ -338,7 +322,6 @@ async fn test_run_cycle_fallback_prefetch_and_image_cache_branches() {
     let mut coord1 = WorkerCoordinator::new(
         detail_store.clone(),
         catalog_store.clone(),
-        image_store.clone(),
         hydrator.clone(),
         enricher_throttled,
         rx1,
@@ -353,62 +336,21 @@ async fn test_run_cycle_fallback_prefetch_and_image_cache_branches() {
     });
     let (_tx2, rx2) = tokio::sync::mpsc::channel(5);
     let mut coord2 = WorkerCoordinator::new(
-        detail_store.clone(),
-        catalog_store.clone(),
-        image_store.clone(),
-        hydrator.clone(),
+        detail_store,
+        catalog_store,
+        hydrator,
         enricher_meta_err,
         rx2,
     );
     let res2 = coord2.run_cycle().await;
     assert!(res2.is_err());
     assert_eq!(coord2.telemetry().catalog.error_count(), 1);
-
-    // 3. Fallback image cache throttled
-    let enricher_img_throttled = Arc::new(MockEnricher {
-        meta_outcome: Ok(PrefetchOutcome::default()),
-        image_outcome: Ok(PrefetchOutcome {
-            shows_enriched: 0,
-            skipped: 0,
-            is_throttled: true,
-        }),
-    });
-    let (_tx3, rx3) = tokio::sync::mpsc::channel(5);
-    let mut coord3 = WorkerCoordinator::new(
-        detail_store.clone(),
-        catalog_store.clone(),
-        image_store.clone(),
-        hydrator.clone(),
-        enricher_img_throttled,
-        rx3,
-    );
-    let _ = coord3.run_cycle().await;
-    assert!(coord3.telemetry().images.is_throttled());
-
-    // 4. Fallback image cache error
-    let enricher_img_err = Arc::new(MockEnricher {
-        meta_outcome: Ok(PrefetchOutcome::default()),
-        image_outcome: Err(EngineError::DatabaseError("img fail".to_string())),
-    });
-    let (_tx4, rx4) = tokio::sync::mpsc::channel(5);
-    let mut coord4 = WorkerCoordinator::new(
-        detail_store,
-        catalog_store,
-        image_store,
-        hydrator,
-        enricher_img_err,
-        rx4,
-    );
-    let res4 = coord4.run_cycle().await;
-    assert!(res4.is_err());
-    assert_eq!(coord4.telemetry().images.error_count(), 1);
 }
 
 #[tokio::test]
 async fn test_coordinator_shutdown_receiver_and_spawn_function() {
     let catalog_store = Arc::new(MockCatalogStore::new());
     let detail_store = Arc::new(MockShowDetailStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(MockHydrator {
         outcome: Ok(RichHydrationOutcome::Unavailable),
     });
@@ -421,7 +363,6 @@ async fn test_coordinator_shutdown_receiver_and_spawn_function() {
     let coordinator = WorkerCoordinator::new(
         detail_store,
         catalog_store,
-        image_store,
         hydrator,
         enricher,
         rx,
@@ -468,7 +409,6 @@ impl engine::traits::TmdbChangesProvider for MockChangesProvider {
 async fn test_run_delta_sweeper_passes_changed_ids_to_mark_show_stale_for_delta() {
     let detail_store = Arc::new(MockShowDetailStore::new());
     let catalog_store = Arc::new(MockCatalogStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(MockHydrator {
         outcome: Ok(RichHydrationOutcome::Unavailable),
     });
@@ -487,7 +427,6 @@ async fn test_run_delta_sweeper_passes_changed_ids_to_mark_show_stale_for_delta(
     let coordinator = WorkerCoordinator::new(
         detail_store.clone(),
         catalog_store,
-        image_store,
         hydrator,
         enricher,
         rx,
@@ -515,7 +454,6 @@ async fn test_run_delta_sweeper_passes_changed_ids_to_mark_show_stale_for_delta(
 async fn test_lane1_prioritizes_delta_rehydration_after_sweeper_flags_shows() {
     let detail_store = Arc::new(MockShowDetailStore::new());
     let catalog_store = Arc::new(MockCatalogStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(MockHydrator {
         outcome: Ok(RichHydrationOutcome::Hydrated(sample_payload())),
     });
@@ -534,7 +472,6 @@ async fn test_lane1_prioritizes_delta_rehydration_after_sweeper_flags_shows() {
     let mut coordinator = WorkerCoordinator::new(
         detail_store.clone(),
         catalog_store,
-        image_store,
         hydrator,
         enricher,
         rx,
@@ -558,7 +495,6 @@ async fn test_lane1_prioritizes_delta_rehydration_after_sweeper_flags_shows() {
 async fn test_run_delta_sweeper_handles_network_disconnected_error_gracefully() {
     let detail_store = Arc::new(MockShowDetailStore::new());
     let catalog_store = Arc::new(MockCatalogStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(MockHydrator {
         outcome: Ok(RichHydrationOutcome::Unavailable),
     });
@@ -579,7 +515,6 @@ async fn test_run_delta_sweeper_handles_network_disconnected_error_gracefully() 
     let coordinator = WorkerCoordinator::new(
         detail_store.clone(),
         catalog_store,
-        image_store,
         hydrator,
         enricher,
         rx,
@@ -601,7 +536,6 @@ async fn test_run_delta_sweeper_handles_network_disconnected_error_gracefully() 
 async fn test_spawn_worker_coordinator_executes_mounted_delta_sweeper_loop() {
     let detail_store = Arc::new(MockShowDetailStore::new());
     let catalog_store = Arc::new(MockCatalogStore::new());
-    let image_store = Arc::new(MockImageStore::new());
     let hydrator = Arc::new(MockHydrator {
         outcome: Ok(RichHydrationOutcome::Unavailable),
     });
@@ -620,7 +554,6 @@ async fn test_spawn_worker_coordinator_executes_mounted_delta_sweeper_loop() {
     let coordinator = WorkerCoordinator::new(
         detail_store.clone(),
         catalog_store,
-        image_store,
         hydrator,
         enricher,
         rx,

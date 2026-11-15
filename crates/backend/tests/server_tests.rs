@@ -446,7 +446,6 @@ mod when_spawning_tmdb_seeder_worker {
 mod when_spawning_tmdb_prefetch_worker {
     use super::*;
     use backend::spawn_tmdb_prefetch_worker;
-    use engine::cache::MockImageStore;
     use engine::tmdb::mock_enricher::MockCatalogEnricher;
     use engine::MockCatalogStore;
 
@@ -454,12 +453,10 @@ mod when_spawning_tmdb_prefetch_worker {
     async fn background_worker_spawns_and_completes_without_crashing() {
         let mock_enricher = Arc::new(MockCatalogEnricher::new());
         let mock_store = Arc::new(MockCatalogStore::new());
-        let mock_image_store = Arc::new(MockImageStore::new());
 
         let handle = spawn_tmdb_prefetch_worker(
             mock_enricher.clone(),
             mock_store.clone(),
-            mock_image_store.clone(),
         );
         let res = handle.await;
         assert!(res.is_ok());
@@ -470,12 +467,10 @@ mod when_spawning_tmdb_prefetch_worker {
     async fn background_worker_handles_offline_outcome_gracefully() {
         let mock_enricher = Arc::new(MockCatalogEnricher::new().with_offline(true));
         let mock_store = Arc::new(MockCatalogStore::new());
-        let mock_image_store = Arc::new(MockImageStore::new());
 
         let handle = spawn_tmdb_prefetch_worker(
             mock_enricher.clone(),
             mock_store.clone(),
-            mock_image_store.clone(),
         );
         let res = handle.await;
         assert!(res.is_ok());

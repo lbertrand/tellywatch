@@ -170,7 +170,6 @@ impl CatalogEnricher for MinimalCatalogEnricher {
         &self,
         _query: &str,
         _store: Arc<dyn CatalogStore>,
-        _image_store: Arc<dyn ImageCacheStore>,
     ) -> Result<Vec<ShowSearchResult>, EngineError> {
         Ok(Vec::new())
     }
