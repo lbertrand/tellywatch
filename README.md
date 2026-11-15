@@ -27,13 +27,19 @@ Combining the visual polish of modern streaming platforms with a high-performanc
 ## Key Features
 
 * **Local-First & Privacy Focused:** All viewing history, watchlist items, and search indices remain strictly local on your machine (`~/.tellywatch/tellywatch.db`). No cloud tracking, telemetry, or user profiling.
-* **Single-Binary Executable:** Embedded Leptos WASM Web UI and SQLite database engine bundled inside a single standalone executable file (`tellywatch`).
+* **Single-Binary Standalone Executable:** Embedded Leptos WASM Web UI and SQLite database engine bundled inside a single binary (`tellywatch`). Starts instantly and launches your system browser.
+* **Unified Background Sync Pipeline:** Automated 24-hour daily synchronization that runs completely in the background without blocking the UI:
+  * **Step 0**: Watch Provider synchronization (UK streaming tiers, linear networks, and deep links).
+  * **Step 1**: TMDB Daily Cumulative Export Snapshot seeder (bypassed with instant sync on manual trigger).
+  * **Steps 2 & 3 (Concurrent)**: TMDB Delta Sweeper (`/3/tv/changes`) & Trending UK Refresher (`/3/trending/tv/week` filtered against user subscriptions).
+* **High-Throughput Priority Worker Pool:** Single persistent prioritized job queue (`tmdb_jobs`):
+  * Priority 100 for user-initiated clicks and detail views.
+  * Priority 10 for automated daily delta updates and catalog backfills.
+  * 16-worker async concurrency draining thousands of show and season hydration records in minutes.
+* **Sub-Millisecond Offline Search & Zero-Latency UI:** All UI interactions (search dropdowns, show hubs, watchlists, filters, calendar) read directly from local SQLite with FTS5 (`< 10ms`), completely decoupling UI performance from external API latency.
 * **UK Streaming & Broadcast Localization:** Native availability badges and filter controls tailored specifically to the UK market (Sky TV, BBC iPlayer, ITVX, Channel 4, Netflix UK, Disney+ UK, Apple TV+, Prime Video UK, and NOW).
-* **Custom Subscriptions Filter:** Configure the services you subscribe to in `/settings` so TellyWatch only recommends content available on channels you actually have access to.
-* **Sub-Millisecond Offline Search:** SQLite FTS5 full-text search index allows sub-10ms title queries without requiring an active internet connection.
-* **Expanded "Bobble" Hover Cards:** Interactive 2:3 poster cards with smooth hover scale-up, backdrop preview, maturity rating, and smart viewport edge collision detection.
-* **14-Day UK Release Calendar & Up Next Queue:** Automatically calculates the next unwatched episode for active series and displays upcoming UK episode drops.
-* **In-App & Desktop Launch Alerts:** Highlights "Dropping Today" banners and triggers native desktop alerts when tracked shows drop new episodes in the UK.
+* **Custom Subscriptions Filter:** Configure active subscriptions in `/settings` so TellyWatch only surfaces content available on channels and platforms you actually have access to.
+* **14-Day UK Release Calendar & Up Next Queue:** Automatically calculates the next unwatched episode for active series and displays upcoming UK broadcast drops.
 
 ---
 
@@ -98,21 +104,34 @@ TellyWatch is built from the ground up for UK viewers. You can select your activ
 ## Quick Start
 
 ### Prerequisites
-* [Rust toolchain](https://www.rust-lang.org/) (Cargo, `wasm32-unknown-unknown` target)
-* `cargo-leptos` (for compiling the Leptos WebAssembly UI)
+* [Rust toolchain](https://www.rust-lang.org/) (stable, with `wasm32-unknown-unknown` target):
+  ```bash
+  rustup target add wasm32-unknown-unknown
+  ```
+* [Trunk](https://trunkrs.dev/) (WASM web application bundler for Rust):
+  ```bash
+  cargo install --locked trunk
+  ```
 
 ### Running Locally
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-username/tellywatch.git
+git clone https://github.com/lbertrand/tellywatch.git
 cd tellywatch
 
-# Run in development mode (launches local server & opens browser)
-cargo run --bin tellywatch
+# Run in development mode (automatically builds the WASM frontend, launches Axum, and opens your browser)
+cargo run
 ```
 
 On first launch, if no TMDB API key is configured in `~/.tellywatch/tellywatch.toml`, TellyWatch will display a quick onboarding modal in the Web UI to enter your free key.
+
+### Building for Release
+
+```bash
+cargo build --release
+# Standalone binary produced at: target/release/tellywatch
+```
 
 ---
 
