@@ -101,6 +101,25 @@ impl QueueStore for SqliteEngine {
         lease_secs: u32,
     ) -> Result<Vec<TmdbJob>, EngineError> {
         let pool = self.queue_pool().await?;
+
+        // 1. Recover expired leases if any exist (status = 1 and locked_until < CURRENT_TIMESTAMP).
+        // Check with an index-only non-blocking read first to avoid unneeded write locks.
+        let has_expired: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM tmdb_jobs WHERE status = 1 AND locked_until < CURRENT_TIMESTAMP)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap_or(false);
+
+        if has_expired {
+            let _ = sqlx::query(
+                "UPDATE tmdb_jobs SET status = 0, locked_until = NULL WHERE status = 1 AND locked_until < CURRENT_TIMESTAMP",
+            )
+            .execute(&pool)
+            .await;
+        }
+
+        // 2. Atomically claim top priority pending jobs using the partial covering index without temporary B-tree sorting
         let rows: Vec<(i64, i32, f64, String, String, i32, i32, i32, Option<String>, Option<String>)> = sqlx::query_as(
             r#"
             UPDATE tmdb_jobs
@@ -109,7 +128,7 @@ impl QueueStore for SqliteEngine {
                 attempts = attempts + 1
             WHERE id IN (
                 SELECT id FROM tmdb_jobs
-                WHERE (status = 0 OR (status = 1 AND locked_until < CURRENT_TIMESTAMP))
+                WHERE status = 0
                   AND scheduled_at <= CURRENT_TIMESTAMP
                 ORDER BY priority DESC, popularity DESC, id ASC
                 LIMIT ?
