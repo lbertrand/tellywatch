@@ -47,6 +47,7 @@ pub fn ScheduleCard(item: ScheduleItem) -> impl IntoView {
                             src=poster_url
                             alt=show_title.clone()
                             loading="lazy"
+                            decoding="async"
                         />
                     }.into_any()
                 } else {
