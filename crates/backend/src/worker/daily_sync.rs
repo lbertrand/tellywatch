@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use engine::traits::{
-    CatalogStore, ShowDetailStore, TmdbChangesProvider, TmdbSeeder, WatchlistStore,
+    CatalogStore, ConfigStore, MetadataProvider, ShowDetailStore, SubscriptionStore,
+    TmdbChangesProvider, TmdbSeeder, WatchlistStore,
 };
 use engine::{QueueStore, SqliteEngine, TrendingProvider};
 use shared::models::{EngineError, SyncOutcome};
@@ -52,6 +53,9 @@ pub struct DailySyncService {
     queue_store: Option<Arc<dyn QueueStore>>,
     watchlist_store: Option<Arc<dyn WatchlistStore>>,
     trending_provider: Arc<TrendingProvider>,
+    config_store: Option<Arc<dyn ConfigStore>>,
+    tmdb_provider: Option<Arc<dyn MetadataProvider>>,
+    subscription_store: Option<Arc<dyn SubscriptionStore>>,
     pub sqlite_engine: Arc<SqliteEngine>,
     pub is_syncing: Arc<AtomicBool>,
     trigger_tx: tokio::sync::mpsc::Sender<ManualSyncCommand>,
@@ -76,6 +80,9 @@ impl DailySyncService {
                 queue_store: None,
                 watchlist_store: None,
                 trending_provider,
+                config_store: None,
+                tmdb_provider: None,
+                subscription_store: None,
                 sqlite_engine,
                 is_syncing: Arc::new(AtomicBool::new(false)),
                 trigger_tx,
@@ -94,11 +101,23 @@ impl DailySyncService {
         self
     }
 
+    pub fn with_provider_sync(
+        mut self,
+        config_store: Arc<dyn ConfigStore>,
+        tmdb_provider: Arc<dyn MetadataProvider>,
+        subscription_store: Arc<dyn SubscriptionStore>,
+    ) -> Self {
+        self.config_store = Some(config_store);
+        self.tmdb_provider = Some(tmdb_provider);
+        self.subscription_store = Some(subscription_store);
+        self
+    }
+
     pub fn is_syncing(&self) -> bool {
         self.is_syncing.load(Ordering::SeqCst)
     }
 
-    /// Internal executor running the 3-step synchronization pipeline.
+    /// Internal executor running the 4-step synchronization pipeline (Step 0 to Step 3).
     pub async fn run_sync_pipeline(&self, force: bool) -> Result<SyncOutcome, EngineError> {
         if self
             .is_syncing
@@ -110,6 +129,34 @@ impl DailySyncService {
             ));
         }
         let _guard = SyncGuard(self.is_syncing.clone());
+
+        // 0. Step 0: Sync TMDB Watch Providers for the configured region
+        if let (Some(ref cfg), Some(ref provider), Some(ref sub_store)) =
+            (&self.config_store, &self.tmdb_provider, &self.subscription_store)
+        {
+            if let Ok(Some(key)) = cfg.get_tmdb_api_key().await {
+                let trimmed = key.trim();
+                if !trimmed.is_empty() {
+                    match crate::worker::sync_tmdb_providers(
+                        &**cfg,
+                        &**provider,
+                        &**sub_store,
+                        trimmed,
+                    )
+                    .await
+                    {
+                        Ok(count) => {
+                            tracing::info!(
+                                "Daily sync Step 0: Watch provider sync completed: {count} providers updated"
+                            );
+                        }
+                        Err(e) => {
+                            tracing::warn!("Daily sync Step 0: Watch provider sync error: {e}");
+                        }
+                    }
+                }
+            }
+        }
 
         let now_secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

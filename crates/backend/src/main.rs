@@ -161,7 +161,12 @@ where
     let sync_service = Arc::new(
         sync_service
             .with_queue_store(engine.clone())
-            .with_watchlist_store(engine.clone()),
+            .with_watchlist_store(engine.clone())
+            .with_provider_sync(
+                config_store.clone(),
+                tmdb_adapter.clone(),
+                engine.clone(),
+            ),
     );
 
     let (state, priority_rx) = ServerState::with_catalog(

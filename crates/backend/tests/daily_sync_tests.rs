@@ -22,6 +22,35 @@ impl engine::traits::TmdbChangesProvider for MockChangesClient {
     }
 }
 
+struct MockMetadataProvider {
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl engine::traits::MetadataProvider for MockMetadataProvider {
+    async fn fetch_streaming_schedule(
+        &self,
+        _api_key: &str,
+        _providers: &[String],
+    ) -> Result<Vec<shared::models::ScheduleItem>, EngineError> {
+        Ok(Vec::new())
+    }
+
+    async fn fetch_available_providers(
+        &self,
+        _api_key: &str,
+        _region: &str,
+    ) -> Result<Vec<engine::shell::TmdbWatchProvider>, EngineError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(vec![engine::shell::TmdbWatchProvider {
+            provider_id: 10,
+            provider_name: "Test Stream".to_string(),
+            display_priority: Some(1),
+            logo_path: None,
+        }])
+    }
+}
+
 fn create_test_engine() -> (Arc<SqliteEngine>, tempfile::NamedTempFile) {
     let temp_file = tempfile::NamedTempFile::new().expect("temp file creation");
     let engine = Arc::new(SqliteEngine::new(temp_file.path()));
@@ -193,4 +222,40 @@ async fn daily_sync_prevents_concurrent_runs_with_conflict_error() {
         }
         other => panic!("Expected Conflict error, got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn daily_sync_executes_step_0_provider_sync_when_configured() {
+    let seeder = Arc::new(MockTmdbSeeder::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let detail_store = Arc::new(MockShowDetailStore::new());
+    let changes_provider = Arc::new(MockChangesClient {
+        changed_ids: Vec::new(),
+    });
+    let trending_provider = Arc::new(TrendingProvider::new());
+    let (engine, _temp) = create_test_engine();
+    engine::traits::StorageEngine::initialize(&*engine).await.unwrap();
+
+    let config_store = Arc::new(engine::config::MockConfigStore::with_key("valid_api_key"));
+    let metadata_provider = Arc::new(MockMetadataProvider {
+        calls: std::sync::atomic::AtomicUsize::new(0),
+    });
+
+    let (sync_service, _trigger_rx) = DailySyncService::new(
+        seeder,
+        catalog_store,
+        detail_store,
+        changes_provider,
+        trending_provider,
+        engine.clone(),
+    );
+    let sync_service = sync_service.with_provider_sync(
+        config_store,
+        metadata_provider.clone(),
+        engine,
+    );
+
+    let outcome = sync_service.run_sync_pipeline(false).await.unwrap();
+    assert_eq!(outcome, SyncOutcome::Success);
+    assert_eq!(metadata_provider.calls.load(Ordering::SeqCst), 1);
 }
