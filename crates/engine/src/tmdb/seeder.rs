@@ -326,6 +326,10 @@ impl TmdbSeeder for TmdbExportSeeder {
             .collect();
 
         if !shows_to_upsert.is_empty() {
+            tracing::info!(
+                "TMDB catalog seeder discovered and queued {} new or updated show(s)",
+                shows_to_upsert.len()
+            );
             store.upsert_shows(&shows_to_upsert).await?;
         }
 
