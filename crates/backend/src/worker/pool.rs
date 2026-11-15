@@ -57,7 +57,7 @@ pub async fn execute_hydration_with_queue(
                         let latest_sn =
                             p.seasons.iter().map(|s| s.season_number).max().unwrap_or(0);
 
-                        // Enqueue season jobs for remaining seasons in reverse order (batched in single transaction)
+                        // Enqueue season jobs for all seasons in reverse order (batched in single transaction)
                         let mut season_jobs = Vec::new();
                         for s in p.seasons.iter().rev() {
                             let s_priority = if s.season_number == latest_sn {
@@ -77,7 +77,9 @@ pub async fn execute_hydration_with_queue(
                                 popularity,
                             ));
                         }
-                        let _ = q.push_tmdb_jobs_batch(&season_jobs).await;
+                        if !season_jobs.is_empty() {
+                            let _ = q.push_tmdb_jobs_batch(&season_jobs).await;
+                        }
                     }
 
                     Ok(Some(show_id.to_string()))
@@ -297,8 +299,8 @@ pub(crate) async fn run_worker_pool(
                                     Ok(Some(_)) | Ok(None) => {
                                         let _ = q.complete_tmdb_job(job.id).await;
                                         telem.catalog.record_processed(1);
-                                        // Paced sleep to interleave SQLite write lock acquisitions across 16 concurrent workers
-                                        tokio::time::sleep(Duration::from_millis(15)).await;
+                                        // Cooperative yield to interleave SQLite write lock acquisitions across concurrent workers
+                                        tokio::task::yield_now().await;
                                     }
                                     Err(err) => {
                                         telem.catalog.record_error();

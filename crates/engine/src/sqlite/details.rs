@@ -168,67 +168,97 @@ async fn upsert_seasons_and_episodes(
     let mut known_seasons = HashSet::with_capacity(seasons.len());
     for season in seasons {
         known_seasons.insert(season.season_number);
-        sqlx::query(
-            r#"INSERT INTO seasons (show_id, season_number, episode_count, name, poster_url, overview)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(show_id, season_number) DO UPDATE SET
-                episode_count = excluded.episode_count,
-                name = excluded.name,
-                poster_url = COALESCE(excluded.poster_url, seasons.poster_url),
-                overview = COALESCE(excluded.overview, seasons.overview)"#,
-        )
-        .bind(show_id)
-        .bind(season.season_number as i64)
-        .bind(season.episode_count as i64)
-        .bind(&season.name)
-        .bind(&season.poster_url)
-        .bind(&season.overview)
-        .execute(&mut *conn)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
     }
 
+    if !seasons.is_empty() {
+        for chunk in seasons.chunks(200) {
+            let mut qb = sqlx::QueryBuilder::new(
+                "INSERT INTO seasons (show_id, season_number, episode_count, name, poster_url, overview) ",
+            );
+            qb.push_values(chunk, |mut b, season| {
+                b.push_bind(show_id)
+                    .push_bind(season.season_number as i64)
+                    .push_bind(season.episode_count as i64)
+                    .push_bind(&season.name)
+                    .push_bind(&season.poster_url)
+                    .push_bind(&season.overview);
+            });
+            qb.push(
+                " ON CONFLICT(show_id, season_number) DO UPDATE SET \
+                  episode_count = excluded.episode_count, \
+                  name = excluded.name, \
+                  poster_url = COALESCE(excluded.poster_url, seasons.poster_url), \
+                  overview = COALESCE(excluded.overview, seasons.overview)",
+            );
+            qb.build()
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        }
+    }
+
+    let mut missing_seasons = Vec::new();
     for episode in episodes {
         if known_seasons.insert(episode.season_number) {
             let count = episodes
                 .iter()
                 .filter(|ep| ep.season_number == episode.season_number)
                 .count() as i64;
-            sqlx::query(
-                r#"INSERT INTO seasons (show_id, season_number, episode_count, name)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(show_id, season_number) DO NOTHING"#,
-            )
-            .bind(show_id)
-            .bind(episode.season_number as i64)
-            .bind(count)
-            .bind(format!("Season {}", episode.season_number))
-            .execute(&mut *conn)
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+            missing_seasons.push((
+                episode.season_number,
+                count,
+                format!("Season {}", episode.season_number),
+            ));
         }
+    }
 
-        sqlx::query(
-            r#"INSERT INTO episodes (show_id, season_number, episode_number, name, air_date, overview, still_path, runtime)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(show_id, season_number, episode_number) DO UPDATE SET
-                name = excluded.name,
-                air_date = excluded.air_date,
-                overview = excluded.overview,
-                still_path = COALESCE(excluded.still_path, episodes.still_path),
-                runtime = COALESCE(excluded.runtime, episodes.runtime)"#,
-        )
-        .bind(show_id)
-        .bind(episode.season_number as i64)
-        .bind(episode.episode_number as i64)
-        .bind(&episode.name)
-        .bind(&episode.air_date)
-        .bind(&episode.overview)
-        .bind(&episode.still_path)
-        .bind(episode.runtime.map(|r| r as i64))
-        .execute(&mut *conn)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+    if !missing_seasons.is_empty() {
+        for chunk in missing_seasons.chunks(200) {
+            let mut qb = sqlx::QueryBuilder::new(
+                "INSERT INTO seasons (show_id, season_number, episode_count, name) ",
+            );
+            qb.push_values(chunk, |mut b, (season_number, count, name)| {
+                b.push_bind(show_id)
+                    .push_bind(*season_number as i64)
+                    .push_bind(*count)
+                    .push_bind(name);
+            });
+            qb.push(" ON CONFLICT(show_id, season_number) DO NOTHING");
+            qb.build()
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        }
+    }
+
+    if !episodes.is_empty() {
+        for chunk in episodes.chunks(200) {
+            let mut qb = sqlx::QueryBuilder::new(
+                "INSERT INTO episodes (show_id, season_number, episode_number, name, air_date, overview, still_path, runtime) ",
+            );
+            qb.push_values(chunk, |mut b, episode| {
+                b.push_bind(show_id)
+                    .push_bind(episode.season_number as i64)
+                    .push_bind(episode.episode_number as i64)
+                    .push_bind(&episode.name)
+                    .push_bind(&episode.air_date)
+                    .push_bind(&episode.overview)
+                    .push_bind(&episode.still_path)
+                    .push_bind(episode.runtime.map(|r| r as i64));
+            });
+            qb.push(
+                " ON CONFLICT(show_id, season_number, episode_number) DO UPDATE SET \
+                  name = excluded.name, \
+                  air_date = excluded.air_date, \
+                  overview = excluded.overview, \
+                  still_path = COALESCE(excluded.still_path, episodes.still_path), \
+                  runtime = COALESCE(excluded.runtime, episodes.runtime)",
+            );
+            qb.build()
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        }
     }
 
     Ok(())
@@ -615,15 +645,6 @@ impl ShowDetailStore for SqliteEngine {
                 upsert_show_base_and_details(&mut conn, detail).await?;
                 upsert_show_videos_and_providers(&mut conn, detail).await?;
                 upsert_seasons_and_episodes(&mut conn, &detail.id, seasons, episodes).await?;
-                if detail.status.is_some() {
-                    sqlx::query(
-                        "DELETE FROM tmdb_jobs WHERE show_id = ? AND job_type = 'show' AND status = 0 AND priority = 1",
-                    )
-                    .bind(&detail.id)
-                    .execute(&mut *conn)
-                    .await
-                    .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-                }
                 sqlx::query("COMMIT")
                     .execute(&mut *conn)
                     .await

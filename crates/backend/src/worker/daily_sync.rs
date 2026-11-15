@@ -168,9 +168,16 @@ impl DailySyncService {
         let now_iso = engine::pure::daily_export::format_rfc3339(now_secs);
 
         // 0. Capture previous sync timestamp BEFORE running tasks
-        let previous_sync_secs = match self.detail_store.get_last_delta_sweep_at().await {
-            Ok(Some(ts)) => engine::pure::daily_export::parse_rfc3339_to_timestamp(&ts),
-            _ => self
+        let last_delta_sweep_secs = self
+            .detail_store
+            .get_last_delta_sweep_at()
+            .await
+            .ok()
+            .flatten()
+            .and_then(|ts| engine::pure::daily_export::parse_rfc3339_to_timestamp(&ts));
+        let previous_sync_secs = match last_delta_sweep_secs {
+            Some(ts) => Some(ts),
+            None => self
                 .catalog_store
                 .get_catalog_stats()
                 .await
@@ -196,6 +203,14 @@ impl DailySyncService {
 
         // 2 & 3: Run Task 2 (TMDB Delta Sweeper) and Task 3 (Trending Refresh) concurrently
         let delta_task = async {
+            if !force && last_delta_sweep_secs.is_some_and(|last| last / 86400 >= now_secs / 86400)
+            {
+                tracing::info!(
+                    "TMDB delta sweeper skipped: already swept completed UTC days for today"
+                );
+                return false;
+            }
+
             match crate::worker::delta::sweep_delta_changes_with_window(
                 &*self.detail_store,
                 &*self.changes_provider,

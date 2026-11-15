@@ -9,9 +9,11 @@ pub const MAX_TMDB_CHANGES_WINDOW_SECS: u64 = 14 * 86400;
 
 /// Calculates the sweep date window `(start_date, end_date, is_gap_exceeded)` in `YYYY-MM-DD` format.
 ///
+/// Always targets completed UTC days ending at yesterday (`(now_secs / 86400).saturating_sub(1)`).
+///
 /// If `last_sweep_secs` is provided:
 /// - If `now_secs - last_sweep_secs > 14 days`, clamps start date to `now_secs - 14 days` and sets `is_gap_exceeded = true`.
-/// - Otherwise, sets start date to `last_sweep_secs` and `is_gap_exceeded = false`.
+/// - Otherwise, sets start date to `last_sweep_secs` (clamped to at most `end_days`) and `is_gap_exceeded = false`.
 ///
 /// If `last_sweep_secs` is None (first run or reset):
 /// - Defaults to maximum 14 days: `now_secs - 14 days`, `is_gap_exceeded = true`.
@@ -31,9 +33,9 @@ pub fn calculate_sweep_window(
         None => (now_secs.saturating_sub(MAX_TMDB_CHANGES_WINDOW_SECS), true),
     };
 
-    let start_days = start_secs / 86400;
+    let end_days = (now_secs / 86400).saturating_sub(1);
+    let start_days = (start_secs / 86400).min(end_days);
     let (sy, sm, sd) = engine::pure::daily_export::days_to_ymd(start_days);
-    let end_days = now_secs / 86400;
     let (ey, em, ed) = engine::pure::daily_export::days_to_ymd(end_days);
 
     (

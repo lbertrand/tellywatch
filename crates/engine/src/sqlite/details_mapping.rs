@@ -82,23 +82,30 @@ pub(crate) async fn upsert_show_videos_and_providers(
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-    for link in &detail.provider_links {
-        sqlx::query(
-            r#"INSERT INTO show_providers (show_id, provider_id, provider_name, icon_slug, url, region)
-            VALUES (?, ?, ?, ?, ?, 'GB')
-            ON CONFLICT(show_id, provider_id) DO UPDATE SET
-                provider_name = excluded.provider_name,
-                icon_slug = excluded.icon_slug,
-                url = excluded.url"#,
-        )
-        .bind(&detail.id)
-        .bind(&link.provider_id)
-        .bind(&link.provider_name)
-        .bind(&link.icon_slug)
-        .bind(&link.url)
-        .execute(&mut *conn)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+    if !detail.provider_links.is_empty() {
+        for chunk in detail.provider_links.chunks(200) {
+            let mut qb = sqlx::QueryBuilder::new(
+                "INSERT INTO show_providers (show_id, provider_id, provider_name, icon_slug, url, region) ",
+            );
+            qb.push_values(chunk, |mut b, link| {
+                b.push_bind(&detail.id)
+                    .push_bind(&link.provider_id)
+                    .push_bind(&link.provider_name)
+                    .push_bind(&link.icon_slug)
+                    .push_bind(&link.url)
+                    .push("'GB'");
+            });
+            qb.push(
+                " ON CONFLICT(show_id, provider_id) DO UPDATE SET \
+                  provider_name = excluded.provider_name, \
+                  icon_slug = excluded.icon_slug, \
+                  url = excluded.url",
+            );
+            qb.build()
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        }
     }
 
     Ok(())

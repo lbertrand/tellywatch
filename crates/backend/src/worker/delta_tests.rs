@@ -32,33 +32,46 @@ fn test_calculate_24h_date_window() {
     let ts = 1792324800;
     let (start_date, end_date) = calculate_24h_date_window(ts);
     assert_eq!(start_date, "2026-10-17");
-    assert_eq!(end_date, "2026-10-18");
+    assert_eq!(end_date, "2026-10-17");
 }
 
 #[test]
 fn test_calculate_sweep_window_exact_days_and_gap_clamp() {
-    // 2026-10-18 12:00:00 UTC = 1792324800
+    // 2026-10-18 12:00:00 UTC = 1792324800 (yesterday is 2026-10-17)
     let now = 1792324800;
 
-    // 1. First run / None -> 14 days default, gap exceeded
+    // 1. First run / None -> 14 completed days default (2026-10-04 to 2026-10-17), gap exceeded
     let (s, e, gap) = calculate_sweep_window(None, now);
     assert_eq!(s, "2026-10-04");
-    assert_eq!(e, "2026-10-18");
+    assert_eq!(e, "2026-10-17");
     assert!(gap);
 
-    // 2. 3 days ago (3 * 86400 = 259200) -> 2026-10-15 to 2026-10-18, gap not exceeded
+    // 2. 1 day ago (yesterday) -> 2026-10-17 to 2026-10-17, gap not exceeded
+    let last_1d = now - 86400;
+    let (s, e, gap) = calculate_sweep_window(Some(last_1d), now);
+    assert_eq!(s, "2026-10-17");
+    assert_eq!(e, "2026-10-17");
+    assert!(!gap);
+
+    // 3. 3 days ago (3 * 86400 = 259200) -> 2026-10-15 to 2026-10-17, gap not exceeded
     let last_3d = now - 3 * 86400;
     let (s, e, gap) = calculate_sweep_window(Some(last_3d), now);
     assert_eq!(s, "2026-10-15");
-    assert_eq!(e, "2026-10-18");
+    assert_eq!(e, "2026-10-17");
     assert!(!gap);
 
-    // 3. 25 days ago (25 * 86400 = 2160000) -> clamped to 14 days (2026-10-04 to 2026-10-18), gap exceeded
+    // 4. 25 days ago (25 * 86400 = 2160000) -> clamped to 14 days (2026-10-04 to 2026-10-17), gap exceeded
     let last_25d = now - 25 * 86400;
     let (s, e, gap) = calculate_sweep_window(Some(last_25d), now);
     assert_eq!(s, "2026-10-04");
-    assert_eq!(e, "2026-10-18");
+    assert_eq!(e, "2026-10-17");
     assert!(gap, "Gap > 14 days must set is_gap_exceeded = true");
+
+    // 5. Same-day force sweep -> start_date clamped to yesterday (2026-10-17 to 2026-10-17)
+    let (s, e, gap) = calculate_sweep_window(Some(now), now);
+    assert_eq!(s, "2026-10-17");
+    assert_eq!(e, "2026-10-17");
+    assert!(!gap);
 }
 
 #[tokio::test]
