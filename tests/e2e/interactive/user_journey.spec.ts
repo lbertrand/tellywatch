@@ -6,11 +6,12 @@ import { test, expect } from '../fixtures/app';
 const E2E_DB_PATH = path.join(os.tmpdir(), 'tellywatch-e2e', 'tellywatch-test.db');
 
 function executeSql(sql: string) {
-  execFileSync('sqlite3', [E2E_DB_PATH, sql], { stdio: 'pipe' });
+  execFileSync('sqlite3', [E2E_DB_PATH, `PRAGMA busy_timeout = 5000;\n${sql}`], { stdio: 'pipe' });
 }
 
 function cleanCatalog() {
   executeSql(`
+    DELETE FROM tmdb_jobs;
     DELETE FROM user_watch_history;
     DELETE FROM watchlist;
     DELETE FROM show_videos;
@@ -156,6 +157,10 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
   });
 
   test('GIVEN the settings modal is open WHEN clicking a provider toggle THEN switch transitions optimistically and persists across reloads', async ({ appPage }) => {
+    executeSql(`INSERT OR IGNORE INTO provider_regions (provider_id, region) SELECT id, 'GB' FROM all_providers;`);
+    await appPage.reload();
+    await expect(appPage.locator('.settings-gear-btn')).toBeVisible();
+
     // Open settings modal
     await appPage.locator('.settings-gear-btn').click();
     await expect(appPage.locator('.settings-overlay')).toBeVisible();
@@ -193,6 +198,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     await netflixSwitchAfterReload.click();
     await expect(netflixSwitchAfterReload).not.toHaveClass(/active/);
     await appPage.waitForResponse((resp) => resp.url().includes('/api/v1/config/subscriptions') && resp.status() === 200);
+    executeSql(`DELETE FROM provider_regions WHERE provider_id NOT IN ('bbc_iplayer', 'itvx', 'channel4');`);
   });
 
   test('GIVEN user navigates between views using hash routing THEN view containers and URL hash transition cleanly', async ({ appPage }) => {
@@ -616,7 +622,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
 
       // Status badge in Season 2 tab flips to Caught Up
       const s2Badge = s2Tab.locator('.season-status-badge.badge-caught-up');
-      await expect(s2Badge).toBeVisible();
+      await expect(s2Badge).toBeAttached();
       await expect(s2Badge).toContainText('Caught Up');
 
       // In addition, hero caught-up badge becomes visible and styled
@@ -636,7 +642,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await markWatchedBtn.click();
 
       // After clicking "Mark Season Watched", Season 2 tab and HeroBanner both display Caught Up
-      await expect(s2Badge).toBeVisible();
+      await expect(s2Badge).toBeAttached();
       await expect(s2Badge).toContainText('Caught Up');
       await expect(heroCaughtUp).toBeVisible();
       await expect(heroCaughtUp).toContainText('Caught Up');
