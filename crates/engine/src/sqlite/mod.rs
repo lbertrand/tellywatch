@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use shared::models::{DbStatus, EngineError};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::{Pool, Sqlite};
+use sqlx::{ConnectOptions, Pool, Sqlite};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -128,7 +128,8 @@ impl SqliteEngine {
             .pragma("wal_autocheckpoint", "1000")
             .pragma("temp_store", "MEMORY")
             .pragma("mmap_size", "268435456")
-            .pragma("cache_size", "-64000");
+            .pragma("cache_size", "-64000")
+            .log_slow_statements(tracing::log::LevelFilter::Warn, std::time::Duration::from_secs(3));
 
         let pool = SqlitePoolOptions::new()
             .max_connections(24)
