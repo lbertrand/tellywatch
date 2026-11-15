@@ -227,9 +227,9 @@ async fn coordinator_lane_concurrency_bounds_and_configuration() {
         enricher,
         rx,
     )
-    .with_lane_concurrency(16, 10);
+    .with_lane_concurrency(32, 10);
 
-    assert_eq!(coordinator.lane2_concurrency(), 8);
+    assert_eq!(coordinator.lane2_concurrency(), 16);
     assert_eq!(coordinator.lane3_concurrency(), 4);
 
     let (_tx2, rx2) = tokio::sync::mpsc::channel(1);

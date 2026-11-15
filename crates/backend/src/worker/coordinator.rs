@@ -26,10 +26,9 @@ pub enum CycleOutcome {
     },
 }
 
-/// 3-Lane Priority Worker Coordinator managing:
-/// - Lane 1: Priority Channel & Delta re-hydration (needs_update = 1)
-/// - Lane 2: Background Catalog sweep (metadata prefetch)
-/// - Lane 3: Image Cache
+/// Priority Worker Coordinator managing:
+/// - Priority Channel & TMDB Queue (user interactions at 100, delta updates at 10)
+/// - Background Catalog sweep fallback
 #[derive(Clone)]
 pub struct WorkerCoordinator {
     detail_store: Arc<dyn ShowDetailStore>,
@@ -45,8 +44,8 @@ pub struct WorkerCoordinator {
     initial_backoff: Duration,
     max_backoff: Duration,
     consecutive_failures: u32,
-    lane2_concurrency: usize,
-    lane3_concurrency: usize,
+    worker_concurrency: usize,
+    image_concurrency: usize,
     summary_interval: Duration,
     delta_sweep_interval: Duration,
     delta_sweeper_enabled: bool,
@@ -77,8 +76,8 @@ impl WorkerCoordinator {
             initial_backoff: Duration::from_millis(50),
             max_backoff: Duration::from_secs(30),
             consecutive_failures: 0,
-            lane2_concurrency: 8,
-            lane3_concurrency: 4,
+            worker_concurrency: 16,
+            image_concurrency: 4,
             summary_interval: Duration::from_secs(60),
             delta_sweep_interval: Duration::from_secs(24 * 60 * 60),
             delta_sweeper_enabled: true,
@@ -93,17 +92,17 @@ impl WorkerCoordinator {
     }
 
     pub fn with_worker_concurrency(mut self, concurrency: usize) -> Self {
-        self.lane2_concurrency = concurrency.clamp(1, 8);
+        self.worker_concurrency = concurrency.clamp(1, 16);
         self
     }
 
     pub fn worker_concurrency(&self) -> usize {
-        self.lane2_concurrency
+        self.worker_concurrency
     }
 
     pub fn with_lane_concurrency(mut self, lane2: usize, lane3: usize) -> Self {
-        self.lane2_concurrency = lane2.clamp(1, 8);
-        self.lane3_concurrency = lane3.clamp(1, 4);
+        self.worker_concurrency = lane2.clamp(1, 16);
+        self.image_concurrency = lane3.clamp(1, 4);
         self
     }
 
@@ -121,11 +120,11 @@ impl WorkerCoordinator {
     }
 
     pub fn lane2_concurrency(&self) -> usize {
-        self.lane2_concurrency
+        self.worker_concurrency
     }
 
     pub fn lane3_concurrency(&self) -> usize {
-        self.lane3_concurrency
+        self.image_concurrency
     }
 
     pub fn with_backoff(mut self, initial: Duration, max: Duration) -> Self {
@@ -277,11 +276,11 @@ impl WorkerCoordinator {
             return self.process_hydrate_show(&show_id, false).await;
         }
 
-        // 3. Lane 2 Background Catalog sweep
+        // 3. Background Catalog sweep (fallback when queue is drained)
         self.telemetry.catalog.set_state("active");
         let shows = self
             .catalog_store
-            .get_shows_needing_hydration(self.lane2_concurrency)
+            .get_shows_needing_hydration(self.worker_concurrency)
             .await?;
         if !shows.is_empty() {
             let mut enriched_count = 0;
@@ -317,10 +316,10 @@ impl WorkerCoordinator {
                             || err_str.to_lowercase().contains("throttl")
                         {
                             self.telemetry.catalog.set_throttled(true);
-                            tracing::warn!("Worker coordinator Lane 2 throttled; backing off");
+                            tracing::warn!("Worker coordinator throttled; backing off");
                         } else {
                             tracing::warn!(
-                                "Worker coordinator Lane 2 catalog sweep error for {}: {e}",
+                                "Worker coordinator catalog sweep error for {}: {e}",
                                 show.id
                             );
                         }
@@ -334,7 +333,7 @@ impl WorkerCoordinator {
         } else {
             match self
                 .enricher
-                .prefetch_metadata(&*self.catalog_store, self.lane2_concurrency)
+                .prefetch_metadata(&*self.catalog_store, self.worker_concurrency)
                 .await
             {
                 Ok(sweep) => {
@@ -343,7 +342,7 @@ impl WorkerCoordinator {
                         .record_processed(sweep.shows_enriched as u64);
                     if sweep.is_throttled {
                         self.telemetry.catalog.set_throttled(true);
-                        tracing::warn!("Worker coordinator Lane 2 throttled; backing off");
+                        tracing::warn!("Worker coordinator throttled; backing off");
                     } else {
                         self.telemetry.catalog.set_throttled(false);
                         if sweep.shows_enriched == 0 {
@@ -352,7 +351,7 @@ impl WorkerCoordinator {
                     }
                     if sweep.shows_enriched > 0 || sweep.skipped > 0 {
                         tracing::debug!(
-                            "Worker coordinator Lane 2 completed batch: enriched={}, skipped={}, throttled={}",
+                            "Worker coordinator completed batch: enriched={}, skipped={}, throttled={}",
                             sweep.shows_enriched, sweep.skipped, sweep.is_throttled
                         );
                     }
@@ -362,7 +361,7 @@ impl WorkerCoordinator {
                 }
                 Err(e) => {
                     self.telemetry.catalog.record_error();
-                    tracing::warn!("Worker coordinator Lane 2 catalog sweep error: {e}");
+                    tracing::warn!("Worker coordinator catalog sweep error: {e}");
                     return Err(e);
                 }
             }
@@ -421,7 +420,7 @@ impl WorkerCoordinator {
             self.hydrator.clone(),
             self.queue_store.clone(),
             self.telemetry.clone(),
-            self.lane2_concurrency,
+            self.worker_concurrency,
             self.initial_backoff,
             self.max_backoff,
             self.shutdown_rx.clone(),

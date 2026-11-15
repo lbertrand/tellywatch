@@ -124,7 +124,7 @@ where
         .await
         .ok()
         .flatten()
-        .unwrap_or(8);
+        .unwrap_or(16);
 
     let mut meta_prefetcher = TmdbPrefetcher::new()
         .with_config_store(config_store.clone())
