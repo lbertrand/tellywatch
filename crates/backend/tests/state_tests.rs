@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::extract::FromRef;
 use backend::state::{
-    CatalogState, ConfigState, ImageState, ScheduleState, ServerState, SubscriptionState,
+    CatalogState, ConfigState, ScheduleState, ServerState, SubscriptionState,
     WatchlistState,
 };
 use engine::{
@@ -101,9 +101,6 @@ mod when_extracting_state_slices {
             assert!(Arc::ptr_eq(&state.image_store, &cat_state.image_store));
             assert!(Arc::ptr_eq(&state.stats_cache, &cat_state.stats_cache));
 
-            let img_state = ImageState::from_ref(&state);
-            assert!(Arc::ptr_eq(&state.image_store, &img_state.image_store));
-
             let wl_state = WatchlistState::from_ref(&state);
             assert!(Arc::ptr_eq(
                 &state.watchlist_store,
@@ -191,13 +188,6 @@ mod when_extracting_state_slices {
             assert!(Arc::ptr_eq(
                 &cat_state.stats_cache,
                 &cloned_cat_state.stats_cache
-            ));
-
-            let img_state = ImageState::from_ref(&cloned_state);
-            let cloned_img_state = img_state.clone();
-            assert!(Arc::ptr_eq(
-                &img_state.image_store,
-                &cloned_img_state.image_store
             ));
 
             let wl_state = WatchlistState::from_ref(&cloned_state);

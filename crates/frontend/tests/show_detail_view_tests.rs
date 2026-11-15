@@ -47,8 +47,8 @@ mod when_rendering_show_detail_poster {
 
         assert!(html.contains("<img"), "Must render <img> tag");
         assert!(
-            html.contains("/api/v1/images/posters/poster123.jpg"),
-            "Must resolve relative filename to poster API route"
+            html.contains("https://image.tmdb.org/t/p/w500/poster123.jpg"),
+            "Must resolve relative filename to TMDB CDN URL"
         );
         assert!(
             html.contains("alt=\"Line of Duty\""),

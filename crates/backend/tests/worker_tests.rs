@@ -475,12 +475,6 @@ fn worker_batch_logs_are_demoted_to_debug_level() {
         "Metadata worker batch log must be at debug level"
     );
     assert!(
-        worker_src.contains("debug!(\n                                \"Background TMDB image cache worker completed batch")
-            || worker_src.contains("debug!(\"Background TMDB image cache worker completed batch")
-            || worker_src.contains("debug!(\n                                \"Background TMDB image cache worker"),
-        "Image cache worker batch log must be at debug level"
-    );
-    assert!(
         worker_src.contains(
             "debug!(\n                            \"Background TMDB episode prefetch worker"
         ) || worker_src.contains("debug!(\"Background TMDB episode prefetch worker"),

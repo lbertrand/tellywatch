@@ -383,7 +383,7 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
     assert_eq!(updated.overview.as_deref(), Some("New enriched overview"));
     assert_eq!(
         updated.poster_url.as_deref(),
-        Some("/api/v1/images/posters/show_unhydrated_1.jpg")
+        Some("https://image.tmdb.org/t/p/w500/show_1.jpg")
     );
 
     // After hydration, querying unhydrated should only return show 2
@@ -775,7 +775,7 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
     let r1 = engine.get_show_by_id("show_r1").await.unwrap().unwrap();
     assert_eq!(
         r1.poster_url,
-        Some("/api/v1/images/posters/show_r1.jpg".into())
+        Some("https://image.tmdb.org/t/p/w500/andor.jpg".into())
     );
     assert_eq!(
         engine.get_raw_poster_url("show_r1").await.unwrap(),
@@ -789,7 +789,7 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
     let r2 = engine.get_show_by_id("show_r2").await.unwrap().unwrap();
     assert_eq!(
         r2.poster_url,
-        Some("/api/v1/images/posters/show_r2.jpg".into())
+        Some("https://image.tmdb.org/t/p/w500/thebear.jpg".into())
     );
     assert_eq!(
         r2.overview,

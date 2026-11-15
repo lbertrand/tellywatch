@@ -29,10 +29,16 @@ pub(crate) fn map_show_tuple(row: ShowRowTuple) -> ShowSearchResult {
         let trimmed = url.trim();
         if trimmed.is_empty() || trimmed == "none" {
             None
-        } else if trimmed.starts_with('/') {
+        } else if trimmed.starts_with("http://")
+            || trimmed.starts_with("https://")
+            || trimmed.starts_with("/custom/")
+            || trimmed.starts_with("/api/")
+        {
             Some(trimmed.to_string())
+        } else if trimmed.starts_with('/') {
+            Some(format!("https://image.tmdb.org/t/p/w500{trimmed}"))
         } else {
-            Some(format!("/api/v1/images/posters/{id}.jpg"))
+            Some(format!("https://image.tmdb.org/t/p/w500/{trimmed}"))
         }
     } else {
         None
@@ -111,7 +117,7 @@ mod tests {
             None,
         );
         let res4 = map_show_tuple(row4);
-        assert_eq!(res4.poster_url, Some("/api/v1/images/posters/4.jpg".into()));
+        assert_eq!(res4.poster_url, Some("http://example.com/p.jpg".into()));
 
         let row5 = (
             "5".into(),

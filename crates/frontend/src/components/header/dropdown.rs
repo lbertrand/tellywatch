@@ -113,13 +113,16 @@ pub fn resolve_poster_url(url: &str) -> String {
     let trimmed = url.trim();
     if trimmed.is_empty() || trimmed == "none" {
         String::new()
-    } else if trimmed.starts_with('/')
-        || trimmed.starts_with("http://")
+    } else if trimmed.starts_with("http://")
         || trimmed.starts_with("https://")
+        || trimmed.starts_with("/custom/")
+        || trimmed.starts_with("/api/")
     {
         trimmed.to_string()
+    } else if trimmed.starts_with('/') {
+        format!("https://image.tmdb.org/t/p/w500{trimmed}")
     } else {
-        format!("/api/v1/images/posters/{trimmed}")
+        format!("https://image.tmdb.org/t/p/w500/{trimmed}")
     }
 }
 

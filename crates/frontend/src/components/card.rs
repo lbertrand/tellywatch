@@ -155,7 +155,10 @@ pub fn PureShowCard(
         .as_ref()
         .map(|u| !u.trim().is_empty() && u.trim() != "none")
         .unwrap_or(false);
-    let poster_src = poster_url.unwrap_or_default();
+    let poster_src = poster_url
+        .as_deref()
+        .map(crate::components::header::dropdown::resolve_poster_url)
+        .unwrap_or_default();
 
     let in_watchlist_signal = RwSignal::new(in_watchlist.unwrap_or(false));
     let show_id = id.clone();

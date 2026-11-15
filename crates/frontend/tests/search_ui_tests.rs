@@ -588,7 +588,7 @@ mod when_resolving_poster_urls_and_encoding_queries {
         assert_eq!(resolve_poster_url("   "), "");
         assert_eq!(
             resolve_poster_url("slow_horses.jpg"),
-            "/api/v1/images/posters/slow_horses.jpg"
+            "https://image.tmdb.org/t/p/w500/slow_horses.jpg"
         );
         assert_eq!(
             resolve_poster_url("/custom/posters/slow.jpg"),

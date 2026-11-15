@@ -140,18 +140,18 @@ mod when_mapping_poster_status {
     }
 
     #[tokio::test]
-    async fn test_remote_url_resolves_to_local_redirect_route() {
+    async fn test_remote_url_resolves_to_direct_cdn_url() {
         assert_eq!(
             poster_for(Some(REMOTE)).await,
-            Some("/api/v1/images/posters/s1.jpg".to_string())
+            Some(REMOTE.to_string())
         );
     }
 
     #[tokio::test]
-    async fn test_local_path_resolves_to_local_path() {
+    async fn test_relative_path_resolves_to_direct_cdn_url() {
         assert_eq!(
             poster_for(Some("/local/img.jpg")).await,
-            Some("/local/img.jpg".to_string())
+            Some("https://image.tmdb.org/t/p/w500/local/img.jpg".to_string())
         );
     }
 }

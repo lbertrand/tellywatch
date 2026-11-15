@@ -360,24 +360,6 @@ impl axum::extract::FromRef<ServerState> for CatalogState {
     }
 }
 
-/// Extractor state for image cache serving endpoints.
-#[derive(Clone)]
-pub struct ImageState {
-    pub image_store: Arc<dyn ImageCacheStore>,
-    pub catalog_store: Option<Arc<dyn CatalogStore>>,
-    pub detail_store: Option<Arc<dyn ShowDetailStore>>,
-}
-
-impl axum::extract::FromRef<ServerState> for ImageState {
-    fn from_ref(state: &ServerState) -> Self {
-        Self {
-            image_store: state.image_store.clone(),
-            catalog_store: Some(state.catalog_store.clone()),
-            detail_store: Some(state.show_detail_store.clone()),
-        }
-    }
-}
-
 /// Extractor state for watchlist and progress tracking endpoints.
 #[derive(Clone)]
 pub struct WatchlistState {

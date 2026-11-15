@@ -87,9 +87,9 @@ pub fn spawn_decoupled_prefetch_workers<
     I: engine::traits::ImageCacheStore + 'static,
 >(
     meta_prefetcher: Arc<M>,
-    img_prefetcher: Arc<P>,
+    _img_prefetcher: Arc<P>,
     store: Arc<E>,
-    image_store: Arc<I>,
+    _image_store: Arc<I>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let meta_store = store.clone();
@@ -129,47 +129,7 @@ pub fn spawn_decoupled_prefetch_workers<
             }
         });
 
-        let img_store = store.clone();
-        let img_cache = image_store.clone();
-        let image_task = tokio::spawn(async move {
-            loop {
-                let batch_start = tokio::time::Instant::now();
-                match img_prefetcher
-                    .cache_remote_images(&*img_store, &*img_cache, 100)
-                    .await
-                {
-                    Ok(outcome) => {
-                        let elapsed = batch_start.elapsed();
-                        if outcome.shows_enriched > 0 || outcome.skipped > 0 {
-                            debug!(
-                                "Background TMDB image cache worker completed batch in {:.1}s: cached={}, skipped={}, throttled={}",
-                                elapsed.as_secs_f32(),
-                                outcome.shows_enriched,
-                                outcome.skipped,
-                                outcome.is_throttled
-                            );
-                        }
-                        if outcome.is_throttled {
-                            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
-                        } else if outcome.shows_enriched == 0 && outcome.skipped == 0 {
-                            if is_metadata_done.load(std::sync::atomic::Ordering::SeqCst) {
-                                info!("Background TMDB image cache worker: all catalog show images cached. Worker idling.");
-                                break;
-                            }
-                            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                        } else {
-                            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-                        }
-                    }
-                    Err(error) => {
-                        tracing::warn!("Background TMDB image cache worker error: {error}");
-                        break;
-                    }
-                }
-            }
-        });
-
-        let _ = tokio::join!(metadata_task, image_task);
+        let _ = metadata_task.await;
     })
 }
 
