@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use engine::cache::MockImageStore;
 use engine::mock::{MockCatalogStore, MockShowDetailStore};
 use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
-use engine::traits::{CatalogEnricher, RichShowHydrator, ShowDetailStore};
+use engine::traits::{CatalogEnricher, QueueStore, RichShowHydrator, ShowDetailStore};
 use shared::models::{EpisodeRecord, PrefetchOutcome, RichShowDetail, SeasonSummary};
 
 use super::*;
@@ -751,6 +751,45 @@ async fn test_run_summary_logger_ticks_and_shuts_down() {
 
     let logger_handle = tokio::spawn(run_summary_logger(
         catalog_store,
+        None,
+        telemetry.clone(),
+        Duration::from_millis(10),
+        shutdown_rx,
+    ));
+
+    let mut attempts = 0;
+    while telemetry.last_summary_log().is_none() && attempts < 50 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        attempts += 1;
+    }
+    assert!(telemetry.last_summary_log().is_some());
+
+    shutdown_tx.send(true).unwrap();
+    let res = tokio::time::timeout(Duration::from_millis(500), logger_handle).await;
+    assert!(
+        res.is_ok(),
+        "Summary logger should exit cleanly on shutdown"
+    );
+}
+
+#[tokio::test]
+async fn test_run_summary_logger_with_queue_store_and_delta() {
+    let telemetry = Arc::new(CoordinatorTelemetry::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let queue_store = Arc::new(engine::MockQueueStore::new());
+    queue_store
+        .push_tmdb_job("sync_show", "show-1", -1, 100, 50.0)
+        .await
+        .unwrap();
+
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+
+    telemetry.catalog.record_processed(5);
+    telemetry.images.record_processed(2);
+
+    let logger_handle = tokio::spawn(run_summary_logger(
+        catalog_store,
+        Some(queue_store.clone()),
         telemetry.clone(),
         Duration::from_millis(10),
         shutdown_rx,
@@ -909,6 +948,7 @@ async fn test_lanes_initial_shutdown_exits_immediately() {
     // Summary logger
     run_summary_logger(
         Arc::new(MockCatalogStore::new()),
+        None,
         telemetry,
         Duration::from_millis(50),
         shutdown_rx,

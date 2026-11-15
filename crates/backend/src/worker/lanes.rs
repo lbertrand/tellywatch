@@ -894,12 +894,18 @@ pub(crate) async fn run_lane3_with_queue(
 
 pub(crate) async fn run_summary_logger(
     catalog_store: Arc<dyn CatalogStore>,
+    queue_store: Option<Arc<dyn engine::QueueStore>>,
     telemetry: Arc<CoordinatorTelemetry>,
     interval: Duration,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
     let mut ticker = tokio::time::interval(interval);
     ticker.tick().await;
+
+    let mut last_cat_processed: u64 = 0;
+    let mut last_img_processed: u64 = 0;
+    let mut is_idle_reported = false;
+
     loop {
         if *shutdown_rx.borrow() {
             break;
@@ -913,11 +919,71 @@ pub(crate) async fn run_summary_logger(
             _ = ticker.tick() => {
                 let cat = telemetry.catalog.to_status();
                 let img = telemetry.images.to_status();
-                tracing::info!(
-                    "Worker coordinator 60s summary: Catalog Data: [state={}, processed={}, errors={}, throttled={}]; Images: [state={}, processed={}, errors={}, throttled={}]",
-                    cat.state, cat.processed_count, cat.error_count, cat.is_throttled,
-                    img.state, img.processed_count, img.error_count, img.is_throttled,
-                );
+
+                let delta_cat = cat.processed_count.saturating_sub(last_cat_processed);
+                let delta_img = img.processed_count.saturating_sub(last_img_processed);
+                last_cat_processed = cat.processed_count;
+                last_img_processed = img.processed_count;
+
+                let (tmdb_pending, image_pending) = if let Some(ref q) = queue_store {
+                    match q.get_queue_stats().await {
+                        Ok(stats) => (
+                            stats.tmdb_pending + stats.tmdb_in_progress,
+                            stats.image_pending + stats.image_in_progress,
+                        ),
+                        Err(_) => (0, 0),
+                    }
+                } else {
+                    (0, 0)
+                };
+
+                let total_pending = tmdb_pending + image_pending;
+                let is_active = delta_cat > 0
+                    || delta_img > 0
+                    || total_pending > 0
+                    || cat.state == "active"
+                    || img.state == "active";
+
+                if is_active {
+                    is_idle_reported = false;
+                    let secs = interval.as_secs();
+                    let interval_label = if secs > 0 {
+                        format!("{secs}s")
+                    } else {
+                        "cycle".to_string()
+                    };
+
+                    let mut extras = Vec::new();
+                    if cat.error_count > 0 || img.error_count > 0 {
+                        extras.push(format!("errors: cat={}, img={}", cat.error_count, img.error_count));
+                    }
+                    if cat.is_throttled || img.is_throttled {
+                        extras.push(format!("throttled: cat={}, img={}", cat.is_throttled, img.is_throttled));
+                    }
+                    let extras_str = if extras.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" • {}", extras.join(", "))
+                    };
+
+                    if queue_store.is_some() {
+                        tracing::info!(
+                            "Worker coordinator {interval_label} summary: Catalog: +{delta_cat} processed ({tmdb_pending} remaining) • Images: +{delta_img} processed ({image_pending} remaining){extras_str}"
+                        );
+                    } else {
+                        tracing::info!(
+                            "Worker coordinator {interval_label} summary: Catalog Data: [state={}, processed={}, +{delta_cat}, errors={}, throttled={}]; Images: [state={}, processed={}, +{delta_img}, errors={}, throttled={}]{extras_str}",
+                            cat.state, cat.processed_count, cat.error_count, cat.is_throttled,
+                            img.state, img.processed_count, img.error_count, img.is_throttled,
+                        );
+                    }
+                } else if !is_idle_reported {
+                    is_idle_reported = true;
+                    tracing::info!(
+                        "Worker coordinator summary: All background jobs completed (0 remaining) • Engine idle"
+                    );
+                }
+
                 telemetry.record_summary_log(Instant::now());
 
                 // Periodic SQLite WAL checkpoint to keep WAL bounded under heavy background writes

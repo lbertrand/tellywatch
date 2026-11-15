@@ -44,6 +44,16 @@ pub async fn get_show_detail(
             };
 
             if (unhydrated || is_stale) && !in_queue {
+                let reason = if unhydrated {
+                    "unhydrated"
+                } else {
+                    "stale (> 24h)"
+                };
+                tracing::info!(
+                    "Enqueued priority-100 hydration for show {} (\"{}\") [reason: {reason}]",
+                    canonical_id,
+                    detail.title
+                );
                 let _ = state
                     .queue_store
                     .push_tmdb_job(
@@ -68,6 +78,11 @@ pub async fn get_show_detail(
         Ok(None) => match state.catalog_store.get_show_by_id(&id).await {
             Ok(Some(catalog_show)) => {
                 let popularity = catalog_show.popularity.unwrap_or(0.0);
+                tracing::info!(
+                    "Enqueued priority-100 hydration for catalog show {} (\"{}\") [reason: initial view]",
+                    catalog_show.id,
+                    catalog_show.title
+                );
                 let rich = RichShowDetail {
                     id: catalog_show.id.clone(),
                     title: catalog_show.title,
