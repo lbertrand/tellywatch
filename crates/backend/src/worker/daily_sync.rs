@@ -144,43 +144,48 @@ impl DailySyncService {
             }
         };
 
-        // 2. Task 2: TMDB Delta Sweeper (using captured previous_sync_secs)
-        match crate::worker::delta::sweep_delta_changes_with_window(
-            &*self.detail_store,
-            &*self.changes_provider,
-            self.queue_store.as_deref(),
-            self.watchlist_store.as_deref(),
-            previous_sync_secs,
-            now_secs,
-        )
-        .await
-        {
-            Ok(changed_ids) => {
-                tracing::info!(
-                    "Daily sync: Delta sweeper completed: {} show(s) marked for re-hydration",
-                    changed_ids.len()
-                );
+        // 2 & 3: Run Task 2 (TMDB Delta Sweeper) and Task 3 (Trending Refresh) concurrently
+        let delta_task = async {
+            match crate::worker::delta::sweep_delta_changes_with_window(
+                &*self.detail_store,
+                &*self.changes_provider,
+                self.queue_store.as_deref(),
+                self.watchlist_store.as_deref(),
+                previous_sync_secs,
+                now_secs,
+            )
+            .await
+            {
+                Ok(changed_ids) => {
+                    tracing::info!(
+                        "Daily sync: Delta sweeper completed: {} show(s) marked for re-hydration",
+                        changed_ids.len()
+                    );
+                }
+                Err(e) => {
+                    tracing::warn!("Daily sync: Delta sweeper error: {e}");
+                }
             }
-            Err(e) => {
-                tracing::warn!("Daily sync: Delta sweeper error: {e}");
-            }
-        }
+        };
 
-        // 3. Task 3: Trending Refresh
-        if let Some(pool) = self.sqlite_engine.pool().await {
-            if let Some(key) = self.trending_provider.resolve_api_key().await {
-                match self.trending_provider.refresh_trending_cache(&pool, &key).await {
-                    Ok(count) => {
-                        tracing::info!(
-                            "Daily sync: Trending refresh completed: {count} show(s) cached"
-                        );
-                    }
-                    Err(e) => {
-                        tracing::warn!("Daily sync: Trending refresh error: {e}");
+        let trending_task = async {
+            if let Some(pool) = self.sqlite_engine.pool().await {
+                if let Some(key) = self.trending_provider.resolve_api_key().await {
+                    match self.trending_provider.refresh_trending_cache(&pool, &key).await {
+                        Ok(count) => {
+                            tracing::info!(
+                                "Daily sync: Trending refresh completed: {count} show(s) cached"
+                            );
+                        }
+                        Err(e) => {
+                            tracing::warn!("Daily sync: Trending refresh error: {e}");
+                        }
                     }
                 }
             }
-        }
+        };
+
+        tokio::join!(delta_task, trending_task);
 
         // 4. Update the single unified last_synced_at timestamp to now_iso
         let _ = self.detail_store.set_last_delta_sweep_at(&now_iso).await;
