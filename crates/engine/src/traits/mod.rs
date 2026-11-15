@@ -271,7 +271,7 @@ pub use details::{RichShowHydrator, ShowDetailStore};
 
 pub use crate::tmdb::changes::TmdbChangesClient;
 pub use crate::tmdb::details::{
-    HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator, MAX_APPENDED_SEASONS,
+    HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator,
 };
 pub mod watchlist;
 pub use watchlist::WatchlistStore;

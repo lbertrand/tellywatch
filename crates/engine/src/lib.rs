@@ -28,7 +28,7 @@ pub use sqlite::SqliteEngine;
 pub use tmdb::changes::TmdbChangesClient;
 pub use tmdb::client::TmdbClient;
 pub use tmdb::details::{
-    HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator, MAX_APPENDED_SEASONS,
+    HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator,
 };
 pub use tmdb::episodes::EpisodePrefetcher;
 pub use tmdb::mock::MockTmdbValidator;

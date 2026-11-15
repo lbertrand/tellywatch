@@ -361,44 +361,48 @@ impl WorkerCoordinator {
         self.telemetry.catalog.set_state("idle");
 
         // 4. Lane 3 Image Cache
-        self.telemetry.images.set_state("active");
-        match self
-            .enricher
-            .cache_remote_images(
-                &*self.catalog_store,
-                &*self.image_store,
-                self.lane3_concurrency,
-            )
-            .await
-        {
-            Ok(img_sweep) => {
-                self.telemetry
-                    .images
-                    .record_processed(img_sweep.shows_enriched as u64);
-                if img_sweep.is_throttled {
-                    self.telemetry.images.set_throttled(true);
-                    tracing::warn!("Worker coordinator Lane 3 throttled; backing off");
-                } else {
-                    self.telemetry.images.set_throttled(false);
-                    if img_sweep.shows_enriched == 0 {
-                        self.telemetry.images.set_state("idle");
+        if self.lane3_concurrency > 0 && self.queue_store.is_none() {
+            self.telemetry.images.set_state("active");
+            match self
+                .enricher
+                .cache_remote_images(
+                    &*self.catalog_store,
+                    &*self.image_store,
+                    self.lane3_concurrency,
+                )
+                .await
+            {
+                Ok(img_sweep) => {
+                    self.telemetry
+                        .images
+                        .record_processed(img_sweep.shows_enriched as u64);
+                    if img_sweep.is_throttled {
+                        self.telemetry.images.set_throttled(true);
+                        tracing::warn!("Worker coordinator Lane 3 throttled; backing off");
+                    } else {
+                        self.telemetry.images.set_throttled(false);
+                        if img_sweep.shows_enriched == 0 {
+                            self.telemetry.images.set_state("idle");
+                        }
+                    }
+                    if img_sweep.shows_enriched > 0 || img_sweep.skipped > 0 {
+                        tracing::debug!(
+                            "Worker coordinator Lane 3 completed batch: cached={}, skipped={}, throttled={}",
+                            img_sweep.shows_enriched, img_sweep.skipped, img_sweep.is_throttled
+                        );
+                    }
+                    if img_sweep.shows_enriched > 0 {
+                        return Ok(CycleOutcome::Lane3ImageCache(img_sweep.shows_enriched));
                     }
                 }
-                if img_sweep.shows_enriched > 0 || img_sweep.skipped > 0 {
-                    tracing::debug!(
-                        "Worker coordinator Lane 3 completed batch: cached={}, skipped={}, throttled={}",
-                        img_sweep.shows_enriched, img_sweep.skipped, img_sweep.is_throttled
-                    );
-                }
-                if img_sweep.shows_enriched > 0 {
-                    return Ok(CycleOutcome::Lane3ImageCache(img_sweep.shows_enriched));
+                Err(e) => {
+                    self.telemetry.images.record_error();
+                    tracing::warn!("Worker coordinator Lane 3 image cache error: {e}");
+                    return Err(e);
                 }
             }
-            Err(e) => {
-                self.telemetry.images.record_error();
-                tracing::warn!("Worker coordinator Lane 3 image cache error: {e}");
-                return Err(e);
-            }
+        } else {
+            self.telemetry.images.set_state("idle");
         }
 
         Ok(CycleOutcome::Idle)

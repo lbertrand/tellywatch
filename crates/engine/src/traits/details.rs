@@ -4,7 +4,7 @@ use shared::models::{EngineError, EpisodeRecord, RichShowDetail, SeasonSummary};
 /// Unified 1-call TMDB rich show hydrator interface.
 #[async_trait]
 pub trait RichShowHydrator: Send + Sync {
-    /// Executes single-request hydration for `show_id` via `append_to_response` (clamped to 15 seasons max).
+    /// Executes single-request show hydration for `show_id` via `append_to_response`.
     async fn fetch_unified_show_detail(
         &self,
         show_id: &str,

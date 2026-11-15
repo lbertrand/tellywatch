@@ -820,6 +820,12 @@ pub(crate) async fn run_lane3_with_queue(
     concurrency: usize,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
+    // Lane 3 (image caching) is retired: all images are delivered directly via TMDB CDN.
+    if queue_store.is_some() || concurrency == 0 {
+        telemetry.images.set_state("idle");
+        let _ = shutdown_rx.changed().await;
+        return;
+    }
     let http_client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()

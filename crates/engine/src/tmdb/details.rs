@@ -2,11 +2,9 @@ use crate::tmdb::client::TmdbClient;
 use crate::tmdb::details_parser::parse_unified_payload;
 use crate::traits::{ConfigStore, RichShowHydrator};
 use async_trait::async_trait;
-use futures::StreamExt;
 use shared::models::{EngineError, EpisodeRecord, RichShowDetail, SeasonSummary};
 use std::{ops::Deref, sync::Arc, time::Duration};
 
-pub const MAX_APPENDED_SEASONS: usize = 15;
 pub const DEFAULT_TMDB_POSTER_BASE_URL: &str = "https://image.tmdb.org/t/p/w500";
 pub const DEFAULT_TMDB_BACKDROP_BASE_URL: &str = "https://image.tmdb.org/t/p/w1280";
 
@@ -58,14 +56,13 @@ impl RichHydrationOutcome {
     }
 }
 
-/// Unified 1-call TMDB show hydrator executing `GET /3/tv/{id}?append_to_response=...`.
+/// Unified TMDB show hydrator executing `GET /3/tv/{id}?append_to_response=...`.
 #[derive(Clone)]
 pub struct TmdbRichHydrator {
     pub(crate) client: reqwest::Client,
     pub(crate) base_url: String,
     pub(crate) api_key: Option<String>,
     pub(crate) config_store: Option<Arc<dyn ConfigStore>>,
-    pub(crate) max_seasons: usize,
 }
 
 impl std::fmt::Debug for TmdbRichHydrator {
@@ -93,13 +90,12 @@ impl TmdbRichHydrator {
 
     pub fn from_tmdb_client(c: &TmdbClient) -> Self {
         let (client, base_url, api_key) = (c.client.clone(), c.base_url.clone(), c.api_key.clone());
-        let (config_store, max_seasons) = (c.config_store.clone(), MAX_APPENDED_SEASONS);
+        let config_store = c.config_store.clone();
         Self {
             client,
             base_url,
             api_key,
             config_store,
-            max_seasons,
         }
     }
 
@@ -133,15 +129,6 @@ impl TmdbRichHydrator {
         self
     }
 
-    pub fn with_season_count(mut self, seasons: usize) -> Self {
-        self.max_seasons = seasons;
-        self
-    }
-
-    pub fn max_seasons(&self) -> usize {
-        self.max_seasons
-    }
-
     pub async fn resolve_api_key(&self) -> Option<String> {
         let inline = self
             .api_key
@@ -160,32 +147,13 @@ impl TmdbRichHydrator {
         (!key.trim().is_empty()).then(|| key.trim().to_string())
     }
 
-    pub fn build_append_to_response(season_count: usize) -> String {
-        let mut out =
-            String::from("external_ids,content_ratings,videos,watch/providers,translations");
-        let start = if season_count > MAX_APPENDED_SEASONS {
-            season_count - MAX_APPENDED_SEASONS + 1
-        } else {
-            1
-        };
-        for n in start..=season_count.max(1) {
-            out.push_str(&format!(",season/{n}"));
-        }
-        out
+    pub fn build_append_to_response() -> &'static str {
+        "external_ids,content_ratings,videos,watch/providers,translations"
     }
 
     pub async fn fetch_unified_show_detail(
         &self,
         show_id: &str,
-    ) -> Result<RichHydrationOutcome, EngineError> {
-        self.fetch_unified_show_detail_for_seasons(show_id, self.max_seasons)
-            .await
-    }
-
-    pub async fn fetch_unified_show_detail_for_seasons(
-        &self,
-        show_id: &str,
-        season_count: usize,
     ) -> Result<RichHydrationOutcome, EngineError> {
         let id = show_id.trim();
         if id.is_empty() {
@@ -194,14 +162,14 @@ impl TmdbRichHydrator {
             ));
         }
         let key_opt = self.resolve_api_key().await;
-        let append = Self::build_append_to_response(season_count);
+        let append = Self::build_append_to_response();
         let base = self.base_url.trim_end_matches('/');
         let pfx = if base.ends_with("/3") { "" } else { "/3" };
         let mut req = self
             .client
             .get(format!("{base}{pfx}/tv/{id}"))
             .header(reqwest::header::ACCEPT, "application/json")
-            .query(&[("append_to_response", append.as_str())]);
+            .query(&[("append_to_response", append)]);
 
         if let Some(ref key) = key_opt {
             req = if key.starts_with("eyJ") {
@@ -231,58 +199,11 @@ impl TmdbRichHydrator {
             return Err(EngineError::ConnectionFailed(msg));
         }
 
-        let mut json: serde_json::Value = resp.json().await.map_err(|e| {
+        let json: serde_json::Value = resp.json().await.map_err(|e| {
             EngineError::ConnectionFailed(format!("Failed to parse TMDB JSON: {}", redact(e)))
         })?;
 
-        let number_of_seasons = json
-            .get("number_of_seasons")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0) as usize;
-
-        // Fetch any missing seasons in reverse numerical order (newest first)
-        let missing_seasons: Vec<usize> = (1..=number_of_seasons)
-            .rev()
-            .filter(|&sn| json.get(&format!("season/{sn}")).is_none())
-            .collect();
-
-        if !missing_seasons.is_empty() {
-            let client = &self.client;
-            let key_ref = key_opt.as_deref();
-            let mut stream = futures::stream::iter(missing_seasons)
-                .map(|sn| async move {
-                    let season_url = format!("{base}{pfx}/tv/{id}/season/{sn}");
-                    let mut s_req = client
-                        .get(&season_url)
-                        .header(reqwest::header::ACCEPT, "application/json");
-                    if let Some(key) = key_ref {
-                        s_req = if key.starts_with("eyJ") {
-                            s_req.header(reqwest::header::AUTHORIZATION, format!("Bearer {key}"))
-                        } else {
-                            s_req.query(&[("api_key", key)])
-                        };
-                    }
-                    if let Ok(s_resp) = s_req.send().await {
-                        if s_resp.status().is_success() {
-                            if let Ok(season_json) = s_resp.json::<serde_json::Value>().await {
-                                return Some((sn, season_json));
-                            }
-                        }
-                    }
-                    None
-                })
-                .buffer_unordered(4);
-
-            while let Some(res) = stream.next().await {
-                if let Some((sn, season_json)) = res {
-                    if let Some(obj) = json.as_object_mut() {
-                        obj.insert(format!("season/{sn}"), season_json);
-                    }
-                }
-            }
-        }
-
-        let payload = parse_unified_payload(&json, id, season_count.max(number_of_seasons));
+        let payload = parse_unified_payload(&json, id, 0);
         Ok(RichHydrationOutcome::Hydrated(payload))
     }
 

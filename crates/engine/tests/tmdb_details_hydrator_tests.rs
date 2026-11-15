@@ -1,7 +1,7 @@
 use axum::extract::{Path, Query};
 use axum::routing::get;
 use axum::{Json, Router};
-use engine::tmdb::details::{RichHydrationOutcome, TmdbRichHydrator, MAX_APPENDED_SEASONS};
+use engine::tmdb::details::{RichHydrationOutcome, TmdbRichHydrator};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 
@@ -17,11 +17,11 @@ async fn spawn_mock_server(app: Router) -> (String, tokio::task::JoinHandle<()>)
 mod when_hydrating_unified_show_detail {
     use super::*;
 
-    mod given_show_with_25_seasons {
+    mod given_show_with_multiple_seasons {
         use super::*;
 
         #[tokio::test]
-        async fn it_clamps_appended_seasons_to_15_in_request_and_response() {
+        async fn it_does_not_append_seasons_relying_on_async_queue() {
             let captured_append = std::sync::Arc::new(tokio::sync::Mutex::new(String::new()));
             let captured_clone = captured_append.clone();
 
@@ -31,175 +31,51 @@ mod when_hydrating_unified_show_detail {
                     move |Path(id): Path<String>, Query(params): Query<HashMap<String, String>>| {
                         let cap = captured_clone.clone();
                         async move {
-                            assert_eq!(id, "456");
+                            assert_eq!(id, "88974");
                             let append = params
                                 .get("append_to_response")
                                 .cloned()
                                 .unwrap_or_default();
                             *cap.lock().await = append;
 
-                            let mut body = serde_json::json!({
-                                "id": 456,
-                                "name": "The Simpsons",
-                                "first_air_date": "1989-12-17",
-                                "overview": "Animated sitcom.",
+                            Json(serde_json::json!({
+                                "id": 88974,
+                                "name": "Show Title",
+                                "first_air_date": "2020-01-01",
+                                "overview": "Overview text",
                                 "number_of_seasons": 25,
                                 "seasons": (1..=25).map(|n| serde_json::json!({
                                     "season_number": n,
-                                    "episode_count": 1,
+                                    "episode_count": 10,
                                     "name": format!("Season {n}")
                                 })).collect::<Vec<_>>()
-                            });
-
-                            if let Some(obj) = body.as_object_mut() {
-                                for n in 1..=25 {
-                                    obj.insert(
-                                        format!("season/{n}"),
-                                        serde_json::json!({
-                                            "episodes": [
-                                                {
-                                                    "episode_number": 1,
-                                                    "name": format!("S{n}E1"),
-                                                    "air_date": "2020-01-01",
-                                                    "overview": format!("Overview {n}")
-                                                }
-                                            ]
-                                        }),
-                                    );
-                                }
-                            }
-
-                            Json(body)
+                            }))
                         }
                     },
                 ),
             );
 
             let (base_url, server) = spawn_mock_server(app).await;
-            let hydrator = TmdbRichHydrator::new()
-                .with_base_url(base_url)
-                .with_season_count(25);
-
-            let outcome = hydrator
-                .fetch_unified_show_detail("456")
-                .await
-                .expect("Expected 25-season show hydration to succeed");
-            server.abort();
-
-            let append_param = captured_append.lock().await.clone();
-            let parts: Vec<&str> = append_param.split(',').collect();
-            let season_parts: Vec<&&str> =
-                parts.iter().filter(|p| p.starts_with("season/")).collect();
-
-            assert_eq!(season_parts.len(), MAX_APPENDED_SEASONS);
-            assert!(parts.contains(&"season/11"));
-            assert!(parts.contains(&"season/25"));
-            assert!(!parts.contains(&"season/1"));
-            assert!(!parts.contains(&"season/10"));
-            assert!(!parts.contains(&"season/26"));
-
-            match outcome {
-                RichHydrationOutcome::Hydrated(payload) => {
-                    assert_eq!(payload.id, "456");
-                    assert_eq!(payload.title, "The Simpsons");
-                    assert_eq!(payload.seasons.len(), 25);
-                    assert_eq!(payload.episodes.len(), 25);
-                }
-                other => panic!("Expected Hydrated outcome, got {other:?}"),
-            }
-        }
-
-        #[tokio::test]
-        async fn it_fetches_and_attaches_latest_season_when_exceeding_15_seasons() {
-            let app = Router::new()
-                .route(
-                    "/3/tv/{id}",
-                    get(|Path(id): Path<String>| async move {
-                        assert_eq!(id, "1220");
-                        let mut body = serde_json::json!({
-                            "id": 1220,
-                            "name": "The Graham Norton Show",
-                            "first_air_date": "2007-02-22",
-                            "overview": "Graham Norton talk show.",
-                            "number_of_seasons": 34,
-                            "seasons": (1..=34).map(|n| serde_json::json!({
-                                "season_number": n,
-                                "episode_count": 10,
-                                "name": format!("Season {n}")
-                            })).collect::<Vec<_>>()
-                        });
-                        // Simulate default 1..=15 appended seasons
-                        if let Some(obj) = body.as_object_mut() {
-                            for n in 1..=15 {
-                                obj.insert(
-                                    format!("season/{n}"),
-                                    serde_json::json!({
-                                        "episodes": [{
-                                            "episode_number": 1,
-                                            "name": format!("S{n}E1"),
-                                            "air_date": "2007-02-22"
-                                        }]
-                                    }),
-                                );
-                            }
-                        }
-                        Json(body)
-                    }),
-                )
-                .route(
-                    "/3/tv/{id}/season/{season_number}",
-                    get(|Path((id, s_num)): Path<(String, u32)>| async move {
-                        assert_eq!(id, "1220");
-                        assert_eq!(s_num, 34);
-                        Json(serde_json::json!({
-                            "season_number": 34,
-                            "episodes": [
-                                {
-                                    "episode_number": 1,
-                                    "name": "Episode 1",
-                                    "air_date": "2026-09-25",
-                                    "still_path": "/still_s34_e1.jpg"
-                                },
-                                {
-                                    "episode_number": 2,
-                                    "name": "Episode 2",
-                                    "air_date": "2026-10-02",
-                                    "still_path": "/still_s34_e2.jpg"
-                                }
-                            ]
-                        }))
-                    }),
-                );
-
-            let (base_url, server) = spawn_mock_server(app).await;
             let hydrator = TmdbRichHydrator::new().with_base_url(base_url);
 
             let outcome = hydrator
-                .fetch_unified_show_detail("1220")
+                .fetch_unified_show_detail("88974")
                 .await
-                .expect("Expected 34-season show hydration to succeed");
+                .expect("Expected show hydration to succeed");
             server.abort();
+
+            let append_param = captured_append.lock().await.clone();
+            assert_eq!(
+                append_param,
+                "external_ids,content_ratings,videos,watch/providers,translations"
+            );
+            assert!(!append_param.contains("season/"));
 
             match outcome {
                 RichHydrationOutcome::Hydrated(payload) => {
-                    assert_eq!(payload.id, "1220");
-                    assert_eq!(payload.title, "The Graham Norton Show");
-                    assert_eq!(payload.seasons.len(), 34);
-
-                    let s34_eps: Vec<_> = payload
-                        .episodes
-                        .iter()
-                        .filter(|ep| ep.season_number == 34)
-                        .collect();
-                    assert_eq!(s34_eps.len(), 2);
-                    assert_eq!(
-                        s34_eps[0].still_path.as_deref(),
-                        Some("/still_s34_e1.jpg")
-                    );
-                    assert_eq!(
-                        s34_eps[1].still_path.as_deref(),
-                        Some("/still_s34_e2.jpg")
-                    );
+                    assert_eq!(payload.id, "88974");
+                    assert_eq!(payload.seasons.len(), 25);
+                    assert!(payload.episodes.is_empty());
                 }
                 other => panic!("Expected Hydrated outcome, got {other:?}"),
             }
@@ -509,13 +385,10 @@ mod when_hydrating_unified_show_detail {
             );
 
             let (base_url, server) = spawn_mock_server(app).await;
-            let hydrator = TmdbRichHydrator::new()
-                .with_base_url(base_url)
-                .with_season_count(0);
-            assert_eq!(hydrator.max_seasons(), 0);
+            let hydrator = TmdbRichHydrator::new().with_base_url(base_url);
 
             let zero_outcome = hydrator
-                .fetch_unified_show_detail_for_seasons("zero_ep", 5)
+                .fetch_unified_show_detail("zero_ep")
                 .await
                 .expect("Zero-episode show should hydrate safely");
 
@@ -530,7 +403,7 @@ mod when_hydrating_unified_show_detail {
             assert_eq!(zero_payload.seasons[0].episode_count, 0);
 
             let synth_outcome = hydrator
-                .fetch_unified_show_detail_for_seasons("synthesized_season", 2)
+                .fetch_unified_show_detail("synthesized_season")
                 .await
                 .expect("Synthesized season show should hydrate safely");
             server.abort();

@@ -12,7 +12,7 @@ pub mod trending;
 pub use changes::TmdbChangesClient;
 pub use client::TmdbClient;
 pub use details::{
-    HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator, MAX_APPENDED_SEASONS,
+    HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator,
 };
 pub use episodes::EpisodePrefetcher;
 pub use mock::{MockTmdbSeeder, MockTmdbValidator};
