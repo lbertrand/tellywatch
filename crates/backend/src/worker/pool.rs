@@ -302,6 +302,8 @@ pub(crate) async fn run_worker_pool(
                                     Ok(Some(_)) | Ok(None) => {
                                         let _ = q.complete_tmdb_job(job.id).await;
                                         telem.catalog.record_processed(1);
+                                        // Cooperative yield to interleave SQLite write lock acquisitions across concurrent workers
+                                        tokio::task::yield_now().await;
                                     }
                                     Err(err) => {
                                         telem.catalog.record_error();
