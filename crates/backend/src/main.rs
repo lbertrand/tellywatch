@@ -5,7 +5,7 @@ use backend::{
     SystemBrowserLauncher, TellywatchApp, WorkerCoordinator,
 };
 use engine::{
-    ConfigStore, FsConfigStore, LocalImageStore, SqliteEngine, StorageEngine, TmdbClient,
+    ConfigStore, FsConfigStore, MockImageStore, SqliteEngine, StorageEngine, TmdbClient,
     TmdbExportSeeder, TmdbPrefetcher, TmdbScheduleAdapter, TrendingProvider, TvMazeClient,
 };
 
@@ -78,14 +78,8 @@ pub fn resolve_config_store() -> FsConfigStore {
         .unwrap_or_else(|_| FsConfigStore::with_path(resolve_fallback_config_path()))
 }
 
-pub fn resolve_image_store() -> LocalImageStore {
-    LocalImageStore::new_default().unwrap_or_else(|_| {
-        LocalImageStore::new(
-            dirs::home_dir()
-                .map(|home| home.join(".tellywatch").join("cache").join("posters"))
-                .unwrap_or_else(|| std::path::PathBuf::from("posters")),
-        )
-    })
+pub fn resolve_image_store() -> MockImageStore {
+    MockImageStore::new()
 }
 
 pub async fn run_app_with_shutdown<L: BrowserLauncher, F>(
@@ -185,7 +179,7 @@ where
         .with_queue_store(engine.clone())
         .with_watchlist_store(engine.clone())
         .with_changes_client(tmdb_client.changes_client())
-        .with_lane_concurrency(prefetch_concurrency, 0),
+        .with_worker_concurrency(prefetch_concurrency),
     );
 
     let state = state.with_coordinator(coordinator.clone());

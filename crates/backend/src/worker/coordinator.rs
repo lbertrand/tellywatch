@@ -9,10 +9,7 @@ use shared::models::{EngineError, WorkerLaneStatus};
 
 use super::delta::run_delta_sweeper_with_queue;
 pub use super::delta::{calculate_24h_date_window, sweep_delta_changes};
-use super::lanes::{
-    execute_hydration, run_lane1_with_queue, run_lane2_with_queue, run_lane3_with_queue,
-    run_summary_logger,
-};
+use super::pool::{execute_hydration, run_summary_logger, run_worker_pool};
 use super::telemetry::CoordinatorTelemetry;
 
 /// Outcome of a single coordinator execution cycle across the 3 lanes.
@@ -90,6 +87,15 @@ impl WorkerCoordinator {
             shutdown_tx,
             shutdown_rx,
         }
+    }
+
+    pub fn with_worker_concurrency(mut self, concurrency: usize) -> Self {
+        self.lane2_concurrency = concurrency.clamp(1, 8);
+        self
+    }
+
+    pub fn worker_concurrency(&self) -> usize {
+        self.lane2_concurrency
     }
 
     pub fn with_lane_concurrency(mut self, lane2: usize, lane3: usize) -> Self {
@@ -450,33 +456,16 @@ impl WorkerCoordinator {
 
     /// Runs the coordinator loop continuously until cancelled.
     pub async fn run_loop(&mut self) {
-        let lane1 = run_lane1_with_queue(
+        let workers = run_worker_pool(
             self.priority_rx.clone(),
             self.detail_store.clone(),
+            self.catalog_store.clone(),
             self.hydrator.clone(),
             self.queue_store.clone(),
             self.telemetry.clone(),
             self.lane2_concurrency,
             self.initial_backoff,
             self.max_backoff,
-            self.shutdown_rx.clone(),
-        );
-        let lane2 = run_lane2_with_queue(
-            self.catalog_store.clone(),
-            self.detail_store.clone(),
-            self.hydrator.clone(),
-            self.queue_store.clone(),
-            self.telemetry.clone(),
-            self.lane2_concurrency,
-            self.shutdown_rx.clone(),
-        );
-        let lane3 = run_lane3_with_queue(
-            self.catalog_store.clone(),
-            self.image_store.clone(),
-            self.enricher.clone(),
-            self.queue_store.clone(),
-            self.telemetry.clone(),
-            self.lane3_concurrency,
             self.shutdown_rx.clone(),
         );
         let summary = run_summary_logger(
@@ -495,7 +484,7 @@ impl WorkerCoordinator {
             self.shutdown_rx.clone(),
         );
 
-        tokio::join!(lane1, lane2, lane3, summary, sweeper);
+        tokio::join!(workers, summary, sweeper);
     }
 
     /// Spawns the coordinator loop as a background Tokio task.

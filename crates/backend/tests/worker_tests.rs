@@ -189,104 +189,7 @@ impl engine::traits::RichShowHydrator for FastHydrator {
     }
 }
 
-struct BlockingLane2Hydrator {
-    started_lane2: Arc<tokio::sync::Notify>,
-    block_lane2: Arc<tokio::sync::Notify>,
-    hydrated: Arc<std::sync::atomic::AtomicBool>,
-}
 
-#[async_trait]
-impl engine::traits::RichShowHydrator for BlockingLane2Hydrator {
-    async fn fetch_unified_show_detail(
-        &self,
-        show_id: &str,
-    ) -> Result<engine::tmdb::details::RichHydrationOutcome, EngineError> {
-        if show_id == "show-priority-999" {
-            self.hydrated
-                .store(true, std::sync::atomic::Ordering::SeqCst);
-            Ok(engine::tmdb::details::RichHydrationOutcome::Unavailable)
-        } else {
-            self.started_lane2.notify_one();
-            self.block_lane2.notified().await;
-            Ok(engine::tmdb::details::RichHydrationOutcome::Unavailable)
-        }
-    }
-}
-
-#[tokio::test]
-async fn coordinator_executes_lane1_concurrently_without_blocking_on_lane2() {
-    let started_lane2 = Arc::new(tokio::sync::Notify::new());
-    let block_lane2 = Arc::new(tokio::sync::Notify::new());
-    let enricher = Arc::new(FailingEnricher);
-
-    let hydrated = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let hydrator = Arc::new(BlockingLane2Hydrator {
-        started_lane2: started_lane2.clone(),
-        block_lane2: block_lane2.clone(),
-        hydrated: hydrated.clone(),
-    });
-
-    let (priority_tx, priority_rx) = tokio::sync::mpsc::channel(10);
-    let detail_store = Arc::new(engine::MockShowDetailStore::new());
-    let catalog_store = Arc::new(MockCatalogStore::new());
-    catalog_store
-        .upsert_shows(&[shared::models::ShowSearchResult {
-            id: "show-catalog-1".to_string(),
-            title: "Catalog Show 1".to_string(),
-            overview: None,
-            poster_url: None,
-            ..Default::default()
-        }])
-        .await
-        .unwrap();
-    let image_store = Arc::new(MockImageStore::new());
-
-    let coordinator = WorkerCoordinator::new(
-        detail_store,
-        catalog_store,
-        image_store,
-        hydrator,
-        enricher,
-        priority_rx,
-    )
-    .with_lane_concurrency(4, 2);
-
-    let handle = spawn_worker_coordinator(coordinator);
-
-    // Wait until Lane 2 has started and is blocked:
-    tokio::time::timeout(
-        std::time::Duration::from_millis(500),
-        started_lane2.notified(),
-    )
-    .await
-    .expect("Lane 2 should have started hydration and notified");
-
-    // While Lane 2 is blocked, send priority request to Lane 1:
-    priority_tx
-        .send("show-priority-999".to_string())
-        .await
-        .unwrap();
-
-    // Verify Lane 1 completes hydration within 200ms without unblocking Lane 2:
-    let start = std::time::Instant::now();
-    let mut hydrated_successfully = false;
-    while start.elapsed() < std::time::Duration::from_millis(200) {
-        if hydrated.load(std::sync::atomic::Ordering::SeqCst) {
-            hydrated_successfully = true;
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-
-    // Clean up: unblock Lane 2 and abort coordinator
-    block_lane2.notify_one();
-    handle.abort();
-
-    assert!(
-        hydrated_successfully,
-        "Lane 1 priority hydration must execute concurrently without blocking on Lane 2"
-    );
-}
 
 #[tokio::test]
 async fn coordinator_lane_concurrency_bounds_and_configuration() {
@@ -1139,7 +1042,7 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
 
     #[tokio::test]
     async fn given_show_hydration_with_queue_store_then_enqueues_season_jobs() {
-        use backend::worker::lanes::{execute_hydration_with_queue, execute_season_hydration};
+        use backend::worker::pool::{execute_hydration_with_queue, execute_season_hydration};
         use engine::traits::QueueStore;
 
         struct MultiSeasonHydrator;

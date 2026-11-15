@@ -218,7 +218,8 @@ pub use coordinator::*;
 
 pub mod delta;
 
-pub mod lanes;
+pub mod pool;
+pub use pool::*;
 
 pub mod telemetry;
 pub use telemetry::*;
