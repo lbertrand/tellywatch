@@ -18,10 +18,7 @@ pub fn resolve_backdrop_url(url: &str) -> String {
     let trimmed = url.trim();
     if trimmed.is_empty() || trimmed == "none" {
         String::new()
-    } else if trimmed.starts_with("http://")
-        || trimmed.starts_with("https://")
-        || trimmed.starts_with("/api/v1/")
-    {
+    } else if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
         trimmed.to_string()
     } else if trimmed.starts_with('/') {
         format!("https://image.tmdb.org/t/p/w1280{trimmed}")
@@ -383,18 +380,16 @@ pub fn HeroBanner(
         if let Some(ctx) = watchlist_ctx {
             let id = show_id_for_toggle.clone();
             let norm_title = title_for_toggle.trim().to_lowercase();
-            ctx.0.update(|s| {
-                match &action {
-                    WatchlistAction::Add(_) => {
-                        s.insert(id);
-                        if !norm_title.is_empty() {
-                            s.insert(norm_title);
-                        }
+            ctx.0.update(|s| match &action {
+                WatchlistAction::Add(_) => {
+                    s.insert(id);
+                    if !norm_title.is_empty() {
+                        s.insert(norm_title);
                     }
-                    WatchlistAction::Remove(_) => {
-                        s.remove(&id);
-                        s.remove(&norm_title);
-                    }
+                }
+                WatchlistAction::Remove(_) => {
+                    s.remove(&id);
+                    s.remove(&norm_title);
                 }
             });
         }
@@ -472,7 +467,7 @@ pub fn HeroBanner(
                             } else {
                                 view! { <span class="no-ended-icon" /> }.into_any()
                             }}
-                            {if let Some(ref country) = detail.origin_country.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                            {if let Some(country) = detail.origin_country.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
                                 if is_non_uk_show(Some(country)) {
                                     let country_upper = country.to_uppercase();
                                     let country_display = country_upper.clone();

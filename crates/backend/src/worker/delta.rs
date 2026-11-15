@@ -12,9 +12,13 @@ pub const MAX_TMDB_CHANGES_WINDOW_SECS: u64 = 14 * 86400;
 /// If `last_sweep_secs` is provided:
 /// - If `now_secs - last_sweep_secs > 14 days`, clamps start date to `now_secs - 14 days` and sets `is_gap_exceeded = true`.
 /// - Otherwise, sets start date to `last_sweep_secs` and `is_gap_exceeded = false`.
+///
 /// If `last_sweep_secs` is None (first run or reset):
 /// - Defaults to maximum 14 days: `now_secs - 14 days`, `is_gap_exceeded = true`.
-pub fn calculate_sweep_window(last_sweep_secs: Option<u64>, now_secs: u64) -> (String, String, bool) {
+pub fn calculate_sweep_window(
+    last_sweep_secs: Option<u64>,
+    now_secs: u64,
+) -> (String, String, bool) {
     let (start_secs, is_gap_exceeded) = match last_sweep_secs {
         Some(last_ts) => {
             let elapsed = now_secs.saturating_sub(last_ts);
@@ -78,7 +82,16 @@ pub async fn sweep_delta_changes_with_window(
         if let Some(w) = watchlist_store {
             if let Ok(watchlist_ids) = w.get_watchlist_show_ids().await {
                 if !watchlist_ids.is_empty() {
-                    detail_store.mark_show_stale_for_delta(&watchlist_ids).await?;
+                    detail_store
+                        .mark_show_stale_for_delta(&watchlist_ids)
+                        .await?;
+                    if let Some(q) = queue_store {
+                        let jobs: Vec<(&str, &str, i32, i32, f64)> = watchlist_ids
+                            .iter()
+                            .map(|id| ("show", id.as_str(), -1, 10, 0.0))
+                            .collect();
+                        let _ = q.push_tmdb_jobs_batch(&jobs).await;
+                    }
                     tracing::info!(
                         "Delta sweep gap exceeded 14 days: queued {} watchlist show(s) for priority catch-up",
                         watchlist_ids.len()
@@ -96,9 +109,11 @@ pub async fn sweep_delta_changes_with_window(
     if !changed_ids.is_empty() {
         detail_store.mark_show_stale_for_delta(&changed_ids).await?;
         if let Some(q) = queue_store {
-            for id in &changed_ids {
-                let _ = q.push_tmdb_job("show", id, -1, 10, 0.0).await;
-            }
+            let jobs: Vec<(&str, &str, i32, i32, f64)> = changed_ids
+                .iter()
+                .map(|id| ("show", id.as_str(), -1, 10, 0.0))
+                .collect();
+            let _ = q.push_tmdb_jobs_batch(&jobs).await;
         }
         tracing::info!(
             "TMDB delta sweeper ({start_date} to {end_date}) marked and queued {} show(s) for re-hydration",
@@ -147,16 +162,6 @@ pub async fn sweep_delta_changes_full(
 }
 
 /// Runs the automated 24h recurring TMDB delta sweeper background loop.
-#[allow(dead_code)]
-pub(crate) async fn run_delta_sweeper(
-    detail_store: Arc<dyn ShowDetailStore>,
-    changes_provider: Arc<dyn TmdbChangesProvider>,
-    interval: Duration,
-    shutdown_rx: tokio::sync::watch::Receiver<bool>,
-) {
-    run_delta_sweeper_with_queue(detail_store, changes_provider, None, None, interval, shutdown_rx).await
-}
-
 pub(crate) async fn run_delta_sweeper_with_queue(
     detail_store: Arc<dyn ShowDetailStore>,
     changes_provider: Arc<dyn TmdbChangesProvider>,

@@ -9,7 +9,10 @@ async fn test_migration_0033_and_delta_sweep_timestamp_persistence() {
     let engine = SqliteEngine::new(&db_path);
 
     // Initialize up to migration 32
-    engine.initialize_up_to(32).await.expect("initialize up to 32");
+    engine
+        .initialize_up_to(32)
+        .await
+        .expect("initialize up to 32");
     let pool = engine.pool().await.expect("pool should be initialized");
 
     // Before migration 33, catalog_sync_metadata exists without last_delta_sweep_at
@@ -32,7 +35,10 @@ async fn test_migration_0033_and_delta_sweep_timestamp_persistence() {
 
     // 2. Set last_delta_sweep_at
     let test_timestamp = "2026-11-14T20:00:00Z";
-    engine.set_last_delta_sweep_at(test_timestamp).await.unwrap();
+    engine
+        .set_last_delta_sweep_at(test_timestamp)
+        .await
+        .unwrap();
 
     // 3. Verify persistence
     let fetched_ts = engine.get_last_delta_sweep_at().await.unwrap();
@@ -40,7 +46,7 @@ async fn test_migration_0033_and_delta_sweep_timestamp_persistence() {
 
     // Verify seeder's total_synced and outcome were preserved
     let row: (String, i64, Option<String>) = sqlx::query_as(
-        "SELECT outcome, total_synced, last_delta_sweep_at FROM catalog_sync_metadata WHERE id = 1"
+        "SELECT outcome, total_synced, last_delta_sweep_at FROM catalog_sync_metadata WHERE id = 1",
     )
     .fetch_one(&pool)
     .await
@@ -59,7 +65,10 @@ async fn test_is_show_stale_detection() {
     let pool = engine.pool().await.unwrap();
 
     // 1. Non-existent show is stale by definition
-    let non_existent_stale = engine.is_show_stale("non-existent-show", 86400).await.unwrap();
+    let non_existent_stale = engine
+        .is_show_stale("non-existent-show", 86400)
+        .await
+        .unwrap();
     assert!(non_existent_stale);
 
     // 2. Freshly inserted show_details is NOT stale
@@ -67,13 +76,18 @@ async fn test_is_show_stale_detection() {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO show_details (show_id, updated_at) VALUES ('fresh-show', CURRENT_TIMESTAMP)")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO show_details (show_id, updated_at) VALUES ('fresh-show', CURRENT_TIMESTAMP)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let fresh_stale = engine.is_show_stale("fresh-show", 86400).await.unwrap();
-    assert!(!fresh_stale, "Show updated seconds ago must not be stale for 24h threshold");
+    assert!(
+        !fresh_stale,
+        "Show updated seconds ago must not be stale for 24h threshold"
+    );
 
     // 3. Show updated 48 hours ago IS stale
     sqlx::query("INSERT INTO shows (id, title) VALUES ('old-show', 'Old Show')")
@@ -86,5 +100,8 @@ async fn test_is_show_stale_detection() {
         .unwrap();
 
     let old_stale = engine.is_show_stale("old-show", 86400).await.unwrap();
-    assert!(old_stale, "Show updated 48 hours ago MUST be detected as stale for 24h threshold");
+    assert!(
+        old_stale,
+        "Show updated 48 hours ago MUST be detected as stale for 24h threshold"
+    );
 }

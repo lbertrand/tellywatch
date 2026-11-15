@@ -3,7 +3,7 @@ use shared::models::EngineError;
 use sqlx::{Pool, Sqlite};
 
 use crate::sqlite::SqliteEngine;
-use crate::traits::{ImageJob, QueueStats, QueueStore, SeasonProviderRecord, TmdbJob};
+use crate::traits::{QueueStats, QueueStore, TmdbJob};
 
 impl SqliteEngine {
     async fn queue_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
@@ -120,7 +120,18 @@ impl QueueStore for SqliteEngine {
         }
 
         // 2. Atomically claim top priority pending jobs using the partial covering index without temporary B-tree sorting
-        let rows: Vec<(i64, i32, f64, String, String, i32, i32, i32, Option<String>, Option<String>)> = sqlx::query_as(
+        let rows: Vec<(
+            i64,
+            i32,
+            f64,
+            String,
+            String,
+            i32,
+            i32,
+            i32,
+            Option<String>,
+            Option<String>,
+        )> = sqlx::query_as(
             r#"
             UPDATE tmdb_jobs
             SET status = 1,
@@ -146,18 +157,31 @@ impl QueueStore for SqliteEngine {
 
         let mut jobs: Vec<TmdbJob> = rows
             .into_iter()
-            .map(|(id, priority, popularity, job_type, show_id, season_number, status, attempts, scheduled_at, created_at)| TmdbJob {
-                id,
-                priority,
-                popularity,
-                job_type,
-                show_id,
-                season_number,
-                status,
-                attempts,
-                scheduled_at: scheduled_at.unwrap_or_default(),
-                created_at: created_at.unwrap_or_default(),
-            })
+            .map(
+                |(
+                    id,
+                    priority,
+                    popularity,
+                    job_type,
+                    show_id,
+                    season_number,
+                    status,
+                    attempts,
+                    scheduled_at,
+                    created_at,
+                )| TmdbJob {
+                    id,
+                    priority,
+                    popularity,
+                    job_type,
+                    show_id,
+                    season_number,
+                    status,
+                    attempts,
+                    scheduled_at: scheduled_at.unwrap_or_default(),
+                    created_at: created_at.unwrap_or_default(),
+                },
+            )
             .collect();
 
         jobs.sort_by(|a, b| {
@@ -176,7 +200,9 @@ impl QueueStore for SqliteEngine {
             .bind(id)
             .execute(&pool)
             .await
-            .map_err(|e| EngineError::DatabaseError(format!("Failed to complete TMDB job {id}: {e}")))?;
+            .map_err(|e| {
+                EngineError::DatabaseError(format!("Failed to complete TMDB job {id}: {e}"))
+            })?;
         Ok(())
     }
 
@@ -200,7 +226,9 @@ impl QueueStore for SqliteEngine {
             .bind(id)
             .execute(&pool)
             .await
-            .map_err(|e| EngineError::DatabaseError(format!("Failed to reschedule TMDB job {id}: {e}")))?;
+            .map_err(|e| {
+                EngineError::DatabaseError(format!("Failed to reschedule TMDB job {id}: {e}"))
+            })?;
         } else {
             sqlx::query(
                 r#"
@@ -213,7 +241,9 @@ impl QueueStore for SqliteEngine {
             .bind(id)
             .execute(&pool)
             .await
-            .map_err(|e| EngineError::DatabaseError(format!("Failed to fail TMDB job {id}: {e}")))?;
+            .map_err(|e| {
+                EngineError::DatabaseError(format!("Failed to fail TMDB job {id}: {e}"))
+            })?;
         }
 
         Ok(())
@@ -232,96 +262,22 @@ impl QueueStore for SqliteEngine {
         Ok(is_pending)
     }
 
-    async fn push_image_job(
-        &self,
-        _show_id: &str,
-        _image_type: &str,
-        _image_url: &str,
-        _priority: i32,
-    ) -> Result<(), EngineError> {
-        Ok(())
-    }
-
-    async fn claim_image_jobs(
-        &self,
-        _limit: usize,
-        _lease_secs: u32,
-    ) -> Result<Vec<ImageJob>, EngineError> {
-        Ok(Vec::new())
-    }
-
-    async fn complete_image_job(&self, _id: i64) -> Result<(), EngineError> {
-        Ok(())
-    }
-
-    async fn fail_image_job(
-        &self,
-        _id: i64,
-        _retry_backoff_secs: Option<u64>,
-    ) -> Result<(), EngineError> {
-        Ok(())
-    }
-
-    async fn insert_season_providers(
-        &self,
-        providers: &[SeasonProviderRecord],
-    ) -> Result<(), EngineError> {
-        if providers.is_empty() {
-            return Ok(());
-        }
-        let pool = self.queue_pool().await?;
-        for p in providers {
-            sqlx::query(
-                r#"
-                INSERT OR REPLACE INTO season_providers (show_id, season_number, provider_id, provider_name, url, region)
-                VALUES (?, ?, ?, ?, ?, ?)
-                "#,
-            )
-            .bind(&p.show_id)
-            .bind(p.season_number)
-            .bind(&p.provider_id)
-            .bind(&p.provider_name)
-            .bind(&p.url)
-            .bind(&p.region)
-            .execute(&pool)
-            .await
-            .map_err(|e| EngineError::DatabaseError(format!("Failed to insert season provider: {e}")))?;
-        }
-
-        Ok(())
-    }
-
-    async fn get_season_providers(
+    async fn has_high_priority_tmdb_job(
         &self,
         show_id: &str,
-        season_number: i32,
-    ) -> Result<Vec<SeasonProviderRecord>, EngineError> {
+        min_priority: i32,
+    ) -> Result<bool, EngineError> {
         let pool = self.queue_pool().await?;
-        let rows: Vec<(String, i32, String, String, String, String)> = sqlx::query_as(
-            r#"
-            SELECT show_id, season_number, provider_id, provider_name, url, region
-            FROM season_providers
-            WHERE show_id = ? AND season_number = ?
-            ORDER BY provider_name ASC
-            "#,
+        let is_queued: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM tmdb_jobs WHERE show_id = ? AND status IN (0, 1) AND priority >= ?)",
         )
         .bind(show_id)
-        .bind(season_number)
-        .fetch_all(&pool)
+        .bind(min_priority)
+        .fetch_one(&pool)
         .await
-        .map_err(|e| EngineError::DatabaseError(format!("Failed to query season providers: {e}")))?;
+        .unwrap_or(false);
 
-        Ok(rows
-            .into_iter()
-            .map(|(show_id, season_number, provider_id, provider_name, url, region)| SeasonProviderRecord {
-                show_id,
-                season_number,
-                provider_id,
-                provider_name,
-                url,
-                region,
-            })
-            .collect())
+        Ok(is_queued)
     }
 
     async fn get_queue_stats(&self) -> Result<QueueStats, EngineError> {
@@ -340,8 +296,6 @@ impl QueueStore for SqliteEngine {
         Ok(QueueStats {
             tmdb_pending: stats.0 as u64,
             tmdb_in_progress: stats.1 as u64,
-            image_pending: 0,
-            image_in_progress: 0,
         })
     }
 }

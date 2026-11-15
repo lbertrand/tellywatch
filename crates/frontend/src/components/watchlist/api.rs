@@ -11,16 +11,6 @@ use shared::models::WatchlistEntry;
 use super::types::sort_watchlist_entries;
 use crate::components::card::WatchlistAction;
 
-/// Dispatches the reset progress callback with the show ID when clicked.
-pub fn handle_reset_progress(show_id: &str, on_reset: Option<&Callback<String>>) -> bool {
-    if let Some(callback) = on_reset {
-        callback.run(show_id.to_string());
-        true
-    } else {
-        false
-    }
-}
-
 /// Sends a request to clear watch history and reset progress for a show.
 #[cfg(target_arch = "wasm32")]
 pub async fn request_reset_progress(show_id: &str) -> Result<ShowProgress, String> {
@@ -39,36 +29,6 @@ pub async fn request_reset_progress(show_id: &str) -> Result<ShowProgress, Strin
     } else {
         Err(format!(
             "Reset progress failed with status {}",
-            response.status()
-        ))
-    }
-}
-
-/// Sends a request to mark an entire season watched for a show.
-#[cfg(target_arch = "wasm32")]
-pub async fn request_mark_season_watched(
-    show_id: &str,
-    season_number: u32,
-) -> Result<ShowProgress, String> {
-    let payload = serde_json::json!({
-        "show_id": show_id,
-        "season_number": season_number,
-        "watched": true,
-    });
-    let response = Request::post("/api/v1/watch/season")
-        .json(&payload)
-        .map_err(|e| format!("Serialization error: {e}"))?
-        .send()
-        .await
-        .map_err(|e| format!("Network error: {e}"))?;
-    if response.ok() {
-        response
-            .json::<ShowProgress>()
-            .await
-            .map_err(|e| format!("Failed to parse season progress: {e}"))
-    } else {
-        Err(format!(
-            "Season watch request failed with status {}",
             response.status()
         ))
     }

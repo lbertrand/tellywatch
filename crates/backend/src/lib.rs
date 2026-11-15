@@ -1,6 +1,5 @@
 pub mod app;
 pub mod assets;
-pub mod handlers;
 pub mod launcher;
 pub mod routes;
 pub mod state;
@@ -16,23 +15,21 @@ pub use launcher::{
     NoopBrowserLauncher, OsProcessLivenessChecker, ProcessLivenessChecker, SystemBrowserLauncher,
 };
 pub use routes::{
-    add_to_watchlist_handler, catalog_status_handler,
-    get_catalog_status_handler, get_config_handler, get_dashboard_handler,
-    get_schedule_handler, get_show_detail, get_show_handler, get_show_progress_handler,
-    get_show_seasons_handler, get_subscriptions_handler, get_watchlist_handler,
-    health_handler, remove_from_watchlist_handler, reset_watch_handler, search_handler,
-    search_shows_handler, set_config_handler, sync_catalog_handler, sync_schedule_handler,
-    sync_uk_schedule, system_status_handler, toggle_episode_watch_handler, toggle_season_watch_handler,
-    toggle_series_watch_handler, update_subscriptions_handler, CatalogState, CatalogStatusResponse,
-    ConfigState, DashboardRouter, DashboardState, EpisodeWatchPayload,
-    ResetWatchPayload, ScheduleState, SeasonWatchPayload, SeriesWatchPayload, ShowsRouter,
-    ShowsState, SubscriptionState, SyncResponse, WatchlistState,
+    add_to_watchlist_handler, catalog_status_handler, get_catalog_status_handler,
+    get_config_handler, get_dashboard_handler, get_schedule_handler, get_show_detail,
+    get_show_progress_handler, get_show_seasons_handler, get_subscriptions_handler,
+    get_watchlist_handler, health_handler, remove_from_watchlist_handler, reset_watch_handler,
+    search_handler, search_shows_handler, set_config_handler, sync_catalog_handler,
+    sync_schedule_handler, sync_uk_schedule, system_status_handler, toggle_episode_watch_handler,
+    toggle_season_watch_handler, toggle_series_watch_handler, update_subscriptions_handler,
+    CatalogState, CatalogStatusResponse, ConfigState, DashboardRouter, DashboardState,
+    EpisodeWatchPayload, ResetWatchPayload, ScheduleState, SeasonWatchPayload, SeriesWatchPayload,
+    ShowsRouter, ShowsState, SubscriptionState, SyncResponse, WatchlistState,
 };
 pub use state::ServerState;
 pub use worker::{
     run_daily_sync_loop, run_recurring_seeder_loop, spawn_daily_sync_runner,
-    spawn_decoupled_prefetch_workers, spawn_episode_prefetch_worker, spawn_provider_sync_worker,
-    spawn_recurring_tmdb_seeder_worker, spawn_tmdb_prefetch_worker, spawn_tmdb_seeder_worker,
+    spawn_provider_sync_worker, spawn_recurring_tmdb_seeder_worker, spawn_tmdb_seeder_worker,
     spawn_trending_refresh_worker, spawn_worker_coordinator, sync_tmdb_providers, CycleOutcome,
     DailySyncCoordinator, DailySyncService, ManualSyncCommand, WorkerCoordinator,
 };

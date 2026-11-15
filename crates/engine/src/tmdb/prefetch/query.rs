@@ -3,9 +3,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 use super::{FetchTmdbOutcome, TmdbPrefetcher};
-use crate::traits::{
-    CatalogStore, PosterStatus, ShowMetadataUpdate, ShowSyncStatus,
-};
+use crate::traits::{CatalogStore, ShowMetadataUpdate};
 use shared::models::{EngineError, ShowSearchResult};
 
 /// Context parameters for enriching shows from a search query.
@@ -102,16 +100,8 @@ pub async fn enrich_query_shows(
                             poster_url: remote_url_to_save,
                             release_year: fetched.release_year.or(show.release_year),
                             overview: fetched.overview.or(show.overview),
-                            poster_status: Some(PosterStatus::Remote),
                             imdb_id: fetched.imdb_id.or(show.imdb_id),
                             tvdb_id: fetched.tvdb_id.or(show.tvdb_id),
-                            metadata_status: Some(ShowSyncStatus::Completed),
-                        });
-                    } else if should_fetch_tmdb && outcome == FetchTmdbOutcome::NotFound {
-                        return Some(ShowMetadataUpdate {
-                            id: show.id,
-                            metadata_status: Some(ShowSyncStatus::Unavailable),
-                            ..Default::default()
                         });
                     }
                     None

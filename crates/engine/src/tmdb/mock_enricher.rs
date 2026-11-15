@@ -1,14 +1,13 @@
 use async_trait::async_trait;
-use shared::models::{EngineError, PrefetchOutcome, ShowSearchResult};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use shared::models::{EngineError, ShowSearchResult};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::traits::{CatalogEnricher, CatalogStore, ImageCacheStore, PosterStatus, ShowSyncStatus};
+use crate::traits::{CatalogEnricher, CatalogStore};
 
 /// In-memory mock implementation of `CatalogEnricher` for testing.
 #[derive(Debug, Clone, Default)]
 pub struct MockCatalogEnricher {
-    calls: Arc<AtomicUsize>,
     is_offline: Arc<AtomicBool>,
 }
 
@@ -23,84 +22,10 @@ impl MockCatalogEnricher {
         self.is_offline.store(offline, Ordering::SeqCst);
         self
     }
-
-    /// Returns the number of prefetch invocations.
-    pub fn call_count(&self) -> usize {
-        self.calls.load(Ordering::SeqCst)
-    }
 }
 
 #[async_trait]
 impl CatalogEnricher for MockCatalogEnricher {
-    async fn prefetch_metadata(
-        &self,
-        store: &dyn CatalogStore,
-        limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        if self.is_offline.load(Ordering::SeqCst) {
-            return Ok(PrefetchOutcome::default());
-        }
-
-        let shows = store.get_shows_needing_metadata(limit).await?;
-        let mut shows_enriched = 0;
-        let mut updates = Vec::new();
-        for show in shows {
-            updates.push(crate::traits::ShowMetadataUpdate {
-                id: show.id.clone(),
-                poster_url: Some(format!("https://image.tmdb.org/t/p/w500/{}.jpg", show.id)),
-                release_year: Some(2023),
-                overview: Some("Mock overview".to_string()),
-                poster_status: Some(PosterStatus::Remote),
-                imdb_id: None,
-                tvdb_id: None,
-                metadata_status: Some(ShowSyncStatus::Completed),
-                ..Default::default()
-            });
-            shows_enriched += 1;
-        }
-        if !updates.is_empty() {
-            store.update_shows_metadata_batch(&updates).await?;
-        }
-
-        Ok(PrefetchOutcome {
-            shows_enriched,
-            skipped: 0,
-            is_throttled: false,
-        })
-    }
-
-    async fn cache_remote_images(
-        &self,
-        store: &dyn CatalogStore,
-        image_store: &dyn ImageCacheStore,
-        limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        if self.is_offline.load(Ordering::SeqCst) {
-            return Ok(PrefetchOutcome::default());
-        }
-
-        let shows = store.get_shows_needing_image_cache(limit).await?;
-        let mut shows_enriched = 0;
-        let mut cached_ids = Vec::new();
-        for show in shows {
-            let filename = format!("{}.jpg", show.id);
-            let dummy_bytes = vec![0xFF, 0xD8, 0xFF, 0xE0];
-            let _ = image_store.save_poster_bytes(&filename, &dummy_bytes).await;
-            cached_ids.push(show.id);
-            shows_enriched += 1;
-        }
-        if !cached_ids.is_empty() {
-            store.mark_posters_cached(&cached_ids).await?;
-        }
-
-        Ok(PrefetchOutcome {
-            shows_enriched,
-            skipped: 0,
-            is_throttled: false,
-        })
-    }
-
     async fn enrich_query(
         &self,
         query: &str,
@@ -141,30 +66,16 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(enricher.call_count(), 0);
-
-        let outcome = enricher.prefetch_metadata(&*store, 10).await.unwrap();
-        assert_eq!(outcome.shows_enriched, 1);
-        assert_eq!(enricher.call_count(), 1);
-
-        // Offline mode
-        let offline_enricher = MockCatalogEnricher::new().with_offline(true);
-        let outcome_offline = offline_enricher
-            .prefetch_metadata(&*store, 10)
-            .await
-            .unwrap();
-        assert_eq!(outcome_offline.shows_enriched, 0);
-        assert_eq!(offline_enricher.call_count(), 1);
-
-        // Enrich query
-        let enriched_query = enricher
-            .enrich_query("Test", store.clone())
-            .await
-            .unwrap();
+        let enriched_query = enricher.enrich_query("Test", store.clone()).await.unwrap();
         assert_eq!(enriched_query.len(), 1);
         assert_eq!(
             enriched_query[0].poster_url.as_deref(),
             Some("https://image.tmdb.org/t/p/w500/1.jpg")
         );
+
+        let offline_enricher = MockCatalogEnricher::new().with_offline(true);
+        let offline_query = offline_enricher.enrich_query("Test", store).await.unwrap();
+        assert_eq!(offline_query.len(), 1);
+        assert_eq!(offline_query[0].poster_url, None);
     }
 }

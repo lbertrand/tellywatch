@@ -116,7 +116,6 @@ pub fn resolve_poster_url(url: &str) -> String {
     } else if trimmed.starts_with("http://")
         || trimmed.starts_with("https://")
         || trimmed.starts_with("/custom/")
-        || trimmed.starts_with("/api/")
     {
         trimmed.to_string()
     } else if trimmed.starts_with('/') {

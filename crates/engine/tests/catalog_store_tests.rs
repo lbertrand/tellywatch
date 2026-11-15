@@ -74,7 +74,10 @@ async fn test_sqlite_catalog_store_search_exact_and_prefix() {
     assert_eq!(results[0].provider_ids, vec!["bbc_iplayer".to_string()]);
 
     // Single-character show title search (e.g. "V", "X")
-    let results = engine.search_shows("V").await.expect("Single-character search failed");
+    let results = engine
+        .search_shows("V")
+        .await
+        .expect("Single-character search failed");
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].id, "show_v");
     assert_eq!(results[0].title, "V");
@@ -350,14 +353,20 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
         .await
         .unwrap();
 
-    // Query unhydrated shows: show 1 and show 2 should be returned, show 3 already has local poster
-    let unhydrated = engine.get_unhydrated_popular_shows(10).await.unwrap();
+    // Query unhydrated shows: show 1 and show 2 should be returned, show 3 already has overview
+    let unhydrated: Vec<String> = engine
+        .get_shows_needing_hydration(10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
     assert_eq!(unhydrated.len(), 2);
     assert!(unhydrated.contains(&"show_unhydrated_1".to_string()));
     assert!(unhydrated.contains(&"show_unhydrated_2".to_string()));
     assert!(!unhydrated.contains(&"show_hydrated_3".to_string()));
 
-    // Now update show 1 metadata and mark as cached
+    // Now update show 1 metadata
     engine
         .update_show_metadata(
             "show_unhydrated_1",
@@ -367,10 +376,6 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
             None,
             None,
         )
-        .await
-        .unwrap();
-    engine
-        .mark_posters_cached(&["show_unhydrated_1".to_string()])
         .await
         .unwrap();
 
@@ -387,7 +392,13 @@ async fn test_sqlite_catalog_store_unhydrated_shows_and_metadata_update() {
     );
 
     // After hydration, querying unhydrated should only return show 2
-    let remaining = engine.get_unhydrated_popular_shows(10).await.unwrap();
+    let remaining: Vec<String> = engine
+        .get_shows_needing_hydration(10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
     assert_eq!(remaining, vec!["show_unhydrated_2".to_string()]);
 }
 
@@ -580,7 +591,13 @@ async fn test_sqlite_catalog_store_unhydrated_shows_popularity_descending() {
         .await
         .unwrap();
 
-    let unhydrated = engine.get_unhydrated_popular_shows(10).await.unwrap();
+    let unhydrated: Vec<String> = engine
+        .get_shows_needing_hydration(10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
     assert_eq!(unhydrated, vec!["high_pop", "mid_pop", "low_pop"]);
 }
 
@@ -630,9 +647,17 @@ async fn test_sqlite_fts_trigger_only_fires_on_title_or_overview_change() {
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].id, "show_trigger");
 
-    // Update ONLY poster_cached via mark_posters_cached
+    // Update ONLY poster_url (no overview change) via update_shows_metadata_batch
     engine
-        .mark_posters_cached(&["show_trigger".to_string()])
+        .update_shows_metadata_batch(&[engine::traits::ShowMetadataUpdate {
+            id: "show_trigger".into(),
+            poster_url: Some("https://image.tmdb.org/t/p/w500/severance_v2.jpg".into()),
+            release_year: None,
+            overview: None,
+            imdb_id: None,
+            tvdb_id: None,
+            ..Default::default()
+        }])
         .await
         .unwrap();
 
@@ -648,10 +673,8 @@ async fn test_sqlite_fts_trigger_only_fires_on_title_or_overview_change() {
             poster_url: None,
             release_year: None,
             overview: Some("A mysterious macrodata refinement procedure.".into()),
-            poster_status: None,
             imdb_id: None,
             tvdb_id: None,
-            metadata_status: Some(engine::traits::ShowSyncStatus::Completed),
             ..Default::default()
         }])
         .await
@@ -749,10 +772,8 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
             overview: Some(
                 "Cassian Andor embarks on a path destined to discover rebellion.".into(),
             ),
-            poster_status: Some(engine::traits::PosterStatus::Remote),
             imdb_id: None,
             tvdb_id: None,
-            metadata_status: Some(engine::traits::ShowSyncStatus::Completed),
             ..Default::default()
         },
         engine::traits::ShowMetadataUpdate {
@@ -762,10 +783,8 @@ async fn test_sqlite_fts_rowid_alignment_and_bulk_cte_update() {
             overview: Some(
                 "A young chef from the fine dining world returns home to Chicago.".into(),
             ),
-            poster_status: Some(engine::traits::PosterStatus::Cached),
             imdb_id: None,
             tvdb_id: None,
-            metadata_status: Some(engine::traits::ShowSyncStatus::Completed),
             ..Default::default()
         },
     ];
@@ -827,15 +846,13 @@ async fn test_get_catalog_stats_episodes_telemetry() {
     // GIVEN a SQLite database with 10 shows where 4 have episodes in seasons table
     let pool = engine.pool().await.expect("Failed to acquire pool");
     for i in 1..=10 {
-        sqlx::query(
-            "INSERT INTO shows (id, title, popularity) VALUES ($1, $2, $3)",
-        )
-        .bind(format!("show-{i}"))
-        .bind(format!("Show {i}"))
-        .bind(10.0 * i as f64)
-        .execute(&pool)
-        .await
-        .expect("Failed to insert show");
+        sqlx::query("INSERT INTO shows (id, title, popularity) VALUES ($1, $2, $3)")
+            .bind(format!("show-{i}"))
+            .bind(format!("Show {i}"))
+            .bind(10.0 * i as f64)
+            .execute(&pool)
+            .await
+            .expect("Failed to insert show");
 
         if i <= 4 {
             sqlx::query(

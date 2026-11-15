@@ -162,7 +162,10 @@ mod when_syncing_catalog {
             .await
             .unwrap();
 
-            assert_eq!(job_count.0, 1, "tmdb_jobs must have pending job for show 9901");
+            assert_eq!(
+                job_count.0, 1,
+                "tmdb_jobs must have pending job for show 9901"
+            );
         }
     }
 
@@ -745,7 +748,13 @@ mod when_delta_diffing {
         assert_eq!(stats.total_shows, 1200);
 
         // Verify top popular unhydrated shows selects bulk_1200 first
-        let unhydrated = engine.get_unhydrated_popular_shows(3).await.unwrap();
+        let unhydrated: Vec<String> = engine
+            .get_shows_needing_hydration(3)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
         assert_eq!(unhydrated, vec!["bulk_1200", "bulk_1199", "bulk_1198"]);
     }
 

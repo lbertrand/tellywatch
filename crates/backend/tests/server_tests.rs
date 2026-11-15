@@ -443,41 +443,6 @@ mod when_spawning_tmdb_seeder_worker {
     }
 }
 
-mod when_spawning_tmdb_prefetch_worker {
-    use super::*;
-    use backend::spawn_tmdb_prefetch_worker;
-    use engine::tmdb::mock_enricher::MockCatalogEnricher;
-    use engine::MockCatalogStore;
-
-    #[tokio::test]
-    async fn background_worker_spawns_and_completes_without_crashing() {
-        let mock_enricher = Arc::new(MockCatalogEnricher::new());
-        let mock_store = Arc::new(MockCatalogStore::new());
-
-        let handle = spawn_tmdb_prefetch_worker(
-            mock_enricher.clone(),
-            mock_store.clone(),
-        );
-        let res = handle.await;
-        assert!(res.is_ok());
-        assert_eq!(mock_enricher.call_count(), 1);
-    }
-
-    #[tokio::test]
-    async fn background_worker_handles_offline_outcome_gracefully() {
-        let mock_enricher = Arc::new(MockCatalogEnricher::new().with_offline(true));
-        let mock_store = Arc::new(MockCatalogStore::new());
-
-        let handle = spawn_tmdb_prefetch_worker(
-            mock_enricher.clone(),
-            mock_store.clone(),
-        );
-        let res = handle.await;
-        assert!(res.is_ok());
-        assert_eq!(mock_enricher.call_count(), 1);
-    }
-}
-
 mod when_monitoring_parent_process_termination {
     use super::*;
     use crate::when_testing_server_lifecycle::reqwest_like_get;

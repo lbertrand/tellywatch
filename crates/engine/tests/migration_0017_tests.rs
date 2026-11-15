@@ -4,8 +4,12 @@ use tempfile::tempdir;
 
 async fn init_test_engine() -> (tempfile::TempDir, sqlx::Pool<sqlx::Sqlite>) {
     let dir = tempdir().expect("create temp dir");
-    let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.expect("connect");
-    SqliteMigrator::run_up_to(&pool, 17).await.expect("migrate up to 17");
+    let pool = sqlx::SqlitePool::connect("sqlite::memory:")
+        .await
+        .expect("connect");
+    SqliteMigrator::run_up_to(&pool, 17)
+        .await
+        .expect("migrate up to 17");
     (dir, pool)
 }
 

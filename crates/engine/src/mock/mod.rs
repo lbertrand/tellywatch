@@ -494,8 +494,6 @@ impl crate::traits::ShowDetailStore for MockShowDetailStore {
 #[derive(Debug, Clone, Default)]
 pub struct MockQueueStore {
     tmdb_jobs: Arc<RwLock<Vec<crate::traits::TmdbJob>>>,
-    image_jobs: Arc<RwLock<Vec<crate::traits::ImageJob>>>,
-    season_providers: Arc<RwLock<Vec<crate::traits::SeasonProviderRecord>>>,
     next_id: Arc<RwLock<i64>>,
 }
 
@@ -516,10 +514,9 @@ impl crate::traits::QueueStore for MockQueueStore {
         popularity: f64,
     ) -> Result<(), EngineError> {
         let mut jobs = self.tmdb_jobs.write().await;
-        if let Some(existing) = jobs
-            .iter_mut()
-            .find(|j| j.job_type == job_type && j.show_id == show_id && j.season_number == season_number)
-        {
+        if let Some(existing) = jobs.iter_mut().find(|j| {
+            j.job_type == job_type && j.show_id == show_id && j.season_number == season_number
+        }) {
             existing.priority = existing.priority.max(priority);
             existing.popularity = existing.popularity.max(popularity);
             if existing.status == 2 {
@@ -588,117 +585,27 @@ impl crate::traits::QueueStore for MockQueueStore {
 
     async fn is_show_pending_hydration(&self, show_id: &str) -> Result<bool, EngineError> {
         let jobs = self.tmdb_jobs.read().await;
-        Ok(jobs.iter().any(|j| j.show_id == show_id && (j.status == 0 || j.status == 1)))
-    }
-
-    async fn push_image_job(
-        &self,
-        show_id: &str,
-        image_type: &str,
-        image_url: &str,
-        priority: i32,
-    ) -> Result<(), EngineError> {
-        let mut jobs = self.image_jobs.write().await;
-        if let Some(existing) = jobs
-            .iter_mut()
-            .find(|j| j.show_id == show_id && j.image_type == image_type && j.image_url == image_url)
-        {
-            existing.priority = existing.priority.max(priority);
-            if existing.status == 2 {
-                existing.status = 0;
-            }
-        } else {
-            let mut id_guard = self.next_id.write().await;
-            *id_guard += 1;
-            jobs.push(crate::traits::ImageJob {
-                id: *id_guard,
-                priority,
-                show_id: show_id.to_string(),
-                image_type: image_type.to_string(),
-                image_url: image_url.to_string(),
-                status: 0,
-                attempts: 0,
-                scheduled_at: "2026-01-01T00:00:00Z".to_string(),
-                created_at: "2026-01-01T00:00:00Z".to_string(),
-            });
-        }
-        Ok(())
-    }
-
-    async fn claim_image_jobs(
-        &self,
-        limit: usize,
-        _lease_secs: u32,
-    ) -> Result<Vec<crate::traits::ImageJob>, EngineError> {
-        let mut jobs = self.image_jobs.write().await;
-        jobs.sort_by(|a, b| b.priority.cmp(&a.priority).then_with(|| a.id.cmp(&b.id)));
-        let mut claimed = Vec::new();
-        for job in jobs.iter_mut() {
-            if job.status == 0 && claimed.len() < limit {
-                job.status = 1;
-                job.attempts += 1;
-                claimed.push(job.clone());
-            }
-        }
-        Ok(claimed)
-    }
-
-    async fn complete_image_job(&self, id: i64) -> Result<(), EngineError> {
-        let mut jobs = self.image_jobs.write().await;
-        jobs.retain(|j| j.id != id);
-        Ok(())
-    }
-
-    async fn fail_image_job(
-        &self,
-        id: i64,
-        retry_backoff_secs: Option<u64>,
-    ) -> Result<(), EngineError> {
-        let mut jobs = self.image_jobs.write().await;
-        if let Some(job) = jobs.iter_mut().find(|j| j.id == id) {
-            job.status = if retry_backoff_secs.is_some() { 0 } else { 2 };
-        }
-        Ok(())
-    }
-
-    async fn insert_season_providers(
-        &self,
-        providers: &[crate::traits::SeasonProviderRecord],
-    ) -> Result<(), EngineError> {
-        let mut list = self.season_providers.write().await;
-        for p in providers {
-            list.retain(|existing| {
-                !(existing.show_id == p.show_id
-                    && existing.season_number == p.season_number
-                    && existing.provider_id == p.provider_id
-                    && existing.region == p.region)
-            });
-            list.push(p.clone());
-        }
-        Ok(())
-    }
-
-    async fn get_season_providers(
-        &self,
-        show_id: &str,
-        season_number: i32,
-    ) -> Result<Vec<crate::traits::SeasonProviderRecord>, EngineError> {
-        let list = self.season_providers.read().await;
-        Ok(list
+        Ok(jobs
             .iter()
-            .filter(|p| p.show_id == show_id && p.season_number == season_number)
-            .cloned()
-            .collect())
+            .any(|j| j.show_id == show_id && (j.status == 0 || j.status == 1)))
+    }
+
+    async fn has_high_priority_tmdb_job(
+        &self,
+        show_id: &str,
+        min_priority: i32,
+    ) -> Result<bool, EngineError> {
+        let jobs = self.tmdb_jobs.read().await;
+        Ok(jobs.iter().any(|j| {
+            j.show_id == show_id && (j.status == 0 || j.status == 1) && j.priority >= min_priority
+        }))
     }
 
     async fn get_queue_stats(&self) -> Result<crate::traits::QueueStats, EngineError> {
         let tmdb = self.tmdb_jobs.read().await;
-        let img = self.image_jobs.read().await;
         Ok(crate::traits::QueueStats {
             tmdb_pending: tmdb.iter().filter(|j| j.status == 0).count() as u64,
             tmdb_in_progress: tmdb.iter().filter(|j| j.status == 1).count() as u64,
-            image_pending: img.iter().filter(|j| j.status == 0).count() as u64,
-            image_in_progress: img.iter().filter(|j| j.status == 1).count() as u64,
         })
     }
 }

@@ -1,4 +1,4 @@
-use axum::extract::{Path, Query, State};
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
@@ -37,10 +37,7 @@ pub async fn search_shows_handler(
 
     match state
         .catalog_enricher
-        .enrich_query(
-            search_query,
-            state.catalog_store.clone(),
-        )
+        .enrich_query(search_query, state.catalog_store.clone())
         .await
     {
         Ok(results) => Ok(Json(results)),
@@ -54,26 +51,6 @@ pub async fn search_shows_handler(
 /// Alias for `search_shows_handler`.
 pub use search_shows_handler as search_handler;
 
-/// Retrieves a single show by its unique identifier.
-///
-/// WHEN GET `/api/v1/shows/{id}` is requested:
-/// - Queries `CatalogStore::get_show_by_id`.
-/// - Returns 200 OK with `ShowSearchResult` if found.
-/// - Returns 404 NOT FOUND if show is not present.
-pub async fn get_show_handler(
-    State(state): State<CatalogState>,
-    Path(id): Path<String>,
-) -> Result<Json<ShowSearchResult>, (StatusCode, String)> {
-    match state.catalog_store.get_show_by_id(&id).await {
-        Ok(Some(show)) => Ok(Json(show)),
-        Ok(None) => Err((StatusCode::NOT_FOUND, format!("Show not found: {id}"))),
-        Err(error) => Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to retrieve show: {error}"),
-        )),
-    }
-}
-
 /// Retrieves the current catalog statistics and synchronization metadata.
 ///
 /// WHEN GET `/api/v1/catalog/status` is requested:
@@ -82,15 +59,12 @@ pub async fn get_show_handler(
 pub async fn get_catalog_status_handler(
     State(state): State<CatalogState>,
 ) -> Result<Json<CatalogStatusResponse>, (StatusCode, String)> {
-    let stats = state
-        .get_cached_catalog_stats()
-        .await
-        .map_err(|error| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to retrieve catalog stats: {error}"),
-            )
-        })?;
+    let stats = state.get_cached_catalog_stats().await.map_err(|error| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to retrieve catalog stats: {error}"),
+        )
+    })?;
 
     let sync_metadata = state
         .catalog_store

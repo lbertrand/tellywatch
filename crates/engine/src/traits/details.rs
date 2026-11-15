@@ -47,8 +47,7 @@ pub trait ShowDetailStore: Send + Sync {
         Ok(())
     }
 
-    /// Marks matching shows as stale (`needs_update = 1` and `priority = 1`) for delta updates
-    /// without resetting `metadata_status`.
+    /// Marks matching shows as stale (`needs_update = 1`) and schedules delta refresh jobs.
     async fn mark_show_stale_for_delta(&self, show_ids: &[String]) -> Result<(), EngineError>;
 
     /// Returns show IDs flagged with `needs_update = 1` ordered by priority DESC, popularity DESC.
@@ -56,12 +55,12 @@ pub trait ShowDetailStore: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Records `last_attempted_at = CURRENT_TIMESTAMP` for a show while preserving `metadata_status`.
+    /// Records `last_attempted_at = CURRENT_TIMESTAMP` for a show after a sync attempt.
     async fn record_last_attempted(&self, _show_id: &str) -> Result<(), EngineError> {
         Ok(())
     }
 
-    /// Marks a show as unavailable (`metadata_status = 2`, `episodes_status = 2`).
+    /// Marks a show as permanently failed in the TMDB job queue.
     async fn mark_show_unavailable(&self, _show_id: &str) -> Result<(), EngineError> {
         Ok(())
     }

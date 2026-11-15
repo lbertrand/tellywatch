@@ -5,8 +5,7 @@ use axum::{
     Json, Router,
 };
 use engine::{
-    CatalogEnricher, CatalogStore, ShowMetadataUpdate, ShowSyncStatus, SqliteEngine,
-    StorageEngine, TmdbPrefetcher,
+    CatalogEnricher, CatalogStore, ShowMetadataUpdate, SqliteEngine, StorageEngine, TmdbPrefetcher,
 };
 use shared::models::ShowSearchResult;
 use std::net::SocketAddr;
@@ -115,10 +114,8 @@ async fn given_batch_metadata_updates_when_executed_then_persists_in_sqlite() {
             poster_url: Some("/api/v1/images/posters/show_a.jpg".into()),
             release_year: Some(2021),
             overview: Some("Overview Alpha".into()),
-            poster_status: None,
             imdb_id: None,
             tvdb_id: None,
-            metadata_status: Some(ShowSyncStatus::Completed),
             ..Default::default()
         },
         ShowMetadataUpdate {
@@ -126,10 +123,8 @@ async fn given_batch_metadata_updates_when_executed_then_persists_in_sqlite() {
             poster_url: Some("/api/v1/images/posters/show_b.jpg".into()),
             release_year: Some(2022),
             overview: Some("Overview Beta".into()),
-            poster_status: None,
             imdb_id: None,
             tvdb_id: None,
-            metadata_status: Some(ShowSyncStatus::Completed),
             ..Default::default()
         },
     ];

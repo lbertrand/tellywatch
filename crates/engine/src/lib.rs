@@ -1,4 +1,3 @@
-pub mod cache;
 pub mod config;
 pub mod mock;
 pub mod pure;
@@ -8,7 +7,6 @@ pub mod tmdb;
 pub mod traits;
 pub mod tvmaze;
 
-pub use cache::{ImageCacheStore, LocalImageStore, MockImageStore};
 pub use config::fs::FsConfigStore;
 pub use config::mock::MockConfigStore;
 pub use mock::{
@@ -27,10 +25,7 @@ pub use shell::{MockMetadataProvider, TmdbScheduleAdapter, TmdbWatchProvider};
 pub use sqlite::SqliteEngine;
 pub use tmdb::changes::TmdbChangesClient;
 pub use tmdb::client::TmdbClient;
-pub use tmdb::details::{
-    HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator,
-};
-pub use tmdb::episodes::EpisodePrefetcher;
+pub use tmdb::details::{HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator};
 pub use tmdb::mock::MockTmdbValidator;
 pub use tmdb::mock_enricher::MockCatalogEnricher;
 pub use tmdb::prefetch::TmdbPrefetcher;
@@ -38,11 +33,10 @@ pub use tmdb::seeder::TmdbExportSeeder;
 pub use tmdb::trending::TrendingProvider;
 
 pub use traits::{
-    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, ExternalProviderSource, ImageJob,
-    MetadataProvider, PosterStatus, QueueStats, QueueStore, RichShowHydrator, ScheduleProvider,
-    ScheduleStore, SeasonProviderRecord, ShowArtworkTarget, ShowDetailStore, ShowMetadataUpdate,
-    ShowSyncStatus, StorageEngine, SubscriptionStore, TmdbChangesProvider, TmdbJob, TmdbSeeder,
-    TmdbValidator, ValidatorError, WatchlistStore,
+    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, ExternalProviderSource,
+    MetadataProvider, QueueStats, QueueStore, RichShowHydrator, ScheduleProvider, ScheduleStore,
+    ShowDetailStore, ShowMetadataUpdate, StorageEngine, SubscriptionStore, TmdbChangesProvider,
+    TmdbJob, TmdbSeeder, TmdbValidator, ValidatorError, WatchlistStore,
 };
 
 pub use tvmaze::{MockScheduleProvider, TvMazeClient};

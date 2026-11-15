@@ -11,12 +11,28 @@ pub struct MockWatchlistStore {
     pub seasons: Arc<RwLock<HashMap<String, Vec<shared::models::SeasonSummary>>>>,
     pub episodes: Arc<RwLock<HashMap<String, Vec<shared::models::EpisodeRecord>>>>,
     pub watched: Arc<RwLock<HashSet<(String, u32, u32)>>>,
-    pub episodes_status: Arc<RwLock<HashMap<String, shared::models::EpisodeSyncStatus>>>,
 }
 
 impl MockWatchlistStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Seeds seasons and episodes into the in-memory mock store for tests.
+    pub async fn seed_seasons_and_episodes(
+        &self,
+        show_id: &str,
+        seasons: &[shared::models::SeasonSummary],
+        episodes: &[shared::models::EpisodeRecord],
+    ) {
+        self.seasons
+            .write()
+            .await
+            .insert(show_id.to_string(), seasons.to_vec());
+        self.episodes
+            .write()
+            .await
+            .insert(show_id.to_string(), episodes.to_vec());
     }
 }
 
@@ -204,46 +220,5 @@ impl crate::traits::WatchlistStore for MockWatchlistStore {
             .collect();
 
         Ok(result)
-    }
-
-    async fn get_shows_missing_episodes(&self, limit: usize) -> Result<Vec<String>, EngineError> {
-        let statuses_guard = self.episodes_status.read().await;
-        let missing: Vec<String> = statuses_guard
-            .iter()
-            .filter(|(_, status)| **status == shared::models::EpisodeSyncStatus::Pending)
-            .take(limit)
-            .map(|(id, _)| id.clone())
-            .collect();
-        Ok(missing)
-    }
-
-    async fn upsert_seasons_and_episodes_bulk(
-        &self,
-        show_id: &str,
-        seasons: &[shared::models::SeasonSummary],
-        episodes: &[shared::models::EpisodeRecord],
-    ) -> Result<(), EngineError> {
-        let mut season_map = self.seasons.write().await;
-        season_map.insert(show_id.to_string(), seasons.to_vec());
-
-        let mut episode_map = self.episodes.write().await;
-        episode_map.insert(show_id.to_string(), episodes.to_vec());
-
-        let mut statuses_guard = self.episodes_status.write().await;
-        statuses_guard.insert(
-            show_id.to_string(),
-            shared::models::EpisodeSyncStatus::Completed,
-        );
-        Ok(())
-    }
-
-    async fn mark_episodes_status(
-        &self,
-        show_id: &str,
-        status: shared::models::EpisodeSyncStatus,
-    ) -> Result<(), EngineError> {
-        let mut statuses_guard = self.episodes_status.write().await;
-        statuses_guard.insert(show_id.to_string(), status);
-        Ok(())
     }
 }

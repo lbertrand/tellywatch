@@ -56,22 +56,4 @@ pub trait WatchlistStore: Send + Sync {
         &self,
         show_id: &str,
     ) -> Result<Vec<shared::models::SeasonDetail>, EngineError>;
-
-    /// Returns catalog show IDs that are missing episodes (episodes_status = Pending) up to limit.
-    async fn get_shows_missing_episodes(&self, limit: usize) -> Result<Vec<String>, EngineError>;
-
-    /// Upserts seasons and episodes bulk in a single atomic database transaction and marks episodes_status to Completed.
-    async fn upsert_seasons_and_episodes_bulk(
-        &self,
-        show_id: &str,
-        seasons: &[shared::models::SeasonSummary],
-        episodes: &[shared::models::EpisodeRecord],
-    ) -> Result<(), EngineError>;
-
-    /// Updates the episodes_status for a show.
-    async fn mark_episodes_status(
-        &self,
-        show_id: &str,
-        status: shared::models::EpisodeSyncStatus,
-    ) -> Result<(), EngineError>;
 }

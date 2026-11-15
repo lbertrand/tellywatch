@@ -1,8 +1,7 @@
 use frontend::components::render_app_tab_content;
 use frontend::components::watchlist::{
-    execute_watchlist_untick, filter_and_sort_watchlist_entries, handle_reset_progress,
-    sort_watchlist_entries, WatchlistCardItem, WatchlistCardItemProps, WatchlistCardMenu,
-    WatchlistCardMenuProps, WatchlistFilterMode, WatchlistSearchFilterControls,
+    execute_watchlist_untick, filter_and_sort_watchlist_entries, sort_watchlist_entries,
+    WatchlistCardItem, WatchlistCardItemProps, WatchlistFilterMode, WatchlistSearchFilterControls,
     WatchlistSearchFilterControlsProps, WatchlistSortOrder, WatchlistView, WatchlistViewProps,
 };
 use leptos::prelude::*;
@@ -19,7 +18,6 @@ fn test_empty_watchlist_renders_calm_empty_state_with_watchlist_container() {
         initial_query: None,
         initial_filter: None,
         initial_sort: None,
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
     })
@@ -140,7 +138,6 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
         initial_query: None,
         initial_filter: None,
         initial_sort: None,
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
     })
@@ -154,28 +151,6 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
     assert!(html.contains("card-progress-bar"));
     assert!(html.contains("S2:E1 • Last Stop"));
     assert!(html.contains("Available Now"));
-}
-
-#[test]
-fn test_reset_progress_dispatches_action() {
-    let captured = Arc::new(Mutex::new(None));
-    let captured_clone = captured.clone();
-    let on_reset = Callback::new(move |id: String| {
-        *captured_clone.lock().unwrap() = Some(id);
-    });
-
-    let handled = handle_reset_progress("show-slow-horses", Some(&on_reset));
-    assert!(handled);
-    assert_eq!(
-        *captured.lock().unwrap(),
-        Some("show-slow-horses".to_string())
-    );
-}
-
-#[test]
-fn test_handle_reset_progress_returns_false_when_callback_none() {
-    let handled = handle_reset_progress("show-slow-horses", None);
-    assert!(!handled);
 }
 
 #[test]
@@ -206,10 +181,8 @@ fn test_watchlist_card_renders_uk_date_unconfirmed_badge_when_air_date_is_none()
 
     let html = WatchlistCardItem(WatchlistCardItemProps {
         entry,
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
-        initial_menu_open: None,
     })
     .into_view()
     .to_html();
@@ -323,10 +296,8 @@ fn test_watchlist_card_item_renders_card_and_action_buttons() {
 
     let html = WatchlistCardItem(WatchlistCardItemProps {
         entry,
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
-        initial_menu_open: None,
     })
     .into_view()
     .to_html();
@@ -347,7 +318,6 @@ fn test_watchlist_view_renders_compact_header_without_oversized_hero_banner() {
         initial_query: None,
         initial_filter: None,
         initial_sort: None,
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
     })
@@ -527,7 +497,6 @@ fn test_watchlist_view_renders_returning_series_with_upcoming_drop_subtitle() {
         initial_query: None,
         initial_filter: None,
         initial_sort: None,
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
     })
@@ -592,7 +561,6 @@ fn test_watchlist_view_renders_in_progress_series_with_past_air_date_without_dro
         initial_query: None,
         initial_filter: None,
         initial_sort: None,
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
     })
@@ -891,7 +859,6 @@ fn test_watchlist_view_renders_search_filter_sort_controls() {
         initial_query: None,
         initial_filter: None,
         initial_sort: None,
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
     })
@@ -944,7 +911,6 @@ fn test_watchlist_view_zero_matches_renders_reset_query_state() {
         initial_query: Some("nonexistent-show-xyz".to_string()),
         initial_filter: Some(WatchlistFilterMode::All),
         initial_sort: Some(WatchlistSortOrder::Title),
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
     })
@@ -1017,7 +983,6 @@ fn test_watchlist_view_search_query_filters_rendered_cards_in_dom() {
         initial_query: Some("Horses".to_string()),
         initial_filter: Some(WatchlistFilterMode::All),
         initial_sort: Some(WatchlistSortOrder::Title),
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
     })
@@ -1107,7 +1072,6 @@ fn test_watchlist_view_filter_pills_filter_rendered_cards_in_dom() {
         initial_query: None,
         initial_filter: Some(WatchlistFilterMode::InProgress),
         initial_sort: None,
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
     })
@@ -1125,7 +1089,6 @@ fn test_watchlist_view_filter_pills_filter_rendered_cards_in_dom() {
         initial_query: None,
         initial_filter: Some(WatchlistFilterMode::Completed),
         initial_sort: None,
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
     })
@@ -1136,51 +1099,6 @@ fn test_watchlist_view_filter_pills_filter_rendered_cards_in_dom() {
     assert!(!html_completed.contains("Slow Horses"));
     assert!(!html_completed.contains("Broadchurch"));
     assert!(html_completed.contains("1 of 3 shows"));
-}
-
-#[test]
-fn test_watchlist_card_menu_renders_3dot_trigger_and_actions() {
-    let _owner = leptos::reactive::owner::Owner::new();
-    _owner.set();
-
-    let progress_signal = RwSignal::new(ShowProgress {
-        total_episodes: 12,
-        watched_episodes: 0,
-        percentage: 0.0,
-        up_next: None,
-        is_completed: false,
-    });
-
-    let html = WatchlistCardMenu(WatchlistCardMenuProps {
-        show_id: "show-1".into(),
-        show_title: "Slow Horses".into(),
-        progress_signal,
-        on_reset_progress: None,
-        initial_open: None,
-    })
-    .into_view()
-    .to_html();
-
-    assert!(
-        html.contains("watchlist-card-menu"),
-        "Must render .watchlist-card-menu container"
-    );
-    assert!(
-        html.contains("menu-3dot-btn"),
-        "Must render .menu-3dot-btn trigger"
-    );
-    assert!(
-        html.contains("Options for Slow Horses"),
-        "Must set aria-label with show title"
-    );
-    assert!(
-        html.contains("btn-reset-progress"),
-        "Must render reset progress action in menu"
-    );
-    assert!(
-        html.contains("btn-mark-season-watched"),
-        "Must render mark season watched action in menu for unstarted show"
-    );
 }
 
 #[test]
@@ -1225,26 +1143,14 @@ fn test_call_chain_mount_trace_from_app_shell_to_controls_and_menu() {
 }
 
 #[test]
-fn test_watchlist_card_menu_click_stops_card_nav_propagation() {
+fn test_watchlist_card_item_renders_clean_layout_without_3dot_menu() {
     let _owner = leptos::reactive::owner::Owner::new();
     _owner.set();
-
-    let nav_clicked = Arc::new(Mutex::new(false));
-    let nav_clicked_clone = nav_clicked.clone();
-    let on_card_click = Callback::new(move |_: String| {
-        *nav_clicked_clone.lock().unwrap() = true;
-    });
-
-    let reset_dispatched = Arc::new(Mutex::new(false));
-    let reset_dispatched_clone = reset_dispatched.clone();
-    let on_reset_progress = Callback::new(move |_: String| {
-        *reset_dispatched_clone.lock().unwrap() = true;
-    });
 
     let entry = WatchlistEntry {
         show_id: "show-slow-horses".into(),
         title: "Slow Horses".into(),
-        poster_url: Some("/api/v1/images/posters/slow_horses.jpg".into()),
+        poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".into()),
         progress: ShowProgress {
             total_episodes: 12,
             watched_episodes: 0,
@@ -1257,14 +1163,10 @@ fn test_watchlist_card_menu_click_stops_card_nav_propagation() {
         status: None,
     };
 
-    // 1. Verify WatchlistCardItem mounts PureShowCard with clean layout and watchlist toggle,
-    // while secondary menu is tested via WatchlistCardMenu directly.
     let html_card = WatchlistCardItem(WatchlistCardItemProps {
-        entry: entry.clone(),
-        on_reset_progress: Some(on_reset_progress.clone()),
-        on_card_click: Some(on_card_click.clone()),
+        entry,
+        on_card_click: None,
         on_watchlist_toggle: None,
-        initial_menu_open: None,
     })
     .into_view()
     .to_html();
@@ -1284,92 +1186,6 @@ fn test_watchlist_card_menu_click_stops_card_nav_propagation() {
     assert!(
         !html_card.contains("menu-3dot-btn"),
         "Must NOT render 3-dot trigger on clean show card"
-    );
-
-    let html_open = WatchlistCardMenu(WatchlistCardMenuProps {
-        show_id: "slow-horses".into(),
-        show_title: "Slow Horses".into(),
-        progress_signal: RwSignal::new(entry.progress.clone()),
-        on_reset_progress: Some(on_reset_progress.clone()),
-        initial_open: Some(true),
-    })
-    .into_view()
-    .to_html();
-
-    assert!(
-        html_open.contains("watchlist-card-menu"),
-        "Must render .watchlist-card-menu container"
-    );
-    assert!(
-        html_open.contains("menu-3dot-btn"),
-        "Must render 3-dot trigger"
-    );
-    assert!(
-        html_open.contains("aria-expanded=\"true\""),
-        "WHEN 3-dot icon is clicked (open state), trigger has aria-expanded='true'"
-    );
-    assert!(
-        html_open.contains("watchlist-menu-dropdown is-open"),
-        "THEN floating menu displays dropdown in open state"
-    );
-    assert!(
-        html_open.contains("btn-reset-progress"),
-        "THEN floating menu displays Reset Progress action"
-    );
-    assert!(
-        html_open.contains("btn-mark-season-watched"),
-        "THEN floating menu displays season watch action (Mark S1 Watched) for unstarted show"
-    );
-
-    // Verify closed state of WatchlistCardMenu
-    let html_closed = WatchlistCardMenu(WatchlistCardMenuProps {
-        show_id: "slow-horses".into(),
-        show_title: "Slow Horses".into(),
-        progress_signal: RwSignal::new(entry.progress),
-        on_reset_progress: Some(on_reset_progress.clone()),
-        initial_open: Some(false),
-    })
-    .into_view()
-    .to_html();
-
-    assert!(
-        html_closed.contains("aria-expanded=\"false\""),
-        "In closed state, trigger has aria-expanded='false'"
-    );
-    assert!(
-        html_closed.contains("watchlist-menu-dropdown is-hidden"),
-        "In closed state, dropdown has is-hidden class"
-    );
-
-    // 2. Behavioral verification of event propagation stopping:
-    // When menu reset click is executed with stop_propagation = true,
-    // on_reset_progress is dispatched, but card navigation on_card_click is NOT dispatched.
-    let handled = frontend::components::watchlist::handle_menu_reset_click(
-        "show-slow-horses",
-        Some(&on_reset_progress),
-        Some(&on_card_click),
-        true, // stop_propagation
-    );
-    assert!(handled, "handle_menu_reset_click must report success");
-    assert!(
-        *reset_dispatched.lock().unwrap(),
-        "Reset action must be dispatched"
-    );
-    assert!(
-        !*nav_clicked.lock().unwrap(),
-        "Card navigation callback must NOT be triggered when menu action is invoked with stop_propagation"
-    );
-
-    // When stop_propagation is false (e.g. clicking directly on card body), card nav is invoked
-    frontend::components::watchlist::handle_menu_reset_click(
-        "show-slow-horses",
-        None,
-        Some(&on_card_click),
-        false, // bubbling permitted
-    );
-    assert!(
-        *nav_clicked.lock().unwrap(),
-        "Direct card click must invoke card navigation callback"
     );
 }
 
@@ -1474,63 +1290,6 @@ fn test_watchlist_card_navigation_callback_and_fallback() {
     );
 }
 
-#[test]
-fn test_watchlist_reset_local_show_progress() {
-    let _owner = leptos::reactive::owner::Owner::new();
-    _owner.set();
-
-    use frontend::components::watchlist::reset_local_show_progress;
-
-    let progress_signal = RwSignal::new(ShowProgress {
-        total_episodes: 20,
-        watched_episodes: 15,
-        percentage: 75.0,
-        up_next: None,
-        is_completed: true,
-    });
-
-    reset_local_show_progress(progress_signal);
-
-    let progress = progress_signal.get();
-    assert_eq!(progress.watched_episodes, 0);
-    assert_eq!(progress.percentage, 0.0);
-    assert!(!progress.is_completed);
-}
-
-#[test]
-fn test_watchlist_card_menu_shows_already_watched_branch_when_episodes_greater_than_zero() {
-    let _owner = leptos::reactive::owner::Owner::new();
-    _owner.set();
-
-    let progress_signal = RwSignal::new(ShowProgress {
-        total_episodes: 10,
-        watched_episodes: 4,
-        percentage: 40.0,
-        up_next: None,
-        is_completed: false,
-    });
-
-    let html = WatchlistCardMenu(WatchlistCardMenuProps {
-        show_id: "show-slow-horses".into(),
-        show_title: "Slow Horses".into(),
-        progress_signal,
-        on_reset_progress: None,
-        initial_open: Some(true),
-    })
-    .into_view()
-    .to_html();
-
-    assert!(
-        html.contains("season-already-watched"),
-        "Must render .season-already-watched when watched_episodes > 0: {}",
-        html
-    );
-    assert!(
-        !html.contains("btn-mark-season-watched"),
-        "Must NOT render btn-mark-season-watched when already in progress"
-    );
-}
-
 #[tokio::test]
 async fn test_watchlist_fetch_watchlist_non_wasm_stub_returns_ok_vec() {
     use frontend::components::watchlist::fetch_watchlist;
@@ -1556,7 +1315,6 @@ fn test_watchlist_content_body_direct_rendering() {
         query_signal: RwSignal::new(String::new()),
         filter_signal: RwSignal::new(WatchlistFilterMode::All),
         sort_signal: RwSignal::new(WatchlistSortOrder::InProgressFirst),
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
         entries_signal: None,
@@ -1588,7 +1346,6 @@ fn test_watchlist_content_body_direct_rendering() {
         query_signal: RwSignal::new(String::new()),
         filter_signal: RwSignal::new(WatchlistFilterMode::All),
         sort_signal: RwSignal::new(WatchlistSortOrder::InProgressFirst),
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
         entries_signal: None,
@@ -1605,7 +1362,6 @@ fn test_watchlist_content_body_direct_rendering() {
         query_signal: RwSignal::new("nonexistent-title".into()),
         filter_signal: RwSignal::new(WatchlistFilterMode::All),
         sort_signal: RwSignal::new(WatchlistSortOrder::InProgressFirst),
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
         entries_signal: None,
@@ -1615,48 +1371,6 @@ fn test_watchlist_content_body_direct_rendering() {
 
     assert!(html_zero.contains("watchlist-no-matches"));
     assert!(html_zero.contains("watchlist-reset-query-btn"));
-}
-
-#[test]
-fn test_watchlist_card_menu_has_mouseleave_dismissal() {
-    let _owner = leptos::reactive::owner::Owner::new();
-    _owner.set();
-
-    let progress_signal = RwSignal::new(ShowProgress::default());
-
-    let html = WatchlistCardMenu(WatchlistCardMenuProps {
-        show_id: "show-1".into(),
-        show_title: "Slow Horses".into(),
-        progress_signal,
-        on_reset_progress: None,
-        initial_open: Some(true),
-    })
-    .into_view()
-    .to_html();
-
-    assert!(
-        html.contains("watchlist-card-menu"),
-        "Must render .watchlist-card-menu container with mouseleave handler"
-    );
-    assert!(
-        html.contains("watchlist-menu-dropdown is-open"),
-        "Open state renders is-open dropdown"
-    );
-
-    let html_closed = WatchlistCardMenu(WatchlistCardMenuProps {
-        show_id: "show-1".into(),
-        show_title: "Slow Horses".into(),
-        progress_signal,
-        on_reset_progress: None,
-        initial_open: Some(false),
-    })
-    .into_view()
-    .to_html();
-
-    assert!(
-        html_closed.contains("watchlist-menu-dropdown is-hidden"),
-        "Closed state renders is-hidden dropdown"
-    );
 }
 
 #[test]
@@ -1707,8 +1421,11 @@ fn test_watchlist_controls_count_badge_reflects_signals() {
 }
 
 #[test]
-fn test_partition_watchlist_keeps_uncompleted_ended_in_active_and_moves_completed_ended_to_archive() {
-    use frontend::components::watchlist::{partition_watchlist_entries, is_show_ended_and_completed};
+fn test_partition_watchlist_keeps_uncompleted_ended_in_active_and_moves_completed_ended_to_archive()
+{
+    use frontend::components::watchlist::{
+        is_show_ended_and_completed, partition_watchlist_entries,
+    };
 
     let entries = vec![
         // 1. Ongoing in-progress show
@@ -1790,7 +1507,9 @@ fn test_partition_watchlist_keeps_uncompleted_ended_in_active_and_moves_complete
 
 #[test]
 fn test_smart_sorting_prioritizes_netflix_past_air_date_over_future_airing() {
-    use frontend::components::watchlist::{sort_active_watchlist_entries, classify_active_entry, ActiveWatchlistPriority};
+    use frontend::components::watchlist::{
+        classify_active_entry, sort_active_watchlist_entries, ActiveWatchlistPriority,
+    };
 
     let mut entries = vec![
         // Future broadcast airing in 2030 (far future)
@@ -1900,7 +1619,6 @@ fn test_watchlist_view_renders_collapsible_archive_section_for_completed_ended_s
         initial_query: None,
         initial_filter: None,
         initial_sort: None,
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
     })
@@ -1955,10 +1673,8 @@ fn test_watchlist_card_renders_ended_flag_icon_alongside_title() {
 
     let html = WatchlistCardItem(WatchlistCardItemProps {
         entry,
-        on_reset_progress: None,
         on_card_click: None,
         on_watchlist_toggle: None,
-        initial_menu_open: None,
     })
     .into_view()
     .to_html();

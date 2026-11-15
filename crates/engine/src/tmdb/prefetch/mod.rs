@@ -1,11 +1,10 @@
 use async_trait::async_trait;
-use shared::models::{EngineError, PrefetchOutcome, ShowSearchResult};
+use shared::models::{EngineError, ShowSearchResult};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::traits::{CatalogEnricher, CatalogStore, ConfigStore, ImageCacheStore};
+use crate::traits::{CatalogEnricher, CatalogStore, ConfigStore};
 
-pub mod batch;
 pub mod query;
 
 pub const DEFAULT_TMDB_API_BASE_URL: &str = "https://api.themoviedb.org/3";
@@ -297,23 +296,6 @@ pub enum FetchTmdbOutcome {
 
 #[async_trait]
 impl CatalogEnricher for TmdbPrefetcher {
-    async fn prefetch_metadata(
-        &self,
-        store: &dyn CatalogStore,
-        limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        batch::prefetch_metadata(self, store, limit).await
-    }
-
-    async fn cache_remote_images(
-        &self,
-        store: &dyn CatalogStore,
-        image_store: &dyn ImageCacheStore,
-        limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        batch::cache_remote_images(self, store, image_store, limit).await
-    }
-
     async fn enrich_query(
         &self,
         query_str: &str,

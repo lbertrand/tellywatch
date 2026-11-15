@@ -30,6 +30,7 @@ pub async fn execute_hydration(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn execute_hydration_with_queue(
     show_id: &str,
     detail_store: &dyn ShowDetailStore,
@@ -53,20 +54,17 @@ pub async fn execute_hydration_with_queue(
 
                     if let Some(q) = queue_store {
                         let popularity = p.detail.popularity.unwrap_or(0.0);
-                        let latest_sn = p
-                            .seasons
-                            .iter()
-                            .map(|s| s.season_number)
-                            .max()
-                            .unwrap_or(0);
+                        let latest_sn =
+                            p.seasons.iter().map(|s| s.season_number).max().unwrap_or(0);
 
-                        // Enqueue sync_season jobs for remaining seasons in reverse order (batched in single transaction)
+                        // Enqueue season jobs for remaining seasons in reverse order (batched in single transaction)
                         let mut season_jobs = Vec::new();
                         for s in p.seasons.iter().rev() {
                             let s_priority = if s.season_number == latest_sn {
                                 priority
                             } else if s.season_number > 0 {
-                                let diff = (latest_sn.saturating_sub(s.season_number) as i32).min(20);
+                                let diff =
+                                    (latest_sn.saturating_sub(s.season_number) as i32).min(20);
                                 (priority - diff).max(5)
                             } else {
                                 (priority / 2).max(1)
@@ -96,7 +94,7 @@ pub async fn execute_hydration_with_queue(
                 || err_msg.contains("busy")
                 || err_msg.contains("code: 5");
 
-            if !is_locked {
+            if !is_locked && queue_store.is_none() {
                 let _ = detail_store.record_last_attempted(show_id).await;
             }
 
@@ -131,13 +129,12 @@ pub async fn execute_hydration_with_queue(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn execute_season_hydration(
     show_id: &str,
     season_number: u32,
     detail_store: &dyn ShowDetailStore,
     hydrator: &dyn RichShowHydrator,
-    _queue_store: Option<&dyn engine::QueueStore>,
-    _priority: i32,
     current_backoff: &mut Duration,
     consecutive_failures: &mut u32,
     initial_backoff: Duration,
@@ -162,10 +159,6 @@ pub async fn execute_season_hydration(
             let is_locked = err_msg.contains("locked")
                 || err_msg.contains("busy")
                 || err_msg.contains("code: 5");
-
-            if !is_locked {
-                let _ = detail_store.record_last_attempted(show_id).await;
-            }
 
             *consecutive_failures += 1;
             let is_upstream_overload = err_msg.contains("500")
@@ -193,6 +186,7 @@ pub async fn execute_season_hydration(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_worker_pool(
     priority_rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<String>>>,
     detail_store: Arc<dyn ShowDetailStore>,
@@ -225,7 +219,8 @@ pub(crate) async fn run_worker_pool(
                     break;
                 }
 
-                // 1. Priority channel has highest precedence
+                // 1. Priority channel wakeup (handled via persistent queue when queue_store is present,
+                //    or directly when running without a persistent queue)
                 let priority_show = {
                     if let Ok(mut guard) = prx.try_lock() {
                         guard.try_recv().ok()
@@ -233,32 +228,34 @@ pub(crate) async fn run_worker_pool(
                         None
                     }
                 };
-                if let Some(show_id) = priority_show {
-                    telem.catalog.set_state("active");
-                    let res = execute_hydration_with_queue(
-                        &show_id,
-                        &*ds,
-                        &*hyd,
-                        q.as_deref(),
-                        100,
-                        &mut cur_backoff,
-                        &mut failures,
-                        initial_backoff,
-                        max_backoff,
-                    )
-                    .await;
-                    match res {
-                        Ok(outcome) => {
-                            if outcome.is_some() {
-                                telem.catalog.record_processed(1);
+                if q.is_none() {
+                    if let Some(show_id) = priority_show {
+                        let _active_guard = telem.catalog.enter_active();
+                        let res = execute_hydration_with_queue(
+                            &show_id,
+                            &*ds,
+                            &*hyd,
+                            None,
+                            100,
+                            &mut cur_backoff,
+                            &mut failures,
+                            initial_backoff,
+                            max_backoff,
+                        )
+                        .await;
+                        match res {
+                            Ok(outcome) => {
+                                if outcome.is_some() {
+                                    telem.catalog.record_processed(1);
+                                }
+                            }
+                            Err(err) => {
+                                telem.catalog.record_error();
+                                tracing::warn!("Priority worker hydration error for {show_id}: {err}");
                             }
                         }
-                        Err(err) => {
-                            telem.catalog.record_error();
-                            tracing::warn!("Priority worker hydration error for {show_id}: {err}");
-                        }
+                        continue;
                     }
-                    continue;
                 }
 
                 // 2. Persistent priority queue if configured
@@ -268,15 +265,13 @@ pub(crate) async fn run_worker_pool(
                     match claim_res {
                         Ok(jobs) => {
                             if let Some(job) = jobs.into_iter().next() {
-                                telem.catalog.set_state("active");
+                                let _active_guard = telem.catalog.enter_active();
                                 let res = if job.job_type == "season" && job.season_number >= 0 {
                                     execute_season_hydration(
                                         &job.show_id,
                                         job.season_number as u32,
                                         &*ds,
                                         &*hyd,
-                                        Some(&**q),
-                                        job.priority,
                                         &mut cur_backoff,
                                         &mut failures,
                                         initial_backoff,
@@ -341,7 +336,7 @@ pub(crate) async fn run_worker_pool(
                     // 3. Fallback when queue_store is None: only worker 0 sweeps unleased catalog to prevent duplicates
                     if let Ok(delta_shows) = ds.get_shows_needing_update(1).await {
                         if let Some(show_id) = delta_shows.into_iter().next() {
-                            telem.catalog.set_state("active");
+                            let _active_guard = telem.catalog.enter_active();
                             let res = execute_hydration_with_queue(
                                 &show_id,
                                 &*ds,
@@ -371,7 +366,7 @@ pub(crate) async fn run_worker_pool(
 
                     if let Ok(shows) = cs.get_shows_needing_hydration(1).await {
                         if let Some(show) = shows.into_iter().next() {
-                            telem.catalog.set_state("active");
+                            let _active_guard = telem.catalog.enter_active();
                             let res = execute_hydration_with_queue(
                                 &show.id,
                                 &*ds,
@@ -413,7 +408,7 @@ pub(crate) async fn run_worker_pool(
                     }
                 }
 
-                telem.catalog.set_state("idle");
+                telem.catalog.set_idle_if_none_active();
 
                 // If queue was empty, wait for a priority notification or poll interval
                 let recv_fut = async {
@@ -428,29 +423,31 @@ pub(crate) async fn run_worker_pool(
                         }
                     }
                     maybe_priority = recv_fut => {
-                        if let Some(show_id) = maybe_priority {
-                            telem.catalog.set_state("active");
-                            let res = execute_hydration_with_queue(
-                                &show_id,
-                                &*ds,
-                                &*hyd,
-                                q.as_deref(),
-                                100,
-                                &mut cur_backoff,
-                                &mut failures,
-                                initial_backoff,
-                                max_backoff,
-                            )
-                            .await;
-                            match res {
-                                Ok(outcome) => {
-                                    if outcome.is_some() {
-                                        telem.catalog.record_processed(1);
+                        if q.is_none() {
+                            if let Some(show_id) = maybe_priority {
+                                let _active_guard = telem.catalog.enter_active();
+                                let res = execute_hydration_with_queue(
+                                    &show_id,
+                                    &*ds,
+                                    &*hyd,
+                                    None,
+                                    100,
+                                    &mut cur_backoff,
+                                    &mut failures,
+                                    initial_backoff,
+                                    max_backoff,
+                                )
+                                .await;
+                                match res {
+                                    Ok(outcome) => {
+                                        if outcome.is_some() {
+                                            telem.catalog.record_processed(1);
+                                        }
                                     }
-                                }
-                                Err(err) => {
-                                    telem.catalog.record_error();
-                                    tracing::warn!("Priority worker hydration error for {show_id}: {err}");
+                                    Err(err) => {
+                                        telem.catalog.record_error();
+                                        tracing::warn!("Priority worker hydration error for {show_id}: {err}");
+                                    }
                                 }
                             }
                         }
@@ -461,7 +458,7 @@ pub(crate) async fn run_worker_pool(
         });
     }
 
-    while let Some(_) = join_set.join_next().await {}
+    while join_set.join_next().await.is_some() {}
 }
 
 pub(crate) async fn run_summary_logger(

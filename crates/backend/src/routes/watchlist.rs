@@ -5,7 +5,6 @@ use serde::Deserialize;
 use shared::models::{ShowProgress, WatchlistEntry};
 
 pub use crate::state::WatchlistState;
-pub use engine::pure::UpNextEngine;
 
 /// Payload for marking an episode watched or unwatched.
 #[derive(Debug, Deserialize)]

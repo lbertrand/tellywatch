@@ -14,7 +14,7 @@ mod when_rendering_poster_thumbnails_in_search_dropdown {
     use super::*;
 
     #[test]
-    fn renders_2_to_3_aspect_ratio_poster_pointing_to_local_image_route() {
+    fn renders_2_to_3_aspect_ratio_poster_pointing_to_tmdb_cdn_url() {
         let _owner = leptos::reactive::owner::Owner::new();
         _owner.set();
 
@@ -23,7 +23,7 @@ mod when_rendering_poster_thumbnails_in_search_dropdown {
             title: "Slow Horses".to_string(),
             release_year: Some(2022),
             overview: Some("Slough House espionage drama".to_string()),
-            poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
+            poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".to_string()),
             provider_ids: vec!["apple-tv".to_string()],
             popularity: None,
             imdb_id: None,
@@ -47,8 +47,8 @@ mod when_rendering_poster_thumbnails_in_search_dropdown {
             "Must render search-poster-thumbnail class"
         );
         assert!(
-            html.contains("src=\"/api/v1/images/posters/slow_horses.jpg\""),
-            "Must point to local image route /api/v1/images/posters/slow_horses.jpg"
+            html.contains("src=\"https://image.tmdb.org/t/p/w500/slow_horses.jpg\""),
+            "Must point to remote TMDB poster URL"
         );
         assert!(
             html.contains("data-aspect-ratio=\"2:3\"") || html.contains("aspect-ratio: 2 / 3"),
@@ -336,7 +336,7 @@ mod when_rendering_search_dropdown_four_state_surface {
             title: "Slow Horses".to_string(),
             release_year: Some(2022),
             overview: None,
-            poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
+            poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".to_string()),
             provider_ids: vec![],
             popularity: None,
             imdb_id: None,
@@ -424,7 +424,7 @@ mod when_clicking_search_dropdown_item_cards {
             title: "Slow Horses".to_string(),
             release_year: Some(2022),
             overview: None,
-            poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
+            poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".to_string()),
             provider_ids: vec![],
             popularity: None,
             imdb_id: None,
@@ -501,7 +501,7 @@ mod when_clicking_search_dropdown_item_cards {
             title: "Slow Horses".to_string(),
             release_year: Some(2022),
             overview: None,
-            poster_url: Some("/api/v1/images/posters/slow_horses.jpg".to_string()),
+            poster_url: Some("https://image.tmdb.org/t/p/w500/slow_horses.jpg".to_string()),
             provider_ids: vec![],
             popularity: None,
             imdb_id: None,
@@ -547,7 +547,7 @@ mod when_clicking_search_dropdown_item_cards {
             title: "Doctor Who".to_string(),
             release_year: Some(2005),
             overview: None,
-            poster_url: Some("/api/v1/images/posters/doctor_who.jpg".to_string()),
+            poster_url: Some("https://image.tmdb.org/t/p/w500/doctor_who.jpg".to_string()),
             provider_ids: vec![],
             popularity: None,
             imdb_id: None,
@@ -575,7 +575,7 @@ mod when_clicking_search_dropdown_item_cards {
         assert!(html.contains("Doctor Who"));
         assert!(html.contains("2005"));
         assert!(html.contains("search-poster-thumbnail"));
-        assert!(html.contains("/api/v1/images/posters/doctor_who.jpg"));
+        assert!(html.contains("https://image.tmdb.org/t/p/w500/doctor_who.jpg"));
     }
 }
 

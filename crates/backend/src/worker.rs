@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use tracing::{debug, info};
+use tracing::info;
 
 /// Spawns the background TMDB cumulative snapshot seeder worker.
 pub fn spawn_tmdb_seeder_worker<
@@ -126,101 +126,6 @@ pub fn spawn_provider_sync_worker<
         {
             Ok(count) => info!("Background TMDB provider sync completed: providers={count}"),
             Err(error) => tracing::warn!("Background TMDB provider sync error: {error}"),
-        }
-    })
-}
-
-/// Spawns background TMDB metadata prefetch worker.
-pub fn spawn_decoupled_prefetch_workers<
-    M: engine::traits::CatalogEnricher + 'static,
-    E: engine::traits::CatalogStore + 'static,
->(
-    meta_prefetcher: Arc<M>,
-    store: Arc<E>,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let meta_store = store.clone();
-        let is_metadata_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let meta_done_clone = is_metadata_done.clone();
-        let metadata_task = tokio::spawn(async move {
-            loop {
-                let batch_start = tokio::time::Instant::now();
-                match meta_prefetcher.prefetch_metadata(&*meta_store, 200).await {
-                    Ok(outcome) => {
-                        let elapsed = batch_start.elapsed();
-                        if outcome.shows_enriched > 0 || outcome.skipped > 0 {
-                            debug!(
-                                "Background TMDB metadata worker completed batch in {:.1}s: enriched={}, skipped={}, throttled={}",
-                                elapsed.as_secs_f32(),
-                                outcome.shows_enriched,
-                                outcome.skipped,
-                                outcome.is_throttled
-                            );
-                        }
-                        if outcome.is_throttled {
-                            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
-                        } else if outcome.shows_enriched == 0 && outcome.skipped == 0 {
-                            info!("Background TMDB metadata worker: all catalog shows enriched with metadata. Worker idling.");
-                            meta_done_clone.store(true, std::sync::atomic::Ordering::SeqCst);
-                            break;
-                        } else {
-                            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-                        }
-                    }
-                    Err(error) => {
-                        tracing::warn!("Background TMDB metadata worker error: {error}");
-                        meta_done_clone.store(true, std::sync::atomic::Ordering::SeqCst);
-                        break;
-                    }
-                }
-            }
-        });
-
-        let _ = metadata_task.await;
-    })
-}
-
-/// Spawns background TMDB workers sharing a single enricher.
-pub fn spawn_tmdb_prefetch_worker<
-    P: engine::traits::CatalogEnricher + 'static,
-    E: engine::traits::CatalogStore + 'static,
->(
-    prefetcher: Arc<P>,
-    store: Arc<E>,
-) -> tokio::task::JoinHandle<()> {
-    spawn_decoupled_prefetch_workers(prefetcher, store)
-}
-
-/// Spawns background Episode prefetch worker with bounded batch cycle loop.
-pub fn spawn_episode_prefetch_worker<W: engine::traits::WatchlistStore + 'static>(
-    prefetcher: Arc<engine::tmdb::episodes::EpisodePrefetcher>,
-    store: Arc<W>,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        loop {
-            match prefetcher.run_batch_cycle(&*store, 50).await {
-                Ok(outcome) => {
-                    if outcome.shows_processed > 0 {
-                        debug!(
-                            "Background TMDB episode prefetch worker: processed={}, stored={}, unavailable={}, skipped={}",
-                            outcome.shows_processed,
-                            outcome.episodes_stored,
-                            outcome.unavailable,
-                            outcome.skipped
-                        );
-                    }
-                    if outcome.shows_processed == 0 && outcome.skipped == 0 {
-                        // All catalog shows up-to-date; idle for 10 seconds before polling
-                        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                    } else {
-                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!("Background TMDB episode prefetch worker error: {error}");
-                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                }
-            }
         }
     })
 }

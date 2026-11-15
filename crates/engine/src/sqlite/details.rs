@@ -350,8 +350,9 @@ impl ShowDetailStore for SqliteEngine {
         });
 
         // 1. Check if schedule_items has an upcoming episode on an enabled provider
-        let uk_schedule_next: Option<(i64, i64, String, String, Option<String>, Option<String>)> = sqlx::query_as(
-            r#"
+        let uk_schedule_next: Option<(i64, i64, String, String, Option<String>, Option<String>)> =
+            sqlx::query_as(
+                r#"
             SELECT
                 s.season_number,
                 s.episode_number,
@@ -367,14 +368,22 @@ impl ShowDetailStore for SqliteEngine {
             ORDER BY s.air_date ASC, s.air_time ASC
             LIMIT 1
             "#,
-        )
-        .bind(&resolved_id)
-        .bind(&row.title)
-        .fetch_optional(&pool)
-        .await
-        .unwrap_or(None);
+            )
+            .bind(&resolved_id)
+            .bind(&row.title)
+            .fetch_optional(&pool)
+            .await
+            .unwrap_or(None);
 
-        let next_episode_to_air = if let Some((s_num, ep_num, title, air_date, air_time, network_name)) = uk_schedule_next {
+        let next_episode_to_air = if let Some((
+            s_num,
+            ep_num,
+            title,
+            air_date,
+            air_time,
+            network_name,
+        )) = uk_schedule_next
+        {
             Some(NextEpisodeAirInfo {
                 season_number: s_num as u32,
                 episode_number: ep_num as u32,
@@ -425,9 +434,11 @@ impl ShowDetailStore for SqliteEngine {
                 .fetch_all(&pool)
                 .await
                 .unwrap_or_default();
-                let subs_set: std::collections::HashSet<String> = enabled_subs.into_iter().collect();
-                has_enabled_uk_provider =
-                    provider_ids.iter().any(|p| shared::models::matches_subscription(p, &subs_set));
+                let subs_set: std::collections::HashSet<String> =
+                    enabled_subs.into_iter().collect();
+                has_enabled_uk_provider = provider_ids
+                    .iter()
+                    .any(|p| shared::models::matches_subscription(p, &subs_set));
             }
 
             let is_foreign_show = row
@@ -499,8 +510,9 @@ impl ShowDetailStore for SqliteEngine {
                 // Enrich with broadcast time and network from schedule_items if missing
                 if let Some(ref mut ep) = next_ep {
                     if ep.air_time.is_none() || ep.network_name.is_none() {
-                        let show_broadcast_info: Option<(Option<String>, Option<String>)> = sqlx::query_as(
-                            r#"
+                        let show_broadcast_info: Option<(Option<String>, Option<String>)> =
+                            sqlx::query_as(
+                                r#"
                             SELECT s.air_time, s.network_name
                             FROM schedule_items s
                             WHERE (s.show_id = ? OR LOWER(TRIM(s.show_title)) = LOWER(TRIM(?)))
@@ -508,19 +520,27 @@ impl ShowDetailStore for SqliteEngine {
                             ORDER BY s.air_date DESC
                             LIMIT 1
                             "#,
-                        )
-                        .bind(&resolved_id)
-                        .bind(&row.title)
-                        .fetch_optional(&pool)
-                        .await
-                        .unwrap_or(None);
+                            )
+                            .bind(&resolved_id)
+                            .bind(&row.title)
+                            .fetch_optional(&pool)
+                            .await
+                            .unwrap_or(None);
 
                         if let Some((ref time, ref net)) = show_broadcast_info {
                             if ep.air_time.is_none() {
-                                ep.air_time = time.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+                                ep.air_time = time
+                                    .as_deref()
+                                    .map(str::trim)
+                                    .filter(|t| !t.is_empty())
+                                    .map(String::from);
                             }
                             if ep.network_name.is_none() {
-                                ep.network_name = net.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(String::from);
+                                ep.network_name = net
+                                    .as_deref()
+                                    .map(str::trim)
+                                    .filter(|n| !n.is_empty())
+                                    .map(String::from);
                             }
                         }
                     }
@@ -595,6 +615,15 @@ impl ShowDetailStore for SqliteEngine {
                 upsert_show_base_and_details(&mut conn, detail).await?;
                 upsert_show_videos_and_providers(&mut conn, detail).await?;
                 upsert_seasons_and_episodes(&mut conn, &detail.id, seasons, episodes).await?;
+                if detail.status.is_some() {
+                    sqlx::query(
+                        "DELETE FROM tmdb_jobs WHERE show_id = ? AND job_type = 'show' AND status = 0 AND priority = 1",
+                    )
+                    .bind(&detail.id)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+                }
                 sqlx::query("COMMIT")
                     .execute(&mut *conn)
                     .await
@@ -649,7 +678,13 @@ impl ShowDetailStore for SqliteEngine {
             }
 
             let res = async {
-                upsert_seasons_and_episodes(&mut conn, show_id, &[season.clone()], episodes).await?;
+                upsert_seasons_and_episodes(
+                    &mut conn,
+                    show_id,
+                    std::slice::from_ref(season),
+                    episodes,
+                )
+                .await?;
                 sqlx::query("COMMIT")
                     .execute(&mut *conn)
                     .await
@@ -723,11 +758,14 @@ impl ShowDetailStore for SqliteEngine {
 
     async fn record_last_attempted(&self, show_id: &str) -> Result<(), EngineError> {
         let pool = self.acquire_details_pool().await?;
-        sqlx::query("UPDATE tmdb_jobs SET attempts = attempts + 1 WHERE show_id = ? AND status = 0")
-            .bind(show_id)
-            .execute(&pool)
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        sqlx::query(
+            "UPDATE tmdb_jobs SET attempts = attempts + 1 WHERE show_id = ? AND job_type = 'show' AND status = 0 AND NOT EXISTS (SELECT 1 FROM tmdb_jobs WHERE show_id = ? AND status = 1)",
+        )
+        .bind(show_id)
+        .bind(show_id)
+        .execute(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
         Ok(())
     }
 
@@ -743,12 +781,11 @@ impl ShowDetailStore for SqliteEngine {
 
     async fn get_last_delta_sweep_at(&self) -> Result<Option<String>, EngineError> {
         let pool = self.acquire_details_pool().await?;
-        let row: Option<(Option<String>,)> = sqlx::query_as(
-            "SELECT last_delta_sweep_at FROM catalog_sync_metadata WHERE id = 1",
-        )
-        .fetch_optional(&pool)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        let row: Option<(Option<String>,)> =
+            sqlx::query_as("SELECT last_delta_sweep_at FROM catalog_sync_metadata WHERE id = 1")
+                .fetch_optional(&pool)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
         Ok(row.and_then(|(ts,)| ts))
     }
 

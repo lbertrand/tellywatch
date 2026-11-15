@@ -8,19 +8,17 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
+use backend::worker::delta::{sweep_delta_changes_full, sweep_delta_changes_with_queue};
 use backend::{
     create_router, spawn_worker_coordinator, CycleOutcome, ServerState, WorkerCoordinator,
 };
-use backend::worker::delta::{sweep_delta_changes_full, sweep_delta_changes_with_queue};
 use engine::sqlite::SqliteEngine;
 use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
 use engine::traits::{
-    CatalogEnricher, CatalogStore, ImageCacheStore, QueueStore, RichShowHydrator, ShowDetailStore,
-    StorageEngine, TmdbChangesProvider, WatchlistStore,
+    CatalogStore, QueueStore, RichShowHydrator, ShowDetailStore, StorageEngine,
+    TmdbChangesProvider, WatchlistStore,
 };
-use shared::models::{
-    EngineError, EpisodeRecord, PrefetchOutcome, RichShowDetail, SeasonSummary, ShowSearchResult,
-};
+use shared::models::{EngineError, EpisodeRecord, RichShowDetail, SeasonSummary, ShowSearchResult};
 
 // --- Mock Hydrator ---
 #[derive(Debug, Default)]
@@ -73,37 +71,6 @@ impl TmdbChangesProvider for MockChangesProvider {
         _end_date: &str,
     ) -> Result<Vec<String>, EngineError> {
         Ok(self.changed_ids.clone())
-    }
-}
-
-// --- No-Op Enricher ---
-struct NoopEnricher;
-
-#[async_trait]
-impl CatalogEnricher for NoopEnricher {
-    async fn prefetch_metadata(
-        &self,
-        _store: &dyn CatalogStore,
-        _limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        Ok(PrefetchOutcome::default())
-    }
-
-    async fn cache_remote_images(
-        &self,
-        _store: &dyn CatalogStore,
-        _image_store: &dyn ImageCacheStore,
-        _limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        Ok(PrefetchOutcome::default())
-    }
-
-    async fn enrich_query(
-        &self,
-        _query: &str,
-        _store: Arc<dyn CatalogStore>,
-    ) -> Result<Vec<ShowSearchResult>, EngineError> {
-        Ok(Vec::new())
     }
 }
 
@@ -170,16 +137,23 @@ async fn test_daily_refresh_triggers_queue_and_worker_hydrates_sqlite_db() {
     engine.upsert_shows(&[new_show]).await.unwrap();
 
     // THEN automated trigger trg_shows_insert_tmdb_job MUST have created a job at priority 1
-    let pending_jobs: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM tmdb_jobs WHERE show_id = 'daily-show-1' AND status = 0")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(pending_jobs.0, 1, "Shows insert trigger must enqueue job into tmdb_jobs");
+    let pending_jobs: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM tmdb_jobs WHERE show_id = 'daily-show-1' AND status = 0",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        pending_jobs.0, 1,
+        "Shows insert trigger must enqueue job into tmdb_jobs"
+    );
 
-    let job_row: (i32, f64, String) = sqlx::query_as("SELECT priority, popularity, job_type FROM tmdb_jobs WHERE show_id = 'daily-show-1'")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let job_row: (i32, f64, String) = sqlx::query_as(
+        "SELECT priority, popularity, job_type FROM tmdb_jobs WHERE show_id = 'daily-show-1'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(job_row.0, 1, "Catalog seeder jobs default to priority 1");
     assert_eq!(job_row.1, 88.0, "Popularity must match show popularity");
     assert_eq!(job_row.2, "show");
@@ -190,7 +164,6 @@ async fn test_daily_refresh_triggers_queue_and_worker_hydrates_sqlite_db() {
         engine.clone(),
         engine.clone(),
         hydrator.clone(),
-        Arc::new(NoopEnricher),
         priority_rx,
     )
     .with_queue_store(engine.clone());
@@ -201,10 +174,12 @@ async fn test_daily_refresh_triggers_queue_and_worker_hydrates_sqlite_db() {
     let mut done = false;
     for _ in 0..50 {
         tokio::time::sleep(Duration::from_millis(20)).await;
-        let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM tmdb_jobs WHERE show_id = 'daily-show-1' AND job_type = 'show'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let count: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM tmdb_jobs WHERE show_id = 'daily-show-1' AND job_type = 'show'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         if count.0 == 0 {
             done = true;
             break;
@@ -213,14 +188,24 @@ async fn test_daily_refresh_triggers_queue_and_worker_hydrates_sqlite_db() {
     coordinator.shutdown();
     let _ = handle.await;
 
-    assert!(done, "tmdb_jobs row must be removed upon successful hydration");
+    assert!(
+        done,
+        "tmdb_jobs row must be removed upon successful hydration"
+    );
 
     // 4. VERIFY SQLite database contains rich details, seasons, and episodes
-    let detail = engine.get_show_detail("daily-show-1").await.unwrap().expect("show_details should exist");
+    let detail = engine
+        .get_show_detail("daily-show-1")
+        .await
+        .unwrap()
+        .expect("show_details should exist");
     assert_eq!(detail.title, "Daily Ingested Series");
     assert_eq!(detail.status.as_deref(), Some("Returning Series"));
     assert_eq!(detail.vote_average, Some(8.5));
-    assert!(detail.is_hydrated, "Detail must be marked is_hydrated = true");
+    assert!(
+        detail.is_hydrated,
+        "Detail must be marked is_hydrated = true"
+    );
 
     let seasons = engine.get_show_seasons("daily-show-1").await.unwrap();
     assert_eq!(seasons.len(), 1);
@@ -252,7 +237,10 @@ async fn test_delta_sweeper_queues_modified_shows_at_priority_10_and_updates_db(
     engine.upsert_shows(&[existing_show]).await.unwrap();
 
     // Clear initial trigger job to test pure delta sweeper execution
-    sqlx::query("DELETE FROM tmdb_jobs").execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM tmdb_jobs")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     // 2. Mock TMDB Changes provider returns delta-show-42 as changed in the last 24h
     let changes_provider = Arc::new(MockChangesProvider {
@@ -286,34 +274,29 @@ async fn test_delta_sweeper_queues_modified_shows_at_priority_10_and_updates_db(
     ));
 
     // 3. Execute delta sweeper with queue store
-    let swept_ids = sweep_delta_changes_with_queue(
-        &*engine,
-        &*changes_provider,
-        Some(&*engine),
-    )
-    .await
-    .unwrap();
+    let swept_ids = sweep_delta_changes_with_queue(&*engine, &*changes_provider, Some(&*engine))
+        .await
+        .unwrap();
 
     assert_eq!(swept_ids, vec!["delta-show-42".to_string()]);
 
     // Verify tmdb_jobs received priority = 10 delta job
-    let delta_job: (i32, String) = sqlx::query_as("SELECT priority, job_type FROM tmdb_jobs WHERE show_id = 'delta-show-42'")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(delta_job.0, 10, "Delta jobs MUST be enqueued at priority 10");
+    let delta_job: (i32, String) =
+        sqlx::query_as("SELECT priority, job_type FROM tmdb_jobs WHERE show_id = 'delta-show-42'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        delta_job.0, 10,
+        "Delta jobs MUST be enqueued at priority 10"
+    );
     assert_eq!(delta_job.1, "show");
 
     // 4. Run WorkerCoordinator to process delta job
     let (_priority_tx, priority_rx) = tokio::sync::mpsc::channel(10);
-    let mut coordinator = WorkerCoordinator::new(
-        engine.clone(),
-        engine.clone(),
-        hydrator,
-        Arc::new(NoopEnricher),
-        priority_rx,
-    )
-    .with_queue_store(engine.clone());
+    let mut coordinator =
+        WorkerCoordinator::new(engine.clone(), engine.clone(), hydrator, priority_rx)
+            .with_queue_store(engine.clone());
 
     let cycle_outcome = coordinator.run_cycle().await.unwrap();
     assert!(
@@ -323,14 +306,20 @@ async fn test_delta_sweeper_queues_modified_shows_at_priority_10_and_updates_db(
     );
 
     // Verify job is removed from tmdb_jobs
-    let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM tmdb_jobs WHERE show_id = 'delta-show-42' AND job_type = 'show'")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let count: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM tmdb_jobs WHERE show_id = 'delta-show-42' AND job_type = 'show'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(count.0, 0, "Job must be deleted from queue on completion");
 
     // Verify SQLite details updated
-    let detail = engine.get_show_detail("delta-show-42").await.unwrap().unwrap();
+    let detail = engine
+        .get_show_detail("delta-show-42")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(detail.title, "Updated Series Title (Season Finale)");
     assert_eq!(detail.status.as_deref(), Some("Ended"));
 }
@@ -355,7 +344,13 @@ async fn test_user_click_escalates_to_priority_100_and_updates_db() {
         ..Default::default()
     };
     engine.upsert_shows(&[show]).await.unwrap();
-    sqlx::query("DELETE FROM tmdb_jobs").execute(&pool).await.unwrap();
+    // Verify trg_shows_insert_tmdb_job initially created a priority = 1 background 'show' job
+    let initial_priority: (i32,) =
+        sqlx::query_as("SELECT priority FROM tmdb_jobs WHERE show_id = 'clicked-show-77'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(initial_priority.0, 1);
 
     // 2. Mock TMDB Hydrator with rich payload
     let hydrator = Arc::new(MockTmdbHydrator::default().with_show(
@@ -405,23 +400,20 @@ async fn test_user_click_escalates_to_priority_100_and_updates_db() {
     assert!(!initial_resp.is_hydrated);
     assert!(initial_resp.is_pending_hydration);
 
-    // Verify tmdb_jobs received priority = 100 job
-    let click_job: (i32, String) = sqlx::query_as("SELECT priority, job_type FROM tmdb_jobs WHERE show_id = 'clicked-show-77'")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    // Verify tmdb_jobs escalated the single row to priority = 100
+    let click_job: (i32, String) = sqlx::query_as(
+        "SELECT priority, job_type FROM tmdb_jobs WHERE show_id = 'clicked-show-77'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(click_job.0, 100, "User click MUST escalate priority to 100");
-    assert_eq!(click_job.1, "sync_show");
+    assert_eq!(click_job.1, "show");
 
     // 5. Run WorkerCoordinator to process priority 100 job
-    let mut coordinator = WorkerCoordinator::new(
-        engine.clone(),
-        engine.clone(),
-        hydrator,
-        Arc::new(NoopEnricher),
-        priority_rx,
-    )
-    .with_queue_store(engine.clone());
+    let mut coordinator =
+        WorkerCoordinator::new(engine.clone(), engine.clone(), hydrator, priority_rx)
+            .with_queue_store(engine.clone());
 
     let cycle_outcome = coordinator.run_cycle().await.unwrap();
     assert!(
@@ -431,14 +423,20 @@ async fn test_user_click_escalates_to_priority_100_and_updates_db() {
     );
 
     // Verify job completed and deleted
-    let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM tmdb_jobs WHERE show_id = 'clicked-show-77' AND job_type = 'sync_show'")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let count: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM tmdb_jobs WHERE show_id = 'clicked-show-77' AND job_type = 'show'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(count.0, 0, "Job must be deleted from queue upon completion");
 
     // 6. Verify SQLite show_details is now hydrated
-    let detail = engine.get_show_detail("clicked-show-77").await.unwrap().unwrap();
+    let detail = engine
+        .get_show_detail("clicked-show-77")
+        .await
+        .unwrap()
+        .unwrap();
     assert!(detail.is_hydrated, "Show must be hydrated in SQLite");
     assert_eq!(detail.title, "Clicked Series (Fully Hydrated)");
     assert_eq!(detail.tagline.as_deref(), Some("A gripping user journey"));
@@ -456,11 +454,20 @@ async fn test_strict_queue_priority_ordering() {
 
     // Push 3 jobs with different priorities
     // Job A: Priority 1 (Background Seeder, highest popularity 500)
-    engine.push_tmdb_job("show", "show-seeder", -1, 1, 500.0).await.unwrap();
+    engine
+        .push_tmdb_job("show", "show-seeder", -1, 1, 500.0)
+        .await
+        .unwrap();
     // Job B: Priority 10 (Delta Sweeper, moderate popularity 100)
-    engine.push_tmdb_job("show", "show-delta", -1, 10, 100.0).await.unwrap();
+    engine
+        .push_tmdb_job("show", "show-delta", -1, 10, 100.0)
+        .await
+        .unwrap();
     // Job C: Priority 100 (User Click, lowest popularity 1.0)
-    engine.push_tmdb_job("sync_show", "show-user-click", -1, 100, 1.0).await.unwrap();
+    engine
+        .push_tmdb_job("show", "show-user-click", -1, 100, 1.0)
+        .await
+        .unwrap();
 
     // Claim jobs one by one and assert order
     // 1st claim: MUST be User Click (priority 100)
@@ -504,10 +511,9 @@ async fn test_terminal_unavailable_show_completes_queue_without_infinite_loops()
     engine.upsert_shows(&[show]).await.unwrap();
 
     // Mock TMDB hydrator returns Unavailable
-    let hydrator = Arc::new(MockTmdbHydrator::default().with_show(
-        "ghost-show-404",
-        RichHydrationOutcome::Unavailable,
-    ));
+    let hydrator = Arc::new(
+        MockTmdbHydrator::default().with_show("ghost-show-404", RichHydrationOutcome::Unavailable),
+    );
 
     // Verify 1 pending job from insert trigger
     let pending_before = engine.get_queue_stats().await.unwrap().tmdb_pending;
@@ -519,7 +525,6 @@ async fn test_terminal_unavailable_show_completes_queue_without_infinite_loops()
         engine.clone(),
         engine.clone(),
         hydrator.clone(),
-        Arc::new(NoopEnricher),
         priority_rx,
     )
     .with_queue_store(engine.clone());
@@ -533,7 +538,10 @@ async fn test_terminal_unavailable_show_completes_queue_without_infinite_loops()
 
     // Verify job was deleted from queue
     let pending_after = engine.get_queue_stats().await.unwrap().tmdb_pending;
-    assert_eq!(pending_after, 0, "Queue must reach 0 pending when show is unavailable");
+    assert_eq!(
+        pending_after, 0,
+        "Queue must reach 0 pending when show is unavailable"
+    );
 
     // Verify TMDB fetch was called exactly once and not re-queried
     {
@@ -566,14 +574,23 @@ async fn test_delta_sweep_gap_exceeded_enqueues_watchlist_shows() {
         ..Default::default()
     };
     engine.upsert_shows(&[show]).await.unwrap();
-    engine.add_to_watchlist("watchlist-tracked-1").await.unwrap();
+    engine
+        .add_to_watchlist("watchlist-tracked-1")
+        .await
+        .unwrap();
 
     // Clear initial insert trigger job
-    sqlx::query("DELETE FROM tmdb_jobs").execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM tmdb_jobs")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     // 2. Set last_delta_sweep_at to 25 days ago (gap exceeded > 14 days)
     let past_timestamp = "2026-10-20T00:00:00Z";
-    engine.set_last_delta_sweep_at(past_timestamp).await.unwrap();
+    engine
+        .set_last_delta_sweep_at(past_timestamp)
+        .await
+        .unwrap();
 
     // Mock Changes Provider returns nothing new in the clamped 14-day window
     let changes_provider = Arc::new(MockChangesProvider {
@@ -581,26 +598,29 @@ async fn test_delta_sweep_gap_exceeded_enqueues_watchlist_shows() {
     });
 
     // 3. Execute sweep_delta_changes_full with watchlist_store
-    let swept = sweep_delta_changes_full(
-        &*engine,
-        &*changes_provider,
-        Some(&*engine),
-        Some(&*engine),
-    )
-    .await
-    .unwrap();
+    let swept =
+        sweep_delta_changes_full(&*engine, &*changes_provider, Some(&*engine), Some(&*engine))
+            .await
+            .unwrap();
     assert!(swept.is_empty(), "TMDB changes feed returned 0 items");
 
     // 4. Verify watchlist-tracked-1 was automatically enqueued at priority 10 due to gap > 14 days
     let queued: Vec<(String, i32)> = sqlx::query_as(
-        "SELECT show_id, priority FROM tmdb_jobs WHERE show_id = 'watchlist-tracked-1'"
+        "SELECT show_id, priority FROM tmdb_jobs WHERE show_id = 'watchlist-tracked-1'",
     )
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(queued.len(), 1, "Watchlist show must be enqueued when gap exceeds 14 days");
+    assert_eq!(
+        queued.len(),
+        1,
+        "Watchlist show must be enqueued when gap exceeds 14 days"
+    );
     assert_eq!(queued[0].0, "watchlist-tracked-1");
-    assert_eq!(queued[0].1, 10, "Watchlist catch-up job must be at priority 10");
+    assert_eq!(
+        queued[0].1, 10,
+        "Watchlist catch-up job must be at priority 10"
+    );
 
     // 5. Verify last_delta_sweep_at was updated to modern timestamp
     let updated_ts = engine.get_last_delta_sweep_at().await.unwrap().unwrap();
@@ -636,7 +656,10 @@ async fn test_viewing_hydrated_stale_show_enqueues_background_refresh() {
     .unwrap();
 
     // Clear initial trigger job
-    sqlx::query("DELETE FROM tmdb_jobs").execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM tmdb_jobs")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     // 2. Set up Axum router
     let (tx, mut priority_rx) = tokio::sync::mpsc::channel(10);
@@ -661,20 +684,31 @@ async fn test_viewing_hydrated_stale_show_enqueues_background_refresh() {
     // Verify response: is_hydrated = true, is_pending_hydration = false (instant render, NO polling)
     let body_bytes = res.into_body().collect().await.unwrap().to_bytes();
     let detail: RichShowDetail = serde_json::from_slice(&body_bytes).unwrap();
-    assert!(detail.is_hydrated, "Show must report is_hydrated = true for instant UI rendering");
-    assert!(!detail.is_pending_hydration, "Hydrated show must NOT cause the UI to poll");
+    assert!(
+        detail.is_hydrated,
+        "Show must report is_hydrated = true for instant UI rendering"
+    );
+    assert!(
+        !detail.is_pending_hydration,
+        "Hydrated show must NOT cause the UI to poll"
+    );
     assert_eq!(detail.tagline.as_deref(), Some("Existing Tagline"));
 
     // 4. Verify priority 100 refresh job was enqueued in SQLite tmdb_jobs in background
-    let queued: (i32, String) = sqlx::query_as(
-        "SELECT priority, job_type FROM tmdb_jobs WHERE show_id = 'stale-show-88'"
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(queued.0, 100, "Background refresh must be queued at priority 100");
-    assert_eq!(queued.1, "sync_show");
+    let queued: (i32, String) =
+        sqlx::query_as("SELECT priority, job_type FROM tmdb_jobs WHERE show_id = 'stale-show-88'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        queued.0, 100,
+        "Background refresh must be queued at priority 100"
+    );
+    assert_eq!(queued.1, "show");
 
     // Verify priority_tx also received the notification
-    assert_eq!(priority_rx.try_recv().ok(), Some("stale-show-88".to_string()));
+    assert_eq!(
+        priority_rx.try_recv().ok(),
+        Some("stale-show-88".to_string())
+    );
 }

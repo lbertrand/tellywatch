@@ -1,6 +1,6 @@
 use engine::sqlite::SqliteEngine;
-use engine::traits::{StorageEngine, WatchlistStore};
-use shared::models::{EngineError, EpisodeRecord, EpisodeSyncStatus, SeasonSummary};
+use engine::traits::{ShowDetailStore, StorageEngine, WatchlistStore};
+use shared::models::{EngineError, EpisodeRecord, RichShowDetail, SeasonSummary};
 use tempfile::tempdir;
 
 async fn create_test_engine() -> (tempfile::TempDir, SqliteEngine) {
@@ -115,48 +115,7 @@ async fn test_watchlist_add_remove_is_in() {
 }
 
 #[tokio::test]
-async fn test_get_shows_missing_episodes() {
-    let (_dir, engine) = create_test_engine().await;
-    let pool = engine.pool().await.unwrap();
-
-    // Insert shows with varying popularity
-    // s3 has seasons, s1, s2, s4 have no seasons
-    sqlx::query("INSERT INTO shows (id, title, popularity) VALUES ('s1', 'Show 1', 10.0)")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO shows (id, title, popularity) VALUES ('s2', 'Show 2', 50.0)")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO shows (id, title, popularity) VALUES ('s3', 'Show 3', 30.0)")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO seasons (show_id, season_number, episode_count, name) VALUES ('s3', 1, 10, 'Season 1')")
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO shows (id, title, popularity) VALUES ('s4', 'Show 4', 70.0)")
-        .execute(&pool)
-        .await
-        .unwrap();
-
-    // Query missing episodes with limit 2
-    let missing = engine.get_shows_missing_episodes(2).await.unwrap();
-    // Expected order by popularity DESC: s4 (70.0), s2 (50.0)
-    assert_eq!(missing, vec!["s4".to_string(), "s2".to_string()]);
-
-    // Query missing episodes with limit 10
-    let all_missing = engine.get_shows_missing_episodes(10).await.unwrap();
-    assert_eq!(
-        all_missing,
-        vec!["s4".to_string(), "s2".to_string(), "s1".to_string()]
-    );
-}
-
-#[tokio::test]
-async fn test_upsert_seasons_and_episodes_bulk() {
+async fn test_upsert_rich_show_detail_inserts_seasons_and_episodes() {
     let (_dir, engine) = create_test_engine().await;
     let pool = engine.pool().await.unwrap();
 
@@ -211,7 +170,16 @@ async fn test_upsert_seasons_and_episodes_bulk() {
     ];
 
     engine
-        .upsert_seasons_and_episodes_bulk("show-10", &seasons, &episodes)
+        .upsert_rich_show_detail(
+            &RichShowDetail {
+                id: "show-10".to_string(),
+                title: "Sherlock".to_string(),
+                popularity: Some(80.0),
+                ..Default::default()
+            },
+            &seasons,
+            &episodes,
+        )
         .await
         .unwrap();
 
@@ -267,7 +235,16 @@ async fn test_set_episode_watched_and_reset_progress() {
         },
     ];
     engine
-        .upsert_seasons_and_episodes_bulk("show-20", &seasons, &episodes)
+        .upsert_rich_show_detail(
+            &RichShowDetail {
+                id: "show-20".to_string(),
+                title: "Luther".to_string(),
+                popularity: Some(75.0),
+                ..Default::default()
+            },
+            &seasons,
+            &episodes,
+        )
         .await
         .unwrap();
 
@@ -340,7 +317,16 @@ async fn test_set_season_watched() {
         });
     }
     engine
-        .upsert_seasons_and_episodes_bulk("show-30", &seasons, &episodes)
+        .upsert_rich_show_detail(
+            &RichShowDetail {
+                id: "show-30".to_string(),
+                title: "Broadchurch".to_string(),
+                popularity: Some(85.0),
+                ..Default::default()
+            },
+            &seasons,
+            &episodes,
+        )
         .await
         .unwrap();
 
@@ -393,7 +379,17 @@ async fn test_get_watchlist_entries() {
         ..Default::default()
     }];
     engine
-        .upsert_seasons_and_episodes_bulk("show-40", &seasons, &episodes)
+        .upsert_rich_show_detail(
+            &RichShowDetail {
+                id: "show-40".to_string(),
+                title: "Line of Duty".to_string(),
+                poster_url: Some("http://poster.jpg".to_string()),
+                popularity: Some(90.0),
+                ..Default::default()
+            },
+            &seasons,
+            &episodes,
+        )
         .await
         .unwrap();
 
@@ -408,37 +404,6 @@ async fn test_get_watchlist_entries() {
     assert!(watchlist[0].in_watchlist);
     assert_eq!(watchlist[0].progress.total_episodes, 1);
     assert_eq!(watchlist[0].progress.watched_episodes, 0);
-}
-
-#[tokio::test]
-async fn test_mark_episodes_status() {
-    let (_dir, engine) = create_test_engine().await;
-    let pool = engine.pool().await.unwrap();
-
-    sqlx::query("INSERT INTO shows (id, title) VALUES ('show-50', 'Luther')")
-        .execute(&pool)
-        .await
-        .unwrap();
-
-    // Verify initial status is Pending
-    let missing = engine.get_shows_missing_episodes(10).await.unwrap();
-    assert!(missing.contains(&"show-50".to_string()));
-
-    // Mark status as Completed (no-op)
-    engine
-        .mark_episodes_status("show-50", EpisodeSyncStatus::Completed)
-        .await
-        .unwrap();
-
-    // Mark status as Unavailable (inserts sentinel season)
-    engine
-        .mark_episodes_status("show-50", EpisodeSyncStatus::Unavailable)
-        .await
-        .unwrap();
-
-    // Now it should no longer be missing
-    let missing_after = engine.get_shows_missing_episodes(10).await.unwrap();
-    assert!(!missing_after.contains(&"show-50".to_string()));
 }
 
 #[tokio::test]
@@ -479,22 +444,6 @@ async fn test_watchlist_store_uninitialized_pool_returns_connection_failed() {
         uninit_engine.reset_show_progress("show-1").await,
         Err(EngineError::ConnectionFailed(_))
     ));
-    assert!(matches!(
-        uninit_engine.get_shows_missing_episodes(10).await,
-        Err(EngineError::ConnectionFailed(_))
-    ));
-    assert!(matches!(
-        uninit_engine
-            .upsert_seasons_and_episodes_bulk("show-1", &[], &[])
-            .await,
-        Err(EngineError::ConnectionFailed(_))
-    ));
-    assert!(matches!(
-        uninit_engine
-            .mark_episodes_status("show-1", EpisodeSyncStatus::Completed)
-            .await,
-        Err(EngineError::ConnectionFailed(_))
-    ));
 }
 
 #[tokio::test]
@@ -529,7 +478,17 @@ async fn test_air_dates_use_only_accessible_providers() {
         runtime: None,
     }];
     engine
-        .upsert_seasons_and_episodes_bulk("dead-city", &seasons, &episodes)
+        .upsert_rich_show_detail(
+            &RichShowDetail {
+                id: "dead-city".to_string(),
+                title: "The Walking Dead: Dead City".to_string(),
+                origin_country: Some("US".to_string()),
+                provider_ids: vec!["sky_tv".to_string(), "now_tv".to_string()],
+                ..Default::default()
+            },
+            &seasons,
+            &episodes,
+        )
         .await
         .expect("upsert seasons and episodes");
 

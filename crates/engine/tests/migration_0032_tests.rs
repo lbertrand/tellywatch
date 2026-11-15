@@ -9,7 +9,10 @@ async fn test_migration_0032_queues_unhydrated_shows() {
     let engine = SqliteEngine::new(&db_path);
 
     // Initialize up to migration 31
-    engine.initialize_up_to(31).await.expect("initialize up to 31");
+    engine
+        .initialize_up_to(31)
+        .await
+        .expect("initialize up to 31");
     let pool = engine.pool().await.expect("pool should be initialized");
 
     // Insert an unhydrated show without show_details
@@ -29,7 +32,10 @@ async fn test_migration_0032_queues_unhydrated_shows() {
         .unwrap();
 
     // Clear any trigger-generated jobs in tmdb_jobs
-    sqlx::query("DELETE FROM tmdb_jobs").execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM tmdb_jobs")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     // Now run migration 32
     engine.initialize().await.expect("initialize full up to 32");
@@ -40,12 +46,17 @@ async fn test_migration_0032_queues_unhydrated_shows() {
     );
 
     // Verify unhydrated-show-1 was queued, while hydrated-show-2 was not
-    let queued_jobs: Vec<(String, i32)> = sqlx::query_as("SELECT show_id, priority FROM tmdb_jobs ORDER BY show_id ASC")
-        .fetch_all(&pool)
-        .await
-        .unwrap();
+    let queued_jobs: Vec<(String, i32)> =
+        sqlx::query_as("SELECT show_id, priority FROM tmdb_jobs ORDER BY show_id ASC")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
 
-    assert_eq!(queued_jobs.len(), 1, "Only unhydrated show should be queued");
+    assert_eq!(
+        queued_jobs.len(),
+        1,
+        "Only unhydrated show should be queued"
+    );
     assert_eq!(queued_jobs[0].0, "unhydrated-show-1");
     assert_eq!(queued_jobs[0].1, 1, "Priority should be 1");
 }

@@ -122,7 +122,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: None,
-            is_ended: None,
+                is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -169,7 +169,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: Some(false),
-            is_ended: None,
+                is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -226,7 +226,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: None,
-            is_ended: None,
+                is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: None,
             };
@@ -267,7 +267,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: None,
-            is_ended: None,
+                is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: None,
             };
@@ -314,7 +314,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: None,
-            is_ended: None,
+                is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: None,
             };
@@ -366,7 +366,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: Some(45.5),
                 in_watchlist: Some(true),
-            is_ended: None,
+                is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -416,7 +416,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: Some(false),
-            is_ended: None,
+                is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -522,7 +522,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: Some(0.0), // 0% progress
                 in_watchlist: Some(false),
-            is_ended: None,
+                is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -566,7 +566,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: None,
-            is_ended: None,
+                is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -610,7 +610,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: Some(false),
-            is_ended: None,
+                is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -652,7 +652,7 @@ mod when_rendering_pure_show_card {
                 upcoming_drop: None,
                 progress_percentage: None,
                 in_watchlist: Some(true),
-            is_ended: None,
+                is_ended: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };

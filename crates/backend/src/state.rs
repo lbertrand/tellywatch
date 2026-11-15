@@ -207,31 +207,8 @@ impl ServerState {
     pub async fn get_cached_catalog_stats(
         &self,
     ) -> Result<shared::models::CatalogStats, shared::models::EngineError> {
-        if self.tmdb_seeder.is_syncing() {
-            let mut guard = self.stats_cache.write().await;
-            *guard = None;
-            return self.catalog_store.get_catalog_stats().await;
-        }
-
-        {
-            let guard = self.stats_cache.read().await;
-            if let Some((cached_at, stats)) = guard.as_ref() {
-                let ttl = if stats.pending_updates > 0 {
-                    std::time::Duration::from_secs(1)
-                } else {
-                    std::time::Duration::from_secs(5)
-                };
-                if cached_at.elapsed() < ttl {
-                    return Ok(stats.clone());
-                }
-            }
-        }
-        let stats = self.catalog_store.get_catalog_stats().await?;
-        {
-            let mut guard = self.stats_cache.write().await;
-            *guard = Some((Instant::now(), stats.clone()));
-        }
-        Ok(stats)
+        fetch_cached_catalog_stats(&*self.tmdb_seeder, &*self.catalog_store, &self.stats_cache)
+            .await
     }
 }
 
@@ -308,31 +285,8 @@ impl CatalogState {
     pub async fn get_cached_catalog_stats(
         &self,
     ) -> Result<shared::models::CatalogStats, shared::models::EngineError> {
-        if self.tmdb_seeder.is_syncing() {
-            let mut guard = self.stats_cache.write().await;
-            *guard = None;
-            return self.catalog_store.get_catalog_stats().await;
-        }
-
-        {
-            let guard = self.stats_cache.read().await;
-            if let Some((cached_at, stats)) = guard.as_ref() {
-                let ttl = if stats.pending_updates > 0 {
-                    std::time::Duration::from_secs(1)
-                } else {
-                    std::time::Duration::from_secs(5)
-                };
-                if cached_at.elapsed() < ttl {
-                    return Ok(stats.clone());
-                }
-            }
-        }
-        let stats = self.catalog_store.get_catalog_stats().await?;
-        {
-            let mut guard = self.stats_cache.write().await;
-            *guard = Some((Instant::now(), stats.clone()));
-        }
-        Ok(stats)
+        fetch_cached_catalog_stats(&*self.tmdb_seeder, &*self.catalog_store, &self.stats_cache)
+            .await
     }
 }
 
@@ -394,4 +348,36 @@ impl axum::extract::FromRef<ServerState> for DashboardState {
             dashboard_store: state.dashboard_store.clone(),
         }
     }
+}
+
+async fn fetch_cached_catalog_stats(
+    tmdb_seeder: &dyn TmdbSeeder,
+    catalog_store: &dyn CatalogStore,
+    stats_cache: &tokio::sync::RwLock<Option<(Instant, shared::models::CatalogStats)>>,
+) -> Result<shared::models::CatalogStats, shared::models::EngineError> {
+    if tmdb_seeder.is_syncing() {
+        let mut guard = stats_cache.write().await;
+        *guard = None;
+        return catalog_store.get_catalog_stats().await;
+    }
+
+    {
+        let guard = stats_cache.read().await;
+        if let Some((cached_at, stats)) = guard.as_ref() {
+            let ttl = if stats.pending_updates > 0 {
+                std::time::Duration::from_secs(1)
+            } else {
+                std::time::Duration::from_secs(5)
+            };
+            if cached_at.elapsed() < ttl {
+                return Ok(stats.clone());
+            }
+        }
+    }
+    let stats = catalog_store.get_catalog_stats().await?;
+    {
+        let mut guard = stats_cache.write().await;
+        *guard = Some((Instant::now(), stats.clone()));
+    }
+    Ok(stats)
 }

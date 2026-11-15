@@ -463,14 +463,6 @@ pub struct SyncResponse {
     pub outcome: SyncOutcome,
 }
 
-/// Outcome of prefetching metadata and poster image bytes.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PrefetchOutcome {
-    pub shows_enriched: usize,
-    pub skipped: usize,
-    pub is_throttled: bool,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

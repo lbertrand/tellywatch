@@ -1,11 +1,7 @@
 use any_spawner::Executor;
 use frontend::components::render_app_tab_content;
-use frontend::views::show_detail::{
-    format_provider_name, ShowDetailPoster, ShowDetailPosterProps, ShowDetailView,
-    ShowDetailViewProps,
-};
+use frontend::views::show_detail::{format_provider_name, ShowDetailPoster, ShowDetailPosterProps};
 use leptos::prelude::*;
-use shared::models::ShowSearchResult;
 
 #[test]
 fn format_provider_name_correctly_maps_all_uk_platforms() {
@@ -151,101 +147,6 @@ mod when_navigating_to_show_tab {
             "Must set data-show-id attribute"
         );
         assert!(html.contains("tmdb-60625"), "Must display show ID badge");
-    }
-}
-
-mod when_rendering_show_detail_view {
-    use super::*;
-
-    #[test]
-    fn renders_all_database_data_points_completely() {
-        let _ = Executor::init_tokio();
-        let _owner = Owner::new();
-        _owner.set();
-
-        let show = ShowSearchResult {
-            id: "slow-horses".into(),
-            title: "Slow Horses".into(),
-            release_year: Some(2022),
-            overview: Some("British espionage drama following MI5 rejects at Slough House.".into()),
-            poster_url: Some("/api/v1/images/posters/slow_horses.jpg".into()),
-            provider_ids: vec!["apple_tv_plus".into(), "bbc_iplayer".into()],
-            popularity: Some(152.8),
-            imdb_id: None,
-            tvdb_id: None,
-        };
-
-        let html = ShowDetailView(ShowDetailViewProps {
-            show_id: "slow-horses".into(),
-            initial_show: Some(show),
-        })
-        .into_view()
-        .to_html();
-
-        // 1. Container and ID
-        assert!(html.contains("show-detail-container"));
-        assert!(html.contains("data-show-id=\"slow-horses\""));
-        assert!(html.contains("Show Details"));
-
-        // 2. Title
-        assert!(html.contains("<h1 class=\"show-title\">Slow Horses</h1>"));
-
-        // 3. Release Year
-        assert!(html.contains("2022"));
-        assert!(html.contains("year-badge"));
-
-        // 4. Popularity
-        assert!(html.contains("152.8"));
-        assert!(html.contains("popularity-badge"));
-        assert!(html.contains("Popularity"));
-
-        // 5. Providers
-        assert!(html.contains("Apple TV+"));
-        assert!(html.contains("BBC iPlayer"));
-        assert!(html.contains("badge-apple_tv_plus"));
-        assert!(html.contains("badge-bbc_iplayer"));
-
-        // 6. Overview
-        assert!(html.contains("British espionage drama following MI5 rejects at Slough House."));
-        assert!(html.contains("Overview"));
-
-        // 7. Poster
-        assert!(html.contains("src=\"/api/v1/images/posters/slow_horses.jpg\""));
-        assert!(html.contains("alt=\"Slow Horses\""));
-
-        // 8. Navigation
-        assert!(html.contains("Back to Catalog"));
-        assert!(html.contains("href=\"#discover\""));
-    }
-
-    #[test]
-    fn renders_fallback_text_when_overview_is_missing() {
-        let _ = Executor::init_tokio();
-        let _owner = Owner::new();
-        _owner.set();
-
-        let show = ShowSearchResult {
-            id: "minimal-show".into(),
-            title: "Minimal Show".into(),
-            release_year: None,
-            overview: None,
-            poster_url: None,
-            provider_ids: vec![],
-            popularity: None,
-            imdb_id: None,
-            tvdb_id: None,
-        };
-
-        let html = ShowDetailView(ShowDetailViewProps {
-            show_id: "minimal-show".into(),
-            initial_show: Some(show),
-        })
-        .into_view()
-        .to_html();
-
-        assert!(html.contains("Minimal Show"));
-        assert!(html.contains("No synopsis available for this title in the local catalog."));
-        assert!(!html.contains("UK Streaming & Broadcast"));
     }
 }
 

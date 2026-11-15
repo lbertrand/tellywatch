@@ -27,15 +27,12 @@ pub async fn system_status_handler(
     };
 
     // 2. Catalog Status (using 5-second in-memory cache to prevent database load on rapid polling)
-    let stats = state
-        .get_cached_catalog_stats()
-        .await
-        .map_err(|error| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to retrieve catalog stats: {error}"),
-            )
-        })?;
+    let stats = state.get_cached_catalog_stats().await.map_err(|error| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to retrieve catalog stats: {error}"),
+        )
+    })?;
 
     let sync_metadata = state
         .catalog_store

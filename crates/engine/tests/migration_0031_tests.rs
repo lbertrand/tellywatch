@@ -6,7 +6,10 @@ async fn test_migration_0031_drops_legacy_columns_and_pacing_indexes() {
     let dir = tempdir().expect("create temp dir");
     let db_path = dir.path().join("migration_0031_test.db");
     let engine = SqliteEngine::new(&db_path);
-    engine.initialize_up_to(31).await.expect("initialize SqliteEngine up to 31");
+    engine
+        .initialize_up_to(31)
+        .await
+        .expect("initialize SqliteEngine up to 31");
 
     let pool = engine.pool().await.expect("pool should be initialized");
 
@@ -52,13 +55,12 @@ async fn test_migration_0031_drops_legacy_columns_and_pacing_indexes() {
     ];
 
     for idx_name in dropped_indexes {
-        let rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?",
-        )
-        .bind(idx_name)
-        .fetch_all(&pool)
-        .await
-        .unwrap();
+        let rows: Vec<(String,)> =
+            sqlx::query_as("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?")
+                .bind(idx_name)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
         assert!(rows.is_empty(), "index {idx_name} must be dropped");
     }
 
@@ -70,21 +72,19 @@ async fn test_migration_0031_drops_legacy_columns_and_pacing_indexes() {
     .await
     .unwrap();
 
-    let tmdb_job: (String, i64) = sqlx::query_as(
-        "SELECT job_type, priority FROM tmdb_jobs WHERE show_id = 'test-m31'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let tmdb_job: (String, i64) =
+        sqlx::query_as("SELECT job_type, priority FROM tmdb_jobs WHERE show_id = 'test-m31'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(tmdb_job.0, "show");
     assert_eq!(tmdb_job.1, 1);
 
-    let img_job: (String, String) = sqlx::query_as(
-        "SELECT image_type, image_url FROM image_jobs WHERE show_id = 'test-m31'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let img_job: (String, String) =
+        sqlx::query_as("SELECT image_type, image_url FROM image_jobs WHERE show_id = 'test-m31'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(img_job.0, "poster");
     assert_eq!(img_job.1, "https://image.tmdb.org/t/p/w500/m31.jpg");
 }

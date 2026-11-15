@@ -6,7 +6,10 @@ async fn test_migration_0034_drops_image_insert_triggers() {
     let dir = tempdir().expect("create temp dir");
     let db_path = dir.path().join("migration_0034_test.db");
     let engine = SqliteEngine::new(&db_path);
-    engine.initialize_up_to(34).await.expect("initialize SqliteEngine up to 34");
+    engine
+        .initialize_up_to(34)
+        .await
+        .expect("initialize SqliteEngine up to 34");
 
     let pool = engine.pool().await.expect("pool should be initialized");
 
@@ -48,21 +51,19 @@ async fn test_migration_0034_drops_image_insert_triggers() {
     .await
     .unwrap();
 
-    let tmdb_job: (String, i64) = sqlx::query_as(
-        "SELECT job_type, priority FROM tmdb_jobs WHERE show_id = 'test-m34'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let tmdb_job: (String, i64) =
+        sqlx::query_as("SELECT job_type, priority FROM tmdb_jobs WHERE show_id = 'test-m34'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(tmdb_job.0, "show");
     assert_eq!(tmdb_job.1, 1);
 
-    let img_job: Option<(String,)> = sqlx::query_as(
-        "SELECT image_type FROM image_jobs WHERE show_id = 'test-m34'",
-    )
-    .fetch_optional(&pool)
-    .await
-    .unwrap();
+    let img_job: Option<(String,)> =
+        sqlx::query_as("SELECT image_type FROM image_jobs WHERE show_id = 'test-m34'")
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
     assert!(
         img_job.is_none(),
         "No image job should be created on show insert"

@@ -260,9 +260,8 @@ mod when_getting_catalog_status {
             let meta = status.sync_metadata.unwrap();
             assert_eq!(meta.outcome, SyncOutcome::Success);
             assert_eq!(meta.total_synced, 1);
-            assert_eq!(status.worker_lanes.len(), 2);
+            assert_eq!(status.worker_lanes.len(), 1);
             assert_eq!(status.worker_lanes[0].name, "Catalog Data");
-            assert_eq!(status.worker_lanes[1].name, "Images");
         }
 
         #[tokio::test]
@@ -290,9 +289,8 @@ mod when_getting_catalog_status {
             assert_eq!(status.total_shows, 0);
             assert!(status.last_synced_at.is_none());
             assert!(status.sync_metadata.is_none());
-            assert_eq!(status.worker_lanes.len(), 2);
+            assert_eq!(status.worker_lanes.len(), 1);
             assert_eq!(status.worker_lanes[0].name, "Catalog Data");
-            assert_eq!(status.worker_lanes[1].name, "Images");
         }
 
         #[tokio::test]
@@ -306,20 +304,16 @@ mod when_getting_catalog_status {
             let detail_store = Arc::new(engine::MockShowDetailStore::new());
             let catalog_store = sqlite_engine.clone();
             let hydrator = Arc::new(engine::TmdbClient::new());
-            let enricher = Arc::new(engine::MockCatalogEnricher::new());
 
             let coordinator = Arc::new(backend::WorkerCoordinator::new(
                 detail_store,
                 catalog_store,
                 hydrator,
-                enricher,
                 priority_rx,
             ));
 
             coordinator.telemetry().catalog.record_processed(15);
             coordinator.telemetry().catalog.set_state("active");
-            coordinator.telemetry().images.record_processed(7);
-            coordinator.telemetry().images.set_state("idle");
 
             let state = ServerState::with_engine(sqlite_engine.clone())
                 .with_catalog_store(sqlite_engine)
@@ -337,7 +331,7 @@ mod when_getting_catalog_status {
 
             let body = response.into_body().collect().await.unwrap().to_bytes();
             let status: CatalogStatusResponse = serde_json::from_slice(&body).unwrap();
-            assert_eq!(status.worker_lanes.len(), 2);
+            assert_eq!(status.worker_lanes.len(), 1);
 
             let cat = &status.worker_lanes[0];
             assert_eq!(cat.name, "Catalog Data");
@@ -345,13 +339,6 @@ mod when_getting_catalog_status {
             assert_eq!(cat.processed_count, 15);
             assert_eq!(cat.error_count, 0);
             assert!(!cat.is_throttled);
-
-            let img = &status.worker_lanes[1];
-            assert_eq!(img.name, "Images");
-            assert_eq!(img.state, "idle");
-            assert_eq!(img.processed_count, 7);
-            assert_eq!(img.error_count, 0);
-            assert!(!img.is_throttled);
         }
     }
 }

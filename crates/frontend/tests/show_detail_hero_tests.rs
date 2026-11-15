@@ -36,7 +36,8 @@ mod when_rendering_show_detail_hero_with_next_episode_to_air {
                 season_number: 4,
                 episode_number: 1,
                 name: "Identity Theft".into(),
-                air_date: "2026-11-20".into(), ..Default::default()
+                air_date: "2026-11-20".into(),
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -345,7 +346,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 4,
             episode_number: 3,
             name: "Ep 3".into(),
-            air_date: "2026-11-15".into(), ..Default::default()
+            air_date: "2026-11-15".into(),
+            ..Default::default()
         };
 
         let status = compute_season_watch_status(&s4, Some(&next_ep));
@@ -477,7 +479,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 2,
             episode_number: 2,
             name: "S2E2".into(),
-            air_date: "2026-11-20".into(), ..Default::default()
+            air_date: "2026-11-20".into(),
+            ..Default::default()
         };
 
         let is_cu = is_series_caught_up(&[s1, s2], Some(&next_ep));
@@ -562,7 +565,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 4,
             episode_number: 1,
             name: "S4E1".into(),
-            air_date: "2026-11-20".into(), ..Default::default()
+            air_date: "2026-11-20".into(),
+            ..Default::default()
         };
 
         let is_cu = is_series_caught_up(&[s1, s2, s3, s4], Some(&next_ep));
@@ -612,7 +616,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 2,
             episode_number: 1,
             name: "S2E1".into(),
-            air_date: "2026-12-01".into(), ..Default::default()
+            air_date: "2026-12-01".into(),
+            ..Default::default()
         };
         let s2 = SeasonDetail {
             season_number: 2,
@@ -700,7 +705,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 2,
             episode_number: 2,
             name: "S2E2".into(),
-            air_date: "2026-11-20".into(), ..Default::default()
+            air_date: "2026-11-20".into(),
+            ..Default::default()
         };
 
         let is_cu = is_series_caught_up(&[s1, s2], Some(&next_ep));
@@ -798,7 +804,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 3,
             episode_number: 1,
             name: "S3E1".into(),
-            air_date: "2026-12-01".into(), ..Default::default()
+            air_date: "2026-12-01".into(),
+            ..Default::default()
         };
 
         let is_cu = is_series_caught_up(&[s1, s2, s3], Some(&next_ep));
@@ -831,7 +838,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 1,
             episode_number: 1,
             name: "S1E1".into(),
-            air_date: "2026-11-20".into(), ..Default::default()
+            air_date: "2026-11-20".into(),
+            ..Default::default()
         };
 
         let is_caught_up = is_series_caught_up(&[s1], Some(&next_episode));
@@ -842,7 +850,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
     }
 
     #[test]
-    fn bdd_case_f_returning_series_without_confirmed_uk_next_episode_is_caught_up_when_prior_seasons_completed() {
+    fn bdd_case_f_returning_series_without_confirmed_uk_next_episode_is_caught_up_when_prior_seasons_completed(
+    ) {
         let s1 = SeasonDetail {
             season_number: 1,
             episode_count: 2,
@@ -907,7 +916,8 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
     }
 
     #[test]
-    fn bdd_case_g_returning_series_without_next_episode_not_caught_up_when_prior_season_in_progress() {
+    fn bdd_case_g_returning_series_without_next_episode_not_caught_up_when_prior_season_in_progress(
+    ) {
         let s1 = SeasonDetail {
             season_number: 1,
             episode_count: 2,
@@ -939,18 +949,16 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 2,
             episode_count: 2,
             name: "Season 2".into(),
-            episodes: vec![
-                EpisodeDetail {
-                    season_number: 2,
-                    episode_number: 1,
-                    name: "S2E1".into(),
-                    air_date: None,
-                    overview: None,
-                    watched: false,
-                    still_path: None,
-                    runtime: None,
-                },
-            ],
+            episodes: vec![EpisodeDetail {
+                season_number: 2,
+                episode_number: 1,
+                name: "S2E1".into(),
+                air_date: None,
+                overview: None,
+                watched: false,
+                still_path: None,
+                runtime: None,
+            }],
         };
 
         let is_cu = is_series_caught_up(&[s1, s2], None);
@@ -1173,7 +1181,8 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             season_number: 2,
             episode_number: 3,
             name: "Episode 3".into(),
-            air_date: "2099-11-20".into(), ..Default::default()
+            air_date: "2099-11-20".into(),
+            ..Default::default()
         };
 
         // When Season 2 has all aired episodes watched and upcoming ep 3 remaining
@@ -1229,7 +1238,8 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             season_number: 2,
             episode_number: 3,
             name: "Episode 3".into(),
-            air_date: "2099-11-20".into(), ..Default::default()
+            air_date: "2099-11-20".into(),
+            ..Default::default()
         };
 
         let detail = RichShowDetail {
@@ -1306,7 +1316,8 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             season_number: 3,
             episode_number: 1,
             name: "The Final Round".into(),
-            air_date: "2026-11-20".into(), ..Default::default()
+            air_date: "2026-11-20".into(),
+            ..Default::default()
         };
 
         let detail = RichShowDetail {
@@ -1405,7 +1416,8 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             season_number: 3,
             episode_number: 1,
             name: "The Final Round".into(),
-            air_date: "2026-11-20".into(), ..Default::default()
+            air_date: "2026-11-20".into(),
+            ..Default::default()
         };
 
         let detail = RichShowDetail {
@@ -1495,7 +1507,8 @@ mod when_verifying_four_state_surface_completeness {
                 season_number: 1,
                 episode_number: 1,
                 name: "Premiere".into(),
-                air_date: "2026-11-20".into(), ..Default::default()
+                air_date: "2026-11-20".into(),
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -1540,7 +1553,8 @@ mod when_verifying_four_state_surface_completeness {
                 season_number: 1,
                 episode_number: 1,
                 name: "Pilot".into(),
-                air_date: "2026-11-20".into(), ..Default::default()
+                air_date: "2026-11-20".into(),
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -1628,9 +1642,18 @@ mod when_verifying_four_state_surface_completeness {
         .into_view()
         .to_html();
 
-        assert!(html.contains("at 20:00"), "Must render broadcast time 'at 20:00'");
-        assert!(html.contains("BBC One"), "Must render broadcast network 'BBC One'");
-        assert!(html.contains("data-provider=\"BBC One\""), "Must bind provider attribute to BBC One");
+        assert!(
+            html.contains("at 20:00"),
+            "Must render broadcast time 'at 20:00'"
+        );
+        assert!(
+            html.contains("BBC One"),
+            "Must render broadcast network 'BBC One'"
+        );
+        assert!(
+            html.contains("data-provider=\"BBC One\""),
+            "Must bind provider attribute to BBC One"
+        );
     }
 
     #[test]

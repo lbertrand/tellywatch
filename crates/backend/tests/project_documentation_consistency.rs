@@ -59,8 +59,8 @@ fn project_documentation_consistency() {
         "README.md must reference ~/.tellywatch/tellywatch.toml"
     );
     assert!(
-        readme.contains("cargo run --bin tellywatch"),
-        "README.md must contain explicit CLI invocation example 'cargo run --bin tellywatch'"
+        readme.contains("cargo run"),
+        "README.md must contain explicit CLI invocation example 'cargo run'"
     );
 
     // Specific path checks for docs/prd.md

@@ -3,9 +3,9 @@
 #[cfg(target_arch = "wasm32")]
 use gloo_net::http::Request;
 use leptos::prelude::*;
-use shared::models::{CatalogStatusResponse, DbStatus, HealthResponse, HealthStatus};
 #[cfg(target_arch = "wasm32")]
 use shared::models::SystemStatusResponse;
+use shared::models::{CatalogStatusResponse, DbStatus, HealthResponse, HealthStatus};
 
 pub use super::ambient_dot::*;
 pub use super::status_driver::*;
@@ -309,7 +309,10 @@ pub fn HeaderStatusIndicator(
                             let server_ids: std::collections::HashSet<String> =
                                 s.watchlist_show_ids.iter().cloned().collect();
                             ctx.0.update(|ids| {
-                                ids.retain(|item| !item.chars().all(|c| c.is_ascii_digit()) || server_ids.contains(item));
+                                ids.retain(|item| {
+                                    !item.chars().all(|c| c.is_ascii_digit())
+                                        || server_ids.contains(item)
+                                });
                                 for id in server_ids {
                                     ids.insert(id);
                                 }

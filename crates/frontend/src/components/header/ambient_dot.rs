@@ -3,8 +3,8 @@
 use leptos::prelude::*;
 use shared::models::{CatalogStatusResponse, WorkerLaneStatus};
 
-use crate::components::settings::format_last_synced;
 use super::status_format::format_number;
+use crate::components::settings::format_last_synced;
 
 const LANE_NAMES: [&str; 3] = ["Metadata", "Images", "Episodes"];
 const PIPELINE_NAMES: [&str; 2] = ["Catalog Data", "Poster Cache"];
@@ -273,7 +273,7 @@ pub fn AmbientStatusDot(
                                         .collect_view()
                                         .into_any()
                                 } else {
-                                    view! {}.into_any()
+                                    ().into_any()
                                 }}
                                 <div class="telemetry-last-sync">
                                     {format!(

@@ -2,39 +2,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use backend::worker::*;
-use engine::traits::{CatalogEnricher, CatalogStore, ImageCacheStore};
+use engine::traits::CatalogStore;
 use engine::{MockCatalogStore, MockTmdbSeeder};
-use shared::models::{EngineError, PrefetchOutcome};
-
-struct FailingEnricher;
-
-#[async_trait]
-impl CatalogEnricher for FailingEnricher {
-    async fn prefetch_metadata(
-        &self,
-        _store: &dyn CatalogStore,
-        _limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        Err(EngineError::DatabaseError("prefetch failure".to_string()))
-    }
-
-    async fn cache_remote_images(
-        &self,
-        _store: &dyn CatalogStore,
-        _image_store: &dyn ImageCacheStore,
-        _limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        Err(EngineError::DatabaseError("prefetch failure".to_string()))
-    }
-
-    async fn enrich_query(
-        &self,
-        _query: &str,
-        _store: std::sync::Arc<dyn CatalogStore>,
-    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
-        Ok(Vec::new())
-    }
-}
+use shared::models::EngineError;
 
 #[tokio::test]
 async fn seeder_worker_logs_error_on_sync_failure() {
@@ -129,71 +99,6 @@ async fn provider_sync_worker_logs_info_on_success() {
     assert!(handle.await.is_ok());
 }
 
-#[tokio::test]
-async fn prefetch_worker_logs_error_on_enrichment_failure() {
-    let enricher = Arc::new(FailingEnricher);
-    let store = Arc::new(MockCatalogStore::new());
-    let handle = spawn_tmdb_prefetch_worker(enricher, store);
-    assert!(handle.await.is_ok());
-}
-
-#[tokio::test]
-async fn decoupled_prefetch_workers_execute_with_independent_enrichers() {
-    let meta_enricher = Arc::new(FailingEnricher);
-    let store = Arc::new(MockCatalogStore::new());
-    let handle = spawn_decoupled_prefetch_workers(meta_enricher, store);
-    assert!(handle.await.is_ok());
-}
-
-#[tokio::test]
-async fn episode_prefetch_worker_spawns_and_executes() {
-    let prefetcher = Arc::new(engine::tmdb::episodes::EpisodePrefetcher::new());
-    let store = Arc::new(engine::MockWatchlistStore::new());
-    let handle = spawn_episode_prefetch_worker(prefetcher, store);
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    handle.abort();
-}
-
-#[allow(dead_code)]
-struct BlockingEnricher {
-    started_lane2: Arc<tokio::sync::Notify>,
-    block_lane2: Arc<tokio::sync::Notify>,
-}
-
-#[async_trait]
-impl CatalogEnricher for BlockingEnricher {
-    async fn prefetch_metadata(
-        &self,
-        _store: &dyn CatalogStore,
-        _limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        self.started_lane2.notify_one();
-        self.block_lane2.notified().await;
-        Ok(PrefetchOutcome {
-            shows_enriched: 1,
-            skipped: 0,
-            is_throttled: false,
-        })
-    }
-
-    async fn cache_remote_images(
-        &self,
-        _store: &dyn CatalogStore,
-        _image_store: &dyn ImageCacheStore,
-        _limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        Ok(PrefetchOutcome::default())
-    }
-
-    async fn enrich_query(
-        &self,
-        _query: &str,
-        _store: std::sync::Arc<dyn CatalogStore>,
-    ) -> Result<Vec<shared::models::ShowSearchResult>, EngineError> {
-        Ok(Vec::new())
-    }
-}
-
 struct FastHydrator {
     hydrated: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -210,40 +115,29 @@ impl engine::traits::RichShowHydrator for FastHydrator {
     }
 }
 
-
-
 #[tokio::test]
-async fn coordinator_lane_concurrency_bounds_and_configuration() {
+async fn coordinator_worker_concurrency_bounds_and_configuration() {
     let (_tx, rx) = tokio::sync::mpsc::channel(1);
     let detail_store = Arc::new(engine::MockShowDetailStore::new());
     let catalog_store = Arc::new(MockCatalogStore::new());
     let hydrator = Arc::new(engine::TmdbClient::new());
-    let enricher = Arc::new(FailingEnricher);
 
-    let coordinator = WorkerCoordinator::new(
-        detail_store.clone(),
-        catalog_store.clone(),
-        hydrator,
-        enricher,
-        rx,
-    )
-    .with_lane_concurrency(32, 10);
+    let coordinator =
+        WorkerCoordinator::new(detail_store.clone(), catalog_store.clone(), hydrator, rx)
+            .with_worker_concurrency(32);
 
-    assert_eq!(coordinator.lane2_concurrency(), 16);
-    assert_eq!(coordinator.lane3_concurrency(), 4);
+    assert_eq!(coordinator.worker_concurrency(), 16);
 
     let (_tx2, rx2) = tokio::sync::mpsc::channel(1);
     let coordinator2 = WorkerCoordinator::new(
         detail_store,
         catalog_store,
         Arc::new(engine::TmdbClient::new()),
-        Arc::new(FailingEnricher),
         rx2,
     )
-    .with_lane_concurrency(0, 0);
+    .with_worker_concurrency(0);
 
-    assert_eq!(coordinator2.lane2_concurrency(), 1);
-    assert_eq!(coordinator2.lane3_concurrency(), 1);
+    assert_eq!(coordinator2.worker_concurrency(), 1);
 }
 
 #[tokio::test]
@@ -254,19 +148,13 @@ async fn server_state_paired_priority_channel_delivers_to_coordinator() {
     let hydrator = Arc::new(FastHydrator {
         hydrated: hydrated.clone(),
     });
-    let enricher = Arc::new(FailingEnricher);
 
     let (state, priority_rx) =
         backend::ServerState::with_engine(Arc::new(engine::MockStorageEngine::new()))
             .with_paired_priority_channel(10);
 
-    let mut coordinator = WorkerCoordinator::new(
-        detail_store,
-        catalog_store,
-        hydrator,
-        enricher,
-        priority_rx,
-    );
+    let mut coordinator =
+        WorkerCoordinator::new(detail_store, catalog_store, hydrator, priority_rx);
 
     state
         .priority_tx
@@ -303,33 +191,6 @@ fn legacy_workers_retired_from_main_entrypoint() {
     );
 }
 
-#[tokio::test]
-async fn coordinator_60s_summary_log_emits_at_most_once_per_interval() {
-    let (_tx, rx) = tokio::sync::mpsc::channel(1);
-    let detail_store = Arc::new(engine::MockShowDetailStore::new());
-    let catalog_store = Arc::new(MockCatalogStore::new());
-    let hydrator = Arc::new(engine::TmdbClient::new());
-    let enricher = Arc::new(FailingEnricher);
-
-    let coordinator = WorkerCoordinator::new(
-        detail_store,
-        catalog_store,
-        hydrator,
-        enricher,
-        rx,
-    )
-    .with_summary_interval(std::time::Duration::from_millis(50));
-
-    // First emit should succeed
-    assert!(coordinator.maybe_emit_summary_log());
-    // Immediate second emit within interval should be throttled (returns false)
-    assert!(!coordinator.maybe_emit_summary_log());
-
-    // After interval elapses, next emit should succeed
-    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
-    assert!(coordinator.maybe_emit_summary_log());
-}
-
 struct FailingHydrator;
 
 #[async_trait]
@@ -358,15 +219,8 @@ async fn coordinator_records_errors_and_throttling_immediately() {
         .await
         .unwrap();
     let hydrator = Arc::new(FailingHydrator);
-    let enricher = Arc::new(FailingEnricher);
 
-    let mut coordinator = WorkerCoordinator::new(
-        detail_store,
-        catalog_store,
-        hydrator,
-        enricher,
-        rx,
-    );
+    let mut coordinator = WorkerCoordinator::new(detail_store, catalog_store, hydrator, rx);
 
     // When running a cycle that hits FailingHydrator in Lane 2
     let res = coordinator.run_cycle().await;
@@ -377,24 +231,6 @@ async fn coordinator_records_errors_and_throttling_immediately() {
     assert_eq!(cat.name, "Catalog Data");
     assert_eq!(cat.state, "error");
     assert_eq!(cat.error_count, 1);
-}
-
-#[test]
-fn worker_batch_logs_are_demoted_to_debug_level() {
-    let worker_src = include_str!("../src/worker.rs");
-    // Background TMDB metadata worker completed batch in ... should use debug!
-    assert!(
-        worker_src.contains("debug!(\n                                \"Background TMDB metadata worker completed batch")
-            || worker_src.contains("debug!(\"Background TMDB metadata worker completed batch")
-            || worker_src.contains("debug!(\n                                \"Background TMDB metadata worker"),
-        "Metadata worker batch log must be at debug level"
-    );
-    assert!(
-        worker_src.contains(
-            "debug!(\n                            \"Background TMDB episode prefetch worker"
-        ) || worker_src.contains("debug!(\"Background TMDB episode prefetch worker"),
-        "Episode prefetch worker batch log must be at debug level"
-    );
 }
 
 mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
@@ -481,7 +317,10 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert_eq!(initial_detail_count, 0, "Initial show must have no rich details");
+        assert_eq!(
+            initial_detail_count, 0,
+            "Initial show must have no rich details"
+        );
 
         struct UnifiedMockHydrator;
         #[async_trait]
@@ -525,10 +364,9 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
             sqlite_engine.clone(),
             sqlite_engine.clone(),
             Arc::new(UnifiedMockHydrator),
-            Arc::new(FailingEnricher),
             priority_rx,
         )
-        .with_lane_concurrency(4, 4);
+        .with_worker_concurrency(4);
         let telemetry = coordinator.telemetry();
         let handle = coordinator.clone().spawn();
 
@@ -542,12 +380,11 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
 
         assert_eq!(telemetry.catalog.processed_count(), 1);
 
-        let after_row: (Option<String>,) = sqlx::query_as(
-            "SELECT overview FROM shows WHERE id = '999'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let after_row: (Option<String>,) =
+            sqlx::query_as("SELECT overview FROM shows WHERE id = '999'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(after_row.0, Some("Rich Overview".to_string()));
 
         let ep_count: (i64,) =
@@ -632,10 +469,9 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
             sqlite_engine.clone(),
             sqlite_engine.clone(),
             Arc::new(EpMockHydrator),
-            Arc::new(FailingEnricher),
             priority_rx,
         )
-        .with_lane_concurrency(4, 4);
+        .with_worker_concurrency(4);
 
         let telemetry = coordinator.telemetry();
         let handle = coordinator.clone().spawn();
@@ -650,12 +486,11 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
 
         assert_eq!(telemetry.catalog.processed_count(), 1);
 
-        let ep_count: (i64,) = sqlx::query_as(
-            "SELECT COUNT(*) FROM episodes WHERE show_id = 'show_missing_episodes'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let ep_count: (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM episodes WHERE show_id = 'show_missing_episodes'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(ep_count.0, 2, "episodes must be hydrated");
 
         // Now get_shows_needing_hydration should return empty
@@ -700,7 +535,6 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
             detail_store,
             catalog_store,
             Arc::new(AuthFailingHydrator),
-            Arc::new(FailingEnricher),
             priority_rx,
         );
         let telemetry = coordinator.telemetry();
@@ -783,7 +617,6 @@ mod bdd_unified_lane2_catalog_data_telemetry {
             sqlite_engine.clone(),
             sqlite_engine.clone(),
             Arc::new(SuccessMockHydrator),
-            Arc::new(FailingEnricher),
             priority_rx,
         );
         let telemetry = coordinator.telemetry();
@@ -811,7 +644,6 @@ mod bdd_unified_lane2_catalog_data_telemetry {
             detail_store,
             catalog_store,
             Arc::new(SuccessMockHydrator),
-            Arc::new(FailingEnricher),
             priority_rx,
         );
         let telemetry = coordinator.telemetry();
@@ -840,18 +672,16 @@ mod bdd_unified_lane2_catalog_data_telemetry {
             detail_store,
             catalog_store,
             Arc::new(SuccessMockHydrator),
-            Arc::new(FailingEnricher),
             priority_rx,
         );
 
         let telemetry_list = coordinator.get_telemetry();
         assert_eq!(
             telemetry_list.len(),
-            2,
-            "Telemetry should contain exactly 2 streams: Catalog Data and Images"
+            1,
+            "Telemetry should contain exactly 1 unified stream: Catalog Data"
         );
         assert_eq!(telemetry_list[0].name, "Catalog Data");
-        assert_eq!(telemetry_list[1].name, "Images");
     }
 }
 
@@ -925,7 +755,6 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
             detail_store.clone(),
             catalog_store,
             Arc::new(DeltaTestHydrator),
-            Arc::new(FailingEnricher),
             priority_rx,
         )
         .with_changes_provider(provider)
@@ -953,7 +782,8 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
     }
 
     #[tokio::test]
-    async fn given_show_in_tmdb_jobs_queue_when_coordinator_cycles_then_hydrates_and_completes_job() {
+    async fn given_show_in_tmdb_jobs_queue_when_coordinator_cycles_then_hydrates_and_completes_job()
+    {
         use engine::traits::{QueueStore, ShowDetailStore};
 
         let catalog_store = Arc::new(MockCatalogStore::new());
@@ -978,12 +808,14 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
             detail_store.clone(),
             catalog_store,
             Arc::new(DeltaTestHydrator),
-            Arc::new(FailingEnricher),
             priority_rx,
         )
         .with_queue_store(queue_store.clone());
 
-        let outcome = coordinator.run_cycle().await.expect("run coordination cycle");
+        let outcome = coordinator
+            .run_cycle()
+            .await
+            .expect("run coordination cycle");
         assert!(
             matches!(outcome, CycleOutcome::Lane1Priority(ref id) if id == "tmdb-queued-show-42"),
             "Expected Lane1Priority for queued job, got {:?}",
@@ -1004,7 +836,10 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
             .get_show_detail("tmdb-queued-show-42")
             .await
             .expect("fetch show detail");
-        assert!(detail.is_some(), "Hydrated show must be saved in detail store");
+        assert!(
+            detail.is_some(),
+            "Hydrated show must be saved in detail store"
+        );
         assert_eq!(detail.unwrap().title, "Swept Show");
 
         // Next cycle with an empty queue must yield Idle (legacy table scans disconnected)
@@ -1018,8 +853,8 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
 
     #[tokio::test]
     async fn given_delta_sweeper_with_queue_store_then_enqueues_tmdb_jobs_at_priority_10() {
-        use engine::traits::QueueStore;
         use backend::worker::delta::sweep_delta_changes_with_queue;
+        use engine::traits::QueueStore;
 
         let detail_store = Arc::new(engine::MockShowDetailStore::new());
         let queue_store = Arc::new(engine::MockQueueStore::new());
@@ -1027,18 +862,18 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
             changed: vec!["tmdb-delta-show-99".to_string()],
         });
 
-        let changed = sweep_delta_changes_with_queue(
-            &*detail_store,
-            &*provider,
-            Some(&*queue_store),
-        )
-        .await
-        .expect("sweep delta changes");
+        let changed =
+            sweep_delta_changes_with_queue(&*detail_store, &*provider, Some(&*queue_store))
+                .await
+                .expect("sweep delta changes");
 
         assert_eq!(changed, vec!["tmdb-delta-show-99"]);
 
         // Verify the show was enqueued into tmdb_jobs
-        let claimed = queue_store.claim_tmdb_jobs(1, 60).await.expect("claim jobs");
+        let claimed = queue_store
+            .claim_tmdb_jobs(1, 60)
+            .await
+            .expect("claim jobs");
         assert_eq!(claimed.len(), 1);
         assert_eq!(claimed[0].show_id, "tmdb-delta-show-99");
         assert_eq!(claimed[0].priority, 10);
@@ -1055,13 +890,18 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
             async fn fetch_unified_show_detail(
                 &self,
                 show_id: &str,
-            ) -> Result<engine::tmdb::details::RichHydrationOutcome, shared::models::EngineError> {
+            ) -> Result<engine::tmdb::details::RichHydrationOutcome, shared::models::EngineError>
+            {
                 let detail = shared::models::RichShowDetail {
                     id: show_id.to_string(),
                     title: "Multi Season Show".to_string(),
                     popularity: Some(85.0),
-                    poster_url: Some("https://image.tmdb.org/t/p/w500/multi_poster.jpg".to_string()),
-                    backdrop_url: Some("https://image.tmdb.org/t/p/w1280/multi_backdrop.jpg".to_string()),
+                    poster_url: Some(
+                        "https://image.tmdb.org/t/p/w500/multi_poster.jpg".to_string(),
+                    ),
+                    backdrop_url: Some(
+                        "https://image.tmdb.org/t/p/w1280/multi_backdrop.jpg".to_string(),
+                    ),
                     ..Default::default()
                 };
                 let seasons = vec![
@@ -1103,7 +943,13 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
                 &self,
                 show_id: &str,
                 season_number: u32,
-            ) -> Result<Option<(shared::models::SeasonSummary, Vec<shared::models::EpisodeRecord>)>, shared::models::EngineError> {
+            ) -> Result<
+                Option<(
+                    shared::models::SeasonSummary,
+                    Vec<shared::models::EpisodeRecord>,
+                )>,
+                shared::models::EngineError,
+            > {
                 let season = shared::models::SeasonSummary {
                     season_number,
                     episode_count: 5,
@@ -1149,16 +995,15 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
         assert_eq!(res, Some("multi-show-1".to_string()));
 
         // Verify tmdb_jobs queue has season jobs for seasons in reverse order
-        let claimed_seasons = queue_store.claim_tmdb_jobs(10, 60).await.expect("claim season jobs");
+        let claimed_seasons = queue_store
+            .claim_tmdb_jobs(10, 60)
+            .await
+            .expect("claim season jobs");
         assert_eq!(claimed_seasons.len(), 2);
         assert_eq!(claimed_seasons[0].job_type, "season");
         assert_eq!(claimed_seasons[0].season_number, 2);
         assert_eq!(claimed_seasons[1].job_type, "season");
         assert_eq!(claimed_seasons[1].season_number, 1);
-
-        // Verify image caching is retired: 0 image jobs queued
-        let claimed_images = queue_store.claim_image_jobs(10, 60).await.expect("claim image jobs");
-        assert_eq!(claimed_images.len(), 0);
 
         // 2. Execute season hydration for season 1
         let season_res = execute_season_hydration(
@@ -1166,8 +1011,6 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
             1,
             &*detail_store,
             &hydrator,
-            Some(&*queue_store),
-            20,
             &mut backoff,
             &mut failures,
             Duration::from_millis(100),
@@ -1177,8 +1020,5 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
         .expect("execute season hydration");
 
         assert_eq!(season_res, Some("multi-show-1".to_string()));
-
-        let claimed_s1_images = queue_store.claim_image_jobs(10, 60).await.expect("claim image jobs");
-        assert_eq!(claimed_s1_images.len(), 0);
     }
 }

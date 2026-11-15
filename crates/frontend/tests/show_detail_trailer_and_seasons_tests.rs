@@ -460,10 +460,6 @@ mod when_resolving_backdrop_url_edges {
             "https://example.com/banner.jpg"
         );
         assert_eq!(
-            resolve_backdrop_url("/api/v1/images/custom.jpg"),
-            "/api/v1/images/custom.jpg"
-        );
-        assert_eq!(
             resolve_backdrop_url("/relative/path.jpg"),
             "https://image.tmdb.org/t/p/w1280/relative/path.jpg"
         );

@@ -1,8 +1,6 @@
 pub use crate::pure::{GroupedProvider, RawProviderVariant};
 use async_trait::async_trait;
-pub use shared::models::{
-    ConfigError, ExternalProviderSource, PrefetchOutcome, SyncOutcome, ValidatorError,
-};
+pub use shared::models::{ConfigError, ExternalProviderSource, SyncOutcome, ValidatorError};
 use shared::models::{DbStatus, EngineError};
 use std::sync::Arc;
 
@@ -155,9 +153,7 @@ pub trait MetadataProvider: Send + Sync {
 }
 
 pub mod catalog;
-pub use catalog::{
-    CatalogStore, PosterStatus, ShowArtworkTarget, ShowMetadataUpdate, ShowSyncStatus,
-};
+pub use catalog::{CatalogStore, ShowMetadataUpdate};
 
 /// TMDB catalog seeder interface for background synchronization of TMDB cumulative snapshots.
 #[async_trait]
@@ -176,75 +172,9 @@ pub trait TmdbSeeder: Send + Sync {
     }
 }
 
-/// Interface for persistent local disk image store for show posters.
-#[async_trait]
-pub trait ImageCacheStore: Send + Sync {
-    /// Retrieves cached poster image bytes from local disk, returning `Ok(None)` if not found.
-    async fn get_poster_bytes(&self, filename: &str) -> Result<Option<Vec<u8>>, EngineError>;
-
-    /// Persists poster image bytes to local disk cache, returning the local URL path.
-    async fn save_poster_bytes(&self, filename: &str, data: &[u8]) -> Result<String, EngineError>;
-
-    /// Checks if a poster image is already cached on local disk.
-    async fn has_poster(&self, filename: &str) -> Result<bool, EngineError>;
-
-    /// Retrieves cached backdrop image bytes from local disk, returning `Ok(None)` if not found.
-    async fn get_backdrop_bytes(&self, _filename: &str) -> Result<Option<Vec<u8>>, EngineError> {
-        Ok(None)
-    }
-
-    /// Persists backdrop image bytes to local disk cache, returning the local URL path.
-    async fn save_backdrop_bytes(
-        &self,
-        _filename: &str,
-        _data: &[u8],
-    ) -> Result<String, EngineError> {
-        Ok(String::new())
-    }
-
-    /// Checks if a backdrop image is already cached on local disk.
-    async fn has_backdrop(&self, _filename: &str) -> Result<bool, EngineError> {
-        Ok(false)
-    }
-
-    /// Retrieves cached episode still image bytes from local disk, returning `Ok(None)` if not found.
-    async fn get_still_bytes(&self, _filename: &str) -> Result<Option<Vec<u8>>, EngineError> {
-        Ok(None)
-    }
-
-    /// Persists episode still image bytes to local disk cache, returning the local URL path.
-    async fn save_still_bytes(&self, _filename: &str, _data: &[u8]) -> Result<String, EngineError> {
-        Ok(String::new())
-    }
-
-    /// Checks if an episode still image is already cached on local disk.
-    async fn has_still(&self, _filename: &str) -> Result<bool, EngineError> {
-        Ok(false)
-    }
-}
-
-/// TMDB prefetch worker interface for background catalog enrichment and poster prefetching.
+/// TMDB search enrichment interface for on-demand catalog query enrichment.
 #[async_trait]
 pub trait CatalogEnricher: Send + Sync {
-    /// Prefetches metadata only (overview, release year, poster URL) without downloading image bytes.
-    async fn prefetch_metadata(
-        &self,
-        _store: &dyn CatalogStore,
-        _limit: usize,
-    ) -> Result<shared::models::PrefetchOutcome, EngineError> {
-        Ok(shared::models::PrefetchOutcome::default())
-    }
-
-    /// Caches remote poster images to local disk for shows that have remote poster URLs.
-    async fn cache_remote_images(
-        &self,
-        _store: &dyn CatalogStore,
-        _image_store: &dyn ImageCacheStore,
-        _limit: usize,
-    ) -> Result<shared::models::PrefetchOutcome, EngineError> {
-        Ok(shared::models::PrefetchOutcome::default())
-    }
-
     /// Enriches search query results with artwork from remote CDN/API if unhydrated.
     async fn enrich_query(
         &self,
@@ -269,9 +199,7 @@ pub mod details;
 pub use details::{RichShowHydrator, ShowDetailStore};
 
 pub use crate::tmdb::changes::TmdbChangesClient;
-pub use crate::tmdb::details::{
-    HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator,
-};
+pub use crate::tmdb::details::{HydratedShowPayload, RichHydrationOutcome, TmdbRichHydrator};
 pub mod watchlist;
 pub use watchlist::WatchlistStore;
 pub mod dashboard;

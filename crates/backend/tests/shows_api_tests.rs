@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,14 +13,11 @@ use backend::{
 };
 use engine::sqlite::SqliteEngine;
 use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
-use engine::traits::{
-    CatalogEnricher, CatalogStore, ImageCacheStore, RichShowHydrator, ShowDetailStore,
-    StorageEngine,
-};
+use engine::traits::{CatalogStore, RichShowHydrator, ShowDetailStore, StorageEngine};
 use engine::MockShowDetailStore;
 use shared::models::{
-    EngineError, EpisodeRecord, NextEpisodeAirInfo, PrefetchOutcome, ProviderDeepLink,
-    RichShowDetail, SeasonSummary, ShowSearchResult, TrailerMetadata,
+    EngineError, EpisodeRecord, NextEpisodeAirInfo, ProviderDeepLink, RichShowDetail,
+    SeasonSummary, ShowSearchResult, TrailerMetadata,
 };
 
 #[derive(Debug, Default)]
@@ -44,49 +40,6 @@ impl RichShowHydrator for MockTestHydrator {
         } else {
             Ok(RichHydrationOutcome::Unavailable)
         }
-    }
-}
-
-struct MockTestEnricher {
-    metadata_count: AtomicUsize,
-    image_count: AtomicUsize,
-}
-
-#[async_trait]
-impl CatalogEnricher for MockTestEnricher {
-    async fn prefetch_metadata(
-        &self,
-        _store: &dyn CatalogStore,
-        _limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        let count = self.metadata_count.load(Ordering::SeqCst);
-        Ok(PrefetchOutcome {
-            shows_enriched: count,
-            skipped: 0,
-            is_throttled: false,
-        })
-    }
-
-    async fn cache_remote_images(
-        &self,
-        _store: &dyn CatalogStore,
-        _image_store: &dyn ImageCacheStore,
-        _limit: usize,
-    ) -> Result<PrefetchOutcome, EngineError> {
-        let count = self.image_count.load(Ordering::SeqCst);
-        Ok(PrefetchOutcome {
-            shows_enriched: count,
-            skipped: 0,
-            is_throttled: false,
-        })
-    }
-
-    async fn enrich_query(
-        &self,
-        _query: &str,
-        _store: Arc<dyn CatalogStore>,
-    ) -> Result<Vec<ShowSearchResult>, EngineError> {
-        Ok(Vec::new())
     }
 }
 
@@ -440,16 +393,10 @@ mod when_coordinating_worker_lanes {
                 })),
             );
 
-            let enricher = Arc::new(MockTestEnricher {
-                metadata_count: AtomicUsize::new(5),
-                image_count: AtomicUsize::new(0),
-            });
-
             let mut coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
                 hydrator,
-                enricher,
                 priority_rx,
             );
 
@@ -502,16 +449,10 @@ mod when_coordinating_worker_lanes {
                 })),
             );
 
-            let enricher = Arc::new(MockTestEnricher {
-                metadata_count: AtomicUsize::new(0),
-                image_count: AtomicUsize::new(0),
-            });
-
             let mut coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
                 hydrator,
-                enricher,
                 priority_rx,
             );
 
@@ -539,23 +480,41 @@ mod when_coordinating_worker_lanes {
             let sqlite_engine = Arc::new(SqliteEngine::new(&db_path));
             sqlite_engine.initialize().await.unwrap();
 
+            sqlite_engine
+                .upsert_shows(&[ShowSearchResult {
+                    id: "lane2-sweep-1".to_string(),
+                    title: "Lane 2 Sweep Show".to_string(),
+                    overview: None,
+                    ..Default::default()
+                }])
+                .await
+                .unwrap();
+
             let (_tx, priority_rx) = tokio::sync::mpsc::channel(10);
             let hydrator = Arc::new(MockTestHydrator::default());
-            let enricher = Arc::new(MockTestEnricher {
-                metadata_count: AtomicUsize::new(7),
-                image_count: AtomicUsize::new(0),
-            });
+            hydrator.payloads.lock().unwrap().insert(
+                "lane2-sweep-1".to_string(),
+                Ok(RichHydrationOutcome::Hydrated(HydratedShowPayload {
+                    detail: RichShowDetail {
+                        id: "lane2-sweep-1".to_string(),
+                        title: "Lane 2 Sweep Show".to_string(),
+                        status: Some("Returning Series".to_string()),
+                        ..Default::default()
+                    },
+                    seasons: Vec::new(),
+                    episodes: Vec::new(),
+                })),
+            );
 
             let mut coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
                 hydrator,
-                enricher,
                 priority_rx,
             );
 
             let outcome = coordinator.run_cycle().await.unwrap();
-            assert_eq!(outcome, CycleOutcome::Lane2BackgroundSweep(7));
+            assert_eq!(outcome, CycleOutcome::Lane2BackgroundSweep(1));
         }
     }
 
@@ -571,16 +530,10 @@ mod when_coordinating_worker_lanes {
 
             let (_tx, priority_rx) = tokio::sync::mpsc::channel(10);
             let hydrator = Arc::new(MockTestHydrator::default());
-            let enricher = Arc::new(MockTestEnricher {
-                metadata_count: AtomicUsize::new(0),
-                image_count: AtomicUsize::new(0),
-            });
-
             let mut coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
                 hydrator,
-                enricher,
                 priority_rx,
             );
 
@@ -621,16 +574,10 @@ mod when_coordinating_worker_lanes {
                 )),
             );
 
-            let enricher = Arc::new(MockTestEnricher {
-                metadata_count: AtomicUsize::new(0),
-                image_count: AtomicUsize::new(0),
-            });
-
             let mut coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
                 hydrator,
-                enricher,
                 priority_rx,
             );
 
@@ -679,16 +626,10 @@ mod when_coordinating_worker_lanes {
                 .unwrap();
 
             let hydrator = Arc::new(MockTestHydrator::default()); // default returns Unavailable
-            let enricher = Arc::new(MockTestEnricher {
-                metadata_count: AtomicUsize::new(0),
-                image_count: AtomicUsize::new(0),
-            });
-
             let mut coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
                 hydrator,
-                enricher,
                 priority_rx,
             );
 
@@ -718,16 +659,10 @@ mod when_coordinating_worker_lanes {
 
             let (_tx, priority_rx) = tokio::sync::mpsc::channel(10);
             let hydrator = Arc::new(MockTestHydrator::default());
-            let enricher = Arc::new(MockTestEnricher {
-                metadata_count: AtomicUsize::new(0),
-                image_count: AtomicUsize::new(0),
-            });
-
             let coordinator = WorkerCoordinator::new(
                 sqlite_engine.clone(),
                 sqlite_engine.clone(),
                 hydrator,
-                enricher,
                 priority_rx,
             )
             .with_backoff(Duration::from_millis(5), Duration::from_millis(20));

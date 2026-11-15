@@ -269,16 +269,19 @@ pub(crate) fn parse_seasons_and_episodes(
                                 let mut rec = EpisodeRecord::default();
                                 (rec.show_id, rec.season_number, rec.episode_number) =
                                     (show_id.to_string(), sn, en);
-                                rec.name = str_field(ep, "name").unwrap_or_else(|| format!("Episode {en}"));
+                                rec.name = str_field(ep, "name")
+                                    .unwrap_or_else(|| format!("Episode {en}"));
                                 (rec.air_date, rec.overview) =
                                     (str_field(ep, "air_date"), str_field(ep, "overview"));
                                 rec.still_path = str_field(ep, "still_path");
-                                rec.runtime = ep.get("runtime").and_then(|r| r.as_u64()).map(|r| r as u32);
+                                rec.runtime =
+                                    ep.get("runtime").and_then(|r| r.as_u64()).map(|r| r as u32);
                                 episodes.push(rec);
                             }
                         }
                         if !seasons.iter().any(|s| s.season_number == sn) {
-                            let poster_url = format_media_url(so, "poster_path", DEFAULT_TMDB_POSTER_BASE_URL);
+                            let poster_url =
+                                format_media_url(so, "poster_path", DEFAULT_TMDB_POSTER_BASE_URL);
                             let overview = str_field(so, "overview");
                             seasons.push(mk_season(
                                 sn,

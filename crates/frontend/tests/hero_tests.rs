@@ -28,12 +28,6 @@ fn resolve_backdrop_url_resolves_remote_tmdb_cdn_and_local_paths() {
         "https://image.tmdb.org/t/p/w1280/backdrop123.jpg"
     );
 
-    // Local API endpoint path is preserved
-    assert_eq!(
-        resolve_backdrop_url("/api/v1/images/backdrops/cached.jpg"),
-        "/api/v1/images/backdrops/cached.jpg"
-    );
-
     // Empty or none resolves to empty
     assert_eq!(resolve_backdrop_url(""), "");
     assert_eq!(resolve_backdrop_url("none"), "");

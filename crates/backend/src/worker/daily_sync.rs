@@ -10,19 +10,20 @@ use engine::traits::{
 use engine::{QueueStore, SqliteEngine, TrendingProvider};
 use shared::models::{EngineError, SyncOutcome};
 
-/// Unified coordinator trait for daily background maintenance tasks:
+/// Unified coordinator trait for the 4-step daily background maintenance pipeline:
+/// 0. TMDB Watch Provider synchronization for the configured region
 /// 1. TMDB Daily Export catalog seeder
 /// 2. TMDB Delta changes sweeper
 /// 3. Trending UK shows cache refresh
 #[async_trait]
 pub trait DailySyncCoordinator: Send + Sync {
-    /// Executes the full 3-task daily synchronization sequence.
+    /// Executes the full 4-step daily synchronization pipeline.
     async fn execute_sync(&self, force: bool) -> Result<SyncOutcome, EngineError>;
 
     /// Indicates whether a synchronization is actively executing.
     fn is_syncing(&self) -> bool;
 
-    /// Triggers a manual sync, executing all 3 tasks with `force = true`,
+    /// Triggers a manual sync, executing all 4 steps with `force = true`,
     /// and resets the 24-hour background timer to tick 24 hours from this trigger.
     async fn trigger_manual_sync(&self) -> Result<SyncOutcome, EngineError>;
 }
@@ -131,9 +132,11 @@ impl DailySyncService {
         let _guard = SyncGuard(self.is_syncing.clone());
 
         // 0. Step 0: Sync TMDB Watch Providers for the configured region
-        if let (Some(ref cfg), Some(ref provider), Some(ref sub_store)) =
-            (&self.config_store, &self.tmdb_provider, &self.subscription_store)
-        {
+        if let (Some(ref cfg), Some(ref provider), Some(ref sub_store)) = (
+            &self.config_store,
+            &self.tmdb_provider,
+            &self.subscription_store,
+        ) {
             if let Ok(Some(key)) = cfg.get_tmdb_api_key().await {
                 let trimmed = key.trim();
                 if !trimmed.is_empty() {
@@ -208,9 +211,11 @@ impl DailySyncService {
                         "Daily sync: Delta sweeper completed: {} show(s) marked for re-hydration",
                         changed_ids.len()
                     );
+                    true
                 }
                 Err(e) => {
                     tracing::warn!("Daily sync: Delta sweeper error: {e}");
+                    false
                 }
             }
         };
@@ -218,7 +223,11 @@ impl DailySyncService {
         let trending_task = async {
             if let Some(pool) = self.sqlite_engine.pool().await {
                 if let Some(key) = self.trending_provider.resolve_api_key().await {
-                    match self.trending_provider.refresh_trending_cache(&pool, &key).await {
+                    match self
+                        .trending_provider
+                        .refresh_trending_cache(&pool, &key)
+                        .await
+                    {
                         Ok(count) => {
                             tracing::info!(
                                 "Daily sync: Trending refresh completed: {count} show(s) cached"
@@ -232,10 +241,12 @@ impl DailySyncService {
             }
         };
 
-        tokio::join!(delta_task, trending_task);
+        let (delta_succeeded, ()) = tokio::join!(delta_task, trending_task);
 
-        // 4. Update the single unified last_synced_at timestamp to now_iso
-        let _ = self.detail_store.set_last_delta_sweep_at(&now_iso).await;
+        // 4. Advance the delta sweep watermark only when Task 2 succeeded
+        if delta_succeeded {
+            let _ = self.detail_store.set_last_delta_sweep_at(&now_iso).await;
+        }
 
         Ok(seeder_outcome)
     }

@@ -62,9 +62,10 @@ impl SqliteEngine {
 
     /// Performs a non-blocking SQLite WAL checkpoint to transfer committed WAL pages back to the database.
     pub async fn wal_checkpoint(&self) -> Result<(), EngineError> {
-        let pool = self.pool().await.ok_or_else(|| {
-            EngineError::DatabaseError("Database pool uninitialized".to_string())
-        })?;
+        let pool = self
+            .pool()
+            .await
+            .ok_or_else(|| EngineError::DatabaseError("Database pool uninitialized".to_string()))?;
         sqlx::query("PRAGMA wal_checkpoint(PASSIVE)")
             .execute(&pool)
             .await
@@ -129,7 +130,10 @@ impl SqliteEngine {
             .pragma("temp_store", "MEMORY")
             .pragma("mmap_size", "268435456")
             .pragma("cache_size", "-64000")
-            .log_slow_statements(tracing::log::LevelFilter::Warn, std::time::Duration::from_secs(3));
+            .log_slow_statements(
+                tracing::log::LevelFilter::Warn,
+                std::time::Duration::from_secs(3),
+            );
 
         let pool = SqlitePoolOptions::new()
             .max_connections(24)

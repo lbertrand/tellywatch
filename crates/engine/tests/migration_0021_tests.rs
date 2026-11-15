@@ -1,6 +1,5 @@
-use engine::cache::{ImageCacheStore, LocalImageStore};
 use engine::sqlite::{SqliteEngine, SqliteMigrator};
-use engine::traits::{CatalogStore, ShowDetailStore, StorageEngine, WatchlistStore};
+use engine::traits::{CatalogStore, ShowDetailStore, StorageEngine};
 use shared::models::{EpisodeRecord, RichShowDetail, SeasonSummary};
 use tempfile::tempdir;
 
@@ -201,44 +200,6 @@ async fn test_shows_fts_dual_title_search() {
 }
 
 #[tokio::test]
-async fn test_image_cache_store_still_caching() {
-    let dir = tempdir().expect("create temp dir");
-    let store = LocalImageStore::new(dir.path().join("posters"));
-
-    assert!(!store.has_still("episode_101.jpg").await.expect("has_still"));
-    assert!(store
-        .get_still_bytes("episode_101.jpg")
-        .await
-        .expect("get_still_bytes")
-        .is_none());
-
-    let payload = b"JPEG_STILL_DATA_SAMPLE";
-    let url = store
-        .save_still_bytes("episode_101", payload)
-        .await
-        .expect("save_still_bytes");
-    assert_eq!(url, "/api/v1/images/stills/episode_101.jpg");
-    assert!(store
-        .has_still("episode_101.jpg")
-        .await
-        .expect("has_still true"));
-
-    let fetched = store
-        .get_still_bytes("episode_101.jpg")
-        .await
-        .expect("get_still_bytes")
-        .expect("should find bytes");
-    assert_eq!(fetched, payload);
-
-    // Test directory traversal sanitization
-    let url_traversal = store
-        .save_still_bytes("../../evil.jpg", payload)
-        .await
-        .expect("save sanitized");
-    assert_eq!(url_traversal, "/api/v1/images/stills/evil.jpg");
-}
-
-#[tokio::test]
 async fn test_tmdb_hydrator_parses_rich_metadata_and_stills() {
     let mock_json = serde_json::json!({
         "id": 1429,
@@ -424,9 +385,20 @@ async fn test_sqlite_details_and_watchlist_store_persists_rich_fields() {
     }];
 
     engine
-        .upsert_seasons_and_episodes_bulk("show-rich-1", &updated_seasons, &updated_episodes)
+        .upsert_rich_show_detail(
+            &RichShowDetail {
+                id: "show-rich-1".to_string(),
+                title: "Bleach".to_string(),
+                original_title: Some("BLEACH".to_string()),
+                origin_country: Some("JP".to_string()),
+                original_network: Some("TV Tokyo".to_string()),
+                ..Default::default()
+            },
+            &updated_seasons,
+            &updated_episodes,
+        )
         .await
-        .expect("upsert_seasons_and_episodes_bulk");
+        .expect("upsert_rich_show_detail update");
 
     let season_row_v2: (Option<String>, Option<String>) =
         sqlx::query_as("SELECT poster_url, overview FROM seasons WHERE show_id = 'show-rich-1' AND season_number = 1")

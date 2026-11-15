@@ -1,12 +1,11 @@
 use backend::{
-    resolve_launcher_mode, resolve_parent_pid, spawn_daily_sync_runner,
-    spawn_parent_death_watcher, spawn_worker_coordinator,
-    BrowserLauncher, DailySyncService, LauncherMode, NoopBrowserLauncher, ServerState,
-    SystemBrowserLauncher, TellywatchApp, WorkerCoordinator,
+    resolve_launcher_mode, resolve_parent_pid, spawn_daily_sync_runner, spawn_parent_death_watcher,
+    spawn_worker_coordinator, BrowserLauncher, DailySyncService, LauncherMode, NoopBrowserLauncher,
+    ServerState, SystemBrowserLauncher, TellywatchApp, WorkerCoordinator,
 };
 use engine::{
-    ConfigStore, FsConfigStore, SqliteEngine, StorageEngine, TmdbClient,
-    TmdbExportSeeder, TmdbPrefetcher, TmdbScheduleAdapter, TrendingProvider, TvMazeClient,
+    ConfigStore, FsConfigStore, SqliteEngine, StorageEngine, TmdbClient, TmdbExportSeeder,
+    TmdbPrefetcher, TmdbScheduleAdapter, TrendingProvider, TvMazeClient,
 };
 
 use std::sync::Arc;
@@ -78,7 +77,6 @@ pub fn resolve_config_store() -> FsConfigStore {
         .unwrap_or_else(|_| FsConfigStore::with_path(resolve_fallback_config_path()))
 }
 
-
 pub async fn run_app_with_shutdown<L: BrowserLauncher, F>(
     bind_addr: &str,
     launcher: L,
@@ -135,9 +133,7 @@ where
     }
     let meta_prefetcher = Arc::new(meta_prefetcher);
 
-    tracing::info!(
-        "TMDB worker pool configured: worker_concurrency={prefetch_concurrency}"
-    );
+    tracing::info!("TMDB worker pool configured: worker_concurrency={prefetch_concurrency}");
 
     // Initialize unified DailySyncService encompassing the 3 daily tasks:
     // 1. TMDB Daily Export Seeder
@@ -157,11 +153,7 @@ where
         sync_service
             .with_queue_store(engine.clone())
             .with_watchlist_store(engine.clone())
-            .with_provider_sync(
-                config_store.clone(),
-                tmdb_adapter.clone(),
-                engine.clone(),
-            ),
+            .with_provider_sync(config_store.clone(), tmdb_adapter.clone(), engine.clone()),
     );
 
     let (state, priority_rx) = ServerState::with_catalog(
@@ -187,7 +179,6 @@ where
             engine.clone(),
             engine.clone(),
             tmdb_client.clone(),
-            meta_prefetcher,
             priority_rx,
         )
         .with_queue_store(engine.clone())

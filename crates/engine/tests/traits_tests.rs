@@ -1,13 +1,11 @@
 use async_trait::async_trait;
 use engine::traits::{
-    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, ImageCacheStore, ShowDetailStore,
-    ShowMetadataUpdate,
+    CatalogStore, ConfigStore, DashboardStore, ShowDetailStore, ShowMetadataUpdate,
 };
 use shared::models::{
     CatalogStats, CatalogSyncMetadata, ConfigError, EngineError, ShowSearchResult,
 };
 use std::collections::HashMap;
-use std::sync::Arc;
 
 struct MinimalConfigStore;
 
@@ -65,11 +63,11 @@ impl CatalogStore for MinimalCatalogStore {
         Ok(())
     }
 
-    async fn get_unhydrated_popular_shows(
+    async fn get_shows_needing_hydration(
         &self,
         _limit: usize,
-    ) -> Result<Vec<String>, EngineError> {
-        Ok(vec!["show1".to_string(), "missing".to_string()])
+    ) -> Result<Vec<ShowSearchResult>, EngineError> {
+        Ok(self.shows.values().cloned().collect())
     }
 
     async fn update_show_metadata(
@@ -109,25 +107,13 @@ async fn test_catalog_store_default_methods() {
 
     let store = MinimalCatalogStore { shows };
 
-    let unhydrated = store.get_unhydrated_shows_metadata(10).await.unwrap();
-    assert_eq!(unhydrated.len(), 1);
-    assert_eq!(unhydrated[0].id, "show1");
-
-    let needing_meta = store.get_shows_needing_metadata(10).await.unwrap();
-    assert_eq!(needing_meta.len(), 1);
-
-    let needing_img = store.get_shows_needing_image_cache(10).await.unwrap();
-    assert!(needing_img.is_empty());
-
     let updates = vec![ShowMetadataUpdate {
         id: "show1".to_string(),
         poster_url: Some("https://example.com/new.jpg".to_string()),
         release_year: Some(2025),
         overview: Some("New Overview".to_string()),
-        poster_status: Some(engine::traits::PosterStatus::Remote),
         imdb_id: None,
         tvdb_id: None,
-        metadata_status: Some(engine::traits::ShowSyncStatus::Completed),
         ..Default::default()
     }];
     assert!(store.update_shows_metadata_batch(&updates).await.is_ok());
@@ -144,53 +130,12 @@ async fn test_catalog_store_default_methods() {
     let titles = store.get_existing_show_titles().await.unwrap();
     assert!(titles.is_empty());
 
-    assert!(store.mark_posters_cached(&["show1".into()]).await.is_ok());
-    assert!(store.mark_posters_uncached(&["show1".into()]).await.is_ok());
-
-    let missing_meta = store.get_shows_missing_metadata(10).await.unwrap();
-    assert_eq!(missing_meta.len(), 1);
-
     let needing_hydration = store.get_shows_needing_hydration(10).await.unwrap();
     assert_eq!(needing_hydration.len(), 1);
+    assert_eq!(needing_hydration[0].id, "show1");
 
-    let artwork = store.get_shows_needing_artwork_cache(10).await.unwrap();
-    assert!(artwork.is_empty());
-
-    assert!(store.mark_backdrop_cached("show1").await.is_ok());
-    assert!(store.mark_backdrop_unavailable("show1").await.is_ok());
     assert_eq!(store.get_show_id_by_imdb("tt123456").await.unwrap(), None);
     assert_eq!(store.get_raw_backdrop_url("show1").await.unwrap(), None);
-}
-
-struct MinimalCatalogEnricher;
-
-#[async_trait]
-impl CatalogEnricher for MinimalCatalogEnricher {
-    async fn enrich_query(
-        &self,
-        _query: &str,
-        _store: Arc<dyn CatalogStore>,
-    ) -> Result<Vec<ShowSearchResult>, EngineError> {
-        Ok(Vec::new())
-    }
-}
-
-#[tokio::test]
-async fn test_catalog_enricher_default_methods() {
-    let enricher = MinimalCatalogEnricher;
-    let catalog = MinimalCatalogStore {
-        shows: HashMap::new(),
-    };
-    let mock_img = engine::cache::MockImageStore::new();
-
-    let meta_outcome = enricher.prefetch_metadata(&catalog, 10).await.unwrap();
-    assert_eq!(meta_outcome.shows_enriched, 0);
-
-    let img_outcome = enricher
-        .cache_remote_images(&catalog, &mock_img, 10)
-        .await
-        .unwrap();
-    assert_eq!(img_outcome.shows_enriched, 0);
 }
 
 struct MinimalMetadataProvider;
@@ -231,148 +176,6 @@ async fn test_metadata_provider_and_seeder_default_methods() {
 
     let seeder = MinimalTmdbSeeder;
     assert!(!seeder.is_syncing());
-}
-
-#[test]
-fn test_sync_status_and_poster_status_conversions() {
-    use engine::traits::{PosterStatus, ShowSyncStatus};
-
-    assert_eq!(ShowSyncStatus::Pending.as_db_value(), 0);
-    assert_eq!(ShowSyncStatus::Completed.as_db_value(), 1);
-    assert_eq!(ShowSyncStatus::Unavailable.as_db_value(), 2);
-    assert_eq!(ShowSyncStatus::from_db_value(0), ShowSyncStatus::Pending);
-    assert_eq!(ShowSyncStatus::from_db_value(1), ShowSyncStatus::Completed);
-    assert_eq!(
-        ShowSyncStatus::from_db_value(2),
-        ShowSyncStatus::Unavailable
-    );
-    assert_eq!(ShowSyncStatus::from_db_value(99), ShowSyncStatus::Pending);
-
-    assert_eq!(PosterStatus::Remote.as_db_value(), 0);
-    assert_eq!(PosterStatus::Cached.as_db_value(), 1);
-    assert_eq!(PosterStatus::Unavailable.as_db_value(), 2);
-    assert_eq!(PosterStatus::from_db_value(0), PosterStatus::Remote);
-    assert_eq!(PosterStatus::from_db_value(1), PosterStatus::Cached);
-    assert_eq!(PosterStatus::from_db_value(2), PosterStatus::Unavailable);
-    assert_eq!(PosterStatus::from_db_value(99), PosterStatus::Remote);
-
-    assert_eq!(
-        ShowSyncStatus::from(PosterStatus::Remote),
-        ShowSyncStatus::Pending
-    );
-    assert_eq!(
-        ShowSyncStatus::from(PosterStatus::Cached),
-        ShowSyncStatus::Completed
-    );
-    assert_eq!(
-        ShowSyncStatus::from(PosterStatus::Unavailable),
-        ShowSyncStatus::Unavailable
-    );
-
-    assert_eq!(
-        PosterStatus::from(ShowSyncStatus::Pending),
-        PosterStatus::Remote
-    );
-    assert_eq!(
-        PosterStatus::from(ShowSyncStatus::Completed),
-        PosterStatus::Cached
-    );
-    assert_eq!(
-        PosterStatus::from(ShowSyncStatus::Unavailable),
-        PosterStatus::Unavailable
-    );
-
-    use shared::models::EpisodeSyncStatus;
-    assert_eq!(
-        ShowSyncStatus::from(EpisodeSyncStatus::Pending),
-        ShowSyncStatus::Pending
-    );
-    assert_eq!(
-        ShowSyncStatus::from(EpisodeSyncStatus::Completed),
-        ShowSyncStatus::Completed
-    );
-    assert_eq!(
-        ShowSyncStatus::from(EpisodeSyncStatus::Unavailable),
-        ShowSyncStatus::Unavailable
-    );
-
-    assert_eq!(
-        EpisodeSyncStatus::from(ShowSyncStatus::Pending),
-        EpisodeSyncStatus::Pending
-    );
-    assert_eq!(
-        EpisodeSyncStatus::from(ShowSyncStatus::Completed),
-        EpisodeSyncStatus::Completed
-    );
-    assert_eq!(
-        EpisodeSyncStatus::from(ShowSyncStatus::Unavailable),
-        EpisodeSyncStatus::Unavailable
-    );
-
-    assert_eq!(PosterStatus::Remote.as_db_value(), 0);
-    assert_eq!(PosterStatus::Cached.as_db_value(), 1);
-    assert_eq!(PosterStatus::Unavailable.as_db_value(), 2);
-    assert_eq!(PosterStatus::from_db_value(0), PosterStatus::Remote);
-    assert_eq!(PosterStatus::from_db_value(1), PosterStatus::Cached);
-    assert_eq!(PosterStatus::from_db_value(2), PosterStatus::Unavailable);
-    assert_eq!(PosterStatus::from_db_value(999), PosterStatus::Remote);
-
-    assert_eq!(ShowSyncStatus::Pending.as_db_value(), 0);
-    assert_eq!(ShowSyncStatus::Completed.as_db_value(), 1);
-    assert_eq!(ShowSyncStatus::Unavailable.as_db_value(), 2);
-    assert_eq!(ShowSyncStatus::from_db_value(0), ShowSyncStatus::Pending);
-    assert_eq!(ShowSyncStatus::from_db_value(1), ShowSyncStatus::Completed);
-    assert_eq!(
-        ShowSyncStatus::from_db_value(2),
-        ShowSyncStatus::Unavailable
-    );
-    assert_eq!(ShowSyncStatus::from_db_value(999), ShowSyncStatus::Pending);
-
-    let artwork_target = engine::traits::ShowArtworkTarget {
-        id: "show1".into(),
-        poster_url: Some("url".into()),
-        poster_status: 1,
-        backdrop_url: Some("bd".into()),
-        backdrop_status: 1,
-    };
-    assert_eq!(artwork_target.clone(), artwork_target);
-    let def_artwork = engine::traits::ShowArtworkTarget::default();
-    assert_eq!(def_artwork.id, "");
-}
-
-struct MinimalImageCacheStore;
-
-#[async_trait]
-impl ImageCacheStore for MinimalImageCacheStore {
-    async fn get_poster_bytes(&self, _filename: &str) -> Result<Option<Vec<u8>>, EngineError> {
-        Ok(None)
-    }
-
-    async fn save_poster_bytes(
-        &self,
-        _filename: &str,
-        _data: &[u8],
-    ) -> Result<String, EngineError> {
-        Ok(String::new())
-    }
-
-    async fn has_poster(&self, _filename: &str) -> Result<bool, EngineError> {
-        Ok(false)
-    }
-}
-
-#[tokio::test]
-async fn test_image_cache_store_default_methods() {
-    let store = MinimalImageCacheStore;
-    assert_eq!(store.get_backdrop_bytes("file.jpg").await.unwrap(), None);
-    assert_eq!(
-        store
-            .save_backdrop_bytes("file.jpg", b"bytes")
-            .await
-            .unwrap(),
-        ""
-    );
-    assert!(!store.has_backdrop("file.jpg").await.unwrap());
 }
 
 struct MinimalShowDetailStore;

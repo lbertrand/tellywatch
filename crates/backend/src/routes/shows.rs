@@ -27,9 +27,9 @@ pub async fn get_show_detail(
         Ok(Some(mut detail)) => {
             let canonical_id = detail.id.clone();
             let unhydrated = is_unhydrated(&detail);
-            let in_queue = state
+            let is_high_priority_queued = state
                 .queue_store
-                .is_show_pending_hydration(&canonical_id)
+                .has_high_priority_tmdb_job(&canonical_id, 100)
                 .await
                 .unwrap_or(false);
 
@@ -43,7 +43,7 @@ pub async fn get_show_detail(
                 true
             };
 
-            if (unhydrated || is_stale) && !in_queue {
+            if (unhydrated || is_stale) && !is_high_priority_queued {
                 let reason = if unhydrated {
                     "unhydrated"
                 } else {
@@ -57,7 +57,7 @@ pub async fn get_show_detail(
                 let _ = state
                     .queue_store
                     .push_tmdb_job(
-                        "sync_show",
+                        "show",
                         &canonical_id,
                         -1,
                         100,
@@ -93,7 +93,7 @@ pub async fn get_show_detail(
                 };
                 let _ = state
                     .queue_store
-                    .push_tmdb_job("sync_show", &id, -1, 100, popularity)
+                    .push_tmdb_job("show", &id, -1, 100, popularity)
                     .await;
                 let _ = state.priority_tx.try_send(id.clone());
                 Ok(Json(rich))

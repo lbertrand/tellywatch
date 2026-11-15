@@ -84,9 +84,11 @@ async fn test_run_delta_sweeper_handles_offline_and_shutdown() {
     });
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
-    let handle = tokio::spawn(run_delta_sweeper(
+    let handle = tokio::spawn(run_delta_sweeper_with_queue(
         detail_store,
         changes_provider,
+        None,
+        None,
         Duration::from_millis(15),
         shutdown_rx,
     ));

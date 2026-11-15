@@ -1,9 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine::traits::{
-    CatalogEnricher, CatalogStore, RichShowHydrator, ShowDetailStore, TmdbChangesProvider,
-};
+use engine::traits::{CatalogStore, RichShowHydrator, ShowDetailStore, TmdbChangesProvider};
 use shared::models::{EngineError, WorkerLaneStatus};
 
 use super::delta::run_delta_sweeper_with_queue;
@@ -11,13 +9,12 @@ pub use super::delta::{calculate_24h_date_window, sweep_delta_changes};
 use super::pool::{execute_hydration, run_summary_logger, run_worker_pool};
 use super::telemetry::CoordinatorTelemetry;
 
-/// Outcome of a single coordinator execution cycle across the 3 lanes.
+/// Outcome of a single coordinator execution cycle.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum CycleOutcome {
     Lane1Priority(String),
     Lane1Delta(String),
     Lane2BackgroundSweep(usize),
-    Lane3ImageCache(usize),
     Idle,
     TransientFailure {
         show_id: String,
@@ -34,7 +31,6 @@ pub struct WorkerCoordinator {
     detail_store: Arc<dyn ShowDetailStore>,
     catalog_store: Arc<dyn CatalogStore>,
     hydrator: Arc<dyn RichShowHydrator>,
-    enricher: Arc<dyn CatalogEnricher>,
     changes_provider: Arc<dyn TmdbChangesProvider>,
     priority_rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<String>>>,
     queue_store: Option<Arc<dyn engine::QueueStore>>,
@@ -45,7 +41,6 @@ pub struct WorkerCoordinator {
     max_backoff: Duration,
     consecutive_failures: u32,
     worker_concurrency: usize,
-    image_concurrency: usize,
     summary_interval: Duration,
     delta_sweep_interval: Duration,
     delta_sweeper_enabled: bool,
@@ -58,7 +53,6 @@ impl WorkerCoordinator {
         detail_store: Arc<dyn ShowDetailStore>,
         catalog_store: Arc<dyn CatalogStore>,
         hydrator: Arc<dyn RichShowHydrator>,
-        enricher: Arc<dyn CatalogEnricher>,
         priority_rx: tokio::sync::mpsc::Receiver<String>,
     ) -> Self {
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
@@ -66,7 +60,6 @@ impl WorkerCoordinator {
             detail_store,
             catalog_store,
             hydrator,
-            enricher,
             changes_provider: Arc::new(engine::tmdb::changes::TmdbChangesClient::new()),
             priority_rx: Arc::new(tokio::sync::Mutex::new(priority_rx)),
             queue_store: None,
@@ -77,7 +70,6 @@ impl WorkerCoordinator {
             max_backoff: Duration::from_secs(30),
             consecutive_failures: 0,
             worker_concurrency: 16,
-            image_concurrency: 4,
             summary_interval: Duration::from_secs(60),
             delta_sweep_interval: Duration::from_secs(24 * 60 * 60),
             delta_sweeper_enabled: true,
@@ -100,12 +92,6 @@ impl WorkerCoordinator {
         self.worker_concurrency
     }
 
-    pub fn with_lane_concurrency(mut self, lane2: usize, lane3: usize) -> Self {
-        self.worker_concurrency = lane2.clamp(1, 16);
-        self.image_concurrency = lane3.clamp(1, 4);
-        self
-    }
-
     pub fn with_queue_store(mut self, queue_store: Arc<dyn engine::QueueStore>) -> Self {
         self.queue_store = Some(queue_store);
         self
@@ -117,14 +103,6 @@ impl WorkerCoordinator {
     ) -> Self {
         self.watchlist_store = Some(watchlist_store);
         self
-    }
-
-    pub fn lane2_concurrency(&self) -> usize {
-        self.worker_concurrency
-    }
-
-    pub fn lane3_concurrency(&self) -> usize {
-        self.image_concurrency
     }
 
     pub fn with_backoff(mut self, initial: Duration, max: Duration) -> Self {
@@ -177,33 +155,13 @@ impl WorkerCoordinator {
     }
 
     pub fn default_telemetry() -> Vec<WorkerLaneStatus> {
-        vec![
-            WorkerLaneStatus {
-                name: "Catalog Data".to_string(),
-                state: "idle".to_string(),
-                processed_count: 0,
-                error_count: 0,
-                is_throttled: false,
-            },
-            WorkerLaneStatus {
-                name: "Images".to_string(),
-                state: "idle".to_string(),
-                processed_count: 0,
-                error_count: 0,
-                is_throttled: false,
-            },
-        ]
-    }
-
-    pub fn emit_summary_log(&self) {
-        let telemetry = self.get_telemetry();
-        let cat = &telemetry[0];
-        let img = &telemetry[1];
-        tracing::info!(
-            "Worker coordinator 60s summary: Catalog Data: [state={}, processed={}, errors={}, throttled={}]; Images: [state={}, processed={}, errors={}, throttled={}]",
-            cat.state, cat.processed_count, cat.error_count, cat.is_throttled,
-            img.state, img.processed_count, img.error_count, img.is_throttled,
-        );
+        vec![WorkerLaneStatus {
+            name: "Catalog Data".to_string(),
+            state: "idle".to_string(),
+            processed_count: 0,
+            error_count: 0,
+            is_throttled: false,
+        }]
     }
 
     pub fn shutdown(&self) {
@@ -212,15 +170,6 @@ impl WorkerCoordinator {
 
     pub fn shutdown_receiver(&self) -> tokio::sync::watch::Receiver<bool> {
         self.shutdown_rx.clone()
-    }
-
-    pub fn maybe_emit_summary_log(&self) -> bool {
-        if self.telemetry.should_emit_summary(self.summary_interval) {
-            self.emit_summary_log();
-            true
-        } else {
-            false
-        }
     }
 
     /// Executes a single priority-ordered coordination cycle.
@@ -334,41 +283,6 @@ impl WorkerCoordinator {
             if enriched_count > 0 {
                 return Ok(CycleOutcome::Lane2BackgroundSweep(enriched_count));
             }
-        } else {
-            match self
-                .enricher
-                .prefetch_metadata(&*self.catalog_store, self.worker_concurrency)
-                .await
-            {
-                Ok(sweep) => {
-                    self.telemetry
-                        .catalog
-                        .record_processed(sweep.shows_enriched as u64);
-                    if sweep.is_throttled {
-                        self.telemetry.catalog.set_throttled(true);
-                        tracing::warn!("Worker coordinator throttled; backing off");
-                    } else {
-                        self.telemetry.catalog.set_throttled(false);
-                        if sweep.shows_enriched == 0 {
-                            self.telemetry.catalog.set_state("idle");
-                        }
-                    }
-                    if sweep.shows_enriched > 0 || sweep.skipped > 0 {
-                        tracing::debug!(
-                            "Worker coordinator completed batch: enriched={}, skipped={}, throttled={}",
-                            sweep.shows_enriched, sweep.skipped, sweep.is_throttled
-                        );
-                    }
-                    if sweep.shows_enriched > 0 {
-                        return Ok(CycleOutcome::Lane2BackgroundSweep(sweep.shows_enriched));
-                    }
-                }
-                Err(e) => {
-                    self.telemetry.catalog.record_error();
-                    tracing::warn!("Worker coordinator catalog sweep error: {e}");
-                    return Err(e);
-                }
-            }
         }
         self.telemetry.catalog.set_state("idle");
 
@@ -461,7 +375,7 @@ impl WorkerCoordinator {
     }
 }
 
-/// Spawns the 3-Lane Priority Worker Coordinator.
+/// Spawns the Priority Worker Coordinator.
 pub fn spawn_worker_coordinator(coordinator: WorkerCoordinator) -> tokio::task::JoinHandle<()> {
     coordinator.spawn()
 }

@@ -61,6 +61,7 @@ pub fn classify_active_entry(entry: &WatchlistEntry) -> (ActiveWatchlistPriority
 /// 2. Ready unstarted
 /// 3. Airing soon (soonest air date first)
 /// 4. Caught up
+///
 /// Ties broken by title (case-insensitive A–Z).
 pub fn sort_active_watchlist_entries(entries: &mut [WatchlistEntry]) {
     entries.sort_by(|a, b| {
@@ -101,7 +102,7 @@ pub fn partition_watchlist_entries(
         }
     }
     sort_active_watchlist_entries(&mut active);
-    ended_completed.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    ended_completed.sort_by_key(|a| a.title.to_lowercase());
     (active, ended_completed)
 }
 
@@ -272,7 +273,7 @@ pub fn filter_and_sort_watchlist_entries(
             });
         }
         WatchlistSortOrder::Title => {
-            filtered.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+            filtered.sort_by_key(|a| a.title.to_lowercase());
         }
     }
 

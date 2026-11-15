@@ -10,10 +10,7 @@ pub fn resolve_still_url(url: &str) -> String {
     let trimmed = url.trim();
     if trimmed.is_empty() || trimmed == "none" {
         String::new()
-    } else if trimmed.starts_with("http://")
-        || trimmed.starts_with("https://")
-        || trimmed.starts_with("/api/v1/")
-    {
+    } else if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
         trimmed.to_string()
     } else if trimmed.starts_with('/') {
         format!("https://image.tmdb.org/t/p/w780{trimmed}")

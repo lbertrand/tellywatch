@@ -125,10 +125,7 @@ async fn bdd_given_hover_on_ambient_dot_when_hovered_then_displays_catalog_and_q
             );
             assert!(html.contains("100"));
             assert!(html.contains("Queue"), "Card must display 'Queue'");
-            assert!(
-                html.contains("Engine"),
-                "Card must display 'Engine'"
-            );
+            assert!(html.contains("Engine"), "Card must display 'Engine'");
             assert!(html.contains("SQLite WAL"));
 
             // Last sync timestamp
@@ -695,11 +692,13 @@ fn test_compute_status_tooltip_handles_all_permutations() {
     let healthy = sample_health();
 
     // Total == 0 branch with sync false
-    let mut zero_cat = CatalogStatusResponse::default();
-    zero_cat.total_shows = 0;
+    let mut zero_cat = CatalogStatusResponse {
+        total_shows: 0,
+        is_syncing: false,
+        pending_updates: 0,
+        ..Default::default()
+    };
     zero_cat.stats.total_shows = 0;
-    zero_cat.is_syncing = false;
-    zero_cat.pending_updates = 0;
     let tooltip_zero = frontend::components::header::status::compute_status_tooltip(
         Some(&healthy),
         Some(&zero_cat),

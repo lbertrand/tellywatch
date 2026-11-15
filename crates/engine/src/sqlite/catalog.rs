@@ -6,19 +6,13 @@ use sqlx::{Pool, Sqlite};
 
 use crate::pure::fts_query::FtsQuerySanitizer;
 use crate::sqlite::catalog_mapping::{map_show_tuple, ShowRowTuple};
-use crate::traits::{
-    CatalogStore, ShowArtworkTarget, ShowMetadataUpdate,
-};
+use crate::traits::{CatalogStore, ShowMetadataUpdate};
 
 impl crate::sqlite::SqliteEngine {
     async fn acquire_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
         self.pool().await.ok_or_else(|| {
             EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
         })
-    }
-
-    async fn set_posters_cached(&self, _ids: &[String], _cached: bool) -> Result<(), EngineError> {
-        Ok(())
     }
 
     async fn execute_search_query(
@@ -94,8 +88,13 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
             let existing_ids: std::collections::HashSet<String> =
                 rows.iter().map(|r| r.0.clone()).collect();
             let overview_fts = format!("{{overview}}: {sanitized}");
-            let overview_rows =
-                Self::execute_search_query(&pool, &overview_fts, &raw_query, remaining + rows.len() as i64).await?;
+            let overview_rows = Self::execute_search_query(
+                &pool,
+                &overview_fts,
+                &raw_query,
+                remaining + rows.len() as i64,
+            )
+            .await?;
             for row in overview_rows {
                 if !existing_ids.contains(&row.0) {
                     rows.push(row);
@@ -267,20 +266,18 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
 
         sqlx::query(
             r#"
-            INSERT INTO catalog_sync_metadata (id, last_synced_at, outcome, total_synced, last_delta_sweep_at, updated_at)
-            VALUES (1, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            INSERT INTO catalog_sync_metadata (id, last_synced_at, outcome, total_synced, updated_at)
+            VALUES (1, ?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT(id) DO UPDATE SET
                 last_synced_at = excluded.last_synced_at,
                 outcome = excluded.outcome,
                 total_synced = excluded.total_synced,
-                last_delta_sweep_at = excluded.last_delta_sweep_at,
                 updated_at = CURRENT_TIMESTAMP
             "#,
         )
         .bind(&metadata.last_synced_at)
         .bind(&outcome_str)
         .bind(metadata.total_synced as i64)
-        .bind(&metadata.last_synced_at)
         .execute(&pool)
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
@@ -288,19 +285,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         Ok(())
     }
 
-    async fn get_unhydrated_popular_shows(&self, limit: usize) -> Result<Vec<String>, EngineError> {
-        let shows = self.get_unhydrated_shows_metadata(limit).await?;
-        Ok(shows.into_iter().map(|s| s.id).collect())
-    }
-
-    async fn get_unhydrated_shows_metadata(
-        &self,
-        limit: usize,
-    ) -> Result<Vec<ShowSearchResult>, EngineError> {
-        self.get_shows_missing_metadata(limit).await
-    }
-
-    async fn get_shows_missing_metadata(
+    async fn get_shows_needing_hydration(
         &self,
         limit: usize,
     ) -> Result<Vec<ShowSearchResult>, EngineError> {
@@ -320,82 +305,6 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
         Ok(rows.into_iter().map(map_show_tuple).collect())
-    }
-
-    async fn get_shows_needing_hydration(
-        &self,
-        limit: usize,
-    ) -> Result<Vec<ShowSearchResult>, EngineError> {
-        self.get_shows_missing_metadata(limit).await
-    }
-
-    async fn get_shows_needing_metadata(
-        &self,
-        limit: usize,
-    ) -> Result<Vec<ShowSearchResult>, EngineError> {
-        self.get_shows_missing_metadata(limit).await
-    }
-
-    async fn get_shows_needing_image_cache(
-        &self,
-        limit: usize,
-    ) -> Result<Vec<ShowSearchResult>, EngineError> {
-        let pool = self.acquire_pool().await?;
-        let rows: Vec<ShowRowTuple> = sqlx::query_as(
-            r#"
-            SELECT id, title, release_year, overview, poster_url, provider_ids, popularity, imdb_id, tvdb_id
-            FROM shows
-            WHERE poster_url LIKE 'https://%' OR poster_url LIKE 'http://%'
-            ORDER BY popularity DESC, rowid ASC
-            LIMIT ?
-            "#,
-        )
-        .bind(limit as i64)
-        .fetch_all(&pool)
-        .await
-        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
-
-        Ok(rows.into_iter().map(map_show_tuple).collect())
-    }
-
-    async fn get_shows_needing_artwork_cache(
-        &self,
-        limit: usize,
-    ) -> Result<Vec<ShowArtworkTarget>, EngineError> {
-        let pool = self.acquire_pool().await?;
-        let rows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
-            r#"
-            SELECT s.id, s.poster_url, d.backdrop_url
-            FROM shows s
-            LEFT JOIN show_details d ON s.id = d.show_id
-            WHERE s.poster_url IS NOT NULL AND s.poster_url != 'none'
-            ORDER BY s.popularity DESC, s.rowid ASC
-            LIMIT ?
-            "#,
-        )
-        .bind(limit as i64)
-        .fetch_all(&pool)
-        .await
-        .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
-
-        Ok(rows
-            .into_iter()
-            .map(|(id, poster_url, backdrop_url)| ShowArtworkTarget {
-                id,
-                poster_url,
-                poster_status: 0,
-                backdrop_url,
-                backdrop_status: 0,
-            })
-            .collect())
-    }
-
-    async fn mark_backdrop_cached(&self, _show_id: &str) -> Result<(), EngineError> {
-        Ok(())
-    }
-
-    async fn mark_backdrop_unavailable(&self, _show_id: &str) -> Result<(), EngineError> {
-        Ok(())
     }
 
     async fn update_show_metadata(
@@ -472,14 +381,6 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
         }
 
         Ok(())
-    }
-
-    async fn mark_posters_cached(&self, ids: &[String]) -> Result<(), EngineError> {
-        self.set_posters_cached(ids, true).await
-    }
-
-    async fn mark_posters_uncached(&self, ids: &[String]) -> Result<(), EngineError> {
-        self.set_posters_cached(ids, false).await
     }
 
     async fn get_show_by_id(&self, id: &str) -> Result<Option<ShowSearchResult>, EngineError> {

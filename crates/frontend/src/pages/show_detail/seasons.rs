@@ -144,13 +144,10 @@ pub fn is_series_caught_up(
             .filter(|s| s.season_number > 0)
             .any(|s| compute_season_watch_status(s, None) == SeasonWatchStatus::Unstarted);
 
-        let all_prior_completed = seasons
-            .iter()
-            .filter(|s| s.season_number > 0)
-            .all(|s| {
-                let st = compute_season_watch_status(s, None);
-                st == SeasonWatchStatus::Completed || st == SeasonWatchStatus::Unstarted
-            });
+        let all_prior_completed = seasons.iter().filter(|s| s.season_number > 0).all(|s| {
+            let st = compute_season_watch_status(s, None);
+            st == SeasonWatchStatus::Completed || st == SeasonWatchStatus::Unstarted
+        });
 
         has_unstarted && all_prior_completed
     }

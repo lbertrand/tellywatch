@@ -1,34 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-/// Status of show episodes synchronization.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EpisodeSyncStatus {
-    Pending,
-    Completed,
-    Unavailable,
-}
-
-impl EpisodeSyncStatus {
-    /// Database representation of this status.
-    pub const fn as_db_value(self) -> i64 {
-        match self {
-            EpisodeSyncStatus::Pending => 0,
-            EpisodeSyncStatus::Completed => 1,
-            EpisodeSyncStatus::Unavailable => 2,
-        }
-    }
-
-    /// Convert from database integer representation.
-    pub const fn from_db_value(val: i64) -> Self {
-        match val {
-            1 => EpisodeSyncStatus::Completed,
-            2 => EpisodeSyncStatus::Unavailable,
-            _ => EpisodeSyncStatus::Pending,
-        }
-    }
-}
-
 /// Up next episode details.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UpNextEpisode {
@@ -119,23 +90,4 @@ pub struct EpisodeDetail {
     pub still_path: Option<String>,
     #[serde(default)]
     pub runtime: Option<u32>,
-}
-
-/// Outcome of prefetching show episodes.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum EpisodePrefetchOutcome {
-    Success { episodes_stored: u32 },
-    AlreadyCurrent,
-    OfflineQueued,
-    Unavailable,
-}
-
-/// Outcome of running a batch cycle of episode prefetching.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct EpisodeBatchOutcome {
-    pub shows_processed: usize,
-    pub episodes_stored: usize,
-    pub skipped: usize,
-    pub unavailable: usize,
 }

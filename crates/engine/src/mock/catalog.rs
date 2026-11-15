@@ -2,14 +2,13 @@ use async_trait::async_trait;
 use shared::models::{EngineError, ShowSearchResult};
 use std::sync::Arc;
 
-use crate::traits::{CatalogStore, PosterStatus};
+use crate::traits::CatalogStore;
 
 /// Mock implementation of `CatalogStore` for unit and integration testing.
 #[derive(Debug, Clone, Default)]
 pub struct MockCatalogStore {
     shows: Arc<tokio::sync::RwLock<Vec<ShowSearchResult>>>,
     metadata: Arc<tokio::sync::RwLock<Option<shared::models::CatalogSyncMetadata>>>,
-    cached_posters: Arc<tokio::sync::RwLock<std::collections::HashSet<String>>>,
     query_error: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -19,7 +18,7 @@ impl MockCatalogStore {
         Self::default()
     }
 
-    /// Sets the mock store to simulate a query failure on `get_shows_needing_metadata`.
+    /// Sets the mock store to simulate a query failure on `get_shows_needing_hydration`.
     pub fn with_query_error(self) -> Self {
         self.query_error
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -119,14 +118,20 @@ impl CatalogStore for MockCatalogStore {
         Ok(())
     }
 
-    async fn get_unhydrated_popular_shows(&self, limit: usize) -> Result<Vec<String>, EngineError> {
+    async fn get_shows_needing_hydration(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<ShowSearchResult>, EngineError> {
+        if self.query_error.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(EngineError::DatabaseError(
+                "catalog query failure".to_string(),
+            ));
+        }
         let guard = self.shows.read().await;
-        let mut unhydrated: Vec<&ShowSearchResult> = guard
+        let mut unhydrated: Vec<ShowSearchResult> = guard
             .iter()
-            .filter(|show| match &show.poster_url {
-                Some(url) => url != "none" && !url.starts_with('/'),
-                None => true,
-            })
+            .filter(|s| s.overview.is_none() || s.overview.as_deref() == Some(""))
+            .cloned()
             .collect();
         unhydrated.sort_by(|a, b| {
             b.popularity
@@ -134,12 +139,8 @@ impl CatalogStore for MockCatalogStore {
                 .partial_cmp(&a.popularity.unwrap_or(0.0))
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
-        let ids = unhydrated
-            .into_iter()
-            .take(limit)
-            .map(|s| s.id.clone())
-            .collect();
-        Ok(ids)
+        unhydrated.truncate(limit);
+        Ok(unhydrated)
     }
 
     async fn update_show_metadata(
@@ -184,66 +185,7 @@ impl CatalogStore for MockCatalogStore {
 
     async fn get_show_by_id(&self, id: &str) -> Result<Option<ShowSearchResult>, EngineError> {
         let guard = self.shows.read().await;
-        let cached = self.cached_posters.read().await;
-        Ok(guard.iter().find(|s| s.id == id).map(|s| {
-            let mut res = s.clone();
-            if cached.contains(&s.id) {
-                res.poster_url = Some(format!("/api/v1/images/posters/{id}.jpg"));
-            }
-            res
-        }))
-    }
-
-    async fn get_shows_needing_metadata(
-        &self,
-        limit: usize,
-    ) -> Result<Vec<ShowSearchResult>, EngineError> {
-        if self.query_error.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(EngineError::DatabaseError(
-                "catalog query failure".to_string(),
-            ));
-        }
-        let guard = self.shows.read().await;
-        Ok(guard
-            .iter()
-            .filter(|s| s.overview.is_none() || s.poster_url.is_none())
-            .take(limit)
-            .cloned()
-            .collect())
-    }
-
-    async fn get_shows_needing_image_cache(
-        &self,
-        limit: usize,
-    ) -> Result<Vec<ShowSearchResult>, EngineError> {
-        let shows = self.shows.read().await;
-        let cached = self.cached_posters.read().await;
-        Ok(shows
-            .iter()
-            .filter(|s| {
-                !cached.contains(&s.id)
-                    && s.poster_url
-                        .as_deref()
-                        .map(|u| u.starts_with("http"))
-                        .unwrap_or(false)
-            })
-            .take(limit)
-            .cloned()
-            .collect())
-    }
-
-    async fn mark_posters_cached(&self, ids: &[String]) -> Result<(), EngineError> {
-        let mut cached = self.cached_posters.write().await;
-        cached.extend(ids.iter().cloned());
-        Ok(())
-    }
-
-    async fn mark_posters_uncached(&self, ids: &[String]) -> Result<(), EngineError> {
-        let mut cached = self.cached_posters.write().await;
-        for id in ids {
-            cached.remove(id);
-        }
-        Ok(())
+        Ok(guard.iter().find(|s| s.id == id).cloned())
     }
 
     async fn update_shows_metadata_batch(
@@ -251,7 +193,6 @@ impl CatalogStore for MockCatalogStore {
         updates: &[crate::traits::ShowMetadataUpdate],
     ) -> Result<(), EngineError> {
         let mut guard = self.shows.write().await;
-        let mut cached = self.cached_posters.write().await;
         for u in updates {
             if let Some(show) = guard.iter_mut().find(|s| s.id == u.id) {
                 if let Some(ref t) = u.title {
@@ -271,15 +212,6 @@ impl CatalogStore for MockCatalogStore {
                 }
                 if let Some(ref tvdb) = u.tvdb_id {
                     show.tvdb_id = Some(tvdb.clone());
-                }
-                match u.poster_status {
-                    Some(PosterStatus::Cached) => {
-                        cached.insert(u.id.clone());
-                    }
-                    Some(PosterStatus::Remote | PosterStatus::Unavailable) => {
-                        cached.remove(&u.id);
-                    }
-                    None => {}
                 }
             }
         }

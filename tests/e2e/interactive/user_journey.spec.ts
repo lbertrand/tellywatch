@@ -25,10 +25,10 @@ function cleanCatalog() {
 function seedCatalog() {
   cleanCatalog();
   executeSql(`
-    INSERT INTO shows (id, title, release_year, overview, provider_ids, episodes_status, popularity)
+    INSERT INTO shows (id, title, release_year, overview, provider_ids, popularity)
     VALUES
-    ('slow-horses', 'Slow Horses', 2022, 'British espionage drama series.', '["apple-tv-plus"]', 2, 95.0),
-    ('broadchurch', 'Broadchurch', 2013, 'British crime drama television series.', '["itvx"]', 2, 85.0);
+    ('slow-horses', 'Slow Horses', 2022, 'British espionage drama series.', '["apple-tv-plus"]', 95.0),
+    ('broadchurch', 'Broadchurch', 2013, 'British crime drama television series.', '["itvx"]', 85.0);
 
     INSERT INTO show_details (show_id, tagline, backdrop_url, bbfc_rating, genres, episode_run_time, status)
     VALUES
@@ -241,21 +241,21 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       const cards = appPage.locator('.watchlist-card-wrapper');
       await expect(cards).toHaveCount(2);
 
-      // In-progress show ("Slow Horses") appears first, displaying S2 E1 Next
+      // In-progress show ("Slow Horses") appears first, displaying S2:E1 • Episode 1
       const firstCard = cards.nth(0);
       await expect(firstCard).toHaveAttribute('data-show-id', 'slow-horses');
-      await expect(firstCard.locator('.card-up-next-badge')).toContainText('S2 E1 Next');
+      await expect(firstCard.locator('.card-subtitle')).toContainText('S2:E1 • Episode 1');
 
-      // Unstarted show ("Broadchurch") appears second, displaying S1 E1 Next
+      // Unstarted show ("Broadchurch") appears second, displaying S1:E1 • Episode 1
       const secondCard = cards.nth(1);
       await expect(secondCard).toHaveAttribute('data-show-id', 'broadchurch');
-      await expect(secondCard.locator('.card-up-next-badge')).toContainText('S1 E1 Next');
+      await expect(secondCard.locator('.card-subtitle')).toContainText('S1:E1 • Episode 1');
     } finally {
       cleanCatalog();
     }
   });
 
-  test('GIVEN a show on the watchlist WHEN the user clicks "Reset Progress" THEN all episodes return to unwatched and the card updates immediately', async ({ appPage }) => {
+  test('GIVEN a show on the watchlist WHEN the user clicks "Reset Progress" on show detail THEN all episodes return to unwatched and the watchlist card updates immediately', async ({ appPage }) => {
     seedCatalog();
     seedWatchlist(['slow-horses']);
     seedWatchHistory('slow-horses', 1, [1, 2, 3, 4, 5, 6]);
@@ -266,17 +266,23 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
 
       const card = appPage.locator('.watchlist-card-wrapper[data-show-id="slow-horses"]');
       await expect(card).toBeVisible();
-      await expect(card.locator('.card-up-next-badge')).toContainText('S2 E1 Next');
+      await expect(card.locator('.card-subtitle')).toContainText('S2:E1 • Episode 1');
 
-      // Click Reset Progress
-      const resetBtn = card.locator('.watchlist-reset-btn.btn-reset-progress');
+      // Navigate to Show Detail page and click Reset Progress in HeroBanner
+      await card.click();
+      await expect(appPage).toHaveURL(/.*#(shows|show)\/slow-horses/);
+      await expect(appPage.locator('.show-detail-container')).toBeVisible();
+
+      const resetBtn = appPage.locator('.hero-reset-progress-btn.btn-reset-progress');
       await expect(resetBtn).toBeVisible();
       await resetBtn.click();
 
-      // Card updates immediately: progress resets and up next returns to S1 E1
-      await expect(card.locator('.card-up-next-badge')).toContainText('S1 E1 Next');
-      await expect(card.locator('.card-progress-bar')).toHaveCount(0);
-      await expect(card.locator('.watchlist-season-btn', { hasText: 'Mark S1 Watched' })).toBeVisible();
+      // Return to watchlist and verify progress resets and up next returns to S1:E1
+      await appPage.goto('/#watchlist');
+      await expect(appPage.locator('.watchlist-container')).toBeVisible();
+      const updatedCard = appPage.locator('.watchlist-card-wrapper[data-show-id="slow-horses"]');
+      await expect(updatedCard.locator('.card-subtitle')).toContainText('S1:E1 • Episode 1');
+      await expect(updatedCard.locator('.card-progress-bar')).toHaveCount(0);
     } finally {
       cleanCatalog();
     }
@@ -337,50 +343,45 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await expect(appPage).toHaveURL(/.*#\/?watchlist/);
       await expect(appPage.locator('.watchlist-container')).toBeVisible();
 
-      // Card renders with initial unstarted state -> S1 E1 Next and Mark S1 Watched button
+      // Card renders with initial unstarted state -> S1:E1 • Episode 1
       const card = appPage.locator('.watchlist-card-wrapper[data-show-id="slow-horses"]');
       await expect(card).toBeVisible();
-      await expect(card.locator('.card-up-next-badge')).toContainText('S1 E1 Next');
+      await expect(card.locator('.card-subtitle')).toContainText('S1:E1 • Episode 1');
 
-      // 5. Mark Season 1 watched
-      const markSeason1Btn = card.locator('.watchlist-season-btn', { hasText: 'Mark S1 Watched' });
-      await expect(markSeason1Btn).toBeVisible();
-      await markSeason1Btn.click();
-
-      // 6. THEN card updates to display "S2 E1 Next" with updated progress bar (50%)
-      await expect(card.locator('.card-up-next-badge')).toContainText('S2 E1 Next');
-      const progressFill = card.locator('.card-progress-bar-fill');
-      await expect(progressFill).toHaveAttribute('style', /width:\s*50(\.0+)?%/);
-
-      // 7. Navigate back to show detail page and verify episode watch toggle on season accordion
+      // 5. Navigate to show detail page and mark Season 1 watched via season tab tick button
       await appPage.goto('/#show/slow-horses');
       await expect(appPage.locator('.show-detail-container')).toBeVisible();
 
-      const season2Accordion = appPage.locator('.season-accordion-item[data-season-number="2"]');
-      await expect(season2Accordion).toBeVisible();
-      // Expand Season 2 accordion
-      const season2Header = season2Accordion.locator('.season-accordion-header');
-      await season2Header.click();
+      const season1Tab = appPage.locator('.season-tab-btn[data-season-number="1"]');
+      await expect(season1Tab).toBeVisible();
+      const markSeason1Btn = season1Tab.locator('.season-mark-watched-btn');
+      await expect(markSeason1Btn).toBeVisible();
+      await markSeason1Btn.click();
 
-      const s2ep1Row = season2Accordion.locator('.episode-row[data-episode-number="1"]');
-      await expect(s2ep1Row).toBeVisible();
-      const s2ep1Toggle = s2ep1Row.locator('.episode-watch-toggle');
+      // 6. Select Season 2 tab and verify episode watch toggle on season episode grid
+      const season2Tab = appPage.locator('.season-tab-btn[data-season-number="2"]');
+      await expect(season2Tab).toBeVisible();
+      await season2Tab.click();
+
+      const s2ep1Card = appPage.locator('.episode-card[data-episode-number="1"]');
+      await expect(s2ep1Card).toBeVisible();
+      const s2ep1Toggle = s2ep1Card.locator('.episode-watch-toggle');
       await expect(s2ep1Toggle).toBeVisible();
       await s2ep1Toggle.click();
       await expect(s2ep1Toggle).toHaveClass(/watched/);
 
-      // 8. Return to Watchlist view to verify the closed user loop (RE-79, RE-81)
+      // 7. Return to Watchlist view to verify the closed user loop (RE-79, RE-81)
       const returnWatchlistTab = appPage.locator('a.nav-tab[href="#watchlist"]');
       await returnWatchlistTab.click();
       await expect(appPage).toHaveURL(/.*#\/?watchlist/);
       await expect(appPage.locator('.watchlist-container')).toBeVisible();
 
-      // Verify PureShowCard displays updated progress (7 of 12 episodes = 58%) and up-next episode (S2 E2 Next)
+      // Verify PureShowCard displays updated progress (7 of 12 episodes = 58%) and up-next episode (S2:E2 • Episode 2)
       const watchlistCard = appPage.locator('.watchlist-card-wrapper[data-show-id="slow-horses"]');
       await expect(watchlistCard).toBeVisible();
-      await expect(watchlistCard.locator('.card-up-next-badge')).toContainText('S2 E2 Next');
+      await expect(watchlistCard.locator('.card-subtitle')).toContainText('S2:E2 • Episode 2');
       const updatedProgressFill = watchlistCard.locator('.card-progress-bar-fill');
-      await expect(updatedProgressFill).toHaveAttribute('style', /width:\s*58(\.3+)?%/);
+      await expect(updatedProgressFill).toHaveAttribute('style', /width:\s*58(\.\d+)?%/);
     } finally {
       cleanCatalog();
     }
@@ -389,9 +390,9 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
   test('GIVEN an unhydrated show viewed on #/shows/:id WHEN priority hydration finishes THEN the page SHALL reactively display BBFC badge, providers, and season accordions', async ({ appPage }) => {
     cleanCatalog();
     executeSql(`
-      INSERT INTO shows (id, title, release_year, overview, provider_ids, episodes_status, popularity)
+      INSERT INTO shows (id, title, release_year, overview, provider_ids, popularity)
       VALUES
-      ('unhydrated-show', 'Unhydrated Show', 2024, 'Show awaiting deep metadata hydration.', '[]', 0, 75.0);
+      ('unhydrated-show', 'Unhydrated Show', 2024, 'Show awaiting deep metadata hydration.', '[]', 75.0);
     `);
 
     try {
@@ -399,10 +400,10 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await expect(appPage.locator('.show-detail-container')).toBeVisible();
       await expect(appPage.locator('.hero-title')).toContainText('Unhydrated Show');
 
-      // Initially unhydrated: BBFC badge is unrated, no providers, empty season accordion
+      // Initially unhydrated: BBFC badge is unrated, no providers, empty season tabs
       await expect(appPage.locator('.bbfc-unrated')).toBeVisible();
       await expect(appPage.locator('.provider-launch-btn')).toHaveCount(0);
-      await expect(appPage.locator('.season-accordion-item')).toHaveCount(0);
+      await expect(appPage.locator('.season-tab-btn')).toHaveCount(0);
 
       // Hydration finishes in background (metadata arrived from TMDB)
       executeSql(`
@@ -437,9 +438,10 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await expect(appPage.locator('.provider-launcher')).toBeVisible();
       await expect(appPage.locator('.provider-direct-link')).toBeVisible();
       await expect(appPage.locator('.provider-direct-link')).toContainText('BBC iPlayer');
-      await expect(appPage.locator('.season-accordion-item[data-season-number="1"]')).toBeVisible();
-      await expect(appPage.locator('.season-name')).toContainText('Season 1');
-      await expect(appPage.locator('.season-episode-count-badge')).toContainText('4 Episodes');
+      const season1Tab = appPage.locator('.season-tab-btn[data-season-number="1"]');
+      await expect(season1Tab).toBeVisible();
+      await expect(season1Tab.locator('.season-tab-name')).toContainText('Season 1');
+      await expect(season1Tab.locator('.season-episode-count-badge')).toContainText('4 Eps');
     } finally {
       cleanCatalog();
     }
@@ -531,11 +533,11 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await expect(appPage.locator('.show-detail-container[data-show-id="slow-horses"]')).toBeVisible();
       await expect(appPage.locator('.hero-title')).toContainText('Slow Horses');
 
-      // Verify back navigation returns to catalog cleanly
+      // Verify back navigation returns to home cleanly
       const backLink = appPage.locator('.detail-back-link');
       await expect(backLink).toBeVisible();
       await backLink.click();
-      await expect(appPage).toHaveURL(/.*#\/?discover/);
+      await expect(appPage).toHaveURL(/.*#\/?home/);
     } finally {
       cleanCatalog();
     }
@@ -544,9 +546,9 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
   test('GIVEN a show with upcoming next_episode_to_air and in-progress season WHEN viewing show detail THEN in-progress season is expanded by default, collapses and re-expands on header click, episode completion flips season badge to Caught Up, and hero displays countdown', async ({ appPage }) => {
     cleanCatalog();
     executeSql(`
-      INSERT INTO shows (id, title, release_year, overview, provider_ids, episodes_status, popularity)
+      INSERT INTO shows (id, title, release_year, overview, provider_ids, popularity)
       VALUES
-      ('slow-horses', 'Slow Horses', 2022, 'British espionage drama series.', '["apple-tv-plus"]', 2, 95.0);
+      ('slow-horses', 'Slow Horses', 2022, 'British espionage drama series.', '["apple-tv-plus"]', 95.0);
 
       INSERT INTO show_details (show_id, tagline, backdrop_url, bbfc_rating, genres, episode_run_time, status, next_episode_to_air)
       VALUES
@@ -588,34 +590,32 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await expect(countdown.locator('.next-episode-title')).toBeVisible();
       await expect(countdown.locator('.next-episode-air-date')).toBeVisible();
 
-      // (a) In-progress season (Season 2) renders aria-expanded=true by default
-      const s2Accordion = detailContainer.locator('.season-accordion-item[data-season-number="2"]');
-      const s1Accordion = detailContainer.locator('.season-accordion-item[data-season-number="1"]');
-      await expect(s2Accordion).toBeVisible();
-      await expect(s1Accordion).toBeVisible();
+      // (a) In-progress season (Season 2) renders selected by default
+      const s2Tab = detailContainer.locator('.season-tab-btn[data-season-number="2"]');
+      const s1Tab = detailContainer.locator('.season-tab-btn[data-season-number="1"]');
+      await expect(s2Tab).toBeVisible();
+      await expect(s1Tab).toBeVisible();
 
-      const s2TitleBtn = s2Accordion.locator('.season-header-title-btn');
-      const s1TitleBtn = s1Accordion.locator('.season-header-title-btn');
-      await expect(s2TitleBtn).toHaveAttribute('aria-expanded', 'true');
-      await expect(s1TitleBtn).toHaveAttribute('aria-expanded', 'false');
+      await expect(s2Tab).toHaveAttribute('aria-selected', 'true');
+      await expect(s1Tab).toHaveAttribute('aria-selected', 'false');
 
-      // Collapses on header click
-      await s2TitleBtn.click();
-      await expect(s2TitleBtn).toHaveAttribute('aria-expanded', 'false');
+      // Switching tabs updates active selection cleanly
+      await s1Tab.click();
+      await expect(s1Tab).toHaveAttribute('aria-selected', 'true');
+      await expect(s2Tab).toHaveAttribute('aria-selected', 'false');
 
-      // Re-expands on second header click
-      await s2TitleBtn.click();
-      await expect(s2TitleBtn).toHaveAttribute('aria-expanded', 'true');
+      await s2Tab.click();
+      await expect(s2Tab).toHaveAttribute('aria-selected', 'true');
 
       // (b) Episode toggle completing aired episodes flips season badge to Caught Up
-      const s2Ep2Row = s2Accordion.locator('.episode-row[data-episode-number="2"]');
-      await expect(s2Ep2Row).toBeVisible();
-      const s2Ep2Toggle = s2Ep2Row.locator('.episode-watch-toggle');
+      const s2Ep2Card = detailContainer.locator('.episode-card[data-episode-number="2"]');
+      await expect(s2Ep2Card).toBeVisible();
+      const s2Ep2Toggle = s2Ep2Card.locator('.episode-watch-toggle');
       await s2Ep2Toggle.click();
       await expect(s2Ep2Toggle).toHaveClass(/watched/);
 
-      // Status badge in Season 2 header flips to Caught Up
-      const s2Badge = s2Accordion.locator('.season-status-badge.badge-caught-up');
+      // Status badge in Season 2 tab flips to Caught Up
+      const s2Badge = s2Tab.locator('.season-status-badge.badge-caught-up');
       await expect(s2Badge).toBeVisible();
       await expect(s2Badge).toContainText('Caught Up');
 
@@ -631,11 +631,11 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await expect(s2Ep2Toggle).toHaveClass(/unwatched/);
       await expect(detailContainer.locator('.hero-caught-up-badge.badge-caught-up')).toHaveCount(0);
 
-      const markWatchedBtn = s2Accordion.locator('.season-mark-watched-btn');
+      const markWatchedBtn = s2Tab.locator('.season-mark-watched-btn');
       await expect(markWatchedBtn).toBeVisible();
       await markWatchedBtn.click();
 
-      // After clicking "Mark Season Watched", Season 2 and HeroBanner both display Caught Up
+      // After clicking "Mark Season Watched", Season 2 tab and HeroBanner both display Caught Up
       await expect(s2Badge).toBeVisible();
       await expect(s2Badge).toContainText('Caught Up');
       await expect(heroCaughtUp).toBeVisible();

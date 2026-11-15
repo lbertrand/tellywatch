@@ -25,14 +25,8 @@ pub fn handle_watchlist_card_navigation(
 #[component]
 pub fn WatchlistCardItem(
     entry: WatchlistEntry,
-    #[allow(unused_variables)]
-    #[prop(optional)]
-    on_reset_progress: Option<Callback<String>>,
     #[prop(optional)] on_card_click: Option<Callback<String>>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
-    #[allow(unused_variables)]
-    #[prop(optional)]
-    initial_menu_open: Option<bool>,
 ) -> impl IntoView {
     let wrapper_id = entry.show_id.clone();
     let card_id = entry.show_id.clone();
@@ -99,7 +93,6 @@ pub fn WatchlistSkeletonGrid(#[prop(default = 6)] count: usize) -> impl IntoView
 #[component]
 pub fn WatchlistGrid(
     entries: Vec<WatchlistEntry>,
-    #[prop(optional)] on_reset_progress: Option<Callback<String>>,
     #[prop(optional)] on_card_click: Option<Callback<String>>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
 ) -> impl IntoView {
@@ -108,10 +101,8 @@ pub fn WatchlistGrid(
             {entries.into_iter().map(|entry| {
                 WatchlistCardItem(WatchlistCardItemProps {
                     entry,
-                    on_reset_progress,
                     on_card_click,
                     on_watchlist_toggle,
-                    initial_menu_open: None,
                 })
             }).collect_view()}
         </div>

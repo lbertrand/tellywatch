@@ -167,7 +167,7 @@ async fn test_run_summary_logger_with_queue_store_and_delta() {
     let catalog_store = Arc::new(MockCatalogStore::new());
     let queue_store = Arc::new(engine::MockQueueStore::new());
     queue_store
-        .push_tmdb_job("sync_show", "show-1", -1, 100, 50.0)
+        .push_tmdb_job("show", "show-1", -1, 100, 50.0)
         .await
         .unwrap();
 

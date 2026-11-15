@@ -4,13 +4,11 @@
 pub mod api;
 pub mod card_item;
 pub mod controls;
-pub mod menu;
 pub mod types;
 
 pub use api::*;
 pub use card_item::*;
 pub use controls::*;
-pub use menu::*;
 pub use types::*;
 
 use leptos::prelude::*;
@@ -25,7 +23,6 @@ pub fn WatchlistContentBody(
     query_signal: RwSignal<String>,
     filter_signal: RwSignal<WatchlistFilterMode>,
     sort_signal: RwSignal<WatchlistSortOrder>,
-    #[prop(optional)] on_reset_progress: Option<Callback<String>>,
     #[prop(optional)] on_card_click: Option<Callback<String>>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
     #[prop(optional)] entries_signal: Option<Signal<Vec<WatchlistEntry>>>,
@@ -115,7 +112,6 @@ pub fn WatchlistContentBody(
                                                 <div class="watchlist-active-section">
                                                     {WatchlistGrid(WatchlistGridProps {
                                                         entries: active,
-                                                        on_reset_progress,
                                                         on_card_click,
                                                         on_watchlist_toggle,
                                                     })}
@@ -150,7 +146,6 @@ pub fn WatchlistContentBody(
                                                                 </p>
                                                                 {WatchlistGrid(WatchlistGridProps {
                                                                     entries: ended,
-                                                                    on_reset_progress,
                                                                     on_card_click,
                                                                     on_watchlist_toggle,
                                                                 })}
@@ -183,7 +178,6 @@ pub fn WatchlistView(
     #[prop(optional)] initial_query: Option<String>,
     #[prop(optional)] initial_filter: Option<WatchlistFilterMode>,
     #[prop(optional)] initial_sort: Option<WatchlistSortOrder>,
-    #[prop(optional)] on_reset_progress: Option<Callback<String>>,
     #[prop(optional)] on_card_click: Option<Callback<String>>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
 ) -> impl IntoView {
@@ -216,7 +210,6 @@ pub fn WatchlistView(
                         query_signal,
                         filter_signal,
                         sort_signal,
-                        on_reset_progress,
                         on_card_click,
                         on_watchlist_toggle: Some(handle_toggle),
                         entries_signal: Some(entries_sig),
@@ -278,7 +271,6 @@ pub fn WatchlistView(
                                 query_signal,
                                 filter_signal,
                                 sort_signal,
-                                on_reset_progress,
                                 on_card_click,
                                 on_watchlist_toggle: Some(handle_toggle),
                                 entries_signal: Some(entries_sig),

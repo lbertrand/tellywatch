@@ -87,7 +87,7 @@ mod when_searching_offline_for_slow_horses {
                 title: "Slow Horses".to_string(),
                 release_year: Some(2022),
                 overview: Some("Slough House espionage drama".to_string()),
-                poster_url: Some("/api/v1/images/posters/slow-horses.jpg".to_string()),
+                poster_url: Some("https://image.tmdb.org/t/p/w500/slow-horses.jpg".to_string()),
                 provider_ids: vec!["apple-tv".to_string()],
                 popularity: None,
                 imdb_id: None,
@@ -127,8 +127,8 @@ mod when_searching_offline_for_slow_horses {
                 "Dropdown must render search-poster-thumbnail class"
             );
             assert!(
-                dropdown_html.contains("src=\"/api/v1/images/posters/slow-horses.jpg\""),
-                "Dropdown must serve local poster path /api/v1/images/posters/slow-horses.jpg"
+                dropdown_html.contains("src=\"https://image.tmdb.org/t/p/w500/slow-horses.jpg\""),
+                "Dropdown must serve remote TMDB poster URL https://image.tmdb.org/t/p/w500/slow-horses.jpg"
             );
             assert!(
                 dropdown_html.contains("data-aspect-ratio=\"2:3\"")
@@ -202,7 +202,9 @@ mod when_clicking_result_in_search_dropdown {
                         title: "Slow Horses".to_string(),
                         release_year: Some(2022),
                         overview: Some("Slough House espionage drama".to_string()),
-                        poster_url: Some("/api/v1/images/posters/slow-horses.jpg".to_string()),
+                        poster_url: Some(
+                            "https://image.tmdb.org/t/p/w500/slow-horses.jpg".to_string(),
+                        ),
                         provider_ids: vec!["apple-tv".to_string()],
                         popularity: None,
                         imdb_id: None,
@@ -274,7 +276,7 @@ mod when_clicking_result_in_search_dropdown {
                 title: "Slow Horses".to_string(),
                 release_year: Some(2022),
                 overview: None,
-                poster_url: Some("/api/v1/images/posters/slow-horses.jpg".to_string()),
+                poster_url: Some("https://image.tmdb.org/t/p/w500/slow-horses.jpg".to_string()),
                 provider_ids: vec![],
                 popularity: None,
                 imdb_id: None,

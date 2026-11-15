@@ -78,7 +78,10 @@ async fn given_shows_with_pending_jobs_when_stats_queried_then_reports_pending_u
     .unwrap();
 
     // Delete auto-triggered jobs and insert exactly 2 pending jobs
-    sqlx::query("DELETE FROM tmdb_jobs").execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM tmdb_jobs")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     sqlx::query(
         r#"
@@ -136,7 +139,10 @@ async fn given_pending_updates_when_status_requested_then_endpoint_returns_pendi
     .unwrap();
 
     // Delete auto-triggered jobs and insert 1 pending job
-    sqlx::query("DELETE FROM tmdb_jobs").execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM tmdb_jobs")
+        .execute(&pool)
+        .await
+        .unwrap();
 
     sqlx::query(
         "INSERT INTO tmdb_jobs (priority, job_type, show_id, status) VALUES (10, 'show', 'show_404', 0)",

@@ -2,14 +2,12 @@ use std::sync::Arc;
 
 use axum::extract::FromRef;
 use backend::state::{
-    CatalogState, ConfigState, ScheduleState, ServerState, SubscriptionState,
-    WatchlistState,
+    CatalogState, ConfigState, ScheduleState, ServerState, SubscriptionState, WatchlistState,
 };
 use engine::{
-    CatalogStore, ConfigStore, MetadataProvider, MockConfigStore,
-    MockScheduleProvider, MockScheduleStore, MockStorageEngine, MockSubscriptionStore,
-    MockTmdbValidator, ScheduleProvider, ScheduleStore, SubscriptionStore, TmdbSeeder,
-    TmdbValidator, WatchlistStore,
+    CatalogStore, ConfigStore, MetadataProvider, MockConfigStore, MockScheduleProvider,
+    MockScheduleStore, MockStorageEngine, MockSubscriptionStore, MockTmdbValidator,
+    ScheduleProvider, ScheduleStore, SubscriptionStore, TmdbSeeder, TmdbValidator, WatchlistStore,
 };
 
 mod when_calculating_server_uptime {

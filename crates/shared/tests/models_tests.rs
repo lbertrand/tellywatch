@@ -922,26 +922,6 @@ mod when_testing_watchlist_models {
     use super::*;
 
     #[test]
-    fn serializes_and_deserializes_episode_sync_status() {
-        for (status, expected_json, expected_db) in [
-            (EpisodeSyncStatus::Pending, r#""pending""#, 0),
-            (EpisodeSyncStatus::Completed, r#""completed""#, 1),
-            (EpisodeSyncStatus::Unavailable, r#""unavailable""#, 2),
-        ] {
-            let json = serde_json::to_string(&status).unwrap();
-            assert_eq!(json, expected_json);
-            let parsed: EpisodeSyncStatus = serde_json::from_str(&json).unwrap();
-            assert_eq!(parsed, status);
-            assert_eq!(status.as_db_value(), expected_db);
-            assert_eq!(EpisodeSyncStatus::from_db_value(expected_db), status);
-        }
-        assert_eq!(
-            EpisodeSyncStatus::from_db_value(999),
-            EpisodeSyncStatus::Pending
-        );
-    }
-
-    #[test]
     fn serializes_and_deserializes_show_progress_and_up_next() {
         let up_next = UpNextEpisode {
             season_number: 2,
@@ -1027,26 +1007,6 @@ mod when_testing_watchlist_models {
         let w_json = serde_json::to_string(&watched).unwrap();
         let w_parsed: WatchedEpisode = serde_json::from_str(&w_json).unwrap();
         assert_eq!(w_parsed, watched);
-    }
-
-    #[test]
-    fn serializes_and_deserializes_episode_outcomes() {
-        let outcome = EpisodePrefetchOutcome::Success {
-            episodes_stored: 12,
-        };
-        let json = serde_json::to_string(&outcome).unwrap();
-        let parsed: EpisodePrefetchOutcome = serde_json::from_str(&json).unwrap();
-        assert_eq!(parsed, outcome);
-
-        let batch_outcome = EpisodeBatchOutcome {
-            shows_processed: 5,
-            episodes_stored: 25,
-            skipped: 1,
-            unavailable: 0,
-        };
-        let b_json = serde_json::to_string(&batch_outcome).unwrap();
-        let b_parsed: EpisodeBatchOutcome = serde_json::from_str(&b_json).unwrap();
-        assert_eq!(b_parsed, batch_outcome);
     }
 }
 

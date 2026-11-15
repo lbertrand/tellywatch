@@ -4,10 +4,12 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
 use backend::{create_router, ServerState};
-use engine::traits::WatchlistStore;
+use engine::traits::{ShowDetailStore, WatchlistStore};
 use engine::{MockWatchlistStore, SqliteEngine, StorageEngine};
 use http_body_util::BodyExt;
-use shared::models::{EpisodeRecord, SeasonSummary, ShowProgress, UpNextEpisode, WatchlistEntry};
+use shared::models::{
+    EpisodeRecord, RichShowDetail, SeasonSummary, ShowProgress, UpNextEpisode, WatchlistEntry,
+};
 use tower::ServiceExt;
 
 /// Creates a test app instance backed by `MockWatchlistStore` pre-seeded with test data.
@@ -42,9 +44,8 @@ async fn setup_mock_app() -> (Router, Arc<MockWatchlistStore>) {
         ..Default::default()
     }];
     mock_watchlist
-        .upsert_seasons_and_episodes_bulk("show-100", &seasons, &episodes)
-        .await
-        .unwrap();
+        .seed_seasons_and_episodes("show-100", &seasons, &episodes)
+        .await;
 
     let engine = Arc::new(engine::MockStorageEngine::new());
     let state = ServerState::with_engine(engine).with_watchlist_store(mock_watchlist.clone());
@@ -632,7 +633,15 @@ mod when_executing_e2e_with_sqlite_engine {
                 ..Default::default()
             }];
             sqlite_engine
-                .upsert_seasons_and_episodes_bulk("show-real-1", &seasons, &episodes)
+                .upsert_rich_show_detail(
+                    &RichShowDetail {
+                        id: "show-real-1".into(),
+                        title: "Real Show 1".into(),
+                        ..Default::default()
+                    },
+                    &seasons,
+                    &episodes,
+                )
                 .await
                 .unwrap();
 

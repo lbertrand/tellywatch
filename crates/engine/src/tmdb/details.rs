@@ -214,7 +214,9 @@ impl TmdbRichHydrator {
     ) -> Result<Option<(SeasonSummary, Vec<EpisodeRecord>)>, EngineError> {
         let id = show_id.trim();
         if id.is_empty() {
-            return Err(EngineError::ConnectionFailed("show_id must not be empty".into()));
+            return Err(EngineError::ConnectionFailed(
+                "show_id must not be empty".into(),
+            ));
         }
         let key_opt = self.resolve_api_key().await;
         let base = self.base_url.trim_end_matches('/');
@@ -254,7 +256,10 @@ impl TmdbRichHydrator {
         }
 
         let json: serde_json::Value = resp.json().await.map_err(|e| {
-            EngineError::ConnectionFailed(format!("Failed to parse TMDB season JSON: {}", redact(e)))
+            EngineError::ConnectionFailed(format!(
+                "Failed to parse TMDB season JSON: {}",
+                redact(e)
+            ))
         })?;
 
         let season_name = json
@@ -266,19 +271,37 @@ impl TmdbRichHydrator {
             .get("overview")
             .and_then(|v| v.as_str())
             .map(ToString::to_string);
-        let poster_url = json
-            .get("poster_path")
-            .and_then(|p| p.as_str())
-            .map(|p| format!("https://image.tmdb.org/t/p/w500{}", p.trim_start_matches('/')));
+        let poster_url = json.get("poster_path").and_then(|p| p.as_str()).map(|p| {
+            format!(
+                "https://image.tmdb.org/t/p/w500{}",
+                p.trim_start_matches('/')
+            )
+        });
 
         let mut episodes = Vec::new();
         if let Some(arr) = json.get("episodes").and_then(|v| v.as_array()) {
             for ep in arr {
-                let episode_number = ep.get("episode_number").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-                let name = ep.get("name").and_then(|v| v.as_str()).unwrap_or("Episode").to_string();
-                let air_date = ep.get("air_date").and_then(|v| v.as_str()).map(ToString::to_string);
-                let ep_overview = ep.get("overview").and_then(|v| v.as_str()).map(ToString::to_string);
-                let still_path = ep.get("still_path").and_then(|v| v.as_str()).map(ToString::to_string);
+                let episode_number = ep
+                    .get("episode_number")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as u32;
+                let name = ep
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Episode")
+                    .to_string();
+                let air_date = ep
+                    .get("air_date")
+                    .and_then(|v| v.as_str())
+                    .map(ToString::to_string);
+                let ep_overview = ep
+                    .get("overview")
+                    .and_then(|v| v.as_str())
+                    .map(ToString::to_string);
+                let still_path = ep
+                    .get("still_path")
+                    .and_then(|v| v.as_str())
+                    .map(ToString::to_string);
                 let runtime = ep.get("runtime").and_then(|v| v.as_u64()).map(|v| v as u32);
                 episodes.push(EpisodeRecord {
                     show_id: id.to_string(),

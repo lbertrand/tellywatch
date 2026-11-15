@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use backend::{spawn_daily_sync_runner, DailySyncCoordinator, DailySyncService};
 use engine::traits::ShowDetailStore;
-use engine::{MockCatalogStore, MockShowDetailStore, MockTmdbSeeder, SqliteEngine, TrendingProvider};
+use engine::{
+    MockCatalogStore, MockShowDetailStore, MockTmdbSeeder, SqliteEngine, TrendingProvider,
+};
 use shared::models::{EngineError, SyncOutcome};
 
 struct MockChangesClient {
@@ -234,7 +236,9 @@ async fn daily_sync_executes_step_0_provider_sync_when_configured() {
     });
     let trending_provider = Arc::new(TrendingProvider::new());
     let (engine, _temp) = create_test_engine();
-    engine::traits::StorageEngine::initialize(&*engine).await.unwrap();
+    engine::traits::StorageEngine::initialize(&*engine)
+        .await
+        .unwrap();
 
     let config_store = Arc::new(engine::config::MockConfigStore::with_key("valid_api_key"));
     let metadata_provider = Arc::new(MockMetadataProvider {
@@ -249,11 +253,8 @@ async fn daily_sync_executes_step_0_provider_sync_when_configured() {
         trending_provider,
         engine.clone(),
     );
-    let sync_service = sync_service.with_provider_sync(
-        config_store,
-        metadata_provider.clone(),
-        engine,
-    );
+    let sync_service =
+        sync_service.with_provider_sync(config_store, metadata_provider.clone(), engine);
 
     let outcome = sync_service.run_sync_pipeline(false).await.unwrap();
     assert_eq!(outcome, SyncOutcome::Success);
