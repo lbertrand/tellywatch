@@ -1,5 +1,4 @@
 use engine::sqlite::{SqliteEngine, SqliteMigrator};
-use engine::traits::StorageEngine;
 use tempfile::tempdir;
 
 #[tokio::test]
@@ -7,7 +6,7 @@ async fn test_migration_0034_drops_image_insert_triggers() {
     let dir = tempdir().expect("create temp dir");
     let db_path = dir.path().join("migration_0034_test.db");
     let engine = SqliteEngine::new(&db_path);
-    engine.initialize().await.expect("initialize SqliteEngine");
+    engine.initialize_up_to(34).await.expect("initialize SqliteEngine up to 34");
 
     let pool = engine.pool().await.expect("pool should be initialized");
 

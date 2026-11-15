@@ -1,5 +1,4 @@
 use engine::sqlite::{SqliteEngine, SqliteMigrator};
-use engine::traits::StorageEngine;
 use tempfile::tempdir;
 
 #[tokio::test]
@@ -7,7 +6,7 @@ async fn test_migration_0029_create_job_queues_and_season_providers() {
     let dir = tempdir().expect("create temp dir");
     let db_path = dir.path().join("migration_0029_test.db");
     let engine = SqliteEngine::new(&db_path);
-    engine.initialize().await.expect("initialize SqliteEngine");
+    engine.initialize_up_to(29).await.expect("initialize up to 29");
 
     // 1. Verify SqliteMigrator registers migration version 29
     assert!(

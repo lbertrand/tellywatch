@@ -199,7 +199,7 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
                 (SELECT COUNT(*) FROM shows),
                 (SELECT COUNT(*) FROM show_details),
                 (SELECT COUNT(DISTINCT show_id) FROM seasons),
-                (SELECT (SELECT COUNT(*) FROM tmdb_jobs WHERE status IN (0, 1)) + (SELECT COUNT(*) FROM image_jobs WHERE status IN (0, 1)))
+                (SELECT COUNT(*) FROM tmdb_jobs WHERE status IN (0, 1))
             "#,
         )
         .fetch_one(&pool)

@@ -167,133 +167,31 @@ impl QueueStore for SqliteEngine {
 
     async fn push_image_job(
         &self,
-        show_id: &str,
-        image_type: &str,
-        image_url: &str,
-        priority: i32,
+        _show_id: &str,
+        _image_type: &str,
+        _image_url: &str,
+        _priority: i32,
     ) -> Result<(), EngineError> {
-        let pool = self.queue_pool().await?;
-        sqlx::query(
-            r#"
-            INSERT INTO image_jobs (priority, show_id, image_type, image_url)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(show_id, image_type, image_url) DO UPDATE SET
-                priority = MAX(image_jobs.priority, excluded.priority),
-                status = CASE WHEN image_jobs.status = 2 THEN 0 ELSE image_jobs.status END,
-                scheduled_at = CASE WHEN excluded.priority > image_jobs.priority THEN CURRENT_TIMESTAMP ELSE image_jobs.scheduled_at END
-            "#,
-        )
-        .bind(priority)
-        .bind(show_id)
-        .bind(image_type)
-        .bind(image_url)
-        .execute(&pool)
-        .await
-        .map_err(|e| EngineError::DatabaseError(format!("Failed to push image job: {e}")))?;
-
         Ok(())
     }
 
     async fn claim_image_jobs(
         &self,
-        limit: usize,
-        lease_secs: u32,
+        _limit: usize,
+        _lease_secs: u32,
     ) -> Result<Vec<ImageJob>, EngineError> {
-        let pool = self.queue_pool().await?;
-        let rows: Vec<(i64, i32, String, String, String, i32, i32, Option<String>, Option<String>)> = sqlx::query_as(
-            r#"
-            UPDATE image_jobs
-            SET status = 1,
-                locked_until = datetime('now', '+' || ? || ' seconds'),
-                attempts = attempts + 1
-            WHERE id IN (
-                SELECT id FROM image_jobs
-                WHERE (status = 0 OR (status = 1 AND locked_until < CURRENT_TIMESTAMP))
-                  AND scheduled_at <= CURRENT_TIMESTAMP
-                ORDER BY priority DESC, id ASC
-                LIMIT ?
-            )
-            RETURNING id, priority, show_id, image_type, image_url, status, attempts,
-                      COALESCE(scheduled_at, CURRENT_TIMESTAMP),
-                      COALESCE(created_at, CURRENT_TIMESTAMP)
-            "#,
-        )
-        .bind(lease_secs as i64)
-        .bind(limit as i64)
-        .fetch_all(&pool)
-        .await
-        .map_err(|e| EngineError::DatabaseError(format!("Failed to claim image jobs: {e}")))?;
-
-        let mut jobs: Vec<ImageJob> = rows
-            .into_iter()
-            .map(|(id, priority, show_id, image_type, image_url, status, attempts, scheduled_at, created_at)| ImageJob {
-                id,
-                priority,
-                show_id,
-                image_type,
-                image_url,
-                status,
-                attempts,
-                scheduled_at: scheduled_at.unwrap_or_default(),
-                created_at: created_at.unwrap_or_default(),
-            })
-            .collect();
-
-        jobs.sort_by(|a, b| {
-            b.priority
-                .cmp(&a.priority)
-                .then_with(|| a.id.cmp(&b.id))
-        });
-
-        Ok(jobs)
+        Ok(Vec::new())
     }
 
-    async fn complete_image_job(&self, id: i64) -> Result<(), EngineError> {
-        let pool = self.queue_pool().await?;
-        sqlx::query("DELETE FROM image_jobs WHERE id = ?")
-            .bind(id)
-            .execute(&pool)
-            .await
-            .map_err(|e| EngineError::DatabaseError(format!("Failed to complete image job {id}: {e}")))?;
+    async fn complete_image_job(&self, _id: i64) -> Result<(), EngineError> {
         Ok(())
     }
 
     async fn fail_image_job(
         &self,
-        id: i64,
-        retry_backoff_secs: Option<u64>,
+        _id: i64,
+        _retry_backoff_secs: Option<u64>,
     ) -> Result<(), EngineError> {
-        let pool = self.queue_pool().await?;
-        if let Some(backoff) = retry_backoff_secs {
-            sqlx::query(
-                r#"
-                UPDATE image_jobs
-                SET status = 0,
-                    locked_until = NULL,
-                    scheduled_at = datetime('now', '+' || ? || ' seconds')
-                WHERE id = ?
-                "#,
-            )
-            .bind(backoff as i64)
-            .bind(id)
-            .execute(&pool)
-            .await
-            .map_err(|e| EngineError::DatabaseError(format!("Failed to reschedule image job {id}: {e}")))?;
-        } else {
-            sqlx::query(
-                r#"
-                UPDATE image_jobs
-                SET status = 2,
-                    locked_until = NULL
-                WHERE id = ?
-                "#,
-            )
-            .bind(id)
-            .execute(&pool)
-            .await
-            .map_err(|e| EngineError::DatabaseError(format!("Failed to fail image job {id}: {e}")))?;
-        }
-
         Ok(())
     }
 
@@ -361,13 +259,11 @@ impl QueueStore for SqliteEngine {
 
     async fn get_queue_stats(&self) -> Result<QueueStats, EngineError> {
         let pool = self.queue_pool().await?;
-        let stats: (i64, i64, i64, i64) = sqlx::query_as(
+        let stats: (i64, i64) = sqlx::query_as(
             r#"
             SELECT
                 (SELECT COUNT(*) FROM tmdb_jobs WHERE status = 0),
-                (SELECT COUNT(*) FROM tmdb_jobs WHERE status = 1),
-                (SELECT COUNT(*) FROM image_jobs WHERE status = 0),
-                (SELECT COUNT(*) FROM image_jobs WHERE status = 1)
+                (SELECT COUNT(*) FROM tmdb_jobs WHERE status = 1)
             "#,
         )
         .fetch_one(&pool)
@@ -377,8 +273,8 @@ impl QueueStore for SqliteEngine {
         Ok(QueueStats {
             tmdb_pending: stats.0 as u64,
             tmdb_in_progress: stats.1 as u64,
-            image_pending: stats.2 as u64,
-            image_in_progress: stats.3 as u64,
+            image_pending: 0,
+            image_in_progress: 0,
         })
     }
 }

@@ -966,7 +966,6 @@ async fn given_periodic_catalog_status_polling_when_get_catalog_stats_runs_then_
 
     // Clear trigger jobs so we control exact job counts
     sqlx::query("DELETE FROM tmdb_jobs").execute(&pool).await.unwrap();
-    sqlx::query("DELETE FROM image_jobs").execute(&pool).await.unwrap();
 
     // Insert 50,000 show_details
     sqlx::query(

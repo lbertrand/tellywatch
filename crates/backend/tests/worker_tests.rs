@@ -1144,7 +1144,7 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
     }
 
     #[tokio::test]
-    async fn given_show_hydration_with_queue_store_then_enqueues_season_jobs_and_still_jobs() {
+    async fn given_show_hydration_with_queue_store_then_enqueues_season_jobs() {
         use backend::worker::lanes::{execute_hydration_with_queue, execute_season_hydration};
         use engine::traits::QueueStore;
 
@@ -1251,20 +1251,13 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
         let claimed_seasons = queue_store.claim_tmdb_jobs(10, 60).await.expect("claim season jobs");
         assert_eq!(claimed_seasons.len(), 2);
         assert_eq!(claimed_seasons[0].job_type, "season");
-        assert_eq!(claimed_seasons[0].season_number, 2); // Season 2 has higher priority
+        assert_eq!(claimed_seasons[0].season_number, 2);
         assert_eq!(claimed_seasons[1].job_type, "season");
         assert_eq!(claimed_seasons[1].season_number, 1);
 
-        // Verify image_jobs queue received poster, backdrop, and episode still with priority inheritance
+        // Verify image caching is retired: 0 image jobs queued
         let claimed_images = queue_store.claim_image_jobs(10, 60).await.expect("claim image jobs");
-        assert_eq!(claimed_images.len(), 3);
-        assert_eq!(claimed_images[0].image_type, "poster");
-        assert_eq!(claimed_images[0].priority, 48);
-        assert_eq!(claimed_images[1].image_type, "backdrop");
-        assert_eq!(claimed_images[1].priority, 48);
-        assert_eq!(claimed_images[2].image_type, "still");
-        assert_eq!(claimed_images[2].priority, 45);
-        assert_eq!(claimed_images[2].image_url, "/still_s2_e1.jpg");
+        assert_eq!(claimed_images.len(), 0);
 
         // 2. Execute season hydration for season 1
         let season_res = execute_season_hydration(
@@ -1284,10 +1277,7 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
 
         assert_eq!(season_res, Some("multi-show-1".to_string()));
 
-        // Verify still for season 1 episode was dropped into image_jobs
         let claimed_s1_images = queue_store.claim_image_jobs(10, 60).await.expect("claim image jobs");
-        assert_eq!(claimed_s1_images.len(), 1);
-        assert_eq!(claimed_s1_images[0].image_type, "still");
-        assert_eq!(claimed_s1_images[0].image_url, "/still_s1_e1.jpg");
+        assert_eq!(claimed_s1_images.len(), 0);
     }
 }

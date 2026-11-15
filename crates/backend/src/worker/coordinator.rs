@@ -452,6 +452,7 @@ impl WorkerCoordinator {
             self.hydrator.clone(),
             self.queue_store.clone(),
             self.telemetry.clone(),
+            self.lane2_concurrency,
             self.initial_backoff,
             self.max_backoff,
             self.shutdown_rx.clone(),

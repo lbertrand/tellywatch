@@ -61,25 +61,6 @@ pub async fn execute_hydration_with_queue(
                             .max()
                             .unwrap_or(0);
 
-                        // Enqueue show poster & backdrop with priority inheritance
-                        let main_img_priority = (priority - 2).max(1);
-                        if let Some(ref poster) = p.detail.poster_url {
-                            let raw = poster.trim();
-                            if !raw.is_empty() && raw != "none" {
-                                let _ = q
-                                    .push_image_job(show_id, "poster", raw, main_img_priority)
-                                    .await;
-                            }
-                        }
-                        if let Some(ref backdrop) = p.detail.backdrop_url {
-                            let raw = backdrop.trim();
-                            if !raw.is_empty() && raw != "none" {
-                                let _ = q
-                                    .push_image_job(show_id, "backdrop", raw, main_img_priority)
-                                    .await;
-                            }
-                        }
-
                         // Enqueue sync_season jobs for remaining seasons in reverse order
                         for s in p.seasons.iter().rev() {
                             let s_priority = if s.season_number == latest_sn {
@@ -99,19 +80,6 @@ pub async fn execute_hydration_with_queue(
                                     popularity,
                                 )
                                 .await;
-                        }
-
-                        // Enqueue image_jobs for already hydrated episode stills
-                        for ep in &p.episodes {
-                            if let Some(ref still) = ep.still_path {
-                                let img_priority = if ep.season_number == latest_sn {
-                                    (priority - 5).max(1)
-                                } else {
-                                    let diff = (latest_sn.saturating_sub(ep.season_number) as i32).min(20);
-                                    (priority - 10 - diff).max(1)
-                                };
-                                let _ = q.push_image_job(show_id, "still", still, img_priority).await;
-                            }
                         }
                     }
 
@@ -169,8 +137,8 @@ pub async fn execute_season_hydration(
     season_number: u32,
     detail_store: &dyn ShowDetailStore,
     hydrator: &dyn RichShowHydrator,
-    queue_store: Option<&dyn engine::QueueStore>,
-    priority: i32,
+    _queue_store: Option<&dyn engine::QueueStore>,
+    _priority: i32,
     current_backoff: &mut Duration,
     consecutive_failures: &mut u32,
     initial_backoff: Duration,
@@ -183,15 +151,6 @@ pub async fn execute_season_hydration(
             detail_store
                 .upsert_season_and_episodes(show_id, &season, &episodes)
                 .await?;
-
-            if let Some(q) = queue_store {
-                for ep in &episodes {
-                    if let Some(ref still) = ep.still_path {
-                        let img_priority = (priority - 5).max(1);
-                        let _ = q.push_image_job(show_id, "still", still, img_priority).await;
-                    }
-                }
-            }
             Ok(Some(show_id.to_string()))
         }
         Ok(None) => {
@@ -251,6 +210,7 @@ pub(crate) async fn run_lane1(
         hydrator,
         None,
         telemetry,
+        1,
         initial_backoff,
         max_backoff,
         shutdown_rx,
@@ -264,10 +224,146 @@ pub(crate) async fn run_lane1_with_queue(
     hydrator: Arc<dyn RichShowHydrator>,
     queue_store: Option<Arc<dyn engine::QueueStore>>,
     telemetry: Arc<CoordinatorTelemetry>,
+    concurrency: usize,
     initial_backoff: Duration,
     max_backoff: Duration,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
+    // If persistent queue_store is active, run unified concurrent worker pool
+    if let Some(ref q) = queue_store {
+        let pool_size = concurrency.max(1);
+        let mut join_set = tokio::task::JoinSet::new();
+
+        for _ in 0..pool_size {
+            let q = q.clone();
+            let ds = detail_store.clone();
+            let hyd = hydrator.clone();
+            let prx = priority_rx.clone();
+            let telem = telemetry.clone();
+            let mut s_rx = shutdown_rx.clone();
+            let mut cur_backoff = initial_backoff;
+            let mut failures = 0u32;
+
+            join_set.spawn(async move {
+                loop {
+                    if *s_rx.borrow() {
+                        break;
+                    }
+
+                    // Atomically claim the highest priority job (ordered by priority DESC, popularity DESC, id ASC)
+                    let claim_res = q.claim_tmdb_jobs(1, 120).await;
+                    match claim_res {
+                        Ok(jobs) => {
+                            if let Some(job) = jobs.into_iter().next() {
+                                telem.catalog.set_state("active");
+                                let res = if job.job_type == "season" && job.season_number >= 0 {
+                                    execute_season_hydration(
+                                        &job.show_id,
+                                        job.season_number as u32,
+                                        &*ds,
+                                        &*hyd,
+                                        Some(&*q),
+                                        job.priority,
+                                        &mut cur_backoff,
+                                        &mut failures,
+                                        initial_backoff,
+                                        max_backoff,
+                                    )
+                                    .await
+                                } else {
+                                    execute_hydration_with_queue(
+                                        &job.show_id,
+                                        &*ds,
+                                        &*hyd,
+                                        Some(&*q),
+                                        job.priority,
+                                        &mut cur_backoff,
+                                        &mut failures,
+                                        initial_backoff,
+                                        max_backoff,
+                                    )
+                                    .await
+                                };
+
+                                match res {
+                                    Ok(outcome) => {
+                                        let _ = q.complete_tmdb_job(job.id).await;
+                                        if outcome.is_some() {
+                                            telem.catalog.record_processed(1);
+                                        }
+                                        telem.catalog.set_throttled(false);
+                                        tracing::debug!(
+                                            "Unified worker processed job {}: {} ({})",
+                                            job.id,
+                                            job.show_id,
+                                            job.job_type
+                                        );
+                                    }
+                                    Err(e) => {
+                                        let err_str = e.to_string();
+                                        if err_str.contains("429")
+                                            || err_str.to_lowercase().contains("throttl")
+                                        {
+                                            telem.catalog.set_throttled(true);
+                                        }
+                                        let _ = q
+                                            .fail_tmdb_job(
+                                                job.id,
+                                                Some(cur_backoff.as_secs().max(5)),
+                                            )
+                                            .await;
+                                        telem.catalog.record_error();
+                                        tracing::warn!(
+                                            "Unified worker job {} error for {} ({}): {e}",
+                                            job.id,
+                                            job.show_id,
+                                            job.job_type
+                                        );
+                                        tokio::select! {
+                                            _ = s_rx.changed() => {
+                                                if *s_rx.borrow() { break; }
+                                            }
+                                            _ = tokio::time::sleep(cur_backoff) => {}
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
+                        }
+                        Err(e) => {
+                            telem.catalog.record_error();
+                            tracing::warn!("Unified worker claim error: {e}");
+                        }
+                    }
+
+                    // If queue is empty, sleep or await priority wakeup
+                    telem.catalog.set_state("idle");
+                    let recv_fut = async {
+                        if let Ok(mut rx) = prx.try_lock() {
+                            rx.recv().await
+                        } else {
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                            None
+                        }
+                    };
+
+                    tokio::select! {
+                        _ = s_rx.changed() => {
+                            if *s_rx.borrow() {
+                                break;
+                            }
+                        }
+                        _ = recv_fut => {}
+                        _ = tokio::time::sleep(Duration::from_millis(200)) => {}
+                    }
+                }
+            });
+        }
+
+        while let Some(_) = join_set.join_next().await {}
+        return;
+    }
+
     let mut current_backoff = initial_backoff;
     let mut consecutive_failures = 0u32;
     loop {

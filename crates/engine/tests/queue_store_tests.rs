@@ -126,7 +126,7 @@ async fn test_tmdb_job_lifecycle_complete_and_failure_reschedule() {
 async fn test_image_jobs_lifecycle() {
     let (_dir, engine) = init_test_engine().await;
 
-    // Push poster and backdrop
+    // Image jobs are retired: pushing is a no-op
     engine
         .push_image_job("show-img", "poster", "https://image.tmdb.org/poster.jpg", 10)
         .await
@@ -136,28 +136,14 @@ async fn test_image_jobs_lifecycle() {
         .await
         .unwrap();
 
-    // Deduplicate duplicate poster push
-    engine
-        .push_image_job("show-img", "poster", "https://image.tmdb.org/poster.jpg", 100)
-        .await
-        .unwrap();
-
     let stats = engine.get_queue_stats().await.unwrap();
-    assert_eq!(stats.image_pending, 2);
+    assert_eq!(stats.image_pending, 0);
 
-    // Claim: poster should come first due to priority 100
     let claimed = engine.claim_image_jobs(2, 60).await.unwrap();
-    assert_eq!(claimed.len(), 2);
-    assert_eq!(claimed[0].image_type, "poster");
-    assert_eq!(claimed[0].priority, 100);
-    assert_eq!(claimed[1].image_type, "backdrop");
+    assert!(claimed.is_empty());
 
-    // Complete poster
-    engine.complete_image_job(claimed[0].id).await.unwrap();
-
-    let stats_after = engine.get_queue_stats().await.unwrap();
-    assert_eq!(stats_after.image_pending, 0);
-    assert_eq!(stats_after.image_in_progress, 1);
+    engine.complete_image_job(1).await.unwrap();
+    engine.fail_image_job(1, Some(10)).await.unwrap();
 }
 
 #[tokio::test]
