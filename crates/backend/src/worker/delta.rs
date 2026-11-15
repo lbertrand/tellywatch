@@ -12,8 +12,8 @@ pub const MAX_TMDB_CHANGES_WINDOW_SECS: u64 = 14 * 86400;
 /// If `last_sweep_secs` is provided:
 /// - If `now_secs - last_sweep_secs > 14 days`, clamps start date to `now_secs - 14 days` and sets `is_gap_exceeded = true`.
 /// - Otherwise, sets start date to `last_sweep_secs` and `is_gap_exceeded = false`.
-/// If `last_sweep_secs` is None (first run):
-/// - Defaults to 24h: `now_secs - 86400`, `is_gap_exceeded = false`.
+/// If `last_sweep_secs` is None (first run or reset):
+/// - Defaults to maximum 14 days: `now_secs - 14 days`, `is_gap_exceeded = true`.
 pub fn calculate_sweep_window(last_sweep_secs: Option<u64>, now_secs: u64) -> (String, String, bool) {
     let (start_secs, is_gap_exceeded) = match last_sweep_secs {
         Some(last_ts) => {
@@ -24,7 +24,7 @@ pub fn calculate_sweep_window(last_sweep_secs: Option<u64>, now_secs: u64) -> (S
                 (last_ts, false)
             }
         }
-        None => (now_secs.saturating_sub(86400), false),
+        None => (now_secs.saturating_sub(MAX_TMDB_CHANGES_WINDOW_SECS), true),
     };
 
     let start_days = start_secs / 86400;

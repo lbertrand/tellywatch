@@ -40,11 +40,11 @@ fn test_calculate_sweep_window_exact_days_and_gap_clamp() {
     // 2026-10-18 12:00:00 UTC = 1792324800
     let now = 1792324800;
 
-    // 1. First run / None -> 24h default, gap not exceeded
+    // 1. First run / None -> 14 days default, gap exceeded
     let (s, e, gap) = calculate_sweep_window(None, now);
-    assert_eq!(s, "2026-10-17");
+    assert_eq!(s, "2026-10-04");
     assert_eq!(e, "2026-10-18");
-    assert!(!gap);
+    assert!(gap);
 
     // 2. 3 days ago (3 * 86400 = 259200) -> 2026-10-15 to 2026-10-18, gap not exceeded
     let last_3d = now - 3 * 86400;
