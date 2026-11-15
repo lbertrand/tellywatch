@@ -595,11 +595,6 @@ impl ShowDetailStore for SqliteEngine {
                 upsert_show_base_and_details(&mut conn, detail).await?;
                 upsert_show_videos_and_providers(&mut conn, detail).await?;
                 upsert_seasons_and_episodes(&mut conn, &detail.id, seasons, episodes).await?;
-                sqlx::query("DELETE FROM tmdb_jobs WHERE show_id = ? AND job_type = 'show'")
-                    .bind(&detail.id)
-                    .execute(&mut *conn)
-                    .await
-                    .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
                 sqlx::query("COMMIT")
                     .execute(&mut *conn)
                     .await

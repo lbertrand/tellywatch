@@ -270,10 +270,14 @@ impl WorkerCoordinator {
             return Ok(CycleOutcome::Idle);
         }
 
-        // 2. Lane 1 Delta Re-hydration (legacy fallback when queue_store is None)
+        // 2. Delta Re-hydration fallback (when queue_store is None)
         let delta_shows = self.detail_store.get_shows_needing_update(1).await?;
         if let Some(show_id) = delta_shows.into_iter().next() {
-            return self.process_hydrate_show(&show_id, false).await;
+            let res = self.process_hydrate_show(&show_id, false).await;
+            if res.is_ok() {
+                let _ = self.detail_store.mark_show_unavailable(&show_id).await;
+            }
+            return res;
         }
 
         // 3. Background Catalog sweep (fallback when queue is drained)

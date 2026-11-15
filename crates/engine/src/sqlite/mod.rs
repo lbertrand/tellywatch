@@ -127,7 +127,7 @@ impl SqliteEngine {
             .busy_timeout(std::time::Duration::from_secs(30));
 
         let pool = SqlitePoolOptions::new()
-            .max_connections(5)
+            .max_connections(24)
             .acquire_timeout(std::time::Duration::from_secs(30))
             .connect_with(connect_options)
             .await
@@ -137,10 +137,11 @@ impl SqliteEngine {
 
         SqliteMigrator::run_up_to(&pool, max_version).await?;
 
-        // Ensure WAL autocheckpoint is active at standard 1000-page threshold
-        let _ = sqlx::query("PRAGMA wal_autocheckpoint = 1000")
-            .execute(&pool)
-            .await;
+        // High-throughput performance PRAGMAs for concurrent worker pipelines
+        let _ = sqlx::query("PRAGMA wal_autocheckpoint = 1000").execute(&pool).await;
+        let _ = sqlx::query("PRAGMA temp_store = MEMORY").execute(&pool).await;
+        let _ = sqlx::query("PRAGMA mmap_size = 268435456").execute(&pool).await;
+        let _ = sqlx::query("PRAGMA cache_size = -64000").execute(&pool).await;
 
         info!(path = %self.db_path.display(), "SQLite storage engine initialized with WAL mode");
 
