@@ -1159,6 +1159,8 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
                     id: show_id.to_string(),
                     title: "Multi Season Show".to_string(),
                     popularity: Some(85.0),
+                    poster_url: Some("https://image.tmdb.org/t/p/w500/multi_poster.jpg".to_string()),
+                    backdrop_url: Some("https://image.tmdb.org/t/p/w1280/multi_backdrop.jpg".to_string()),
                     ..Default::default()
                 };
                 let seasons = vec![
@@ -1253,11 +1255,16 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
         assert_eq!(claimed_seasons[1].job_type, "season");
         assert_eq!(claimed_seasons[1].season_number, 1);
 
-        // Verify image_jobs queue received the episode still
+        // Verify image_jobs queue received poster, backdrop, and episode still with priority inheritance
         let claimed_images = queue_store.claim_image_jobs(10, 60).await.expect("claim image jobs");
-        assert_eq!(claimed_images.len(), 1);
-        assert_eq!(claimed_images[0].image_type, "still");
-        assert_eq!(claimed_images[0].image_url, "/still_s2_e1.jpg");
+        assert_eq!(claimed_images.len(), 3);
+        assert_eq!(claimed_images[0].image_type, "poster");
+        assert_eq!(claimed_images[0].priority, 48);
+        assert_eq!(claimed_images[1].image_type, "backdrop");
+        assert_eq!(claimed_images[1].priority, 48);
+        assert_eq!(claimed_images[2].image_type, "still");
+        assert_eq!(claimed_images[2].priority, 45);
+        assert_eq!(claimed_images[2].image_url, "/still_s2_e1.jpg");
 
         // 2. Execute season hydration for season 1
         let season_res = execute_season_hydration(

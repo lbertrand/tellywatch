@@ -1,5 +1,4 @@
 use engine::sqlite::{SqliteEngine, SqliteMigrator};
-use engine::traits::StorageEngine;
 use tempfile::tempdir;
 
 #[tokio::test]
@@ -7,7 +6,7 @@ async fn test_migration_0031_drops_legacy_columns_and_pacing_indexes() {
     let dir = tempdir().expect("create temp dir");
     let db_path = dir.path().join("migration_0031_test.db");
     let engine = SqliteEngine::new(&db_path);
-    engine.initialize().await.expect("initialize SqliteEngine");
+    engine.initialize_up_to(31).await.expect("initialize SqliteEngine up to 31");
 
     let pool = engine.pool().await.expect("pool should be initialized");
 

@@ -61,6 +61,25 @@ pub async fn execute_hydration_with_queue(
                             .max()
                             .unwrap_or(0);
 
+                        // Enqueue show poster & backdrop with priority inheritance
+                        let main_img_priority = (priority - 2).max(1);
+                        if let Some(ref poster) = p.detail.poster_url {
+                            let raw = poster.trim();
+                            if !raw.is_empty() && raw != "none" {
+                                let _ = q
+                                    .push_image_job(show_id, "poster", raw, main_img_priority)
+                                    .await;
+                            }
+                        }
+                        if let Some(ref backdrop) = p.detail.backdrop_url {
+                            let raw = backdrop.trim();
+                            if !raw.is_empty() && raw != "none" {
+                                let _ = q
+                                    .push_image_job(show_id, "backdrop", raw, main_img_priority)
+                                    .await;
+                            }
+                        }
+
                         // Enqueue sync_season jobs for remaining seasons in reverse order
                         for s in p.seasons.iter().rev() {
                             let s_priority = if s.season_number == latest_sn {
