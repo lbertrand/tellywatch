@@ -49,6 +49,7 @@ pub struct WorkerCoordinator {
     lane3_concurrency: usize,
     summary_interval: Duration,
     delta_sweep_interval: Duration,
+    delta_sweeper_enabled: bool,
     shutdown_tx: tokio::sync::watch::Sender<bool>,
     shutdown_rx: tokio::sync::watch::Receiver<bool>,
 }
@@ -80,9 +81,15 @@ impl WorkerCoordinator {
             lane3_concurrency: 4,
             summary_interval: Duration::from_secs(60),
             delta_sweep_interval: Duration::from_secs(24 * 60 * 60),
+            delta_sweeper_enabled: true,
             shutdown_tx,
             shutdown_rx,
         }
+    }
+
+    pub fn with_delta_sweeper_enabled(mut self, enabled: bool) -> Self {
+        self.delta_sweeper_enabled = enabled;
+        self
     }
 
     pub fn with_worker_concurrency(mut self, concurrency: usize) -> Self {
@@ -426,14 +433,19 @@ impl WorkerCoordinator {
             self.summary_interval,
             self.shutdown_rx.clone(),
         );
-        let sweeper = run_delta_sweeper_with_queue(
-            self.detail_store.clone(),
-            self.changes_provider.clone(),
-            self.queue_store.clone(),
-            self.watchlist_store.clone(),
-            self.delta_sweep_interval,
-            self.shutdown_rx.clone(),
-        );
+        let sweeper = async {
+            if self.delta_sweeper_enabled {
+                run_delta_sweeper_with_queue(
+                    self.detail_store.clone(),
+                    self.changes_provider.clone(),
+                    self.queue_store.clone(),
+                    self.watchlist_store.clone(),
+                    self.delta_sweep_interval,
+                    self.shutdown_rx.clone(),
+                )
+                .await;
+            }
+        };
 
         tokio::join!(workers, summary, sweeper);
     }

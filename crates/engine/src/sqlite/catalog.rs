@@ -267,18 +267,20 @@ impl CatalogStore for crate::sqlite::SqliteEngine {
 
         sqlx::query(
             r#"
-            INSERT INTO catalog_sync_metadata (id, last_synced_at, outcome, total_synced, updated_at)
-            VALUES (1, ?, ?, ?, CURRENT_TIMESTAMP)
+            INSERT INTO catalog_sync_metadata (id, last_synced_at, outcome, total_synced, last_delta_sweep_at, updated_at)
+            VALUES (1, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT(id) DO UPDATE SET
                 last_synced_at = excluded.last_synced_at,
                 outcome = excluded.outcome,
                 total_synced = excluded.total_synced,
+                last_delta_sweep_at = excluded.last_delta_sweep_at,
                 updated_at = CURRENT_TIMESTAMP
             "#,
         )
         .bind(&metadata.last_synced_at)
         .bind(&outcome_str)
         .bind(metadata.total_synced as i64)
+        .bind(&metadata.last_synced_at)
         .execute(&pool)
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;

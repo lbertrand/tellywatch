@@ -261,6 +261,9 @@ pub fn spawn_trending_refresh_worker(
 pub mod coordinator;
 pub use coordinator::*;
 
+pub mod daily_sync;
+pub use daily_sync::*;
+
 pub mod delta;
 
 pub mod pool;

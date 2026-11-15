@@ -406,6 +406,7 @@ pub struct MockShowDetailStore {
     stale_shows: Arc<RwLock<HashSet<String>>>,
     attempted: Arc<RwLock<HashSet<String>>>,
     pub unavailable: Arc<RwLock<HashSet<String>>>,
+    last_delta_sweep_at: Arc<RwLock<Option<String>>>,
 }
 
 impl MockShowDetailStore {
@@ -423,6 +424,7 @@ impl MockShowDetailStore {
             stale_shows: Arc::new(RwLock::new(HashSet::new())),
             attempted: Arc::new(RwLock::new(HashSet::new())),
             unavailable: Arc::new(RwLock::new(HashSet::new())),
+            last_delta_sweep_at: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -475,6 +477,15 @@ impl crate::traits::ShowDetailStore for MockShowDetailStore {
     async fn mark_show_unavailable(&self, show_id: &str) -> Result<(), EngineError> {
         self.unavailable.write().await.insert(show_id.to_string());
         self.stale_shows.write().await.remove(show_id);
+        Ok(())
+    }
+
+    async fn get_last_delta_sweep_at(&self) -> Result<Option<String>, EngineError> {
+        Ok(self.last_delta_sweep_at.read().await.clone())
+    }
+
+    async fn set_last_delta_sweep_at(&self, timestamp: &str) -> Result<(), EngineError> {
+        *self.last_delta_sweep_at.write().await = Some(timestamp.to_string());
         Ok(())
     }
 }

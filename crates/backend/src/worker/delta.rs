@@ -62,26 +62,15 @@ pub async fn sweep_delta_changes_with_queue(
     sweep_delta_changes_full(detail_store, changes_provider, queue_store, None).await
 }
 
-/// Sweeps TMDB changes using dynamic history since `last_delta_sweep_at` (max 14 days),
-/// catches up all watchlist shows if the gap exceeded 14 days, and records the new sweep timestamp.
-pub async fn sweep_delta_changes_full(
+/// Sweeps TMDB changes using an explicit sweep window `(last_sweep_secs, now_secs)`.
+pub async fn sweep_delta_changes_with_window(
     detail_store: &dyn ShowDetailStore,
     changes_provider: &dyn TmdbChangesProvider,
     queue_store: Option<&dyn engine::QueueStore>,
     watchlist_store: Option<&dyn WatchlistStore>,
+    last_sweep_secs: Option<u64>,
+    now_secs: u64,
 ) -> Result<Vec<String>, EngineError> {
-    let now_secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-
-    let last_sweep_secs = detail_store
-        .get_last_delta_sweep_at()
-        .await
-        .ok()
-        .flatten()
-        .and_then(|ts| engine::pure::daily_export::parse_rfc3339_to_timestamp(&ts));
-
     let (start_date, end_date, is_gap_exceeded) = calculate_sweep_window(last_sweep_secs, now_secs);
 
     // 1. If gap exceeded 14 days, changelog history was broken: catch up all Watchlist shows!
@@ -117,7 +106,40 @@ pub async fn sweep_delta_changes_full(
         );
     }
 
-    // 3. Record last_delta_sweep_at timestamp
+    Ok(changed_ids)
+}
+
+/// Sweeps TMDB changes using dynamic history since `last_delta_sweep_at` (max 14 days),
+/// catches up all watchlist shows if the gap exceeded 14 days, and records the new sweep timestamp.
+pub async fn sweep_delta_changes_full(
+    detail_store: &dyn ShowDetailStore,
+    changes_provider: &dyn TmdbChangesProvider,
+    queue_store: Option<&dyn engine::QueueStore>,
+    watchlist_store: Option<&dyn WatchlistStore>,
+) -> Result<Vec<String>, EngineError> {
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+
+    let last_sweep_secs = detail_store
+        .get_last_delta_sweep_at()
+        .await
+        .ok()
+        .flatten()
+        .and_then(|ts| engine::pure::daily_export::parse_rfc3339_to_timestamp(&ts));
+
+    let changed_ids = sweep_delta_changes_with_window(
+        detail_store,
+        changes_provider,
+        queue_store,
+        watchlist_store,
+        last_sweep_secs,
+        now_secs,
+    )
+    .await?;
+
+    // Record last_delta_sweep_at timestamp
     let now_iso = engine::pure::daily_export::format_rfc3339(now_secs);
     let _ = detail_store.set_last_delta_sweep_at(&now_iso).await;
 

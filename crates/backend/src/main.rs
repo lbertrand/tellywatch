@@ -1,8 +1,8 @@
 use backend::{
-    resolve_launcher_mode, resolve_parent_pid, run_recurring_seeder_loop,
-    spawn_parent_death_watcher, spawn_provider_sync_worker, spawn_tmdb_seeder_worker,
-    spawn_trending_refresh_worker, spawn_worker_coordinator, BrowserLauncher, LauncherMode,
-    NoopBrowserLauncher, ServerState, SystemBrowserLauncher, TellywatchApp, WorkerCoordinator,
+    resolve_launcher_mode, resolve_parent_pid, spawn_daily_sync_runner,
+    spawn_parent_death_watcher, spawn_provider_sync_worker, spawn_worker_coordinator,
+    BrowserLauncher, DailySyncService, LauncherMode, NoopBrowserLauncher, ServerState,
+    SystemBrowserLauncher, TellywatchApp, WorkerCoordinator,
 };
 use engine::{
     ConfigStore, FsConfigStore, SqliteEngine, StorageEngine, TmdbClient,
@@ -144,6 +144,26 @@ where
         "TMDB worker pool configured: worker_concurrency={prefetch_concurrency}"
     );
 
+    // Initialize unified DailySyncService encompassing the 3 daily tasks:
+    // 1. TMDB Daily Export Seeder
+    // 2. TMDB Delta Sweeper (using shared sync date)
+    // 3. Trending UK Refresh
+    let trending_provider =
+        Arc::new(TrendingProvider::new().with_config_store(config_store.clone()));
+    let (sync_service, trigger_rx) = DailySyncService::new(
+        seeder.clone(),
+        engine.clone(),
+        engine.clone(),
+        Arc::new(tmdb_client.changes_client()),
+        trending_provider.clone(),
+        engine.clone(),
+    );
+    let sync_service = Arc::new(
+        sync_service
+            .with_queue_store(engine.clone())
+            .with_watchlist_store(engine.clone()),
+    );
+
     let (state, priority_rx) = ServerState::with_catalog(
         engine.clone(),
         engine.clone(),
@@ -153,7 +173,7 @@ where
         tmdb_client.clone(),
         tvmaze_client,
         tmdb_adapter,
-        seeder.clone(),
+        sync_service.clone(),
     )
     .with_watchlist_store(engine.clone())
     .with_show_detail_store(engine.clone())
@@ -173,35 +193,24 @@ where
         .with_queue_store(engine.clone())
         .with_watchlist_store(engine.clone())
         .with_changes_client(tmdb_client.changes_client())
-        .with_worker_concurrency(prefetch_concurrency),
+        .with_worker_concurrency(prefetch_concurrency)
+        .with_delta_sweeper_enabled(false),
     );
 
     let state = state.with_coordinator(coordinator.clone());
 
-    let seeder_clone = seeder.clone();
-    let engine_clone = engine.clone();
     let coordinator_to_spawn = coordinator.clone();
     let coordinator_shutdown = coordinator.clone();
+    let sync_service_to_spawn = sync_service.clone();
     tokio::spawn(async move {
-        let _ = spawn_tmdb_seeder_worker(seeder_clone.clone(), engine_clone.clone()).await;
         spawn_worker_coordinator((*coordinator_to_spawn).clone());
-
-        run_recurring_seeder_loop(
-            seeder_clone,
-            engine_clone,
+        spawn_daily_sync_runner(
+            sync_service_to_spawn,
             std::time::Duration::from_secs(3600 * 24),
+            trigger_rx,
             coordinator_to_spawn.shutdown_receiver(),
-        )
-        .await;
+        );
     });
-
-    let trending_provider =
-        Arc::new(TrendingProvider::new().with_config_store(config_store.clone()));
-    spawn_trending_refresh_worker(
-        trending_provider,
-        engine.clone(),
-        std::time::Duration::from_secs(3600 * 24),
-    );
 
     let app = TellywatchApp::new(state);
     info!("TellywatchApp assembled successfully with state and routes");

@@ -1,0 +1,297 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use engine::traits::{
+    CatalogStore, ShowDetailStore, TmdbChangesProvider, TmdbSeeder, WatchlistStore,
+};
+use engine::{QueueStore, SqliteEngine, TrendingProvider};
+use shared::models::{EngineError, SyncOutcome};
+
+/// Unified coordinator trait for daily background maintenance tasks:
+/// 1. TMDB Daily Export catalog seeder
+/// 2. TMDB Delta changes sweeper
+/// 3. Trending UK shows cache refresh
+#[async_trait]
+pub trait DailySyncCoordinator: Send + Sync {
+    /// Executes the full 3-task daily synchronization sequence.
+    async fn execute_sync(&self, force: bool) -> Result<SyncOutcome, EngineError>;
+
+    /// Indicates whether a synchronization is actively executing.
+    fn is_syncing(&self) -> bool;
+
+    /// Triggers a manual sync, executing all 3 tasks with `force = true`,
+    /// and resets the 24-hour background timer to tick 24 hours from this trigger.
+    async fn trigger_manual_sync(&self) -> Result<SyncOutcome, EngineError>;
+}
+
+pub struct ManualSyncCommand {
+    pub force: bool,
+    pub reply_tx: tokio::sync::oneshot::Sender<Result<SyncOutcome, EngineError>>,
+}
+
+struct SyncGuard(Arc<AtomicBool>);
+
+impl Drop for SyncGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Unified daily synchronization service orchestrating:
+/// - Full TMDB Cumulative Export snapshot seeding
+/// - TMDB Delta changes sweeping (using the shared sync timestamp)
+/// - Trending shows cache refreshing
+#[derive(Clone)]
+pub struct DailySyncService {
+    seeder: Arc<dyn TmdbSeeder>,
+    catalog_store: Arc<dyn CatalogStore>,
+    detail_store: Arc<dyn ShowDetailStore>,
+    changes_provider: Arc<dyn TmdbChangesProvider>,
+    queue_store: Option<Arc<dyn QueueStore>>,
+    watchlist_store: Option<Arc<dyn WatchlistStore>>,
+    trending_provider: Arc<TrendingProvider>,
+    pub sqlite_engine: Arc<SqliteEngine>,
+    pub is_syncing: Arc<AtomicBool>,
+    trigger_tx: tokio::sync::mpsc::Sender<ManualSyncCommand>,
+}
+
+impl DailySyncService {
+    pub fn new(
+        seeder: Arc<dyn TmdbSeeder>,
+        catalog_store: Arc<dyn CatalogStore>,
+        detail_store: Arc<dyn ShowDetailStore>,
+        changes_provider: Arc<dyn TmdbChangesProvider>,
+        trending_provider: Arc<TrendingProvider>,
+        sqlite_engine: Arc<SqliteEngine>,
+    ) -> (Self, tokio::sync::mpsc::Receiver<ManualSyncCommand>) {
+        let (trigger_tx, trigger_rx) = tokio::sync::mpsc::channel(16);
+        (
+            Self {
+                seeder,
+                catalog_store,
+                detail_store,
+                changes_provider,
+                queue_store: None,
+                watchlist_store: None,
+                trending_provider,
+                sqlite_engine,
+                is_syncing: Arc::new(AtomicBool::new(false)),
+                trigger_tx,
+            },
+            trigger_rx,
+        )
+    }
+
+    pub fn with_queue_store(mut self, queue: Arc<dyn QueueStore>) -> Self {
+        self.queue_store = Some(queue);
+        self
+    }
+
+    pub fn with_watchlist_store(mut self, watchlist: Arc<dyn WatchlistStore>) -> Self {
+        self.watchlist_store = Some(watchlist);
+        self
+    }
+
+    pub fn is_syncing(&self) -> bool {
+        self.is_syncing.load(Ordering::SeqCst)
+    }
+
+    /// Internal executor running the 3-step synchronization pipeline.
+    pub async fn run_sync_pipeline(&self, force: bool) -> Result<SyncOutcome, EngineError> {
+        if self
+            .is_syncing
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err(EngineError::Conflict(
+                "Catalog synchronization already in progress".to_string(),
+            ));
+        }
+        let _guard = SyncGuard(self.is_syncing.clone());
+
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let now_iso = engine::pure::daily_export::format_rfc3339(now_secs);
+
+        // 0. Capture previous sync timestamp BEFORE running tasks
+        let previous_sync_secs = match self.detail_store.get_last_delta_sweep_at().await {
+            Ok(Some(ts)) => engine::pure::daily_export::parse_rfc3339_to_timestamp(&ts),
+            _ => self
+                .catalog_store
+                .get_catalog_stats()
+                .await
+                .ok()
+                .and_then(|s| s.last_synced_at)
+                .and_then(|ts| engine::pure::daily_export::parse_rfc3339_to_timestamp(&ts)),
+        };
+
+        // 1. Task 1: TMDB Cumulative Export Snapshot Seeder
+        let seeder_outcome = match self.seeder.sync_catalog(&*self.catalog_store, force).await {
+            Ok(outcome) => {
+                tracing::info!("Daily sync: TMDB seeder completed: {outcome:?}");
+                outcome
+            }
+            Err(e) => {
+                tracing::warn!("Daily sync: TMDB seeder warning/error: {e}");
+                if force {
+                    return Err(e);
+                }
+                SyncOutcome::PartialFailure(format!("Seeder error: {e}"))
+            }
+        };
+
+        // 2. Task 2: TMDB Delta Sweeper (using captured previous_sync_secs)
+        match crate::worker::delta::sweep_delta_changes_with_window(
+            &*self.detail_store,
+            &*self.changes_provider,
+            self.queue_store.as_deref(),
+            self.watchlist_store.as_deref(),
+            previous_sync_secs,
+            now_secs,
+        )
+        .await
+        {
+            Ok(changed_ids) => {
+                tracing::info!(
+                    "Daily sync: Delta sweeper completed: {} show(s) marked for re-hydration",
+                    changed_ids.len()
+                );
+            }
+            Err(e) => {
+                tracing::warn!("Daily sync: Delta sweeper error: {e}");
+            }
+        }
+
+        // 3. Task 3: Trending Refresh
+        if let Some(pool) = self.sqlite_engine.pool().await {
+            if let Some(key) = self.trending_provider.resolve_api_key().await {
+                match self.trending_provider.refresh_trending_cache(&pool, &key).await {
+                    Ok(count) => {
+                        tracing::info!(
+                            "Daily sync: Trending refresh completed: {count} show(s) cached"
+                        );
+                    }
+                    Err(e) => {
+                        tracing::warn!("Daily sync: Trending refresh error: {e}");
+                    }
+                }
+            }
+        }
+
+        // 4. Update the single unified last_synced_at timestamp to now_iso
+        let _ = self.detail_store.set_last_delta_sweep_at(&now_iso).await;
+
+        Ok(seeder_outcome)
+    }
+
+    /// Triggers a manual sync and requests timer reset on the background loop.
+    pub async fn trigger_manual_sync_with_force(
+        &self,
+        force: bool,
+    ) -> Result<SyncOutcome, EngineError> {
+        if self.is_syncing.load(Ordering::SeqCst) {
+            return Err(EngineError::Conflict(
+                "Catalog synchronization already in progress".to_string(),
+            ));
+        }
+
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        if self
+            .trigger_tx
+            .send(ManualSyncCommand { force, reply_tx })
+            .await
+            .is_err()
+        {
+            // Background runner is not running; execute directly
+            return self.run_sync_pipeline(force).await;
+        }
+
+        reply_rx.await.map_err(|_| {
+            EngineError::DatabaseError("Daily sync cancelled or channel closed".to_string())
+        })?
+    }
+}
+
+#[async_trait]
+impl TmdbSeeder for DailySyncService {
+    async fn sync_catalog(
+        &self,
+        _store: &dyn CatalogStore,
+        force: bool,
+    ) -> Result<SyncOutcome, EngineError> {
+        self.trigger_manual_sync_with_force(force).await
+    }
+
+    fn is_syncing(&self) -> bool {
+        self.is_syncing.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl DailySyncCoordinator for DailySyncService {
+    async fn execute_sync(&self, force: bool) -> Result<SyncOutcome, EngineError> {
+        self.run_sync_pipeline(force).await
+    }
+
+    fn is_syncing(&self) -> bool {
+        self.is_syncing.load(Ordering::SeqCst)
+    }
+
+    async fn trigger_manual_sync(&self) -> Result<SyncOutcome, EngineError> {
+        self.trigger_manual_sync_with_force(true).await
+    }
+}
+
+/// Runs the recurring daily sync loop, handling periodic execution, manual triggers, and timer resets.
+pub async fn run_daily_sync_loop(
+    service: Arc<DailySyncService>,
+    interval: Duration,
+    mut trigger_rx: tokio::sync::mpsc::Receiver<ManualSyncCommand>,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) {
+    // 1. Initial sync on startup
+    if !*shutdown_rx.borrow() {
+        let _ = service.execute_sync(false).await;
+    }
+
+    let mut ticker = tokio::time::interval(interval);
+    ticker.tick().await; // Consume initial immediate tick
+
+    loop {
+        if *shutdown_rx.borrow() {
+            break;
+        }
+
+        tokio::select! {
+            _ = shutdown_rx.changed() => {
+                if *shutdown_rx.borrow() {
+                    break;
+                }
+            }
+            _ = ticker.tick() => {
+                let _ = service.execute_sync(false).await;
+            }
+            Some(cmd) = trigger_rx.recv() => {
+                let outcome = service.execute_sync(cmd.force).await;
+                let _ = cmd.reply_tx.send(outcome);
+                ticker.reset(); // Reset the timer so the next tick is 24h from this trigger!
+            }
+        }
+    }
+}
+
+/// Spawns the recurring daily sync loop as a background Tokio task.
+pub fn spawn_daily_sync_runner(
+    service: Arc<DailySyncService>,
+    interval: Duration,
+    trigger_rx: tokio::sync::mpsc::Receiver<ManualSyncCommand>,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        run_daily_sync_loop(service, interval, trigger_rx, shutdown_rx).await;
+    })
+}

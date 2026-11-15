@@ -762,12 +762,14 @@ impl ShowDetailStore for SqliteEngine {
         sqlx::query(
             r#"
             INSERT INTO catalog_sync_metadata (id, last_synced_at, outcome, total_synced, last_delta_sweep_at, updated_at)
-            VALUES (1, '', 'Success', 0, ?, CURRENT_TIMESTAMP)
+            VALUES (1, ?, 'Success', 0, ?, CURRENT_TIMESTAMP)
             ON CONFLICT(id) DO UPDATE SET
+                last_synced_at = excluded.last_synced_at,
                 last_delta_sweep_at = excluded.last_delta_sweep_at,
                 updated_at = CURRENT_TIMESTAMP
             "#,
         )
+        .bind(timestamp)
         .bind(timestamp)
         .execute(&pool)
         .await
