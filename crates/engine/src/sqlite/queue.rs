@@ -47,6 +47,54 @@ impl QueueStore for SqliteEngine {
         Ok(())
     }
 
+    async fn push_tmdb_jobs_batch(
+        &self,
+        jobs: &[(&str, &str, i32, i32, f64)],
+    ) -> Result<(), EngineError> {
+        if jobs.is_empty() {
+            return Ok(());
+        }
+        let pool = self.queue_pool().await?;
+        let mut conn = pool
+            .acquire()
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        sqlx::query("BEGIN IMMEDIATE")
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        for &(job_type, show_id, season_number, priority, popularity) in jobs {
+            sqlx::query(
+                r#"
+                INSERT INTO tmdb_jobs (priority, popularity, job_type, show_id, season_number)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(job_type, show_id, season_number) DO UPDATE SET
+                    priority = MAX(tmdb_jobs.priority, excluded.priority),
+                    popularity = MAX(tmdb_jobs.popularity, excluded.popularity),
+                    status = CASE WHEN tmdb_jobs.status = 2 THEN 0 ELSE tmdb_jobs.status END,
+                    scheduled_at = CASE WHEN excluded.priority > tmdb_jobs.priority THEN CURRENT_TIMESTAMP ELSE tmdb_jobs.scheduled_at END
+                "#,
+            )
+            .bind(priority)
+            .bind(popularity)
+            .bind(job_type)
+            .bind(show_id)
+            .bind(season_number)
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        }
+
+        sqlx::query("COMMIT")
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        Ok(())
+    }
+
     async fn claim_tmdb_jobs(
         &self,
         limit: usize,

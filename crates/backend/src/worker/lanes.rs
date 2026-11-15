@@ -61,7 +61,8 @@ pub async fn execute_hydration_with_queue(
                             .max()
                             .unwrap_or(0);
 
-                        // Enqueue sync_season jobs for remaining seasons in reverse order
+                        // Enqueue sync_season jobs for remaining seasons in reverse order (batched in single transaction)
+                        let mut season_jobs = Vec::new();
                         for s in p.seasons.iter().rev() {
                             let s_priority = if s.season_number == latest_sn {
                                 priority
@@ -71,16 +72,15 @@ pub async fn execute_hydration_with_queue(
                             } else {
                                 (priority / 2).max(1)
                             };
-                            let _ = q
-                                .push_tmdb_job(
-                                    "season",
-                                    show_id,
-                                    s.season_number as i32,
-                                    s_priority,
-                                    popularity,
-                                )
-                                .await;
+                            season_jobs.push((
+                                "season",
+                                show_id,
+                                s.season_number as i32,
+                                s_priority,
+                                popularity,
+                            ));
                         }
+                        let _ = q.push_tmdb_jobs_batch(&season_jobs).await;
                     }
 
                     Ok(Some(show_id.to_string()))
@@ -1083,7 +1083,7 @@ pub(crate) async fn run_summary_logger(
 
                     if queue_store.is_some() {
                         tracing::info!(
-                            "Worker coordinator {interval_label} summary: Catalog: +{delta_cat} processed ({tmdb_pending} remaining) • Images: +{delta_img} processed ({image_pending} remaining){extras_str}"
+                            "Worker coordinator {interval_label} summary: Catalog: +{delta_cat} processed ({tmdb_pending} remaining){extras_str}"
                         );
                     } else {
                         tracing::info!(

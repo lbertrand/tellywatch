@@ -70,6 +70,18 @@ pub trait QueueStore: Send + Sync {
         popularity: f64,
     ) -> Result<(), EngineError>;
 
+    /// Pushes a batch of TMDB synchronization jobs into `tmdb_jobs` in a single transaction.
+    async fn push_tmdb_jobs_batch(
+        &self,
+        jobs: &[(&str, &str, i32, i32, f64)],
+    ) -> Result<(), EngineError> {
+        for &(job_type, show_id, season_number, priority, popularity) in jobs {
+            self.push_tmdb_job(job_type, show_id, season_number, priority, popularity)
+                .await?;
+        }
+        Ok(())
+    }
+
     /// Atomically claims up to `limit` available TMDB jobs ordered by `priority DESC, popularity DESC, id ASC`.
     /// Sets `status = 1` and `locked_until = now + lease_secs`.
     async fn claim_tmdb_jobs(

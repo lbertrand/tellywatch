@@ -150,10 +150,8 @@ where
     }
     let meta_prefetcher = Arc::new(meta_prefetcher);
 
-    let image_concurrency = (prefetch_concurrency / 2).clamp(1, 4);
-
     tracing::info!(
-        "TMDB prefetchers configured: metadata_concurrency={prefetch_concurrency}, image_concurrency={image_concurrency}"
+        "TMDB worker pool configured: worker_concurrency={prefetch_concurrency}"
     );
 
     let (state, priority_rx) = ServerState::with_catalog(
@@ -187,7 +185,7 @@ where
         .with_queue_store(engine.clone())
         .with_watchlist_store(engine.clone())
         .with_changes_client(tmdb_client.changes_client())
-        .with_lane_concurrency(prefetch_concurrency, image_concurrency),
+        .with_lane_concurrency(prefetch_concurrency, 0),
     );
 
     let state = state.with_coordinator(coordinator.clone());
