@@ -1,6 +1,6 @@
 use backend::{
     resolve_launcher_mode, resolve_parent_pid, spawn_daily_sync_runner,
-    spawn_parent_death_watcher, spawn_provider_sync_worker, spawn_worker_coordinator,
+    spawn_parent_death_watcher, spawn_worker_coordinator,
     BrowserLauncher, DailySyncService, LauncherMode, NoopBrowserLauncher, ServerState,
     SystemBrowserLauncher, TellywatchApp, WorkerCoordinator,
 };
@@ -105,11 +105,6 @@ where
     let tmdb_client = Arc::new(TmdbClient::new().with_config_store(config_store.clone()));
     let tvmaze_client = Arc::new(TvMazeClient::new());
     let tmdb_adapter = Arc::new(TmdbScheduleAdapter::new());
-
-    // Refresh TMDB providers in the background (non-blocking) when a key is configured:
-    if tmdb_api_key.is_some() {
-        spawn_provider_sync_worker(config_store.clone(), tmdb_adapter.clone(), engine.clone());
-    }
 
     // Ingest/sync schedule listings from TvMazeClient into SQLite store for the configured region:
     let region = config_store
