@@ -1,8 +1,8 @@
 use backend::{
-    resolve_launcher_mode, resolve_parent_pid, spawn_parent_death_watcher,
-    spawn_provider_sync_worker, spawn_tmdb_seeder_worker, spawn_trending_refresh_worker,
-    spawn_worker_coordinator, BrowserLauncher, LauncherMode, NoopBrowserLauncher, ServerState,
-    SystemBrowserLauncher, TellywatchApp, WorkerCoordinator,
+    resolve_launcher_mode, resolve_parent_pid, run_recurring_seeder_loop,
+    spawn_parent_death_watcher, spawn_provider_sync_worker, spawn_tmdb_seeder_worker,
+    spawn_trending_refresh_worker, spawn_worker_coordinator, BrowserLauncher, LauncherMode,
+    NoopBrowserLauncher, ServerState, SystemBrowserLauncher, TellywatchApp, WorkerCoordinator,
 };
 use engine::{
     ConfigStore, FsConfigStore, SqliteEngine, StorageEngine, TmdbClient,
@@ -183,8 +183,16 @@ where
     let coordinator_to_spawn = coordinator.clone();
     let coordinator_shutdown = coordinator.clone();
     tokio::spawn(async move {
-        let _ = spawn_tmdb_seeder_worker(seeder_clone, engine_clone).await;
+        let _ = spawn_tmdb_seeder_worker(seeder_clone.clone(), engine_clone.clone()).await;
         spawn_worker_coordinator((*coordinator_to_spawn).clone());
+
+        run_recurring_seeder_loop(
+            seeder_clone,
+            engine_clone,
+            std::time::Duration::from_secs(3600 * 24),
+            coordinator_to_spawn.shutdown_receiver(),
+        )
+        .await;
     });
 
     let trending_provider =

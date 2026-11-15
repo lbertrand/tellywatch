@@ -30,9 +30,10 @@ pub use routes::{
 };
 pub use state::ServerState;
 pub use worker::{
-    spawn_decoupled_prefetch_workers, spawn_episode_prefetch_worker, spawn_provider_sync_worker,
-    spawn_tmdb_prefetch_worker, spawn_tmdb_seeder_worker, spawn_trending_refresh_worker,
-    spawn_worker_coordinator, sync_tmdb_providers, CycleOutcome, WorkerCoordinator,
+    run_recurring_seeder_loop, spawn_decoupled_prefetch_workers, spawn_episode_prefetch_worker,
+    spawn_provider_sync_worker, spawn_recurring_tmdb_seeder_worker, spawn_tmdb_prefetch_worker,
+    spawn_tmdb_seeder_worker, spawn_trending_refresh_worker, spawn_worker_coordinator,
+    sync_tmdb_providers, CycleOutcome, WorkerCoordinator,
 };
 
 /// Constructs the Axum application router with health endpoint, config endpoints, schedule endpoint, catalog endpoints, image endpoint, watchlist endpoints, and static asset fallback.

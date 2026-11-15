@@ -21,6 +21,57 @@ pub fn spawn_tmdb_seeder_worker<
     })
 }
 
+/// Runs the recurring background loop for the TMDB cumulative snapshot seeder,
+/// retriggering `sync_catalog` every `interval` until `shutdown_rx` signals termination.
+pub async fn run_recurring_seeder_loop<
+    S: engine::traits::TmdbSeeder + 'static,
+    E: engine::traits::CatalogStore + 'static,
+>(
+    seeder: Arc<S>,
+    store: Arc<E>,
+    interval: std::time::Duration,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) {
+    let mut ticker = tokio::time::interval(interval);
+    ticker.tick().await; // Consume initial immediate tick
+
+    loop {
+        if *shutdown_rx.borrow() {
+            break;
+        }
+
+        tokio::select! {
+            _ = shutdown_rx.changed() => {
+                if *shutdown_rx.borrow() {
+                    break;
+                }
+            }
+            _ = ticker.tick() => {
+                let _ = spawn_tmdb_seeder_worker(seeder.clone(), store.clone()).await;
+            }
+        }
+    }
+}
+
+/// Spawns the recurring background TMDB cumulative snapshot seeder worker.
+///
+/// It performs an initial synchronization cycle immediately, then ticks periodically
+/// at the specified `interval` (e.g. every 24 hours) until a shutdown signal is received.
+pub fn spawn_recurring_tmdb_seeder_worker<
+    S: engine::traits::TmdbSeeder + 'static,
+    E: engine::traits::CatalogStore + 'static,
+>(
+    seeder: Arc<S>,
+    store: Arc<E>,
+    interval: std::time::Duration,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let _ = spawn_tmdb_seeder_worker(seeder.clone(), store.clone()).await;
+        run_recurring_seeder_loop(seeder, store, interval, shutdown_rx).await;
+    })
+}
+
 /// Fetches the TMDB watch providers for the configured region and upserts them into the store.
 /// Returns the number of providers synchronized.
 pub async fn sync_tmdb_providers(

@@ -56,6 +56,33 @@ async fn seeder_worker_logs_success_outcome() {
 }
 
 #[tokio::test]
+async fn recurring_seeder_worker_runs_immediately_and_retriggers_on_interval() {
+    let seeder = Arc::new(MockTmdbSeeder::new());
+    let store = Arc::new(MockCatalogStore::new());
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+
+    let handle = spawn_recurring_tmdb_seeder_worker(
+        seeder.clone(),
+        store,
+        std::time::Duration::from_millis(50),
+        shutdown_rx,
+    );
+
+    // Initial sync runs immediately on startup
+    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    assert!(seeder.call_count() >= 1);
+
+    // Retriggers after interval ticks
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(seeder.call_count() >= 2);
+
+    // Shutdown signal stops the recurring loop
+    let _ = shutdown_tx.send(true);
+    let outcome = tokio::time::timeout(std::time::Duration::from_millis(200), handle).await;
+    assert!(outcome.is_ok());
+}
+
+#[tokio::test]
 async fn provider_sync_worker_returns_early_when_no_api_key() {
     let config_store = Arc::new(engine::config::MockConfigStore::new());
     let tmdb_adapter = Arc::new(engine::shell::TmdbScheduleAdapter::new());
