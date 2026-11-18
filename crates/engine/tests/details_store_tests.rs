@@ -120,7 +120,10 @@ async fn given_rich_show_detail_when_upserted_then_details_videos_providers_and_
         elapsed.as_millis() < 50,
         "Expected local SQLite read under 50ms (typically <10ms), took {elapsed:?}"
     );
-    assert_eq!(loaded, detail);
+    let mut expected = detail;
+    expected.availability = loaded.availability.clone();
+    assert!(loaded.availability.is_some());
+    assert_eq!(loaded, expected);
 
     let (detail_exists,): (i64,) =
         sqlx::query_as("SELECT COUNT(*) FROM show_details WHERE show_id = '1396'")
@@ -559,7 +562,7 @@ async fn test_foreign_show_suppresses_tmdb_next_episode_without_uk_schedule() {
             name: "The Maltese Falconer".to_string(),
             air_date: expected_date,
             air_time: Some("20:00".to_string()),
-            network_name: None,
+            network_name: Some("Sky TV".to_string()),
         })
     );
 }
@@ -610,23 +613,71 @@ async fn test_foreign_show_with_enabled_uk_provider_in_show_providers_returns_ne
     .await
     .unwrap();
 
-    // 4. Query show detail: foreign show on enabled UK provider MUST return next_episode_to_air
+    // 4. Non-SVOD foreign show (HBO) carried on sky_tv without a UK schedule must NOT expose US air date
     let detail = engine
         .get_show_detail("gilded-1")
         .await
         .unwrap()
         .expect("detail exists");
     assert_eq!(
-        detail.next_episode_to_air,
+        detail.next_episode_to_air, None,
+        "Foreign non-SVOD show without UK schedule item must not expose US air date"
+    );
+
+    // 5. Foreign show carried on an enabled global SVOD (disney_plus_uk) in show_providers MUST return next_episode_to_air
+    sqlx::query(
+        "INSERT INTO shows (id, title, origin_country, original_network, provider_ids) VALUES ('hp-1', 'High Potential', 'US', 'ABC', '[\"disney_plus_uk\"]')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let future_date: String = sqlx::query_scalar("SELECT DATE('now', '+20 days')")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO show_details (show_id, status, next_episode_season, next_episode_number, next_episode_name, next_episode_air_date) \
+         VALUES ('hp-1', 'Returning Series', 3, 1, 'Garage Band', ?)",
+    )
+    .bind(&future_date)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT OR IGNORE INTO all_providers (id, name, provider_type) VALUES ('disney_plus_uk', 'Disney+ UK', 'subscription')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('disney_plus_uk', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO show_providers (show_id, provider_id, provider_name, url, region) VALUES ('hp-1', 'disney_plus_uk', 'Disney+ UK', 'https://disneyplus.com', 'GB')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let hp_detail = engine
+        .get_show_detail("hp-1")
+        .await
+        .unwrap()
+        .expect("hp-1 detail exists");
+    assert_eq!(
+        hp_detail.next_episode_to_air,
         Some(NextEpisodeAirInfo {
-            season_number: 4,
-            episode_number: 3,
-            name: "Ain't That Good News".to_string(),
-            air_date: "2026-11-15".to_string(),
+            season_number: 3,
+            episode_number: 1,
+            name: "Garage Band".to_string(),
+            air_date: future_date,
             air_time: None,
-            network_name: None,
+            network_name: Some("Disney+ UK".to_string()),
         }),
-        "Foreign show available on an enabled UK provider must expose next_episode_to_air"
+        "Foreign show available on an enabled global SVOD provider must expose next_episode_to_air"
     );
 }
 

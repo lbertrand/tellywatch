@@ -1,3 +1,4 @@
+use super::availability::ShowAvailability;
 use serde::{Deserialize, Serialize};
 
 /// Trailer video metadata for a TV show.
@@ -83,4 +84,6 @@ pub struct RichShowDetail {
     pub is_hydrated: bool,
     #[serde(default)]
     pub is_pending_hydration: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub availability: Option<ShowAvailability>,
 }

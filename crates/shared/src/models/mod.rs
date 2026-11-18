@@ -1,8 +1,10 @@
+pub mod availability;
 pub mod common;
 pub mod dashboard;
 pub mod details;
 pub mod watchlist;
 
+pub use availability::*;
 pub use common::*;
 pub use dashboard::*;
 pub use details::*;
@@ -36,21 +38,57 @@ pub fn is_global_svod_network(name: &str) -> bool {
         || lower.contains("prime video")
         || lower.contains("amazon")
         || lower.contains("disney")
+        || lower.contains("paramount+")
+        || lower.contains("paramount plus")
+        || lower.contains("hbo max")
+        || lower == "max"
 }
 
 /// Returns true if the provider ID is a global simultaneous SVOD service in the UK.
 pub fn is_global_svod_provider(id: &str) -> bool {
+    let clean = id.trim().to_ascii_lowercase().replace(['-', ' '], "_");
     matches!(
-        id,
+        clean.as_str(),
         "netflix_uk"
             | "netflix"
             | "apple_tv_plus"
             | "apple_tv"
             | "prime_video_uk"
             | "prime_video"
+            | "amazon_prime"
+            | "amazon_prime_uk"
             | "disney_plus_uk"
             | "disney_plus"
+            | "paramount_plus"
+            | "paramount_plus_uk"
+            | "paramount"
+            | "hbo_max"
+            | "max"
     )
+}
+
+/// Returns true if the network name represents a UK domestic broadcaster or commission channel.
+pub fn is_uk_domestic_network(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    if lower.contains("america") || lower.contains("canada") || lower.contains("australia") {
+        return false;
+    }
+    lower.starts_with("bbc")
+        || lower.starts_with("itv")
+        || lower == "stv"
+        || lower.contains("channel 4")
+        || lower == "e4"
+        || lower == "more4"
+        || lower.contains("channel 5")
+        || lower == "5"
+        || lower == "my5"
+        || lower.starts_with("sky")
+        || lower.contains("u&alibi")
+        || lower == "alibi"
+        || lower.contains("u&dave")
+        || lower == "dave"
+        || lower == "now"
+        || lower == "now tv"
 }
 
 /// Infers canonical UK provider ID from a network or service name if well-known.
@@ -77,31 +115,34 @@ pub fn infer_uk_provider_from_network(
     if lower.contains("disney") {
         return Some("disney_plus_uk");
     }
+    if lower.contains("paramount+") || lower.contains("paramount plus") {
+        return Some("paramount_plus");
+    }
+    if lower.contains("hbo max") || lower == "max" {
+        return Some("hbo_max");
+    }
 
     // UK domestic broadcasters (valid for UK shows or explicitly UK networks)
-    if is_uk_domestic
-        || lower.starts_with("bbc")
-        || lower.starts_with("itv")
-        || lower.starts_with("channel 4")
-        || lower.starts_with("sky")
-    {
+    if is_uk_domestic || is_uk_domestic_network(network_name) {
         if lower.starts_with("bbc") {
             return Some("bbc_iplayer");
         }
-        if lower.starts_with("itv") {
+        if lower.starts_with("itv") || lower == "stv" {
             return Some("itvx");
         }
         if lower.contains("channel 4") || lower == "e4" || lower == "more4" {
             return Some("channel4");
         }
-        if lower.contains("channel 5") || lower == "5" {
+        if lower.contains("channel 5") || lower == "5" || lower == "my5" {
             return Some("channel5");
         }
         if lower.starts_with("sky")
             || lower.contains("sky atlantic")
             || lower.contains("sky max")
             || lower.contains("u&alibi")
-            || lower.contains("alibi")
+            || lower == "alibi"
+            || lower.contains("u&dave")
+            || lower == "dave"
         {
             return Some("sky_tv");
         }
@@ -128,6 +169,29 @@ pub fn canonical_display_priority(id: &str) -> u32 {
         "paramount_plus" => 10,
         "channel5" | "channel_5" => 11,
         _ => 100,
+    }
+}
+
+/// Returns the human-readable UK service name for a canonical or aliased provider ID.
+pub fn canonical_provider_display_name(id: &str) -> Option<&'static str> {
+    let clean = id.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+    match clean.as_str() {
+        "bbc_iplayer" | "bbc" => Some("BBC iPlayer"),
+        "itvx" | "itv" | "stv" => Some("ITVX"),
+        "channel4" | "channel_4" => Some("Channel 4"),
+        "channel5" | "channel_5" | "5" | "my5" => Some("Channel 5"),
+        "sky_tv" | "sky" => Some("Sky TV"),
+        "netflix_uk" | "netflix" => Some("Netflix UK"),
+        "disney_plus_uk" | "disney_plus" => Some("Disney+ UK"),
+        "apple_tv_plus" | "apple_tv" => Some("Apple TV+"),
+        "prime_video_uk" | "prime_video" | "amazon_prime" | "amazon_prime_uk" => {
+            Some("Prime Video UK")
+        }
+        "now_tv" | "now" => Some("NOW"),
+        "paramount_plus" | "paramount_plus_uk" | "paramount" => Some("Paramount+"),
+        "hbo_max" | "max" => Some("Max"),
+        "discovery_plus" => Some("discovery+"),
+        _ => None,
     }
 }
 
@@ -158,8 +222,32 @@ pub fn is_curated_uk_provider_id(id: &str) -> bool {
     )
 }
 
+/// Returns all equivalent provider IDs in the same canonical UK provider family.
+pub fn provider_id_aliases(clean: &str) -> &'static [&'static str] {
+    match clean {
+        "now" | "now_tv" => &["now", "now_tv"],
+        "netflix" | "netflix_uk" => &["netflix", "netflix_uk"],
+        "prime_video" | "prime_video_uk" | "amazon_prime" | "amazon_prime_uk" => &[
+            "prime_video",
+            "prime_video_uk",
+            "amazon_prime",
+            "amazon_prime_uk",
+        ],
+        "disney_plus" | "disney_plus_uk" => &["disney_plus", "disney_plus_uk"],
+        "apple_tv" | "apple_tv_plus" => &["apple_tv", "apple_tv_plus"],
+        "paramount_plus" | "paramount_plus_uk" | "paramount" => {
+            &["paramount_plus", "paramount_plus_uk", "paramount"]
+        }
+        "channel4" | "channel_4" => &["channel4", "channel_4"],
+        "channel5" | "channel_5" | "5" | "my5" => &["channel5", "channel_5", "5", "my5"],
+        "sky" | "sky_tv" => &["sky", "sky_tv"],
+        "hbo_max" | "max" => &["hbo_max", "max"],
+        _ => &[],
+    }
+}
+
 /// Checks whether a provider ID matches any enabled provider in the user's subscriptions,
-/// handling common canonical ID aliases (e.g. `now` vs `now_tv`, `netflix` vs `netflix_uk`).
+/// handling common canonical ID aliases (e.g. `now` vs `now_tv`, `netflix` vs `netflix_uk`, `5` vs `channel5`).
 pub fn matches_subscription(
     provider_id: &str,
     subscriptions: &std::collections::HashSet<String>,
@@ -171,26 +259,9 @@ pub fn matches_subscription(
     if subscriptions.contains(&clean) {
         return true;
     }
-    let alias = match clean.as_str() {
-        "now" => "now_tv",
-        "now_tv" => "now",
-        "netflix" => "netflix_uk",
-        "netflix_uk" => "netflix",
-        "prime_video" | "amazon_prime" | "amazon_prime_uk" => "prime_video_uk",
-        "prime_video_uk" => "prime_video",
-        "disney_plus" => "disney_plus_uk",
-        "disney_plus_uk" => "disney_plus",
-        "apple_tv" => "apple_tv_plus",
-        "apple_tv_plus" => "apple_tv",
-        "paramount_plus" => "paramount_plus_uk",
-        "paramount_plus_uk" => "paramount_plus",
-        "channel4" => "channel_4",
-        "channel_4" => "channel4",
-        "channel5" => "channel_5",
-        "channel_5" => "channel5",
-        _ => return false,
-    };
-    subscriptions.contains(alias)
+    provider_id_aliases(&clean)
+        .iter()
+        .any(|alias| subscriptions.contains(*alias))
 }
 
 /// Returns true if the given title corresponds to a curated primary UK service.
@@ -423,9 +494,9 @@ pub struct CatalogSyncMetadata {
     pub total_synced: u64,
 }
 
-/// Telemetry status for an asynchronous background worker lane.
+/// Telemetry status for an asynchronous background worker pipeline.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct WorkerLaneStatus {
+pub struct WorkerStatus {
     pub name: String,
     pub state: String,
     pub processed_count: u64,
@@ -445,7 +516,7 @@ pub struct CatalogStatusResponse {
     #[serde(default)]
     pub pending_updates: u64,
     #[serde(default)]
-    pub worker_lanes: Vec<WorkerLaneStatus>,
+    pub workers: Vec<WorkerStatus>,
 }
 
 /// Unified system status response payload combining health, catalog stats, and watchlist state.
@@ -543,8 +614,44 @@ mod tests {
         assert!(is_global_svod_network("Prime Video"));
         assert!(is_global_svod_network("Apple TV+"));
         assert!(is_global_svod_network("Disney+"));
+        assert!(is_global_svod_network("Paramount+"));
+        assert!(is_global_svod_network("Paramount Plus"));
+        assert!(is_global_svod_network("HBO Max"));
+        assert!(!is_global_svod_network("HBO"));
         assert!(!is_global_svod_network("CBC Television"));
         assert!(!is_global_svod_network("NBC"));
         assert!(!is_global_svod_network("BBC One"));
+    }
+
+    #[test]
+    fn test_is_uk_domestic_network() {
+        assert!(is_uk_domestic_network("BBC One"));
+        assert!(is_uk_domestic_network("BBC Three"));
+        assert!(is_uk_domestic_network("ITV1"));
+        assert!(is_uk_domestic_network("STV"));
+        assert!(is_uk_domestic_network("Channel 4"));
+        assert!(is_uk_domestic_network("E4"));
+        assert!(is_uk_domestic_network("Channel 5"));
+        assert!(is_uk_domestic_network("Sky Atlantic"));
+        assert!(is_uk_domestic_network("U&Alibi"));
+        assert!(!is_uk_domestic_network("CBC Television"));
+        assert!(!is_uk_domestic_network("ABC"));
+        assert!(!is_uk_domestic_network("HBO"));
+    }
+
+    #[test]
+    fn test_matches_subscription_aliases() {
+        let mut subs = std::collections::HashSet::new();
+        subs.insert("5".into());
+        subs.insert("paramount_plus".into());
+        subs.insert("sky_tv".into());
+
+        assert!(matches_subscription("channel5", &subs));
+        assert!(matches_subscription("channel_5", &subs));
+        assert!(matches_subscription("my5", &subs));
+        assert!(matches_subscription("paramount_plus_uk", &subs));
+        assert!(matches_subscription("paramount", &subs));
+        assert!(matches_subscription("sky", &subs));
+        assert!(!matches_subscription("netflix_uk", &subs));
     }
 }

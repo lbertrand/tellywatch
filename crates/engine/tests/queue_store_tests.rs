@@ -23,7 +23,7 @@ async fn test_tmdb_jobs_deduplication_and_priority_escalation() {
     let stats = engine.get_queue_stats().await.expect("get stats");
     assert_eq!(stats.tmdb_pending, 1);
 
-    // Push same job with fast-lane user click priority (100)
+    // Push same job with high-priority user click priority (100)
     engine
         .push_tmdb_job("show", "show-1", -1, 100, 10.5)
         .await

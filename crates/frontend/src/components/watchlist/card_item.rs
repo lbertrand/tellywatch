@@ -31,6 +31,17 @@ pub fn WatchlistCardItem(
     let wrapper_id = entry.show_id.clone();
     let card_id = entry.show_id.clone();
     let show_title = entry.title.clone();
+    let category_attr = entry.availability.as_ref().map(|a| match &a.category {
+        shared::models::WatchCategory::AvailableNow { in_progress: true } => {
+            "available-in-progress"
+        }
+        shared::models::WatchCategory::AvailableNow { in_progress: false } => "available-unstarted",
+        shared::models::WatchCategory::AiringSoon { .. } => "airing-soon",
+        shared::models::WatchCategory::AwaitingUkDate { .. } => "awaiting-uk-date",
+        shared::models::WatchCategory::NotOnYourServices { .. } => "not-on-your-services",
+        shared::models::WatchCategory::CaughtUp => "caught-up",
+        shared::models::WatchCategory::Completed => "completed",
+    });
 
     let progress_signal = RwSignal::new(entry.progress.clone());
 
@@ -39,21 +50,25 @@ pub fn WatchlistCardItem(
     };
 
     view! {
-        <div class="watchlist-card-wrapper" data-show-id=wrapper_id>
+        <div class="watchlist-card-wrapper" data-show-id=wrapper_id data-category=category_attr>
             {
                 let card_id = card_id.clone();
                 let show_title = show_title.clone();
                 let poster_url = entry.poster_url.clone();
                 let provider_ids = entry.provider_ids.clone();
+                let badge_override = entry.availability.as_ref().map(|a| a.badge.clone());
                 move || {
                     let current_progress = progress_signal.get();
                     let is_ended = crate::components::watchlist::types::is_show_ended(entry.status.as_deref());
-                    let upcoming_drop = current_progress
-                        .up_next
-                        .as_ref()
-                        .and_then(|up_next_episode| up_next_episode.air_date.as_deref())
-                        .filter(|air_date| crate::utils::date::is_strictly_future(air_date))
-                        .map(|air_date| air_date.to_string());
+                    let upcoming_drop = match &badge_override {
+                        Some(shared::models::AvailabilityBadge::Drops(d)) => Some(d.clone()),
+                        _ => current_progress
+                            .up_next
+                            .as_ref()
+                            .and_then(|up_next_episode| up_next_episode.air_date.as_deref())
+                            .filter(|air_date| crate::utils::date::is_strictly_future(air_date))
+                            .map(|air_date| air_date.to_string()),
+                    };
 
                     PureShowCard(crate::components::card::PureShowCardProps {
                         id: card_id.clone(),

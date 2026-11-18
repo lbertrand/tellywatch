@@ -777,10 +777,10 @@ mod when_querying_trending_shows_and_dashboard_data {
 
         sqlx::query(
             r#"
-            INSERT INTO episodes (show_id, season_number, episode_number, name)
+            INSERT INTO episodes (show_id, season_number, episode_number, name, air_date)
             VALUES
-                ('show-1', 1, 1, 'Good News About Hell'),
-                ('show-1', 1, 2, 'Half Loop')
+                ('show-1', 1, 1, 'Good News About Hell', '2022-02-18'),
+                ('show-1', 1, 2, 'Half Loop', '2022-02-25')
             "#,
         )
         .execute(&pool)

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use super::availability::{RegionalDate, ShowAvailability};
+
 /// Up next episode details.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UpNextEpisode {
@@ -31,6 +33,8 @@ pub struct WatchlistEntry {
     pub in_watchlist: bool,
     #[serde(default)]
     pub status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub availability: Option<ShowAvailability>,
 }
 
 /// Season summary record for storage and UI.
@@ -90,4 +94,6 @@ pub struct EpisodeDetail {
     pub still_path: Option<String>,
     #[serde(default)]
     pub runtime: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regional_date: Option<RegionalDate>,
 }

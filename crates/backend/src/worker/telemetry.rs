@@ -2,11 +2,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use shared::models::WorkerLaneStatus;
+use shared::models::WorkerStatus;
 
-/// In-memory thread-safe telemetry tracker for an individual worker lane.
+/// In-memory thread-safe telemetry tracker for an individual background worker.
 #[derive(Debug)]
-pub struct LaneTelemetry {
+pub struct WorkerTelemetry {
     name: &'static str,
     state: Mutex<String>,
     active_workers: AtomicUsize,
@@ -15,18 +15,18 @@ pub struct LaneTelemetry {
     is_throttled: AtomicBool,
 }
 
-/// RAII guard tracking an active worker inside a [`LaneTelemetry`] lane.
+/// RAII guard tracking an active worker inside [`WorkerTelemetry`].
 pub struct ActiveWorkerGuard<'a> {
-    lane: &'a LaneTelemetry,
+    telemetry: &'a WorkerTelemetry,
 }
 
 impl Drop for ActiveWorkerGuard<'_> {
     fn drop(&mut self) {
-        self.lane.worker_finished();
+        self.telemetry.worker_finished();
     }
 }
 
-impl LaneTelemetry {
+impl WorkerTelemetry {
     pub fn new(name: &'static str) -> Self {
         Self {
             name,
@@ -42,12 +42,12 @@ impl LaneTelemetry {
         self.name
     }
 
-    /// Marks one worker as actively executing work in this lane and returns an RAII guard
-    /// that transitions the lane back to `"idle"` only when the last active worker finishes.
+    /// Marks one worker as actively executing work and returns an RAII guard
+    /// that transitions the state back to `"idle"` only when the last active worker finishes.
     pub fn enter_active(&self) -> ActiveWorkerGuard<'_> {
         self.active_workers.fetch_add(1, Ordering::AcqRel);
         self.set_state("active");
-        ActiveWorkerGuard { lane: self }
+        ActiveWorkerGuard { telemetry: self }
     }
 
     fn worker_finished(&self) {
@@ -61,7 +61,7 @@ impl LaneTelemetry {
         }
     }
 
-    /// Transitions the lane state to `"idle"` only if no workers are currently active.
+    /// Transitions the worker state to `"idle"` only if no workers are currently active.
     pub fn set_idle_if_none_active(&self) {
         if self.active_workers.load(Ordering::Acquire) == 0 {
             self.set_state("idle");
@@ -109,8 +109,8 @@ impl LaneTelemetry {
             .unwrap_or_else(|_| "idle".to_string())
     }
 
-    pub fn to_status(&self) -> WorkerLaneStatus {
-        WorkerLaneStatus {
+    pub fn to_status(&self) -> WorkerStatus {
+        WorkerStatus {
             name: self.name.to_string(),
             state: self.state_str(),
             processed_count: self.processed_count(),
@@ -123,7 +123,7 @@ impl LaneTelemetry {
 /// Shared coordinator telemetry for unified catalog and season/episode hydration.
 #[derive(Debug)]
 pub struct CoordinatorTelemetry {
-    pub catalog: LaneTelemetry,
+    pub catalog: WorkerTelemetry,
     last_summary_log: Mutex<Option<Instant>>,
 }
 
@@ -136,7 +136,7 @@ impl Default for CoordinatorTelemetry {
 impl CoordinatorTelemetry {
     pub fn new() -> Self {
         Self {
-            catalog: LaneTelemetry::new("Catalog Data"),
+            catalog: WorkerTelemetry::new("Catalog Data"),
             last_summary_log: Mutex::new(None),
         }
     }
@@ -151,7 +151,7 @@ impl CoordinatorTelemetry {
         }
     }
 
-    pub fn get_telemetry(&self) -> Vec<WorkerLaneStatus> {
+    pub fn get_telemetry(&self) -> Vec<WorkerStatus> {
         vec![self.catalog.to_status()]
     }
 }

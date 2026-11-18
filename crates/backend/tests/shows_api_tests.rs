@@ -359,7 +359,7 @@ mod when_querying_show_details {
     }
 }
 
-mod when_coordinating_worker_lanes {
+mod when_coordinating_workers {
     use super::*;
 
     mod given_items_in_both_priority_and_background_queues {
@@ -403,7 +403,7 @@ mod when_coordinating_worker_lanes {
             let outcome = coordinator.run_cycle().await.unwrap();
             assert_eq!(
                 outcome,
-                CycleOutcome::Lane1Priority("priority-show-1".to_string())
+                CycleOutcome::Priority("priority-show-1".to_string())
             );
         }
     }
@@ -412,7 +412,7 @@ mod when_coordinating_worker_lanes {
         use super::*;
 
         #[tokio::test]
-        async fn then_needs_update_cleared_upon_lane1_commit() {
+        async fn then_needs_update_cleared_upon_priority_commit() {
             let temp_dir = tempfile::tempdir().unwrap();
             let db_path = temp_dir.path().join("test_needs_update.db");
             let sqlite_engine = Arc::new(SqliteEngine::new(&db_path));
@@ -457,10 +457,7 @@ mod when_coordinating_worker_lanes {
             );
 
             let outcome = coordinator.run_cycle().await.unwrap();
-            assert_eq!(
-                outcome,
-                CycleOutcome::Lane1Delta("delta-show-1".to_string())
-            );
+            assert_eq!(outcome, CycleOutcome::Delta("delta-show-1".to_string()));
 
             let remaining_stale = sqlite_engine.get_shows_needing_update(10).await.unwrap();
             assert!(
@@ -470,20 +467,20 @@ mod when_coordinating_worker_lanes {
         }
     }
 
-    mod given_no_lane1_items_and_pending_catalog_metadata {
+    mod given_no_priority_items_and_pending_catalog_metadata {
         use super::*;
 
         #[tokio::test]
-        async fn then_lane2_background_sweep_processes_shows() {
+        async fn then_background_sweep_processes_shows() {
             let temp_dir = tempfile::tempdir().unwrap();
-            let db_path = temp_dir.path().join("test_lane2_sweep.db");
+            let db_path = temp_dir.path().join("test_sweep_sweep.db");
             let sqlite_engine = Arc::new(SqliteEngine::new(&db_path));
             sqlite_engine.initialize().await.unwrap();
 
             sqlite_engine
                 .upsert_shows(&[ShowSearchResult {
-                    id: "lane2-sweep-1".to_string(),
-                    title: "Lane 2 Sweep Show".to_string(),
+                    id: "sweep-sweep-1".to_string(),
+                    title: "background sweep Sweep Show".to_string(),
                     overview: None,
                     ..Default::default()
                 }])
@@ -493,11 +490,11 @@ mod when_coordinating_worker_lanes {
             let (_tx, priority_rx) = tokio::sync::mpsc::channel(10);
             let hydrator = Arc::new(MockTestHydrator::default());
             hydrator.payloads.lock().unwrap().insert(
-                "lane2-sweep-1".to_string(),
+                "sweep-sweep-1".to_string(),
                 Ok(RichHydrationOutcome::Hydrated(HydratedShowPayload {
                     detail: RichShowDetail {
-                        id: "lane2-sweep-1".to_string(),
-                        title: "Lane 2 Sweep Show".to_string(),
+                        id: "sweep-sweep-1".to_string(),
+                        title: "background sweep Sweep Show".to_string(),
                         status: Some("Returning Series".to_string()),
                         ..Default::default()
                     },
@@ -514,17 +511,17 @@ mod when_coordinating_worker_lanes {
             );
 
             let outcome = coordinator.run_cycle().await.unwrap();
-            assert_eq!(outcome, CycleOutcome::Lane2BackgroundSweep(1));
+            assert_eq!(outcome, CycleOutcome::BackgroundSweep(1));
         }
     }
 
-    mod given_no_items_in_any_lane {
+    mod given_no_pending_items {
         use super::*;
 
         #[tokio::test]
         async fn then_coordinator_reports_idle() {
             let temp_dir = tempfile::tempdir().unwrap();
-            let db_path = temp_dir.path().join("test_idle_lane.db");
+            let db_path = temp_dir.path().join("test_idle_worker.db");
             let sqlite_engine = Arc::new(SqliteEngine::new(&db_path));
             sqlite_engine.initialize().await.unwrap();
 
@@ -613,7 +610,7 @@ mod when_coordinating_worker_lanes {
         use super::*;
 
         #[tokio::test]
-        async fn then_lane1_priority_succeeds_without_upserting_details() {
+        async fn then_priority_succeeds_without_upserting_details() {
             let temp_dir = tempfile::tempdir().unwrap();
             let db_path = temp_dir.path().join("test_unavailable.db");
             let sqlite_engine = Arc::new(SqliteEngine::new(&db_path));
@@ -636,7 +633,7 @@ mod when_coordinating_worker_lanes {
             let outcome = coordinator.run_cycle().await.unwrap();
             assert_eq!(
                 outcome,
-                CycleOutcome::Lane1Priority("unavailable-show-1".to_string())
+                CycleOutcome::Priority("unavailable-show-1".to_string())
             );
 
             let retrieved = sqlite_engine

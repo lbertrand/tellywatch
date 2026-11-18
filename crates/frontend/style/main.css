@@ -279,20 +279,20 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.telemetry-lane {
+.telemetry-pipeline {
   display: grid;
   grid-template-columns: auto 5rem 1fr auto auto;
   align-items: center;
   gap: 0.6rem;
 }
 
-.telemetry-lane-name {
+.telemetry-pipeline-name {
   color: var(--text-primary);
   font-weight: 600;
 }
 
-.telemetry-lane-percent,
-.telemetry-lane-pending {
+.telemetry-pipeline-percent,
+.telemetry-pipeline-pending {
   font-variant-numeric: tabular-nums;
 }
 

@@ -40,17 +40,27 @@ impl MockWatchlistStore {
 impl crate::traits::WatchlistStore for MockWatchlistStore {
     async fn get_watchlist(&self) -> Result<Vec<shared::models::WatchlistEntry>, EngineError> {
         let watchlist_guard = self.watchlist.read().await;
-        let mut entries = Vec::new();
-        for show_id in watchlist_guard.iter() {
-            let progress = self.get_show_progress(show_id).await?.unwrap_or_default();
+        let show_ids: Vec<String> = watchlist_guard.iter().cloned().collect();
+        drop(watchlist_guard);
+        let mut avail_map =
+            crate::traits::ShowAvailabilityStore::get_show_availability_batch(self, &show_ids)
+                .await?;
+        let mut entries = Vec::with_capacity(show_ids.len());
+        for show_id in show_ids {
+            let availability = avail_map.remove(&show_id);
+            let progress = availability
+                .as_ref()
+                .map(|a| a.progress.clone())
+                .unwrap_or_default();
             entries.push(shared::models::WatchlistEntry {
                 show_id: show_id.clone(),
-                title: show_id.clone(),
+                title: show_id,
                 poster_url: None,
                 provider_ids: vec![],
                 progress,
                 in_watchlist: true,
                 status: None,
+                availability,
             });
         }
         Ok(entries)
@@ -199,6 +209,7 @@ impl crate::traits::WatchlistStore for MockWatchlistStore {
                 watched,
                 still_path: ep.still_path,
                 runtime: ep.runtime,
+                regional_date: None,
             });
         }
 
@@ -220,5 +231,52 @@ impl crate::traits::WatchlistStore for MockWatchlistStore {
             .collect();
 
         Ok(result)
+    }
+}
+
+#[async_trait]
+impl crate::traits::ShowAvailabilityStore for MockWatchlistStore {
+    async fn get_show_availability(
+        &self,
+        show_id: &str,
+    ) -> Result<shared::models::ShowAvailability, EngineError> {
+        let episodes_guard = self.episodes.read().await;
+        let watched_guard = self.watched.read().await;
+        let eps = episodes_guard.get(show_id).cloned().unwrap_or_default();
+        let facts: Vec<crate::pure::EpisodeFact> = eps
+            .into_iter()
+            .filter(|e| e.season_number > 0)
+            .map(|e| crate::pure::EpisodeFact {
+                watched: watched_guard.contains(&(
+                    show_id.to_string(),
+                    e.season_number,
+                    e.episode_number,
+                )),
+                season_number: e.season_number,
+                episode_number: e.episode_number,
+                name: e.name,
+                air_date: e.air_date,
+            })
+            .collect();
+
+        Ok(crate::pure::ShowAvailabilityResolver::resolve(
+            &crate::pure::ShowAvailabilityInput {
+                show_id: show_id.to_string(),
+                episodes: facts,
+                ..Default::default()
+            },
+            &crate::pure::uk_today_date_string(),
+        ))
+    }
+
+    async fn get_show_availability_batch(
+        &self,
+        show_ids: &[String],
+    ) -> Result<HashMap<String, shared::models::ShowAvailability>, EngineError> {
+        let mut out = HashMap::new();
+        for id in show_ids {
+            out.insert(id.clone(), self.get_show_availability(id).await?);
+        }
+        Ok(out)
     }
 }

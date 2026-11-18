@@ -609,3 +609,27 @@ impl crate::traits::QueueStore for MockQueueStore {
         })
     }
 }
+
+#[async_trait]
+impl crate::traits::ShowAvailabilityStore for MockStorageEngine {
+    async fn get_show_availability(
+        &self,
+        show_id: &str,
+    ) -> Result<shared::models::ShowAvailability, EngineError> {
+        Ok(shared::models::ShowAvailability {
+            show_id: show_id.to_string(),
+            ..Default::default()
+        })
+    }
+
+    async fn get_show_availability_batch(
+        &self,
+        show_ids: &[String],
+    ) -> Result<HashMap<String, shared::models::ShowAvailability>, EngineError> {
+        let mut map = HashMap::with_capacity(show_ids.len());
+        for id in show_ids {
+            map.insert(id.clone(), self.get_show_availability(id).await?);
+        }
+        Ok(map)
+    }
+}

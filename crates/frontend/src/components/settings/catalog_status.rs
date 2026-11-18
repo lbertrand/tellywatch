@@ -96,7 +96,7 @@ pub fn CatalogStatusCard(
         };
         fetch_fn();
         let handle = leptos::prelude::set_interval_with_handle(
-            move || fetch_fn(),
+            fetch_fn,
             std::time::Duration::from_millis(2500),
         );
         on_cleanup(move || {

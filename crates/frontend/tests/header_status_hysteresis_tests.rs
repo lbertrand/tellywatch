@@ -2,12 +2,12 @@
 
 use any_spawner::Executor;
 use frontend::components::header::status::{
-    compute_lane_views, compute_status_dot_class_with_latch, HeaderStatusIndicator,
+    compute_stage_views, compute_status_dot_class_with_latch, HeaderStatusIndicator,
     HeaderStatusIndicatorProps, HeaderStatusInteractiveDriver, StatusHysteresisLatch,
 };
 use leptos::prelude::*;
 use shared::models::{
-    CatalogStats, CatalogStatusResponse, DbStatus, HealthResponse, HealthStatus, WorkerLaneStatus,
+    CatalogStats, CatalogStatusResponse, DbStatus, HealthResponse, HealthStatus, WorkerStatus,
 };
 
 #[test]
@@ -165,7 +165,7 @@ async fn bdd_given_pending_delta_updates_when_header_renders_then_displays_ambie
                 },
                 is_syncing: false,
                 pending_updates: 5,
-                worker_lanes: Vec::new(),
+                workers: Vec::new(),
             };
 
             // GIVEN pending delta updates (5 shows)
@@ -195,7 +195,7 @@ async fn bdd_given_pending_delta_updates_when_header_renders_then_displays_ambie
         .await;
 }
 
-fn lane_catalog() -> CatalogStatusResponse {
+fn stage_catalog() -> CatalogStatusResponse {
     CatalogStatusResponse {
         total_shows: 100,
         last_synced_at: Some("2026-10-18T20:00:00Z".into()),
@@ -211,22 +211,22 @@ fn lane_catalog() -> CatalogStatusResponse {
         },
         is_syncing: true,
         pending_updates: 0,
-        worker_lanes: vec![
-            WorkerLaneStatus {
+        workers: vec![
+            WorkerStatus {
                 name: "Metadata".into(),
                 state: "working".into(),
                 processed_count: 42,
                 error_count: 0,
                 is_throttled: false,
             },
-            WorkerLaneStatus {
+            WorkerStatus {
                 name: "Images".into(),
                 state: "idle".into(),
                 processed_count: 10,
                 error_count: 3,
                 is_throttled: false,
             },
-            WorkerLaneStatus {
+            WorkerStatus {
                 name: "Episodes".into(),
                 state: "idle".into(),
                 processed_count: 100,
@@ -247,33 +247,33 @@ fn healthy() -> HealthResponse {
 }
 
 #[test]
-fn compute_lane_views_maps_worker_state_to_per_lane_dots_and_percentages() {
-    let catalog = lane_catalog();
-    let lanes = compute_lane_views("dot-connected", Some(&catalog));
-    let names: Vec<&str> = lanes.iter().map(|l| l.name.as_str()).collect();
+fn compute_stage_views_maps_worker_state_to_per_stage_dots_and_percentages() {
+    let catalog = stage_catalog();
+    let stages = compute_stage_views("dot-connected", Some(&catalog));
+    let names: Vec<&str> = stages.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["Metadata", "Images", "Episodes"]);
-    assert_eq!(lanes[0].dot_class, "dot-syncing");
+    assert_eq!(stages[0].dot_class, "dot-syncing");
     assert_eq!(
-        lanes[1].dot_class, "dot-degraded",
-        "errors degrade the lane"
+        stages[1].dot_class, "dot-degraded",
+        "errors degrade the stage"
     );
-    assert_eq!(lanes[2].dot_class, "dot-connected");
-    assert_eq!(lanes[0].percent, 42.0);
-    assert_eq!(lanes[1].percent, 20.0);
-    assert_eq!(lanes[2].percent, 100.0);
-    assert_eq!(lanes[0].pending, 58);
-    assert_eq!(lanes[1].pending, 40);
-    assert_eq!(lanes[2].pending, 0);
+    assert_eq!(stages[2].dot_class, "dot-connected");
+    assert_eq!(stages[0].percent, 42.0);
+    assert_eq!(stages[1].percent, 20.0);
+    assert_eq!(stages[2].percent, 100.0);
+    assert_eq!(stages[0].pending, 58);
+    assert_eq!(stages[1].pending, 40);
+    assert_eq!(stages[2].pending, 0);
 }
 
 #[test]
-fn compute_lane_views_offline_forces_all_dots_to_disconnected() {
-    let catalog = lane_catalog();
-    for lanes in [
-        compute_lane_views("dot-error", Some(&catalog)),
-        compute_lane_views("dot-error", None),
+fn compute_stage_views_offline_forces_all_dots_to_disconnected() {
+    let catalog = stage_catalog();
+    for stages in [
+        compute_stage_views("dot-error", Some(&catalog)),
+        compute_stage_views("dot-error", None),
     ] {
-        assert!(lanes.iter().all(|l| l.dot_class == "dot-error"));
+        assert!(stages.iter().all(|l| l.dot_class == "dot-error"));
     }
 }
 
@@ -286,7 +286,7 @@ async fn bdd_given_header_when_rendered_then_single_ambient_dot_is_shown_without
             let _owner = leptos::reactive::owner::Owner::new();
             _owner.set();
             let driver = HeaderStatusInteractiveDriver::new(true);
-            driver.dispatch_poll(Some(&healthy()), Some(&lane_catalog()));
+            driver.dispatch_poll(Some(&healthy()), Some(&stage_catalog()));
             let html = driver.render();
             assert_eq!(html.matches("ambient-status-dot").count(), 1);
             assert!(html.contains("dot-syncing"));
@@ -296,7 +296,7 @@ async fn bdd_given_header_when_rendered_then_single_ambient_dot_is_shown_without
 }
 
 #[tokio::test]
-async fn bdd_given_sync_when_user_hovers_then_telemetry_card_reveals_lane_details_and_hides_on_leave(
+async fn bdd_given_sync_when_user_hovers_then_telemetry_card_reveals_stage_details_and_hides_on_leave(
 ) {
     let local = tokio::task::LocalSet::new();
     local
@@ -305,7 +305,7 @@ async fn bdd_given_sync_when_user_hovers_then_telemetry_card_reveals_lane_detail
             let _owner = leptos::reactive::owner::Owner::new();
             _owner.set();
             let driver = HeaderStatusInteractiveDriver::new(true);
-            driver.dispatch_poll(Some(&healthy()), Some(&lane_catalog()));
+            driver.dispatch_poll(Some(&healthy()), Some(&stage_catalog()));
 
             driver.hover();
             let html = driver.render();
@@ -333,7 +333,7 @@ async fn bdd_given_backend_offline_when_polls_exhaust_latch_then_ambient_dot_dis
             let _owner = leptos::reactive::owner::Owner::new();
             _owner.set();
             let driver = HeaderStatusInteractiveDriver::new(true);
-            driver.dispatch_poll(Some(&healthy()), Some(&lane_catalog()));
+            driver.dispatch_poll(Some(&healthy()), Some(&stage_catalog()));
             for _ in 0..3 {
                 driver.dispatch_poll(None, None);
             }

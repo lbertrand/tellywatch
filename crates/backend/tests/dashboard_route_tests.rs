@@ -66,6 +66,7 @@ mod when_querying_dashboard {
                 },
                 in_watchlist: true,
                 status: None,
+                availability: None,
             }];
 
             let mock_store = Arc::new(MockDashboardStore::with_data(DashboardData {

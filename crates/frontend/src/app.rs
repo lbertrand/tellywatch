@@ -1,8 +1,8 @@
 //! Root application shell and tab router.
 
 pub use crate::components::header::{
-    compute_lane_views, AmbientStatusDot, Header, HeaderNav, HeaderStatusIndicator, IconMark,
-    LaneView, NavTab, SearchDropdown, SearchFetcher, SearchInput, StatusHysteresisLatch,
+    compute_stage_views, AmbientStatusDot, Header, HeaderNav, HeaderStatusIndicator, IconMark,
+    NavTab, PipelineView, SearchDropdown, SearchFetcher, SearchInput, StatusHysteresisLatch,
 };
 pub use crate::components::router::{get_document_title, sync_document_title};
 pub use crate::components::settings::{
@@ -47,11 +47,11 @@ mod tests {
                 // Verify telemetry indicator re-exports from header
                 let _ = HeaderStatusIndicator;
                 let _ = AmbientStatusDot;
-                let lanes: [LaneView; 3] = compute_lane_views("dot-connected", None);
-                assert_eq!(lanes.len(), 3);
-                assert_eq!(lanes[0].name, "Metadata");
-                assert_eq!(lanes[1].name, "Images");
-                assert_eq!(lanes[2].name, "Episodes");
+                let stages: [PipelineView; 3] = compute_stage_views("dot-connected", None);
+                assert_eq!(stages.len(), 3);
+                assert_eq!(stages[0].name, "Metadata");
+                assert_eq!(stages[1].name, "Images");
+                assert_eq!(stages[2].name, "Episodes");
 
                 let html = App(AppProps {
                     initial_configured: Some(true),

@@ -293,6 +293,18 @@ pub fn is_non_uk_show(origin_country: Option<&str>) -> bool {
 
 /// Evaluates whether a rich show detail lacks confirmed UK schedule / provider metadata.
 pub fn lacks_confirmed_uk_schedule(detail: &RichShowDetail) -> bool {
+    if let Some(ref avail) = detail.availability {
+        return avail.lacks_confirmed_uk_schedule;
+    }
+
+    if detail
+        .original_network
+        .as_deref()
+        .is_some_and(shared::models::is_uk_domestic_network)
+    {
+        return false;
+    }
+
     let mut has_providers = !detail.provider_links.is_empty() || !detail.provider_ids.is_empty();
     if !has_providers {
         if let Some(net) = detail.original_network.as_deref() {
@@ -493,7 +505,7 @@ pub fn HeroBanner(
                             }}
                         </div>
 
-                        {if is_non_uk_show(detail.origin_country.as_deref()) && lacks_confirmed_uk_schedule(&detail) {
+                        {if detail.availability.as_ref().map(|a| a.lacks_confirmed_uk_schedule).unwrap_or_else(|| is_non_uk_show(detail.origin_country.as_deref()) && lacks_confirmed_uk_schedule(&detail)) {
                             view! {
                                 <div class="uk-air-date-disclaimer" data-disclaimer="unconfirmed">
                                     <span class="disclaimer-icon" aria-hidden="true">"ℹ"</span>
@@ -517,6 +529,7 @@ pub fn HeroBanner(
                                 .network_name
                                 .clone()
                                 .filter(|n| !n.trim().is_empty())
+                                .or_else(|| detail.availability.as_ref().and_then(|a| a.watch_on.first().cloned()))
                                 .or_else(|| detail.provider_links.first().map(|p| p.provider_name.clone()));
                             view! {
                                 <div class="hero-next-episode-banner next-episode-countdown" aria-label="Next Episode to Air">

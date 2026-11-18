@@ -137,19 +137,36 @@ pub fn is_series_caught_up(
         true
     } else {
         // When next_episode_to_air is None (e.g. unconfirmed UK drop / returning series):
-        // If the user has watched all episodes of prior seasons, and there is at least one
-        // unstarted season (e.g. Season 20 pending UK release), the user is Caught Up!
-        let has_unstarted = seasons
-            .iter()
-            .filter(|s| s.season_number > 0)
-            .any(|s| compute_season_watch_status(s, None) == SeasonWatchStatus::Unstarted);
+        // The series is only caught up when prior seasons are completed AND every remaining
+        // unstarted season has no already-aired UK episodes (so past-aired seasons like
+        // Lioness S3 or Return to Paradise S3 do not falsely read as Caught Up).
+        let regular_seasons: Vec<&SeasonDetail> =
+            seasons.iter().filter(|s| s.season_number > 0).collect();
 
-        let all_prior_completed = seasons.iter().filter(|s| s.season_number > 0).all(|s| {
+        let has_unstarted_awaiting_uk = regular_seasons.iter().any(|s| {
+            compute_season_watch_status(s, None) == SeasonWatchStatus::Unstarted
+                && !s.episodes.iter().any(|ep| {
+                    ep.air_date
+                        .as_deref()
+                        .is_some_and(|d| !crate::utils::date::is_future_or_today(d))
+                })
+        });
+
+        let has_unstarted_with_past_air_date = regular_seasons.iter().any(|s| {
+            compute_season_watch_status(s, None) == SeasonWatchStatus::Unstarted
+                && s.episodes.iter().any(|ep| {
+                    ep.air_date
+                        .as_deref()
+                        .is_some_and(|d| !crate::utils::date::is_future_or_today(d))
+                })
+        });
+
+        let all_prior_completed = regular_seasons.iter().all(|s| {
             let st = compute_season_watch_status(s, None);
             st == SeasonWatchStatus::Completed || st == SeasonWatchStatus::Unstarted
         });
 
-        has_unstarted && all_prior_completed
+        has_unstarted_awaiting_uk && !has_unstarted_with_past_air_date && all_prior_completed
     }
 }
 

@@ -164,6 +164,14 @@ pub fn PureShowCard(
     let show_id = id.clone();
     let show_id_click = id.clone();
 
+    let upcoming_drop = upcoming_drop.or_else(|| {
+        up_next
+            .as_ref()
+            .and_then(|ep| ep.air_date.as_deref())
+            .filter(|d| crate::utils::date::is_strictly_future(d))
+            .map(|d| d.to_string())
+    });
+
     let has_upcoming_drop = upcoming_drop
         .as_ref()
         .map(|d| !d.trim().is_empty())

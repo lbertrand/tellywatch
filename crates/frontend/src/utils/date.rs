@@ -156,6 +156,59 @@ fn current_epoch_seconds() -> u64 {
     }
 }
 
+/// Computes Unix epoch days since 1970-01-01 for a valid `(year, month, day)`.
+fn civil_days_since_epoch(year: i32, month: u32, day: u32) -> i64 {
+    let mut civil_year = year as i64;
+    let month_value = month as i64;
+    let day_value = day as i64;
+    if month <= 2 {
+        civil_year -= 1;
+    }
+    let era = civil_year.div_euclid(YEARS_PER_ERA);
+    let year_of_era = civil_year.rem_euclid(YEARS_PER_ERA);
+    let month_adjustment = if month > 2 {
+        month_value - 3
+    } else {
+        month_value + 9
+    };
+    let day_of_year = (MONTH_POLYNOMIAL_MULTIPLIER * month_adjustment + MONTH_POLYNOMIAL_OFFSET)
+        / MONTH_POLYNOMIAL_DIVISOR
+        + day_value
+        - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * ERA_DAYS + day_of_era - DAYS_OFFSET_TO_UNIX_EPOCH
+}
+
+/// Converts Unix epoch days since 1970-01-01 to Gregorian `(year, month, day)`.
+fn civil_from_epoch_days(z: i64) -> (i32, u32, u32) {
+    let z = z + DAYS_OFFSET_TO_UNIX_EPOCH;
+    let era = if z >= 0 { z } else { z - 146_096 } / ERA_DAYS;
+    let doe = (z - era * ERA_DAYS) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * YEARS_PER_ERA;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    (year as i32, m as u32, d as u32)
+}
+
+/// Applies the `Europe/London` GMT/BST offset (+1h between last Sunday of March 01:00 UTC and
+/// last Sunday of October 01:00 UTC) so calendar date comparisons match UK local time.
+pub fn uk_local_epoch_seconds(utc_secs: u64) -> u64 {
+    let (year, _, _) = civil_from_epoch_days((utc_secs / 86_400) as i64);
+    let march31 = civil_days_since_epoch(year, 3, 31);
+    let bst_start = ((march31 - (march31 + 4).rem_euclid(7)) as u64) * 86_400 + 3_600;
+    let oct31 = civil_days_since_epoch(year, 10, 31);
+    let bst_end = ((oct31 - (oct31 + 4).rem_euclid(7)) as u64) * 86_400 + 3_600;
+    if utc_secs >= bst_start && utc_secs < bst_end {
+        utc_secs + 3_600
+    } else {
+        utc_secs
+    }
+}
+
 /// Checks whether a civil date string (YYYY-MM-DD) represents today or a date in the future
 /// relative to the given number of days since the Unix epoch.
 fn is_future_or_today_from(date_str: &str, current_days_since_epoch: i64) -> bool {
@@ -175,16 +228,16 @@ fn is_strictly_future_from(date_str: &str, current_days_since_epoch: i64) -> boo
 }
 
 /// Checks whether a civil date string (YYYY-MM-DD) represents today or a future date
-/// relative to the system clock.
+/// relative to the UK local calendar date (`Europe/London`).
 pub fn is_future_or_today(date_str: &str) -> bool {
-    let current_days = (current_epoch_seconds() / 86400) as i64;
+    let current_days = (uk_local_epoch_seconds(current_epoch_seconds()) / 86400) as i64;
     is_future_or_today_from(date_str, current_days)
 }
 
 /// Checks whether a civil date string (YYYY-MM-DD) represents a future date strictly after today
-/// relative to the system clock.
+/// relative to the UK local calendar date (`Europe/London`).
 pub fn is_strictly_future(date_str: &str) -> bool {
-    let current_days = (current_epoch_seconds() / 86400) as i64;
+    let current_days = (uk_local_epoch_seconds(current_epoch_seconds()) / 86400) as i64;
     is_strictly_future_from(date_str, current_days)
 }
 
@@ -243,6 +296,22 @@ mod when_evaluating_civil_date_future_or_today {
         assert!(
             !is_future_or_today_from("invalid-date", epoch_day),
             "Invalid date must evaluate to false"
+        );
+    }
+
+    #[test]
+    fn uk_local_epoch_seconds_applies_bst_in_summer_and_gmt_in_winter() {
+        let june_2330_utc =
+            (civil_days_since_epoch(2026, 6, 15) as u64) * 86_400 + 23 * 3_600 + 1_800;
+        assert_eq!(
+            civil_from_epoch_days((uk_local_epoch_seconds(june_2330_utc) / 86_400) as i64),
+            (2026, 6, 16)
+        );
+        let nov_2330_utc =
+            (civil_days_since_epoch(2026, 11, 18) as u64) * 86_400 + 23 * 3_600 + 1_800;
+        assert_eq!(
+            civil_from_epoch_days((uk_local_epoch_seconds(nov_2330_utc) / 86_400) as i64),
+            (2026, 11, 18)
         );
     }
 }

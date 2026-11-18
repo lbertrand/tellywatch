@@ -200,8 +200,18 @@ pub fn render_show_detail_content_with_watchlist(
             let seasons_signal = RwSignal::new(seasons_init.clone());
             let next_episode = detail.next_episode_to_air.clone();
             let next_episode_for_memo = next_episode.clone();
+            let is_ended =
+                crate::components::watchlist::types::is_show_ended(detail.status.as_deref());
+            let initial_avail_caught_up = detail.availability.as_ref().map(|a| a.is_caught_up);
             let is_caught_up = Memo::new(move |_| {
-                seasons::is_series_caught_up(&seasons_signal.get(), next_episode_for_memo.as_ref())
+                if is_ended {
+                    return false;
+                }
+                let current_seasons = seasons_signal.get();
+                if current_seasons.is_empty() {
+                    return initial_avail_caught_up.unwrap_or(false);
+                }
+                seasons::is_series_caught_up(&current_seasons, next_episode_for_memo.as_ref())
             });
 
             if seasons_init.is_empty() {

@@ -16,6 +16,9 @@ pub fn is_show_ended(status: Option<&str>) -> bool {
 /// Helper to determine if a show is ended/canceled AND fully watched.
 /// Only completed ended shows are partitioned into the collapsible archive.
 pub fn is_show_ended_and_completed(entry: &WatchlistEntry) -> bool {
+    if let Some(ref avail) = entry.availability {
+        return matches!(avail.category, shared::models::WatchCategory::Completed);
+    }
     is_show_ended(entry.status.as_deref()) && entry.progress.is_completed
 }
 
@@ -23,17 +26,39 @@ pub fn is_show_ended_and_completed(entry: &WatchlistEntry) -> bool {
 /// 0: Ready in-progress (Netflix drops / released episodes in progress)
 /// 1: Ready unstarted (episodes available now, unstarted)
 /// 2: Airing soon (scheduled in the future, ordered soonest date first)
-/// 3: Caught up (ongoing series, all aired episodes watched, waiting for next season)
+/// 3: Caught up / awaiting UK date (ongoing series, all aired episodes watched)
+/// 4: Not on your services (carried only on unsubscribed UK providers)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ActiveWatchlistPriority {
     ReadyInProgress = 0,
     ReadyUnstarted = 1,
     AiringSoon = 2,
     CaughtUp = 3,
+    NotOnYourServices = 4,
 }
 
 /// Classifies an active entry into its priority tier and optional air date.
 pub fn classify_active_entry(entry: &WatchlistEntry) -> (ActiveWatchlistPriority, Option<String>) {
+    if let Some(ref avail) = entry.availability {
+        return match avail.category {
+            shared::models::WatchCategory::AvailableNow { in_progress: true } => {
+                (ActiveWatchlistPriority::ReadyInProgress, None)
+            }
+            shared::models::WatchCategory::AvailableNow { in_progress: false } => {
+                (ActiveWatchlistPriority::ReadyUnstarted, None)
+            }
+            shared::models::WatchCategory::AiringSoon { ref date } => {
+                (ActiveWatchlistPriority::AiringSoon, Some(date.clone()))
+            }
+            shared::models::WatchCategory::AwaitingUkDate { .. }
+            | shared::models::WatchCategory::CaughtUp
+            | shared::models::WatchCategory::Completed => (ActiveWatchlistPriority::CaughtUp, None),
+            shared::models::WatchCategory::NotOnYourServices { .. } => {
+                (ActiveWatchlistPriority::NotOnYourServices, None)
+            }
+        };
+    }
+
     if entry.progress.is_completed {
         return (ActiveWatchlistPriority::CaughtUp, None);
     }
@@ -82,6 +107,11 @@ pub fn sort_active_watchlist_entries(entries: &mut [WatchlistEntry]) {
                 (None, Some(_)) => return std::cmp::Ordering::Greater,
                 (None, None) => {}
             }
+        }
+        let in_prog_a = a.progress.watched_episodes > 0;
+        let in_prog_b = b.progress.watched_episodes > 0;
+        if in_prog_a != in_prog_b {
+            return in_prog_b.cmp(&in_prog_a);
         }
         a.title.to_lowercase().cmp(&b.title.to_lowercase())
     });
@@ -227,11 +257,34 @@ pub fn filter_and_sort_watchlist_entries(
                 WatchlistFilterMode::All => true,
                 WatchlistFilterMode::Ongoing => !is_show_ended(entry.status.as_deref()),
                 WatchlistFilterMode::Ended => is_show_ended(entry.status.as_deref()),
-                WatchlistFilterMode::InProgress => {
-                    entry.progress.watched_episodes > 0 && !entry.progress.is_completed
-                }
+                WatchlistFilterMode::InProgress => entry
+                    .availability
+                    .as_ref()
+                    .map(|a| {
+                        entry.progress.watched_episodes > 0
+                            && !matches!(
+                                a.category,
+                                shared::models::WatchCategory::CaughtUp
+                                    | shared::models::WatchCategory::Completed
+                            )
+                            && !a.is_caught_up
+                    })
+                    .unwrap_or_else(|| {
+                        entry.progress.watched_episodes > 0 && !entry.progress.is_completed
+                    }),
                 WatchlistFilterMode::Unstarted => entry.progress.watched_episodes == 0,
-                WatchlistFilterMode::Completed => entry.progress.is_completed,
+                WatchlistFilterMode::Completed => entry
+                    .availability
+                    .as_ref()
+                    .map(|a| {
+                        a.is_caught_up
+                            || matches!(
+                                a.category,
+                                shared::models::WatchCategory::CaughtUp
+                                    | shared::models::WatchCategory::Completed
+                            )
+                    })
+                    .unwrap_or_else(|| entry.progress.is_completed),
             }
         })
         .cloned()

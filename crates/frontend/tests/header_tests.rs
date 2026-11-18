@@ -7,7 +7,7 @@ use frontend::components::header::status::{
 };
 use leptos::prelude::*;
 use shared::models::{
-    CatalogStats, CatalogStatusResponse, DbStatus, HealthResponse, HealthStatus, WorkerLaneStatus,
+    CatalogStats, CatalogStatusResponse, DbStatus, HealthResponse, HealthStatus, WorkerStatus,
 };
 
 fn sample_catalog() -> CatalogStatusResponse {
@@ -26,15 +26,15 @@ fn sample_catalog() -> CatalogStatusResponse {
         },
         is_syncing: true,
         pending_updates: 0,
-        worker_lanes: vec![
-            WorkerLaneStatus {
+        workers: vec![
+            WorkerStatus {
                 name: "Catalog Data".into(),
                 state: "working".into(),
                 processed_count: 85,
                 error_count: 0,
                 is_throttled: false,
             },
-            WorkerLaneStatus {
+            WorkerStatus {
                 name: "Poster Cache".into(),
                 state: "idle".into(),
                 processed_count: 40,
@@ -300,15 +300,15 @@ fn compute_pipeline_views_handles_degraded_and_syncing_workers() {
         },
         is_syncing: false,
         pending_updates: 0,
-        worker_lanes: vec![
-            WorkerLaneStatus {
+        workers: vec![
+            WorkerStatus {
                 name: "Catalog Data".into(),
                 state: "prefetching".into(),
                 processed_count: 50,
                 error_count: 2,
                 is_throttled: false,
             },
-            WorkerLaneStatus {
+            WorkerStatus {
                 name: "Poster Cache".into(),
                 state: "downloading".into(),
                 processed_count: 20,
@@ -326,15 +326,15 @@ fn compute_pipeline_views_handles_degraded_and_syncing_workers() {
 
     // Worker with state != idle but error_count == 0 and not throttled
     let active_catalog = CatalogStatusResponse {
-        worker_lanes: vec![
-            WorkerLaneStatus {
+        workers: vec![
+            WorkerStatus {
                 name: "Catalog Data".into(),
                 state: "prefetching".into(),
                 processed_count: 50,
                 error_count: 0,
                 is_throttled: false,
             },
-            WorkerLaneStatus {
+            WorkerStatus {
                 name: "Poster Cache".into(),
                 state: "downloading".into(),
                 processed_count: 20,
@@ -507,24 +507,24 @@ async fn test_header_status_interactive_driver_offline_initialization() {
 }
 
 #[test]
-fn test_compute_lane_views_dot_loading_fallback() {
-    let views = frontend::components::header::ambient_dot::compute_lane_views("dot-loading", None);
+fn test_compute_stage_views_dot_loading_fallback() {
+    let views = frontend::components::header::ambient_dot::compute_stage_views("dot-loading", None);
     assert_eq!(views[0].dot_class, "dot-loading");
 
     let views_err =
-        frontend::components::header::ambient_dot::compute_lane_views("dot-error", None);
+        frontend::components::header::ambient_dot::compute_stage_views("dot-error", None);
     assert_eq!(views_err[0].dot_class, "dot-error");
     assert_eq!(views_err[0].state, "offline");
 
     let mut catalog = sample_catalog();
-    let views_conn = frontend::components::header::ambient_dot::compute_lane_views(
+    let views_conn = frontend::components::header::ambient_dot::compute_stage_views(
         "dot-connected",
         Some(&catalog),
     );
     assert_eq!(views_conn[0].dot_class, "dot-syncing");
 
     catalog.is_syncing = false;
-    let views_idle = frontend::components::header::ambient_dot::compute_lane_views(
+    let views_idle = frontend::components::header::ambient_dot::compute_stage_views(
         "dot-connected",
         Some(&catalog),
     );

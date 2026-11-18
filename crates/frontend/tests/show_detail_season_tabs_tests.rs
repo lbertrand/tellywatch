@@ -19,6 +19,7 @@ fn create_test_episode(season: u32, ep: u32, watched: bool) -> EpisodeDetail {
         watched,
         still_path: Some(format!("/stills/s{season}_e{ep}.jpg")),
         runtime: Some(48),
+        regional_date: None,
     }
 }
 

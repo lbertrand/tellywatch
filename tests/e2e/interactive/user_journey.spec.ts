@@ -475,7 +475,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     await expect(ambientDot.locator('.status-dot.ambient-status-dot')).toBeAttached();
 
     // Before hover, the telemetry card should not be visible
-    const telemetryCard = appPage.locator('.telemetry-card#lane-telemetry');
+    const telemetryCard = appPage.locator('.telemetry-card#worker-telemetry');
     await expect(telemetryCard).toBeHidden();
 
     // Event: Hover over the ambient telemetry indicator
@@ -552,6 +552,9 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
   test('GIVEN a show with upcoming next_episode_to_air and in-progress season WHEN viewing show detail THEN in-progress season is expanded by default, collapses and re-expands on header click, episode completion flips season badge to Caught Up, and hero displays countdown', async ({ appPage }) => {
     cleanCatalog();
     executeSql(`
+      INSERT OR IGNORE INTO all_providers (id, name, provider_type) VALUES ('apple_tv_plus', 'Apple TV+', 'subscription');
+      INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('apple_tv_plus', 1);
+
       INSERT INTO shows (id, title, release_year, overview, provider_ids, popularity)
       VALUES
       ('slow-horses', 'Slow Horses', 2022, 'British espionage drama series.', '["apple-tv-plus"]', 95.0);
@@ -647,6 +650,294 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await expect(heroCaughtUp).toBeVisible();
       await expect(heroCaughtUp).toContainText('Caught Up');
     } finally {
+      executeSql(`INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('apple_tv_plus', 0);`);
+      cleanCatalog();
+    }
+  });
+
+  test('GIVEN real-world UK availability cases (all §4.4 shows, all 6 categories, filter pills, and detail alignment) WHEN viewing Home, Watchlist, and Show Detail THEN card badges, categories, Home Up Next, and Detail pages align completely', async ({ appPage }) => {
+    cleanCatalog();
+    executeSql(`
+      INSERT OR IGNORE INTO all_providers (id, name, provider_type) VALUES
+        ('bbc_iplayer', 'BBC iPlayer', 'free_to_air'),
+        ('netflix_uk', 'Netflix UK', 'subscription'),
+        ('prime_video_uk', 'Prime Video UK', 'subscription'),
+        ('disney_plus_uk', 'Disney+ UK', 'subscription'),
+        ('paramount_plus', 'Paramount+', 'subscription'),
+        ('sky_tv', 'Sky TV', 'subscription'),
+        ('now_tv', 'NOW', 'subscription');
+
+      INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES
+        ('bbc_iplayer', 1),
+        ('netflix_uk', 1),
+        ('prime_video_uk', 1),
+        ('disney_plus_uk', 1),
+        ('paramount_plus', 1),
+        ('sky_tv', 1),
+        ('now_tv', 0);
+
+      INSERT INTO shows (id, title, origin_country, original_network, provider_ids, popularity) VALUES
+        ('226637', 'High Potential', 'US', 'ABC', '["disney_plus_uk"]', 98.0),
+        ('114461', 'Ahsoka', 'US', 'Disney+', '["disney_plus_uk"]', 94.0),
+        ('113962', 'Lioness', 'US', 'Paramount+', '["paramount_plus", "itvx"]', 96.0),
+        ('12786', 'Murdoch Mysteries', 'CA', 'CBC Television', '["sky_tv"]', 90.0),
+        ('81723', 'The Gilded Age', 'US', 'HBO', '["sky_tv"]', 89.0),
+        ('244978', 'Return to Paradise', 'AU', 'BBC One', '["bbc_iplayer", "sky_tv"]', 88.0),
+        ('84773', 'The Rings of Power', 'US', 'Prime Video', '["prime_video_uk"]', 95.0),
+        ('245703', 'Dept. Q', 'GB', 'Netflix', '["netflix_uk"]', 86.0),
+        ('111110', 'ONE PIECE', 'US', 'Netflix', '["netflix_uk"]', 85.0),
+        ('20101', 'Foreign Archive', 'CA', 'CBC Television', '["sky_tv"]', 75.0),
+        ('99001', 'Now Only Show', 'GB', 'NOW', '["now_tv"]', 70.0),
+        ('1396', 'Breaking Bad', 'US', 'AMC', '["netflix_uk"]', 99.0);
+
+      INSERT INTO show_details (show_id, status, next_episode_season, next_episode_number, next_episode_name, next_episode_air_date) VALUES
+        ('226637', 'Returning Series', 3, 1, 'Garage Band', '2027-01-05'),
+        ('114461', 'Returning Series', 2, 1, 'Episode 1', '2027-01-20'),
+        ('113962', 'Returning Series', NULL, NULL, NULL, NULL),
+        ('12786', 'Returning Series', 20, 5, 'Upcoming CA Episode', '2026-11-23'),
+        ('81723', 'Returning Series', 4, 3, 'Future HBO Episode', '2026-11-23'),
+        ('244978', 'Returning Series', NULL, NULL, NULL, NULL),
+        ('84773', 'Returning Series', NULL, NULL, NULL, NULL),
+        ('245703', 'Returning Series', NULL, NULL, NULL, NULL),
+        ('111110', 'Returning Series', NULL, NULL, NULL, NULL),
+        ('20101', 'Returning Series', NULL, NULL, NULL, NULL),
+        ('99001', 'Returning Series', NULL, NULL, NULL, NULL),
+        ('1396', 'Ended', NULL, NULL, NULL, NULL);
+
+      INSERT INTO show_providers (show_id, provider_id, provider_name, url, region) VALUES
+        ('226637', 'disney_plus_uk', 'Disney+ UK', 'https://disneyplus.com/hp', 'GB'),
+        ('114461', 'disney_plus_uk', 'Disney+ UK', 'https://disneyplus.com/ahsoka', 'GB'),
+        ('113962', 'paramount_plus', 'Paramount+', 'https://paramountplus.com/lioness', 'GB'),
+        ('12786', 'sky_tv', 'Sky TV', 'https://sky.com/murdoch', 'GB'),
+        ('81723', 'sky_tv', 'Sky TV', 'https://sky.com/gilded', 'GB'),
+        ('244978', 'bbc_iplayer', 'BBC iPlayer', 'https://bbc.co.uk/rtp', 'GB'),
+        ('84773', 'prime_video_uk', 'Prime Video UK', 'https://amazon.co.uk/rop', 'GB'),
+        ('245703', 'netflix_uk', 'Netflix UK', 'https://netflix.com/deptq', 'GB'),
+        ('111110', 'netflix_uk', 'Netflix UK', 'https://netflix.com/onepiece', 'GB'),
+        ('20101', 'sky_tv', 'Sky TV', 'https://sky.com/foreign-archive', 'GB'),
+        ('99001', 'now_tv', 'NOW', 'https://nowtv.com/show', 'GB'),
+        ('1396', 'netflix_uk', 'Netflix UK', 'https://netflix.com/bb', 'GB');
+
+      INSERT INTO seasons (show_id, season_number, episode_count, name) VALUES
+        ('226637', 1, 1, 'Season 1'),
+        ('226637', 2, 1, 'Season 2'),
+        ('226637', 3, 1, 'Season 3'),
+        ('114461', 0, 1, 'Specials'),
+        ('114461', 1, 1, 'Season 1'),
+        ('114461', 2, 1, 'Season 2'),
+        ('113962', 1, 1, 'Season 1'),
+        ('113962', 2, 1, 'Season 2'),
+        ('113962', 3, 1, 'Season 3'),
+        ('12786', 19, 1, 'Season 19'),
+        ('12786', 20, 1, 'Season 20'),
+        ('81723', 0, 1, 'Specials'),
+        ('81723', 3, 1, 'Season 3'),
+        ('81723', 4, 1, 'Season 4'),
+        ('244978', 1, 1, 'Season 1'),
+        ('244978', 2, 1, 'Season 2'),
+        ('84773', 0, 1, 'Specials'),
+        ('84773', 1, 1, 'Season 1'),
+        ('84773', 3, 2, 'Season 3'),
+        ('245703', 1, 1, 'Season 1'),
+        ('245703', 2, 1, 'Season 2'),
+        ('111110', 1, 1, 'Season 1'),
+        ('111110', 2, 1, 'Season 2'),
+        ('111110', 3, 1, 'Season 3'),
+        ('20101', 1, 1, 'Season 1'),
+        ('20101', 2, 1, 'Season 2'),
+        ('99001', 1, 1, 'Season 1'),
+        ('1396', 0, 1, 'Specials'),
+        ('1396', 1, 1, 'Season 1');
+
+      INSERT INTO episodes (show_id, season_number, episode_number, name, air_date) VALUES
+        ('226637', 1, 1, 'Pilot', '2024-09-17'),
+        ('226637', 2, 1, 'S2 Premier', '2025-09-16'),
+        ('226637', 3, 1, 'Garage Band', '2027-01-05'),
+        ('114461', 0, 1, 'Fan Celebration', '2023-08-22'),
+        ('114461', 1, 1, 'Part One: Master and Apprentice', '2023-08-22'),
+        ('114461', 2, 1, 'Episode 1', '2027-01-20'),
+        ('113962', 1, 1, 'Sacrificial Soldiers', '2023-07-23'),
+        ('113962', 2, 1, 'Beware the Old Soldier', '2024-10-27'),
+        ('113962', 3, 1, 'The Spider and the Fly', '2026-08-02'),
+        ('12786', 19, 1, 'S19 Opener', '2025-10-06'),
+        ('12786', 20, 1, 'The Maltese Falconer', '2026-10-05'),
+        ('81723', 0, 1, 'Behind the Gilded Curtain', '2024-01-01'),
+        ('81723', 3, 1, 'Who Is in Charge Here?', '2025-06-22'),
+        ('81723', 4, 1, 'Ring the Bells', '2026-09-01'),
+        ('244978', 1, 1, 'Riptide', '2024-11-01'),
+        ('244978', 2, 1, 'S2 Drop', '2026-11-06'),
+        ('84773', 0, 1, 'Behind the Scenes Special', '2022-09-01'),
+        ('84773', 1, 1, 'Shadow of the Past', '2022-09-02'),
+        ('84773', 3, 1, 'S3 Opening', '2026-11-11'),
+        ('84773', 3, 5, 'S3 Finale Drop', DATE('now')),
+        ('245703', 1, 1, 'Episode 1', '2025-05-29'),
+        ('245703', 2, 1, 'TBA Future Placeholder', NULL),
+        ('111110', 1, 1, 'Romance Dawn', '2023-08-31'),
+        ('111110', 2, 1, 'The Beginning of the End', '2026-03-10'),
+        ('111110', 3, 1, 'TBA S3 Stub', NULL),
+        ('20101', 1, 1, 'Prior Season Ep 1', '2024-05-01'),
+        ('20101', 2, 1, 'Unconfirmed Latest Ep', '2026-10-05'),
+        ('99001', 1, 1, 'Locked Episode', '2026-10-10'),
+        ('1396', 0, 1, 'Special Featurette', '2013-01-01'),
+        ('1396', 1, 1, 'Pilot', '2008-01-20');
+    `);
+    seedWatchlist([
+      '226637', '114461', '113962', '12786', '81723',
+      '244978', '84773', '245703', '111110', '20101', '99001', '1396',
+    ]);
+    seedWatchHistory('226637', 1, [1]);
+    seedWatchHistory('226637', 2, [1]);
+    seedWatchHistory('114461', 1, [1]);
+    seedWatchHistory('113962', 1, [1]);
+    seedWatchHistory('113962', 2, [1]);
+    seedWatchHistory('12786', 19, [1]);
+    seedWatchHistory('81723', 3, [1]);
+    seedWatchHistory('244978', 1, [1]);
+    seedWatchHistory('84773', 1, [1]);
+    seedWatchHistory('245703', 1, [1]);
+    seedWatchHistory('111110', 1, [1]);
+    seedWatchHistory('111110', 2, [1]);
+    seedWatchHistory('1396', 1, [1]);
+
+    try {
+      // 1. Verify Home "Up Next" row
+      await appPage.goto('/#home');
+      const upNextRow = appPage.locator('#up-next-row');
+      await expect(upNextRow).toBeVisible();
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="113962"]')).toBeVisible();
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="244978"]')).toBeVisible();
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="84773"]')).toBeVisible();
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="84773"] .card-subtitle')).toContainText('S3:E1');
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="226637"]')).toHaveCount(0);
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="114461"]')).toHaveCount(0);
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="12786"]')).toHaveCount(0);
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="81723"]')).toHaveCount(0);
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="245703"]')).toHaveCount(0);
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="111110"]')).toHaveCount(0);
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="20101"]')).toHaveCount(0);
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="99001"]')).toHaveCount(0);
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="1396"]')).toHaveCount(0);
+
+      // 2. Verify Watchlist cards, badges, all 6 priority tiers, and Completed archive
+      await appPage.goto('/#watchlist');
+      await expect(appPage.locator('.watchlist-container')).toBeVisible();
+
+      const activeCards = appPage.locator('.watchlist-grid[aria-label="Your Watchlist Grid"]').first().locator('.watchlist-card-wrapper');
+      await expect(activeCards).toHaveCount(11);
+      const activeIds = await activeCards.evaluateAll((els) =>
+        els.map((el) => el.getAttribute('data-show-id')),
+      );
+      // Tier 0: ReadyInProgress (Lioness, Return to Paradise, Rings of Power)
+      // Tier 1: ReadyUnstarted (Foreign Archive 20101 back-catalogue)
+      // Tier 2: AiringSoon sorted soonest date first (High Potential 2027-01-05 before Ahsoka 2027-01-20)
+      // Tier 3: CaughtUp / AwaitingUkDate (Dept. Q, Murdoch, ONE PIECE, The Gilded Age)
+      // Tier 4: NotOnYourServices (Now Only Show 99001)
+      expect(activeIds.slice(0, 3).sort()).toEqual(['113962', '244978', '84773']);
+      expect(activeIds[3]).toBe('20101');
+      expect(activeIds.slice(4, 6)).toEqual(['226637', '114461']);
+      expect(activeIds.slice(6, 10).sort()).toEqual(['111110', '12786', '245703', '81723']);
+      expect(activeIds[10]).toBe('99001');
+
+      const hpCard = appPage.locator('.watchlist-card-wrapper[data-show-id="226637"]');
+      await expect(hpCard.locator('.card-subtitle')).toContainText('S3:E1 • Garage Band');
+      await expect(hpCard.locator('.card-drop-badge')).toContainText('Drops Tue, 5 Jan');
+
+      const ahsokaCard = appPage.locator('.watchlist-card-wrapper[data-show-id="114461"]');
+      await expect(ahsokaCard.locator('.card-subtitle')).toContainText('S2:E1 • Episode 1');
+      await expect(ahsokaCard.locator('.card-drop-badge')).toContainText('Drops Wed, 20 Jan');
+
+      const lionessCard = appPage.locator('.watchlist-card-wrapper[data-show-id="113962"]');
+      await expect(lionessCard.locator('.card-subtitle')).toContainText('S3:E1 • The Spider and the Fly');
+      await expect(lionessCard.locator('.card-available-badge')).toContainText('Available Now');
+
+      const murdochCard = appPage.locator('.watchlist-card-wrapper[data-show-id="12786"]');
+      await expect(murdochCard.locator('.card-subtitle')).toContainText('S20:E1 • The Maltese Falconer');
+      await expect(murdochCard.locator('.card-unconfirmed-badge')).toContainText('UK Date Unconfirmed');
+
+      const gildedCard = appPage.locator('.watchlist-card-wrapper[data-show-id="81723"]');
+      await expect(gildedCard.locator('.card-subtitle')).toContainText('S4:E1 • Ring the Bells');
+      await expect(gildedCard.locator('.card-unconfirmed-badge')).toContainText('UK Date Unconfirmed');
+
+      const deptQCard = appPage.locator('.watchlist-card-wrapper[data-show-id="245703"]');
+      await expect(deptQCard.locator('.card-up-next-badge')).toHaveCount(0);
+
+      const onePieceCard = appPage.locator('.watchlist-card-wrapper[data-show-id="111110"]');
+      await expect(onePieceCard.locator('.card-up-next-badge')).toHaveCount(0);
+
+      // Completed Ended Archive section contains Breaking Bad (1396)
+      const archiveSection = appPage.locator('.watchlist-archive-section');
+      await expect(archiveSection).toBeVisible();
+      await archiveSection.locator('.watchlist-archive-toggle-btn').click();
+      await expect(archiveSection.locator('.watchlist-card-wrapper[data-show-id="1396"]')).toBeVisible();
+
+      // Filter pills: "In Progress" & "Unstarted" work accurately
+      await appPage.locator('.watchlist-filter-pill', { hasText: 'In Progress' }).click();
+      await expect(appPage.locator('.watchlist-active-section .watchlist-card-wrapper[data-show-id="113962"]')).toBeVisible();
+      await expect(appPage.locator('.watchlist-active-section .watchlist-card-wrapper[data-show-id="20101"]')).toHaveCount(0);
+
+      await appPage.locator('.watchlist-filter-pill', { hasText: 'Unstarted' }).click();
+      await expect(appPage.locator('.watchlist-active-section .watchlist-card-wrapper[data-show-id="20101"]')).toBeVisible();
+      await expect(appPage.locator('.watchlist-active-section .watchlist-card-wrapper[data-show-id="113962"]')).toHaveCount(0);
+
+      // 3. Verify Show Detail alignment for every tricky show
+      await appPage.goto('/#show/226637');
+      const hpDetail = appPage.locator('.show-detail-container[data-show-id="226637"]');
+      await expect(hpDetail.locator('.hero-caught-up-badge')).toBeVisible();
+      await expect(hpDetail.locator('.next-episode-countdown')).toContainText('Garage Band');
+      await expect(hpDetail.locator('.next-episode-provider')).toContainText('Disney+ UK');
+      await expect(hpDetail.locator('.uk-air-date-disclaimer')).toHaveCount(0);
+
+      await appPage.goto('/#show/114461');
+      const ahsokaDetail = appPage.locator('.show-detail-container[data-show-id="114461"]');
+      await expect(ahsokaDetail.locator('.hero-caught-up-badge')).toBeVisible();
+      await expect(ahsokaDetail.locator('.next-episode-countdown')).toContainText('Episode 1');
+      await expect(ahsokaDetail.locator('.next-episode-provider')).toContainText('Disney+ UK');
+      await expect(ahsokaDetail.locator('.uk-air-date-disclaimer')).toHaveCount(0);
+
+      await appPage.goto('/#show/84773');
+      const ropDetail = appPage.locator('.show-detail-container[data-show-id="84773"]');
+      await expect(ropDetail).toBeVisible();
+      await expect(ropDetail.locator('.hero-caught-up-badge')).toHaveCount(0);
+      await expect(ropDetail.locator('.next-episode-countdown')).toContainText('S3:E5');
+      await expect(ropDetail.locator('.next-episode-provider')).toContainText('Prime Video UK');
+
+      await appPage.goto('/#show/113962');
+      const lionessDetail = appPage.locator('.show-detail-container[data-show-id="113962"]');
+      await expect(lionessDetail).toBeVisible();
+      await expect(lionessDetail.locator('.hero-caught-up-badge')).toHaveCount(0);
+      await expect(lionessDetail.locator('.uk-air-date-disclaimer')).toHaveCount(0);
+      await expect(lionessDetail.locator('.episode-card[data-season="3"][data-episode="1"] .episode-air-date')).toContainText('2026-08-02');
+
+      // Watch toggle on Lioness S3E1 updates detail to Caught Up and moves card out of Home Up Next
+      await lionessDetail.locator('.episode-card[data-season="3"][data-episode="1"] .episode-watch-toggle').click();
+      await expect(lionessDetail.locator('.episode-card[data-season="3"][data-episode="1"] .episode-watch-toggle')).toHaveClass(/watched/);
+      await appPage.goto('/#home');
+      await expect(appPage.locator('#up-next-row .scroll-card-wrapper[data-show-id="113962"]')).toHaveCount(0);
+
+      await appPage.goto('/#show/12786');
+      const murdochDetail = appPage.locator('.show-detail-container[data-show-id="12786"]');
+      await expect(murdochDetail.locator('.hero-caught-up-badge')).toBeVisible();
+      await expect(murdochDetail.locator('.uk-air-date-disclaimer')).toBeVisible();
+      await expect(murdochDetail.locator('.next-episode-countdown')).toHaveCount(0);
+
+      await appPage.goto('/#show/81723');
+      const gildedDetail = appPage.locator('.show-detail-container[data-show-id="81723"]');
+      await expect(gildedDetail.locator('.hero-caught-up-badge')).toBeVisible();
+      await expect(gildedDetail.locator('.uk-air-date-disclaimer')).toBeVisible();
+      await expect(gildedDetail.locator('.next-episode-countdown')).toHaveCount(0);
+
+      await appPage.goto('/#show/244978');
+      const rtpDetail = appPage.locator('.show-detail-container[data-show-id="244978"]');
+      await expect(rtpDetail).toBeVisible();
+      await expect(rtpDetail.locator('.hero-caught-up-badge')).toHaveCount(0);
+      await expect(rtpDetail.locator('.uk-air-date-disclaimer')).toHaveCount(0);
+
+      await appPage.goto('/#show/245703');
+      const deptQDetail = appPage.locator('.show-detail-container[data-show-id="245703"]');
+      await expect(deptQDetail.locator('.hero-caught-up-badge')).toBeVisible();
+      await expect(deptQDetail.locator('.uk-air-date-disclaimer')).toHaveCount(0);
+    } finally {
+      executeSql(`INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('now_tv', 1);`);
       cleanCatalog();
     }
   });

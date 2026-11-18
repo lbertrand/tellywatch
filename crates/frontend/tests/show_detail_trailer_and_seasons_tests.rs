@@ -211,6 +211,7 @@ mod when_rendering_season_accordion {
                         watched: true,
                         still_path: None,
                         runtime: None,
+                        regional_date: None,
                     },
                     EpisodeDetail {
                         season_number: 1,
@@ -221,6 +222,7 @@ mod when_rendering_season_accordion {
                         watched: false,
                         still_path: None,
                         runtime: None,
+                        regional_date: None,
                     },
                 ],
             },
@@ -237,6 +239,7 @@ mod when_rendering_season_accordion {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 }],
             },
         ];
@@ -335,6 +338,7 @@ mod when_rendering_show_detail_page {
                 watched: false,
                 still_path: None,
                 runtime: None,
+                regional_date: None,
             }],
         }];
 
@@ -778,6 +782,7 @@ mod when_rendering_episode_row_and_actions {
             watched: true,
             still_path: None,
             runtime: None,
+            regional_date: None,
         };
 
         let html = EpisodeRow(EpisodeRowProps {
@@ -810,6 +815,7 @@ mod when_rendering_episode_row_and_actions {
             watched: false,
             still_path: None,
             runtime: None,
+            regional_date: None,
         };
 
         let html = EpisodeRow(EpisodeRowProps {
@@ -873,6 +879,7 @@ mod when_rendering_season_accordion_item_states {
                 watched: false,
                 still_path: None,
                 runtime: None,
+                regional_date: None,
             }],
         };
 
@@ -913,6 +920,7 @@ mod when_rendering_season_accordion_item_states {
                 watched: false,
                 still_path: None,
                 runtime: None,
+                regional_date: None,
             }],
         };
 
@@ -953,6 +961,7 @@ mod when_rendering_season_accordion_item_states {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
                 EpisodeDetail {
                     season_number: 1,
@@ -963,6 +972,7 @@ mod when_rendering_season_accordion_item_states {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
             ],
         };
@@ -1005,6 +1015,7 @@ mod when_rendering_season_accordion_item_states {
                 watched: false,
                 still_path: None,
                 runtime: None,
+                regional_date: None,
             },
             EpisodeDetail {
                 season_number: 1,
@@ -1015,6 +1026,7 @@ mod when_rendering_season_accordion_item_states {
                 watched: false,
                 still_path: None,
                 runtime: None,
+                regional_date: None,
             },
         ];
 
@@ -1047,6 +1059,7 @@ mod when_rendering_season_accordion_item_states {
             watched: false,
             still_path: None,
             runtime: None,
+            regional_date: None,
         }];
         let episodes_signal = RwSignal::new(episodes);
         execute_mark_season_watched(episodes_signal, "test-show", 2, None);
@@ -1071,6 +1084,7 @@ mod when_rendering_season_accordion_item_states {
                 watched: false,
                 still_path: None,
                 runtime: None,
+                regional_date: None,
             }],
         }];
 

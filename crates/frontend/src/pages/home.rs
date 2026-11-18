@@ -140,6 +140,22 @@ pub fn HomeView(
                                         >
                                             {up_next_entries.into_iter().map(|entry| {
                                                 let id_clone = entry.show_id.clone();
+                                                let upcoming_drop = match entry
+                                                    .availability
+                                                    .as_ref()
+                                                    .map(|a| &a.badge)
+                                                {
+                                                    Some(shared::models::AvailabilityBadge::Drops(d)) => {
+                                                        Some(d.clone())
+                                                    }
+                                                    _ => entry
+                                                        .progress
+                                                        .up_next
+                                                        .as_ref()
+                                                        .and_then(|ep| ep.air_date.as_deref())
+                                                        .filter(|d| crate::utils::date::is_strictly_future(d))
+                                                        .map(str::to_string),
+                                                };
                                                 let card_view = PureShowCard(PureShowCardProps {
                                                     id: entry.show_id.clone(),
                                                     title: entry.title.clone(),
@@ -149,7 +165,7 @@ pub fn HomeView(
                                                     provider_ids: Some(entry.provider_ids.clone()),
                                                     season_count: None,
                                                     up_next: entry.progress.up_next.clone(),
-                                                    upcoming_drop: None,
+                                                    upcoming_drop,
                                                     progress_percentage: Some(entry.progress.percentage),
                                                     in_watchlist: Some(entry.in_watchlist),
                                                     is_ended: Some(crate::components::watchlist::types::is_show_ended(entry.status.as_deref())),

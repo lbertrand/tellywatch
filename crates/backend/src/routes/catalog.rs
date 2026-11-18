@@ -79,7 +79,7 @@ pub async fn get_catalog_status_handler(
 
     let is_syncing = state.tmdb_seeder.is_syncing();
 
-    let worker_lanes = state
+    let workers = state
         .coordinator
         .as_ref()
         .map(|c| c.get_telemetry())
@@ -92,7 +92,7 @@ pub async fn get_catalog_status_handler(
         pending_updates: stats.pending_updates,
         stats,
         is_syncing,
-        worker_lanes,
+        workers,
     }))
 }
 

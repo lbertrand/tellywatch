@@ -1,217 +1,18 @@
 use async_trait::async_trait;
-use shared::models::{EngineError, EpisodeRecord, ShowProgress, WatchedEpisode, WatchlistEntry};
+use shared::models::{EngineError, RegionalDate, WatchlistEntry};
 use sqlx::{Pool, Sqlite};
 
 use crate::sqlite::SqliteEngine;
-use crate::traits::WatchlistStore;
-
-/// Pre-loaded UK broadcast and subscription context used to resolve regional episode air dates.
-struct ShowRegionalAirDateContext {
-    is_foreign_show: bool,
-    is_global_svod: bool,
-    has_enabled_uk_provider: bool,
-    has_inaccessible_provider_only: bool,
-    schedule_air_dates: std::collections::HashMap<(u32, u32), String>,
-    inaccessible_schedule_episodes: std::collections::HashSet<(u32, u32)>,
-}
-
-type ShowRegionalInfoRow = (
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-);
-
-impl ShowRegionalAirDateContext {
-    async fn load(pool: &Pool<Sqlite>, target_id: &str) -> Self {
-        let show_info: Option<ShowRegionalInfoRow> = sqlx::query_as(
-            r#"
-            SELECT
-                s.title,
-                COALESCE(d.origin_country, s.origin_country),
-                COALESCE(d.original_network, s.original_network),
-                s.provider_ids,
-                d.status
-            FROM shows s
-            LEFT JOIN show_details d ON s.id = d.show_id
-            WHERE s.id = ?
-            "#,
-        )
-        .bind(target_id)
-        .fetch_optional(pool)
-        .await
-        .unwrap_or(None);
-
-        let (title, origin_country, original_network, provider_ids_json, _status) =
-            show_info.unwrap_or((None, None, None, Some("[]".to_string()), None));
-
-        let mut provider_ids: Vec<String> = provider_ids_json
-            .as_deref()
-            .and_then(|json| serde_json::from_str(json).ok())
-            .unwrap_or_default();
-        if provider_ids.is_empty() {
-            if let Some(net) = original_network.as_deref() {
-                if let Some(inferred) =
-                    shared::models::infer_uk_provider_from_network(net, origin_country.as_deref())
-                {
-                    provider_ids.push(inferred.to_string());
-                }
-            }
-        }
-
-        let is_foreign_show = origin_country
-            .as_deref()
-            .map(str::trim)
-            .filter(|c| !c.is_empty())
-            .map(|c| !c.eq_ignore_ascii_case("GB") && !c.eq_ignore_ascii_case("UK"))
-            .unwrap_or(false);
-
-        let is_global_svod = original_network
-            .as_deref()
-            .map(shared::models::is_global_svod_network)
-            .unwrap_or(false)
-            || provider_ids
-                .iter()
-                .any(|p| shared::models::is_global_svod_provider(p));
-
-        let mut has_enabled_uk_provider: bool = sqlx::query_scalar(
-            r#"
-            SELECT EXISTS (
-                SELECT 1 FROM show_providers sp
-                JOIN user_subscriptions u ON sp.provider_id = u.provider_id
-                WHERE sp.show_id = ? AND u.is_enabled = 1
-            )
-            "#,
-        )
-        .bind(target_id)
-        .fetch_one(pool)
-        .await
-        .unwrap_or(false);
-
-        if !has_enabled_uk_provider && !provider_ids.is_empty() {
-            let enabled_subs: Vec<String> = sqlx::query_scalar(
-                "SELECT provider_id FROM user_subscriptions WHERE is_enabled = 1",
-            )
-            .fetch_all(pool)
-            .await
-            .unwrap_or_default();
-            let subs_set: std::collections::HashSet<String> = enabled_subs.into_iter().collect();
-            has_enabled_uk_provider = provider_ids
-                .iter()
-                .any(|p| shared::models::matches_subscription(p, &subs_set));
-        }
-
-        let has_inaccessible_provider_only: bool = sqlx::query_scalar(
-            r#"
-            SELECT EXISTS (
-                SELECT 1 FROM show_providers sp
-                WHERE sp.show_id = ?
-            ) AND NOT EXISTS (
-                SELECT 1 FROM show_providers sp
-                JOIN user_subscriptions u ON sp.provider_id = u.provider_id
-                WHERE sp.show_id = ? AND u.is_enabled = 1
-            )
-            "#,
-        )
-        .bind(target_id)
-        .bind(target_id)
-        .fetch_one(pool)
-        .await
-        .unwrap_or(false);
-
-        let sched_rows: Vec<(i64, i64, String)> = sqlx::query_as(
-            r#"
-            SELECT s.season_number, s.episode_number, MIN(s.air_date)
-            FROM schedule_items s
-            JOIN user_subscriptions u ON s.provider_id = u.provider_id
-            WHERE (s.show_id = ? OR LOWER(TRIM(s.show_title)) = LOWER(TRIM(?)))
-              AND u.is_enabled = 1
-            GROUP BY s.season_number, s.episode_number
-            "#,
-        )
-        .bind(target_id)
-        .bind(title.as_deref().unwrap_or(target_id))
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
-
-        let schedule_air_dates = sched_rows
-            .into_iter()
-            .map(|(s, e, date)| ((s as u32, e as u32), date))
-            .collect();
-
-        let inacc_rows: Vec<(i64, i64)> = sqlx::query_as(
-            r#"
-            SELECT s.season_number, s.episode_number
-            FROM schedule_items s
-            WHERE (s.show_id = ? OR LOWER(TRIM(s.show_title)) = LOWER(TRIM(?)))
-              AND NOT EXISTS (
-                  SELECT 1 FROM user_subscriptions u
-                  WHERE u.provider_id = s.provider_id AND u.is_enabled = 1
-              )
-            "#,
-        )
-        .bind(target_id)
-        .bind(title.as_deref().unwrap_or(target_id))
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
-
-        let inaccessible_schedule_episodes = inacc_rows
-            .into_iter()
-            .map(|(s, e)| (s as u32, e as u32))
-            .collect();
-
-        Self {
-            is_foreign_show,
-            is_global_svod,
-            has_enabled_uk_provider,
-            has_inaccessible_provider_only,
-            schedule_air_dates,
-            inaccessible_schedule_episodes,
-        }
-    }
-
-    fn resolve_effective_air_date(
-        &self,
-        season_num: u32,
-        episode_num: u32,
-        max_season: u32,
-        air_date: Option<String>,
-    ) -> Option<String> {
-        if let Some(sched_date) = self.schedule_air_dates.get(&(season_num, episode_num)) {
-            Some(sched_date.clone())
-        } else if self
-            .inaccessible_schedule_episodes
-            .contains(&(season_num, episode_num))
-            || self.has_inaccessible_provider_only
-        {
-            None
-        } else if self.is_foreign_show {
-            if self.is_global_svod || season_num != max_season {
-                if self.has_enabled_uk_provider {
-                    air_date
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        } else {
-            air_date
-        }
-    }
-}
+use crate::traits::{ShowAvailabilityStore, WatchlistStore};
 
 impl SqliteEngine {
-    async fn acquire_watchlist_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
+    pub(crate) async fn acquire_watchlist_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
         self.pool().await.ok_or_else(|| {
             EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
         })
     }
 
-    async fn resolve_show_id(
+    pub(crate) async fn resolve_show_id(
         &self,
         pool: &Pool<Sqlite>,
         show_id: &str,
@@ -306,6 +107,12 @@ impl WatchlistStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
+        let show_ids: Vec<String> = show_rows
+            .iter()
+            .map(|(show_id, _, _, _, _, _, _)| show_id.clone())
+            .collect();
+        let mut availability_map = self.get_show_availability_batch(&show_ids).await?;
+
         let mut entries = Vec::with_capacity(show_rows.len());
         for (show_id, title, poster_url, provider_ids_json, status, country, network) in show_rows {
             let mut provider_ids = provider_ids_json
@@ -321,7 +128,11 @@ impl WatchlistStore for SqliteEngine {
                     }
                 }
             }
-            let progress = self.get_show_progress(&show_id).await?.unwrap_or_default();
+            let availability = availability_map.remove(&show_id);
+            let progress = availability
+                .as_ref()
+                .map(|a| a.progress.clone())
+                .unwrap_or_default();
             entries.push(WatchlistEntry {
                 show_id,
                 title,
@@ -330,6 +141,7 @@ impl WatchlistStore for SqliteEngine {
                 progress,
                 in_watchlist: true,
                 status,
+                availability,
             });
         }
         Ok(entries)
@@ -375,82 +187,14 @@ impl WatchlistStore for SqliteEngine {
         Ok(row.is_some())
     }
 
-    async fn get_show_progress(&self, show_id: &str) -> Result<Option<ShowProgress>, EngineError> {
+    async fn get_show_progress(
+        &self,
+        show_id: &str,
+    ) -> Result<Option<shared::models::ShowProgress>, EngineError> {
         let pool = self.acquire_watchlist_pool().await?;
         let target_id = self.resolve_show_id(&pool, show_id).await?;
-
-        // 1. Fetch episodes for the show ordered by season_number ASC, episode_number ASC
-        let episode_rows: Vec<(i64, i64, String, Option<String>)> = sqlx::query_as(
-            r#"
-            SELECT season_number, episode_number, name, air_date
-            FROM episodes
-            WHERE show_id = ?
-            ORDER BY season_number ASC, episode_number ASC
-            "#,
-        )
-        .bind(&target_id)
-        .fetch_all(&pool)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-
-        // 2. Fetch watched episodes for the show
-        let watched_rows: Vec<(i64, i64, Option<i64>)> = sqlx::query_as(
-            r#"
-            SELECT season_number, episode_number, CAST(strftime('%s', watched_at) AS INTEGER)
-            FROM user_watch_history
-            WHERE show_id = ?
-            "#,
-        )
-        .bind(&target_id)
-        .fetch_all(&pool)
-        .await
-        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-
-        let air_date_ctx = ShowRegionalAirDateContext::load(&pool, &target_id).await;
-        let max_season = episode_rows
-            .iter()
-            .map(|(sn, _, _, _)| *sn as u32)
-            .max()
-            .unwrap_or(0);
-
-        let episodes: Vec<EpisodeRecord> = episode_rows
-            .into_iter()
-            .map(|(season_number, episode_number, name, air_date)| {
-                let season_num = season_number as u32;
-                let episode_num = episode_number as u32;
-                let effective_air_date = air_date_ctx.resolve_effective_air_date(
-                    season_num,
-                    episode_num,
-                    max_season,
-                    air_date,
-                );
-
-                EpisodeRecord {
-                    show_id: target_id.clone(),
-                    season_number: season_num,
-                    episode_number: episode_num,
-                    name,
-                    air_date: effective_air_date,
-                    overview: None,
-                    still_path: None,
-                    runtime: None,
-                }
-            })
-            .collect();
-
-        let watched: Vec<WatchedEpisode> = watched_rows
-            .into_iter()
-            .map(
-                |(season_number, episode_number, watched_at)| WatchedEpisode {
-                    season_number: season_number as u32,
-                    episode_number: episode_number as u32,
-                    watched_at: watched_at.unwrap_or(0) as u64,
-                },
-            )
-            .collect();
-
-        let progress = crate::pure::UpNextEngine::calculate_progress(&episodes, &watched);
-        Ok(Some(progress))
+        let avail = self.get_show_availability(&target_id).await?;
+        Ok(Some(avail.progress))
     }
 
     async fn set_episode_watched(
@@ -555,7 +299,7 @@ impl WatchlistStore for SqliteEngine {
                 INSERT INTO user_watch_history (show_id, season_number, episode_number)
                 SELECT show_id, season_number, episode_number
                 FROM episodes
-                WHERE show_id = ?
+                WHERE show_id = ? AND season_number > 0
                 ON CONFLICT(show_id, season_number, episode_number) DO NOTHING
                 "#,
             )
@@ -661,12 +405,7 @@ impl WatchlistStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let air_date_ctx = ShowRegionalAirDateContext::load(&pool, &target_id).await;
-        let max_season = season_rows
-            .iter()
-            .map(|(sn, _, _)| *sn as u32)
-            .max()
-            .unwrap_or(0);
+        let avail = self.get_show_availability(&target_id).await?;
 
         let watched_set: std::collections::HashSet<(u32, u32)> = watched_rows
             .into_iter()
@@ -698,12 +437,20 @@ impl WatchlistStore for SqliteEngine {
             let season_num_u32 = season_number as u32;
             let episode_num_u32 = episode_number as u32;
             let watched = watched_set.contains(&(season_num_u32, episode_num_u32));
-            let effective_air_date = air_date_ctx.resolve_effective_air_date(
-                season_num_u32,
-                episode_num_u32,
-                max_season,
-                air_date,
-            );
+            let (effective_air_date, regional_date) = if season_num_u32 == 0 {
+                (air_date, None)
+            } else {
+                let rd = avail
+                    .episode_status
+                    .get(&(season_num_u32, episode_num_u32))
+                    .cloned();
+                let eff_date = match &rd {
+                    Some(RegionalDate::Confirmed { date, .. }) => Some(date.clone()),
+                    Some(_) => None,
+                    None => None,
+                };
+                (eff_date, rd)
+            };
 
             let entry = seasons_map
                 .entry(season_num_u32)
@@ -717,6 +464,7 @@ impl WatchlistStore for SqliteEngine {
                 watched,
                 still_path,
                 runtime: runtime.map(|r| r as u32),
+                regional_date,
             });
         }
 

@@ -165,7 +165,7 @@ async fn server_state_paired_priority_channel_delivers_to_coordinator() {
     let outcome = coordinator.run_cycle().await.unwrap();
     assert_eq!(
         outcome,
-        CycleOutcome::Lane1Priority("show-paired-123".to_string())
+        CycleOutcome::Priority("show-paired-123".to_string())
     );
     assert!(hydrated.load(std::sync::atomic::Ordering::SeqCst));
 }
@@ -210,7 +210,7 @@ async fn coordinator_records_errors_and_throttling_immediately() {
     let catalog_store = Arc::new(MockCatalogStore::new());
     catalog_store
         .upsert_shows(&[shared::models::ShowSearchResult {
-            id: "show-fail-lane2".to_string(),
+            id: "show-fail-sweep".to_string(),
             title: "Failing Show".to_string(),
             overview: None,
             poster_url: None,
@@ -222,7 +222,7 @@ async fn coordinator_records_errors_and_throttling_immediately() {
 
     let mut coordinator = WorkerCoordinator::new(detail_store, catalog_store, hydrator, rx);
 
-    // When running a cycle that hits FailingHydrator in Lane 2
+    // When running a cycle that hits FailingHydrator in background sweep
     let res = coordinator.run_cycle().await;
     assert!(res.is_err());
 
@@ -233,7 +233,7 @@ async fn coordinator_records_errors_and_throttling_immediately() {
     assert_eq!(cat.error_count, 1);
 }
 
-mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
+mod bdd_dynamic_tmdb_api_key_and_unified_hydration {
     use super::*;
     use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
     use engine::StorageEngine;
@@ -290,12 +290,12 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
     }
 
     #[tokio::test]
-    async fn given_unhydrated_shows_in_sqlite_when_lane2_sweeps_then_hydrates_metadata_and_episodes_in_one_call(
+    async fn given_unhydrated_shows_in_sqlite_when_background_sweeps_then_hydrates_metadata_and_episodes_in_one_call(
     ) {
         use engine::StorageEngine;
 
         let temp_dir = tempfile::tempdir().unwrap();
-        let db_path = temp_dir.path().join("lane2_test.db");
+        let db_path = temp_dir.path().join("sweep_test.db");
         let sqlite_engine = Arc::new(engine::SqliteEngine::new(db_path));
         sqlite_engine.initialize().await.unwrap();
 
@@ -399,10 +399,10 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
     }
 
     #[tokio::test]
-    async fn given_show_with_metadata_but_missing_episodes_when_lane2_sweeps_then_hydrates_episodes(
+    async fn given_show_with_metadata_but_missing_episodes_when_background_sweeps_then_hydrates_episodes(
     ) {
         let temp_dir = tempfile::tempdir().unwrap();
-        let db_path = temp_dir.path().join("lane2_episodes_test.db");
+        let db_path = temp_dir.path().join("sweep_episodes_test.db");
         let sqlite_engine = Arc::new(engine::SqliteEngine::new(db_path));
         sqlite_engine.initialize().await.unwrap();
 
@@ -502,7 +502,7 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
     }
 
     #[tokio::test]
-    async fn given_401_unauthorized_when_lane2_sweeps_then_logs_error_and_backs_off_without_crashing(
+    async fn given_401_unauthorized_when_background_sweeps_then_logs_error_and_backs_off_without_crashing(
     ) {
         struct AuthFailingHydrator;
         #[async_trait]
@@ -556,7 +556,7 @@ mod bdd_dynamic_tmdb_api_key_and_lane2_unified_hydration {
     }
 }
 
-mod bdd_unified_lane2_catalog_data_telemetry {
+mod bdd_unified_catalog_data_telemetry {
     use super::*;
     use engine::tmdb::details::{HydratedShowPayload, RichHydrationOutcome};
     use engine::StorageEngine;
@@ -596,17 +596,17 @@ mod bdd_unified_lane2_catalog_data_telemetry {
     }
 
     #[tokio::test]
-    async fn given_show_hydrated_in_lane2_sweep_when_execute_hydration_completes_then_unified_catalog_data_counter_increments(
+    async fn given_show_hydrated_in_background_sweep_when_execute_hydration_completes_then_unified_catalog_data_counter_increments(
     ) {
         let temp_dir = tempfile::tempdir().unwrap();
-        let db_path = temp_dir.path().join("lane2_unified_test.db");
+        let db_path = temp_dir.path().join("sweep_unified_test.db");
         let sqlite_engine = Arc::new(engine::SqliteEngine::new(db_path));
         sqlite_engine.initialize().await.unwrap();
 
         sqlite_engine
             .upsert_shows(&[shared::models::ShowSearchResult {
-                id: "show-lane2".to_string(),
-                title: "Lane 2 Show".to_string(),
+                id: "show-sweep".to_string(),
+                title: "background sweep Show".to_string(),
                 ..Default::default()
             }])
             .await
@@ -635,7 +635,7 @@ mod bdd_unified_lane2_catalog_data_telemetry {
     }
 
     #[tokio::test]
-    async fn given_show_hydrated_in_lane1_priority_when_execute_hydration_completes_then_unified_catalog_data_counter_increments(
+    async fn given_show_hydrated_in_priority_when_execute_hydration_completes_then_unified_catalog_data_counter_increments(
     ) {
         let catalog_store = Arc::new(MockCatalogStore::new());
         let detail_store = Arc::new(engine::MockShowDetailStore::new());
@@ -649,7 +649,7 @@ mod bdd_unified_lane2_catalog_data_telemetry {
         let telemetry = coordinator.telemetry();
         let handle = coordinator.clone().spawn();
 
-        priority_tx.send("show-lane1".to_string()).await.unwrap();
+        priority_tx.send("show-priority".to_string()).await.unwrap();
 
         let mut attempts = 0;
         while telemetry.catalog.processed_count() < 1 && attempts < 50 {
@@ -741,8 +741,7 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
     }
 
     #[tokio::test]
-    async fn given_24h_timer_trigger_when_delta_sweeper_runs_then_flags_shows_and_lane1_rehydrates()
-    {
+    async fn given_24h_timer_trigger_when_delta_sweeper_runs_then_flags_shows_and_rehydrates() {
         let catalog_store = Arc::new(MockCatalogStore::new());
         let detail_store = Arc::new(engine::MockShowDetailStore::new());
         let (_priority_tx, priority_rx) = tokio::sync::mpsc::channel(1);
@@ -762,7 +761,7 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
 
         let handle = spawn_worker_coordinator(coordinator.clone());
 
-        // Wait for delta sweeper to flag and Lane 1 to re-hydrate
+        // Wait for delta sweeper to flag and priority to re-hydrate
         let mut rehydrated = false;
         for _ in 0..50 {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -777,7 +776,7 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
 
         assert!(
             rehydrated,
-            "Lane 1 must rehydrate show flagged by automated delta sweeper"
+            "priority must rehydrate show flagged by automated delta sweeper"
         );
     }
 
@@ -817,8 +816,8 @@ mod bdd_automated_24h_tmdb_delta_sweeper {
             .await
             .expect("run coordination cycle");
         assert!(
-            matches!(outcome, CycleOutcome::Lane1Priority(ref id) if id == "tmdb-queued-show-42"),
-            "Expected Lane1Priority for queued job, got {:?}",
+            matches!(outcome, CycleOutcome::Priority(ref id) if id == "tmdb-queued-show-42"),
+            "Expected Priority for queued job, got {:?}",
             outcome
         );
 

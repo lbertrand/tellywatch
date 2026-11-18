@@ -121,6 +121,7 @@ mod when_viewing_season_accordion_smart_expansion {
                 watched: ep_num <= watched_count,
                 still_path: None,
                 runtime: None,
+                regional_date: None,
             })
             .collect();
 
@@ -318,6 +319,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
                 EpisodeDetail {
                     season_number: 4,
@@ -328,16 +330,18 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
                 EpisodeDetail {
                     season_number: 4,
                     episode_number: 3,
                     name: "Ep 3".into(),
-                    air_date: Some("2026-11-15".into()),
+                    air_date: Some("2099-11-15".into()),
                     overview: None,
                     watched: false, // upcoming unreleased
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
             ],
         };
@@ -346,7 +350,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 4,
             episode_number: 3,
             name: "Ep 3".into(),
-            air_date: "2026-11-15".into(),
+            air_date: "2099-11-15".into(),
             ..Default::default()
         };
 
@@ -403,6 +407,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
                 EpisodeDetail {
                     season_number: 1,
@@ -413,6 +418,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
             ],
         };
@@ -457,6 +463,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                 watched: true,
                 still_path: None,
                 runtime: None,
+                regional_date: None,
             }],
         };
         let s2 = SeasonDetail {
@@ -472,6 +479,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                 watched: true,
                 still_path: None,
                 runtime: None,
+                regional_date: None,
             }],
         };
 
@@ -506,6 +514,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 })
                 .collect(),
         };
@@ -523,6 +532,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 })
                 .collect(),
         };
@@ -540,6 +550,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 })
                 .collect(),
         };
@@ -557,6 +568,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 })
                 .collect(),
         };
@@ -592,6 +604,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 })
                 .collect(),
         };
@@ -609,6 +622,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 })
                 .collect(),
         };
@@ -633,6 +647,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 })
                 .collect(),
         };
@@ -661,6 +676,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
                 EpisodeDetail {
                     season_number: 1,
@@ -671,6 +687,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
             ],
         };
@@ -688,6 +705,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false, // E1 aired but unwatched!
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
                 EpisodeDetail {
                     season_number: 2,
@@ -698,6 +716,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
             ],
         };
@@ -733,6 +752,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
                 EpisodeDetail {
                     season_number: 1,
@@ -743,6 +763,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
             ],
         };
@@ -760,6 +781,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
                 EpisodeDetail {
                     season_number: 2,
@@ -770,6 +792,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
             ],
         };
@@ -787,6 +810,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
                 EpisodeDetail {
                     season_number: 3,
@@ -797,6 +821,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
             ],
         };
@@ -831,6 +856,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 })
                 .collect(),
         };
@@ -866,6 +892,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
                 EpisodeDetail {
                     season_number: 1,
@@ -876,6 +903,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
             ],
         };
@@ -893,6 +921,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
                 EpisodeDetail {
                     season_number: 2,
@@ -903,6 +932,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
             ],
         };
@@ -932,6 +962,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: true,
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
                 EpisodeDetail {
                     season_number: 1,
@@ -942,6 +973,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     watched: false, // unwatched!
                     still_path: None,
                     runtime: None,
+                    regional_date: None,
                 },
             ],
         };
@@ -958,6 +990,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                 watched: false,
                 still_path: None,
                 runtime: None,
+                regional_date: None,
             }],
         };
 
@@ -1112,6 +1145,7 @@ mod when_exercising_interactive_wiring_and_app_mounting {
                 watched: ep_num <= watched_count,
                 still_path: None,
                 runtime: None,
+                regional_date: None,
             })
             .collect();
 

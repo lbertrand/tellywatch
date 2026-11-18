@@ -195,6 +195,8 @@ pub trait TmdbChangesProvider: Send + Sync {
     ) -> Result<Vec<String>, EngineError>;
 }
 
+pub mod availability;
+pub use availability::ShowAvailabilityStore;
 pub mod details;
 pub use details::{RichShowHydrator, ShowDetailStore};
 

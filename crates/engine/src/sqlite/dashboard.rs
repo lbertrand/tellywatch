@@ -429,9 +429,14 @@ impl DashboardStore for SqliteEngine {
         let active: Vec<WatchlistEntry> = watchlist_entries
             .into_iter()
             .filter(|e| {
-                e.progress.watched_episodes > 0
-                    && e.progress.up_next.is_some()
-                    && !e.progress.is_completed
+                e.availability
+                    .as_ref()
+                    .map(|a| a.is_up_next_ready())
+                    .unwrap_or_else(|| {
+                        e.progress.watched_episodes > 0
+                            && e.progress.up_next.is_some()
+                            && !e.progress.is_completed
+                    })
             })
             .collect();
         Ok(active)

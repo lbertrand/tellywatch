@@ -260,8 +260,8 @@ mod when_getting_catalog_status {
             let meta = status.sync_metadata.unwrap();
             assert_eq!(meta.outcome, SyncOutcome::Success);
             assert_eq!(meta.total_synced, 1);
-            assert_eq!(status.worker_lanes.len(), 1);
-            assert_eq!(status.worker_lanes[0].name, "Catalog Data");
+            assert_eq!(status.workers.len(), 1);
+            assert_eq!(status.workers[0].name, "Catalog Data");
         }
 
         #[tokio::test]
@@ -289,12 +289,12 @@ mod when_getting_catalog_status {
             assert_eq!(status.total_shows, 0);
             assert!(status.last_synced_at.is_none());
             assert!(status.sync_metadata.is_none());
-            assert_eq!(status.worker_lanes.len(), 1);
-            assert_eq!(status.worker_lanes[0].name, "Catalog Data");
+            assert_eq!(status.workers.len(), 1);
+            assert_eq!(status.workers[0].name, "Catalog Data");
         }
 
         #[tokio::test]
-        async fn returns_tri_metric_worker_lanes_with_active_coordinator() {
+        async fn returns_tri_metric_workers_with_active_coordinator() {
             let temp_dir = tempfile::tempdir().unwrap();
             let db_path = temp_dir.path().join("test_catalog_status_tri_metric.db");
             let sqlite_engine = Arc::new(engine::sqlite::SqliteEngine::new(&db_path));
@@ -331,9 +331,9 @@ mod when_getting_catalog_status {
 
             let body = response.into_body().collect().await.unwrap().to_bytes();
             let status: CatalogStatusResponse = serde_json::from_slice(&body).unwrap();
-            assert_eq!(status.worker_lanes.len(), 1);
+            assert_eq!(status.workers.len(), 1);
 
-            let cat = &status.worker_lanes[0];
+            let cat = &status.workers[0];
             assert_eq!(cat.name, "Catalog Data");
             assert_eq!(cat.state, "active");
             assert_eq!(cat.processed_count, 15);

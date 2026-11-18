@@ -16,7 +16,7 @@ pub fn is_unhydrated(detail: &RichShowDetail) -> bool {
 /// Handler for `GET /api/v1/shows/:id`.
 ///
 /// Queries `ShowDetailStore` for cached show details in under 10ms.
-/// If the show is unhydrated, dispatches the show ID to the Lane 1 priority metadata channel.
+/// If the show is unhydrated, dispatches the show ID to the priority metadata channel.
 /// If not found in `ShowDetailStore`, attempts to fallback to `CatalogStore`.
 /// Returns 404 NOT FOUND if the show is unknown locally.
 pub async fn get_show_detail(

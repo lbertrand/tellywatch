@@ -82,6 +82,7 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let in_progress_show = WatchlistEntry {
@@ -103,6 +104,7 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let completed_show = WatchlistEntry {
@@ -119,6 +121,7 @@ fn test_populated_watchlist_sorts_in_progress_shows_first() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let mut entries = vec![
@@ -177,6 +180,7 @@ fn test_watchlist_card_renders_uk_date_unconfirmed_badge_when_air_date_is_none()
         provider_ids: vec!["sky_tv".into()],
         in_watchlist: true,
         status: Some("Returning Series".into()),
+        availability: None,
     };
 
     let html = WatchlistCardItem(WatchlistCardItemProps {
@@ -225,6 +229,7 @@ fn test_sort_watchlist_entries_alphabetical_tie_breaker_and_case_insensitive() {
             provider_ids: vec![],
             in_watchlist: true,
             status: None,
+            availability: None,
         },
         WatchlistEntry {
             show_id: "show-a".into(),
@@ -240,6 +245,7 @@ fn test_sort_watchlist_entries_alphabetical_tie_breaker_and_case_insensitive() {
             provider_ids: vec![],
             in_watchlist: true,
             status: None,
+            availability: None,
         },
         WatchlistEntry {
             show_id: "show-b".into(),
@@ -255,6 +261,7 @@ fn test_sort_watchlist_entries_alphabetical_tie_breaker_and_case_insensitive() {
             provider_ids: vec![],
             in_watchlist: true,
             status: None,
+            availability: None,
         },
     ];
 
@@ -292,6 +299,7 @@ fn test_watchlist_card_item_renders_card_and_action_buttons() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let html = WatchlistCardItem(WatchlistCardItemProps {
@@ -359,6 +367,7 @@ fn test_execute_watchlist_untick_removes_show_and_dispatches_remove_action() {
             provider_ids: vec![],
             in_watchlist: true,
             status: None,
+            availability: None,
         },
         WatchlistEntry {
             show_id: "show-2".into(),
@@ -368,6 +377,7 @@ fn test_execute_watchlist_untick_removes_show_and_dispatches_remove_action() {
             provider_ids: vec![],
             in_watchlist: true,
             status: None,
+            availability: None,
         },
     ];
 
@@ -404,6 +414,7 @@ fn test_watchlist_view_untick_transitions_to_empty_state_when_last_show_removed(
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let entries_signal = RwSignal::new(vec![entry]);
@@ -427,6 +438,7 @@ fn test_execute_watchlist_untick_returns_false_for_nonexistent_show() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     }];
     let entries_signal = RwSignal::new(entries);
     let removed = execute_watchlist_untick(entries_signal, "nonexistent", None);
@@ -490,6 +502,7 @@ fn test_watchlist_view_renders_returning_series_with_upcoming_drop_subtitle() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let html = WatchlistView(WatchlistViewProps {
@@ -554,6 +567,7 @@ fn test_watchlist_view_renders_in_progress_series_with_past_air_date_without_dro
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let html = WatchlistView(WatchlistViewProps {
@@ -594,6 +608,7 @@ fn test_filter_and_sort_instant_search_query() {
             provider_ids: vec![],
             in_watchlist: true,
             status: None,
+            availability: None,
         },
         WatchlistEntry {
             show_id: "show-2".into(),
@@ -603,6 +618,7 @@ fn test_filter_and_sort_instant_search_query() {
             provider_ids: vec![],
             in_watchlist: true,
             status: None,
+            availability: None,
         },
         WatchlistEntry {
             show_id: "show-3".into(),
@@ -612,6 +628,7 @@ fn test_filter_and_sort_instant_search_query() {
             provider_ids: vec![],
             in_watchlist: true,
             status: None,
+            availability: None,
         },
     ];
 
@@ -650,6 +667,7 @@ fn test_filter_and_sort_filter_pills_all_modes() {
         provider_ids: vec![],
         in_watchlist: true,
         status: Some("Returning Series".into()),
+        availability: None,
     };
     let in_progress = WatchlistEntry {
         show_id: "show-in-progress".into(),
@@ -665,6 +683,7 @@ fn test_filter_and_sort_filter_pills_all_modes() {
         provider_ids: vec![],
         in_watchlist: true,
         status: Some("Returning Series".into()),
+        availability: None,
     };
     let completed = WatchlistEntry {
         show_id: "show-completed".into(),
@@ -680,6 +699,7 @@ fn test_filter_and_sort_filter_pills_all_modes() {
         provider_ids: vec![],
         in_watchlist: true,
         status: Some("Ended".into()),
+        availability: None,
     };
 
     let entries = vec![unstarted.clone(), in_progress.clone(), completed.clone()];
@@ -766,6 +786,7 @@ fn test_filter_and_sort_multi_sort_orders() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
     let show_b = WatchlistEntry {
         show_id: "show-b".into(),
@@ -786,6 +807,7 @@ fn test_filter_and_sort_multi_sort_orders() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
     let show_c = WatchlistEntry {
         show_id: "show-c".into(),
@@ -801,6 +823,7 @@ fn test_filter_and_sort_multi_sort_orders() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let entries = vec![show_a.clone(), show_b.clone(), show_c.clone()];
@@ -852,6 +875,7 @@ fn test_watchlist_view_renders_search_filter_sort_controls() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let html = WatchlistView(WatchlistViewProps {
@@ -904,6 +928,7 @@ fn test_watchlist_view_zero_matches_renders_reset_query_state() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let html = WatchlistView(WatchlistViewProps {
@@ -967,6 +992,7 @@ fn test_watchlist_view_search_query_filters_rendered_cards_in_dom() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
     let broadchurch = WatchlistEntry {
         show_id: "show-broadchurch".into(),
@@ -976,6 +1002,7 @@ fn test_watchlist_view_search_query_filters_rendered_cards_in_dom() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let html = WatchlistView(WatchlistViewProps {
@@ -1030,6 +1057,7 @@ fn test_watchlist_view_filter_pills_filter_rendered_cards_in_dom() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
     let unstarted = WatchlistEntry {
         show_id: "show-unstarted".into(),
@@ -1045,6 +1073,7 @@ fn test_watchlist_view_filter_pills_filter_rendered_cards_in_dom() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
     let completed = WatchlistEntry {
         show_id: "show-completed".into(),
@@ -1060,6 +1089,7 @@ fn test_watchlist_view_filter_pills_filter_rendered_cards_in_dom() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     // Filter InProgress: only Slow Horses in DOM
@@ -1161,6 +1191,7 @@ fn test_watchlist_card_item_renders_clean_layout_without_3dot_menu() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let html_card = WatchlistCardItem(WatchlistCardItemProps {
@@ -1339,6 +1370,7 @@ fn test_watchlist_content_body_direct_rendering() {
         provider_ids: vec![],
         in_watchlist: true,
         status: None,
+        availability: None,
     };
 
     let html_populated = WatchlistContentBody(WatchlistContentBodyProps {
@@ -1448,6 +1480,7 @@ fn test_partition_watchlist_keeps_uncompleted_ended_in_active_and_moves_complete
             provider_ids: vec![],
             in_watchlist: true,
             status: Some("Returning Series".into()),
+            availability: None,
         },
         // 2. Ended show BUT NOT completed (user still watching!)
         WatchlistEntry {
@@ -1469,6 +1502,7 @@ fn test_partition_watchlist_keeps_uncompleted_ended_in_active_and_moves_complete
             provider_ids: vec![],
             in_watchlist: true,
             status: Some("Ended".into()),
+            availability: None,
         },
         // 3. Ended show that IS completed (finished in full)
         WatchlistEntry {
@@ -1485,6 +1519,7 @@ fn test_partition_watchlist_keeps_uncompleted_ended_in_active_and_moves_complete
             provider_ids: vec![],
             in_watchlist: true,
             status: Some("Ended".into()),
+            availability: None,
         },
     ];
 
@@ -1532,6 +1567,7 @@ fn test_smart_sorting_prioritizes_netflix_past_air_date_over_future_airing() {
             provider_ids: vec![],
             in_watchlist: true,
             status: Some("Returning Series".into()),
+            availability: None,
         },
         // Netflix binge drop: all episodes dropped in past, user on ep 3 (ready to watch right now!)
         WatchlistEntry {
@@ -1553,6 +1589,7 @@ fn test_smart_sorting_prioritizes_netflix_past_air_date_over_future_airing() {
             provider_ids: vec![],
             in_watchlist: true,
             status: Some("Returning Series".into()),
+            availability: None,
         },
     ];
 
@@ -1596,6 +1633,7 @@ fn test_watchlist_view_renders_collapsible_archive_section_for_completed_ended_s
             provider_ids: vec![],
             in_watchlist: true,
             status: Some("Returning Series".into()),
+            availability: None,
         },
         WatchlistEntry {
             show_id: "show-ended-done".into(),
@@ -1611,6 +1649,7 @@ fn test_watchlist_view_renders_collapsible_archive_section_for_completed_ended_s
             provider_ids: vec![],
             in_watchlist: true,
             status: Some("Ended".into()),
+            availability: None,
         },
     ];
 
@@ -1669,6 +1708,7 @@ fn test_watchlist_card_renders_ended_flag_icon_alongside_title() {
         provider_ids: vec![],
         in_watchlist: true,
         status: Some("Ended".into()),
+        availability: None,
     };
 
     let html = WatchlistCardItem(WatchlistCardItemProps {

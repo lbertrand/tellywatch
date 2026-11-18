@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine::traits::{CatalogStore, RichShowHydrator, ShowDetailStore, TmdbChangesProvider};
-use shared::models::{EngineError, WorkerLaneStatus};
+use shared::models::{EngineError, WorkerStatus};
 
 use super::delta::run_delta_sweeper_with_queue;
 pub use super::delta::{calculate_24h_date_window, sweep_delta_changes};
@@ -12,9 +12,9 @@ use super::telemetry::CoordinatorTelemetry;
 /// Outcome of a single coordinator execution cycle.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum CycleOutcome {
-    Lane1Priority(String),
-    Lane1Delta(String),
-    Lane2BackgroundSweep(usize),
+    Priority(String),
+    Delta(String),
+    BackgroundSweep(usize),
     Idle,
     TransientFailure {
         show_id: String,
@@ -150,12 +150,12 @@ impl WorkerCoordinator {
         self.telemetry.clone()
     }
 
-    pub fn get_telemetry(&self) -> Vec<WorkerLaneStatus> {
+    pub fn get_telemetry(&self) -> Vec<WorkerStatus> {
         self.telemetry.get_telemetry()
     }
 
-    pub fn default_telemetry() -> Vec<WorkerLaneStatus> {
-        vec![WorkerLaneStatus {
+    pub fn default_telemetry() -> Vec<WorkerStatus> {
+        vec![WorkerStatus {
             name: "Catalog Data".to_string(),
             state: "idle".to_string(),
             processed_count: 0,
@@ -189,7 +189,7 @@ impl WorkerCoordinator {
             let outcome = self.process_hydrate_show(&job.show_id, is_priority).await;
             if let Some(ref q) = self.queue_store {
                 match &outcome {
-                    Ok(CycleOutcome::Lane1Priority(_)) | Ok(CycleOutcome::Lane1Delta(_)) => {
+                    Ok(CycleOutcome::Priority(_)) | Ok(CycleOutcome::Delta(_)) => {
                         let _ = q.complete_tmdb_job(job.id).await;
                     }
                     _ => {
@@ -202,7 +202,7 @@ impl WorkerCoordinator {
             return outcome;
         }
 
-        // 1. Drain Lane 1 Priority Channel ahead of background queues
+        // 1. Drain Priority Channel ahead of background queues
         let maybe_show = if let Ok(mut rx) = self.priority_rx.try_lock() {
             rx.try_recv().ok()
         } else {
@@ -281,7 +281,7 @@ impl WorkerCoordinator {
                 }
             }
             if enriched_count > 0 {
-                return Ok(CycleOutcome::Lane2BackgroundSweep(enriched_count));
+                return Ok(CycleOutcome::BackgroundSweep(enriched_count));
             }
         }
         self.telemetry.catalog.set_state("idle");
@@ -309,16 +309,16 @@ impl WorkerCoordinator {
             Ok(_) => {
                 self.telemetry.catalog.record_processed(1);
                 self.telemetry.catalog.set_state("idle");
-                tracing::debug!("Worker coordinator Lane 1 processed show: {show_id}");
+                tracing::debug!("Worker coordinator processed show: {show_id}");
                 if is_priority {
-                    Ok(CycleOutcome::Lane1Priority(show_id.to_string()))
+                    Ok(CycleOutcome::Priority(show_id.to_string()))
                 } else {
-                    Ok(CycleOutcome::Lane1Delta(show_id.to_string()))
+                    Ok(CycleOutcome::Delta(show_id.to_string()))
                 }
             }
             Err(error) => {
                 self.telemetry.catalog.record_error();
-                tracing::warn!("Worker coordinator Lane 1 hydration error for {show_id}: {error}");
+                tracing::warn!("Worker coordinator hydration error for {show_id}: {error}");
                 let backoff_ms = self.current_backoff.as_millis() as u64;
                 Ok(CycleOutcome::TransientFailure {
                     show_id: show_id.to_string(),

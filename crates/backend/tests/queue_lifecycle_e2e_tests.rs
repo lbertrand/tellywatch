@@ -300,8 +300,8 @@ async fn test_delta_sweeper_queues_modified_shows_at_priority_10_and_updates_db(
 
     let cycle_outcome = coordinator.run_cycle().await.unwrap();
     assert!(
-        matches!(cycle_outcome, CycleOutcome::Lane1Delta(ref id) if id == "delta-show-42"),
-        "Coordinator must process delta-show-42 in Lane 1, got {:?}",
+        matches!(cycle_outcome, CycleOutcome::Delta(ref id) if id == "delta-show-42"),
+        "Coordinator must process delta-show-42 in priority, got {:?}",
         cycle_outcome
     );
 
@@ -417,7 +417,7 @@ async fn test_user_click_escalates_to_priority_100_and_updates_db() {
 
     let cycle_outcome = coordinator.run_cycle().await.unwrap();
     assert!(
-        matches!(cycle_outcome, CycleOutcome::Lane1Priority(ref id) if id == "clicked-show-77"),
+        matches!(cycle_outcome, CycleOutcome::Priority(ref id) if id == "clicked-show-77"),
         "Coordinator must process priority 100 user click, got {:?}",
         cycle_outcome
     );
@@ -531,7 +531,7 @@ async fn test_terminal_unavailable_show_completes_queue_without_infinite_loops()
 
     let outcome = coordinator.run_cycle().await.unwrap();
     assert!(
-        matches!(outcome, CycleOutcome::Lane1Delta(ref id) if id == "ghost-show-404"),
+        matches!(outcome, CycleOutcome::Delta(ref id) if id == "ghost-show-404"),
         "Coordinator must process ghost-show-404, got {:?}",
         outcome
     );

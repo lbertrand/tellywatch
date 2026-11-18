@@ -53,10 +53,7 @@ async fn test_run_cycle_priority_channel() {
         WorkerCoordinator::new(detail_store, catalog_store, hydrator, priority_rx);
 
     let outcome = coordinator.run_cycle().await.unwrap();
-    assert_eq!(
-        outcome,
-        CycleOutcome::Lane1Priority("priority-show".to_string())
-    );
+    assert_eq!(outcome, CycleOutcome::Priority("priority-show".to_string()));
     assert_eq!(coordinator.telemetry().catalog.processed_count(), 1);
 }
 
@@ -78,11 +75,11 @@ async fn test_run_cycle_delta_rehydration() {
         WorkerCoordinator::new(detail_store, catalog_store, hydrator, priority_rx);
 
     let outcome = coordinator.run_cycle().await.unwrap();
-    assert_eq!(outcome, CycleOutcome::Lane1Delta("delta-show".to_string()));
+    assert_eq!(outcome, CycleOutcome::Delta("delta-show".to_string()));
 }
 
 #[tokio::test]
-async fn test_run_cycle_lane1_transient_failure() {
+async fn test_run_cycle_priority_transient_failure() {
     let detail_store = Arc::new(MockShowDetailStore::new());
     detail_store
         .mark_show_stale_for_delta(&["failing-show".to_string()])
@@ -108,7 +105,7 @@ async fn test_run_cycle_lane1_transient_failure() {
 }
 
 #[tokio::test]
-async fn test_run_cycle_lane2_catalog_missing_metadata_success_and_unavailable() {
+async fn test_run_cycle_sweep_catalog_missing_metadata_success_and_unavailable() {
     let catalog_store = Arc::new(MockCatalogStore::new());
     catalog_store
         .upsert_shows(&[shared::models::ShowSearchResult {
@@ -135,7 +132,7 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_success_and_unavailable()
     );
 
     let outcome = coordinator.run_cycle().await.unwrap();
-    assert_eq!(outcome, CycleOutcome::Lane2BackgroundSweep(1));
+    assert_eq!(outcome, CycleOutcome::BackgroundSweep(1));
     assert_eq!(coordinator.telemetry().catalog.processed_count(), 1);
 
     // Unavailable show test (returns Ok(None))
@@ -160,7 +157,7 @@ async fn test_run_cycle_lane2_catalog_missing_metadata_success_and_unavailable()
 }
 
 #[tokio::test]
-async fn test_run_cycle_lane2_catalog_missing_metadata_errors() {
+async fn test_run_cycle_sweep_catalog_missing_metadata_errors() {
     let catalog_store = Arc::new(MockCatalogStore::new());
     catalog_store
         .upsert_shows(&[shared::models::ShowSearchResult {
@@ -303,7 +300,7 @@ async fn test_run_delta_sweeper_passes_changed_ids_to_mark_show_stale_for_delta(
 }
 
 #[tokio::test]
-async fn test_lane1_prioritizes_delta_rehydration_after_sweeper_flags_shows() {
+async fn test_priority_rehydrates_delta_after_sweeper_flags_shows() {
     let detail_store = Arc::new(MockShowDetailStore::new());
     let catalog_store = Arc::new(MockCatalogStore::new());
     let hydrator = Arc::new(MockHydrator {
@@ -324,11 +321,11 @@ async fn test_lane1_prioritizes_delta_rehydration_after_sweeper_flags_shows() {
     let swept = coordinator.run_delta_sweeper().await.unwrap();
     assert_eq!(swept, vec!["returning-show-77".to_string()]);
 
-    // 2. Next coordinator cycle must prioritize Lane 1 delta re-hydration
+    // 2. Next coordinator cycle must prioritize priority delta re-hydration
     let outcome = coordinator.run_cycle().await.unwrap();
     assert_eq!(
         outcome,
-        CycleOutcome::Lane1Delta("returning-show-77".to_string())
+        CycleOutcome::Delta("returning-show-77".to_string())
     );
     assert_eq!(coordinator.telemetry().catalog.processed_count(), 1);
 }

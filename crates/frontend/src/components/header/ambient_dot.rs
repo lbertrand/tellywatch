@@ -1,26 +1,24 @@
 //! Ambient status indicator and telemetry card (Catalog Data & Poster Cache).
 
 use leptos::prelude::*;
-use shared::models::{CatalogStatusResponse, WorkerLaneStatus};
+use shared::models::{CatalogStatusResponse, WorkerStatus};
 
 use super::status_format::format_number;
 use crate::components::settings::format_last_synced;
 
-const LANE_NAMES: [&str; 3] = ["Metadata", "Images", "Episodes"];
+const STAGE_NAMES: [&str; 3] = ["Metadata", "Images", "Episodes"];
 const PIPELINE_NAMES: [&str; 2] = ["Catalog Data", "Poster Cache"];
 const OVERALL_DISCONNECTED_CLASSES: [&str; 2] = ["dot-error", "dot-loading"];
 
-/// Per-lane / per-pipeline view model rendered in the hover card.
+/// Per-pipeline view model rendered in the telemetry hover card.
 #[derive(Debug, Clone, PartialEq)]
-pub struct LaneView {
+pub struct PipelineView {
     pub name: String,
     pub dot_class: &'static str,
     pub state: String,
     pub percent: f64,
     pub pending: u64,
 }
-
-pub type PipelineView = LaneView;
 
 fn percent_of(done: u64, total: u64) -> f64 {
     if total == 0 {
@@ -30,7 +28,7 @@ fn percent_of(done: u64, total: u64) -> f64 {
     }
 }
 
-fn lane_dot_class(worker: Option<&WorkerLaneStatus>, is_syncing: bool) -> &'static str {
+fn worker_dot_class(worker: Option<&WorkerStatus>, is_syncing: bool) -> &'static str {
     match worker {
         Some(w) if w.error_count > 0 || w.is_throttled => "dot-degraded",
         Some(w) if w.state != "idle" => "dot-syncing",
@@ -40,11 +38,11 @@ fn lane_dot_class(worker: Option<&WorkerLaneStatus>, is_syncing: bool) -> &'stat
     }
 }
 
-/// Builds the three lane views for backwards-compatibility.
-pub fn compute_lane_views(
+/// Builds the three stage views for backwards-compatibility.
+pub fn compute_stage_views(
     overall_dot_class: &str,
     catalog: Option<&CatalogStatusResponse>,
-) -> [LaneView; 3] {
+) -> [PipelineView; 3] {
     let disconnected = OVERALL_DISCONNECTED_CLASSES.contains(&overall_dot_class);
     let disconnected_class = if overall_dot_class == "dot-loading" {
         "dot-loading"
@@ -63,25 +61,25 @@ pub fn compute_lane_views(
     ];
 
     std::array::from_fn(|i| {
-        let name = LANE_NAMES[i];
-        let (done, lane_total) = totals_done[i];
-        let worker = catalog.and_then(|c| c.worker_lanes.iter().find(|w| w.name == name));
+        let name = STAGE_NAMES[i];
+        let (done, stage_total) = totals_done[i];
+        let worker = catalog.and_then(|c| c.workers.iter().find(|w| w.name == name));
         let dot_class = if disconnected {
             disconnected_class
         } else {
-            lane_dot_class(worker, catalog.is_some_and(|c| c.is_syncing))
+            worker_dot_class(worker, catalog.is_some_and(|c| c.is_syncing))
         };
         let state = if disconnected {
             "offline".to_string()
         } else {
             worker.map_or_else(|| "unknown".to_string(), |w| w.state.clone())
         };
-        LaneView {
+        PipelineView {
             name: name.to_string(),
             dot_class,
             state,
-            percent: percent_of(done, lane_total),
-            pending: lane_total.saturating_sub(done),
+            percent: percent_of(done, stage_total),
+            pending: stage_total.saturating_sub(done),
         }
     })
 }
@@ -115,14 +113,14 @@ pub fn compute_pipeline_views(
 
     // Pipeline 0: Catalog Data
     let catalog_worker = catalog.and_then(|c| {
-        c.worker_lanes
+        c.workers
             .iter()
             .find(|w| w.name == "Catalog Data" || w.name == "Metadata")
     });
     let catalog_dot_class = if disconnected {
         disconnected_class
     } else {
-        lane_dot_class(catalog_worker, is_syncing)
+        worker_dot_class(catalog_worker, is_syncing)
     };
     let catalog_state = if disconnected {
         "offline".to_string()
@@ -141,14 +139,14 @@ pub fn compute_pipeline_views(
 
     // Pipeline 1: Poster Cache
     let poster_worker = catalog.and_then(|c| {
-        c.worker_lanes
+        c.workers
             .iter()
             .find(|w| w.name == "Poster Cache" || w.name == "Images")
     });
     let poster_dot_class = if disconnected {
         disconnected_class
     } else {
-        lane_dot_class(poster_worker, is_syncing)
+        worker_dot_class(poster_worker, is_syncing)
     };
     let poster_state = if disconnected {
         "offline".to_string()
@@ -203,7 +201,7 @@ pub fn AmbientStatusDot(
         <div
             class="ambient-dot-indicator"
             tabindex="0"
-            aria-describedby="lane-telemetry"
+            aria-describedby="worker-telemetry"
             on:mouseenter=move |_| set_card_open(card_open, true)
             on:mouseleave=move |_| set_card_open(card_open, false)
             on:focusin=move |_| set_card_open(card_open, true)
@@ -222,7 +220,7 @@ pub fn AmbientStatusDot(
                         view! {
                             <div
                                 class="telemetry-card"
-                                id="lane-telemetry"
+                                id="worker-telemetry"
                                 role="tooltip"
                                 on:mouseenter=move |_| set_card_open(card_open, true)
                                 on:mouseleave=move |_| set_card_open(card_open, false)
@@ -257,14 +255,14 @@ pub fn AmbientStatusDot(
                                         .into_iter()
                                         .map(|pipeline| {
                                             view! {
-                                                <div class="telemetry-lane" data-pipeline=pipeline.name.clone()>
+                                                <div class="telemetry-pipeline" data-pipeline=pipeline.name.clone()>
                                                     <span class=format!("status-dot {}", pipeline.dot_class) />
-                                                    <span class="telemetry-lane-name">{pipeline.name.clone()}</span>
-                                                    <span class="telemetry-lane-state">{pipeline.state.clone()}</span>
-                                                    <span class="telemetry-lane-percent">
+                                                    <span class="telemetry-pipeline-name">{pipeline.name.clone()}</span>
+                                                    <span class="telemetry-pipeline-state">{pipeline.state.clone()}</span>
+                                                    <span class="telemetry-pipeline-percent">
                                                         {format!("{:.1}%", pipeline.percent)}
                                                     </span>
-                                                    <span class="telemetry-lane-pending">
+                                                    <span class="telemetry-pipeline-pending">
                                                         {format!("{} pending", pipeline.pending)}
                                                     </span>
                                                 </div>

@@ -1,3 +1,4 @@
+pub mod availability;
 pub mod bbfc;
 pub mod daily_export;
 pub mod drops;
@@ -7,6 +8,10 @@ pub mod regional_air_date;
 pub mod schedule_merger;
 pub mod up_next;
 
+pub use availability::{
+    uk_today_date_string, uk_today_from_epoch_secs, EpisodeFact, ScheduleFact,
+    ShowAvailabilityInput, ShowAvailabilityResolver,
+};
 pub use bbfc::{extract_bbfc_rating, parse_bbfc_rating, BbfcRating};
 pub use daily_export::DailyExportParser;
 pub use drops::{

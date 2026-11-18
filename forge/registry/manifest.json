@@ -11,7 +11,8 @@
     "S0005",
     "S0006",
     "S0007",
-    "S0011"
+    "S0011",
+    "S0012"
   ],
   "config": {
     "gates": {
@@ -1380,6 +1381,69 @@
                 "T03",
                 "T04",
                 "T05"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S0012",
+      "title": "Unified UK Show Availability Resolver & Watch Category Engine",
+      "blueprints": [
+        {
+          "id": "B001",
+          "title": "Unified UK Show Availability Resolver & Watch Category Engine",
+          "tasks": [
+            {
+              "id": "T01",
+              "title": "Shared Availability DTOs, Provider Normalization & Pure ShowAvailabilityResolver",
+              "status": "COMPLETED",
+              "blocks": [
+                "T02",
+                "T03"
+              ]
+            },
+            {
+              "id": "T02",
+              "title": "ShowAvailabilityStore Trait, Batched SQLite Loader & Store Wiring",
+              "status": "COMPLETED",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T03",
+              "title": "API DTO Integration & Worker Terminology Alignment",
+              "status": "COMPLETED",
+              "depends_on": [
+                "T01"
+              ],
+              "blocks": [
+                "T04"
+              ]
+            },
+            {
+              "id": "T04",
+              "title": "Frontend Availability Switch-Over & WatchCategory Priority Grid",
+              "status": "COMPLETED",
+              "depends_on": [
+                "T02",
+                "T03"
+              ],
+              "blocks": [
+                "T05"
+              ]
+            },
+            {
+              "id": "T05",
+              "title": "Legacy Availability Cleanup, Live Database Audit & Capstone Playwright E2E",
+              "status": "COMPLETED",
+              "depends_on": [
+                "T04"
               ]
             }
           ]
