@@ -1732,3 +1732,176 @@ fn test_watchlist_card_renders_ended_flag_icon_alongside_title() {
         "Must NOT render the old bulky gray card-ended-badge bar"
     );
 }
+
+#[test]
+fn test_partition_watchlist_sections_moves_caught_up_without_confirmed_drop_into_collapsible_bar() {
+    use frontend::components::watchlist::{
+        is_show_caught_up_awaiting_drop, partition_watchlist_sections,
+    };
+    use shared::models::{AvailabilityBadge, ShowAvailability, WatchCategory};
+
+    let citadel_caught_up = WatchlistEntry {
+        show_id: "114922".into(),
+        title: "Citadel".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 13,
+            watched_episodes: 13,
+            percentage: 100.0,
+            up_next: None,
+            is_completed: true,
+        },
+        provider_ids: vec!["prime_video_uk".into()],
+        in_watchlist: true,
+        status: Some("Returning Series".into()),
+        availability: Some(ShowAvailability {
+            show_id: "114922".into(),
+            category: WatchCategory::CaughtUp,
+            badge: AvailabilityBadge::CaughtUp,
+            is_caught_up: true,
+            ..Default::default()
+        }),
+    };
+
+    let murdoch_awaiting = WatchlistEntry {
+        show_id: "12786".into(),
+        title: "Murdoch Mysteries".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 1,
+            watched_episodes: 1,
+            percentage: 100.0,
+            up_next: Some(UpNextEpisode {
+                season_number: 20,
+                episode_number: 1,
+                title: "Ep 1".into(),
+                air_date: None,
+            }),
+            is_completed: true,
+        },
+        provider_ids: vec!["sky_tv".into()],
+        in_watchlist: true,
+        status: Some("Returning Series".into()),
+        availability: Some(ShowAvailability {
+            show_id: "12786".into(),
+            category: WatchCategory::AwaitingUkDate { in_progress: true },
+            badge: AvailabilityBadge::UkDateUnconfirmed,
+            is_caught_up: true,
+            lacks_confirmed_uk_schedule: true,
+            ..Default::default()
+        }),
+    };
+
+    let high_potential_dropping = WatchlistEntry {
+        show_id: "226637".into(),
+        title: "High Potential".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 2,
+            watched_episodes: 2,
+            percentage: 100.0,
+            up_next: Some(UpNextEpisode {
+                season_number: 3,
+                episode_number: 1,
+                title: "Garage Band".into(),
+                air_date: Some("2027-01-05".into()),
+            }),
+            is_completed: true,
+        },
+        provider_ids: vec!["disney_plus_uk".into()],
+        in_watchlist: true,
+        status: Some("Returning Series".into()),
+        availability: Some(ShowAvailability {
+            show_id: "226637".into(),
+            category: WatchCategory::AiringSoon {
+                date: "2027-01-05".into(),
+            },
+            badge: AvailabilityBadge::Drops("2027-01-05".into()),
+            is_caught_up: true,
+            ..Default::default()
+        }),
+    };
+
+    let ended_completed = WatchlistEntry {
+        show_id: "1396".into(),
+        title: "Breaking Bad".into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 62,
+            watched_episodes: 62,
+            percentage: 100.0,
+            up_next: None,
+            is_completed: true,
+        },
+        provider_ids: vec!["netflix_uk".into()],
+        in_watchlist: true,
+        status: Some("Ended".into()),
+        availability: Some(ShowAvailability {
+            show_id: "1396".into(),
+            category: WatchCategory::Completed,
+            badge: AvailabilityBadge::Ended,
+            is_caught_up: false,
+            ..Default::default()
+        }),
+    };
+
+    assert!(is_show_caught_up_awaiting_drop(&citadel_caught_up));
+    assert!(is_show_caught_up_awaiting_drop(&murdoch_awaiting));
+    assert!(!is_show_caught_up_awaiting_drop(&high_potential_dropping));
+    assert!(!is_show_caught_up_awaiting_drop(&ended_completed));
+
+    let entries = vec![
+        murdoch_awaiting,
+        ended_completed,
+        high_potential_dropping,
+        citadel_caught_up,
+    ];
+    let (active, caught_up, archive) = partition_watchlist_sections(entries.clone());
+
+    assert_eq!(
+        active
+            .iter()
+            .map(|e| e.show_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["226637"],
+        "Show with confirmed future drop stays in active grid"
+    );
+    assert_eq!(
+        caught_up
+            .iter()
+            .map(|e| e.show_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["114922", "12786"],
+        "Caught-up shows awaiting UK drop move to caught-up section sorted A-Z"
+    );
+    assert_eq!(
+        archive
+            .iter()
+            .map(|e| e.show_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["1396"],
+        "Ended & Completed show moves to archive section"
+    );
+
+    let html = WatchlistView(WatchlistViewProps {
+        initial_entries: Some(entries),
+        initial_query: None,
+        initial_filter: None,
+        initial_sort: None,
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+
+    assert!(html.contains("watchlist-active-section"));
+    assert!(html.contains("High Potential"));
+    assert!(html.contains("watchlist-caught-up-section"));
+    assert!(html.contains("watchlist-caught-up-toggle-btn"));
+    assert!(html.contains("Caught Up"));
+    assert!(html.contains("2 shows"));
+    assert!(html.contains("caught-up-collapsed"));
+    assert!(html.contains("watchlist-archive-section"));
+    assert!(html.contains("Ended &amp; Completed") || html.contains("Ended & Completed"));
+    assert!(html.contains("1 shows"));
+}

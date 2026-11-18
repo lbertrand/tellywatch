@@ -43,17 +43,21 @@ pub fn WatchlistContentBody(
         let filter = filter_signal.get();
         let sort = sort_signal.get();
         let all_filtered = filter_and_sort_watchlist_entries(&entries, &query, filter, sort);
-        partition_watchlist_entries(all_filtered)
+        partition_watchlist_sections(all_filtered)
     });
 
     let active_entries_memo = Memo::new(move |_| partitioned_memo.get().0);
-    let ended_entries_memo = Memo::new(move |_| partitioned_memo.get().1);
+    let caught_up_entries_memo = Memo::new(move |_| partitioned_memo.get().1);
+    let ended_entries_memo = Memo::new(move |_| partitioned_memo.get().2);
 
     let active_count = Signal::derive(move || active_entries_memo.get().len());
+    let caught_up_count = Signal::derive(move || caught_up_entries_memo.get().len());
     let ended_count = Signal::derive(move || ended_entries_memo.get().len());
     let total_count = Signal::derive(move || get_all_entries().len());
-    let filtered_count = Signal::derive(move || active_count.get() + ended_count.get());
+    let filtered_count =
+        Signal::derive(move || active_count.get() + caught_up_count.get() + ended_count.get());
 
+    let caught_up_expanded = RwSignal::new(false);
     let archive_expanded = RwSignal::new(false);
 
     view! {
@@ -81,11 +85,17 @@ pub fn WatchlistContentBody(
                         })}
                         {move || {
                             let active = active_entries_memo.get();
+                            let caught_up = caught_up_entries_memo.get();
                             let ended = ended_entries_memo.get();
                             let is_query_active = !query_signal.get().trim().is_empty();
-                            let is_archive_open = archive_expanded.get() || is_query_active;
+                            let is_completed_filter =
+                                filter_signal.get() == WatchlistFilterMode::Completed;
+                            let is_caught_up_open =
+                                caught_up_expanded.get() || is_query_active || is_completed_filter;
+                            let is_archive_open =
+                                archive_expanded.get() || is_query_active || is_completed_filter;
 
-                            if active.is_empty() && ended.is_empty() {
+                            if active.is_empty() && caught_up.is_empty() && ended.is_empty() {
                                 view! {
                                     <div class="watchlist-empty-state watchlist-no-matches">
                                         <p class="empty-title">"No matching shows found"</p>
@@ -119,6 +129,45 @@ pub fn WatchlistContentBody(
                                             }.into_any()
                                         } else {
                                             view! { <span class="no-active-shows" /> }.into_any()
+                                        }}
+
+                                        {if !caught_up.is_empty() {
+                                            let caught_up_len = caught_up.len();
+                                            view! {
+                                                <section class="watchlist-caught-up-section watchlist-archive-section" aria-label="Caught up series">
+                                                    <button
+                                                        type="button"
+                                                        class="watchlist-caught-up-toggle-btn watchlist-archive-toggle-btn"
+                                                        aria-expanded=if is_caught_up_open { "true" } else { "false" }
+                                                        on:click=move |_| caught_up_expanded.update(|open| *open = !*open)
+                                                    >
+                                                        <span class="archive-toggle-chevron" aria-hidden="true">
+                                                            {if is_caught_up_open { "▼" } else { "▶" }}
+                                                        </span>
+                                                        <span class="archive-toggle-title">"Caught Up"</span>
+                                                        <span class="archive-toggle-badge">{format!("{caught_up_len} shows")}</span>
+                                                    </button>
+
+                                                    {if is_caught_up_open {
+                                                        view! {
+                                                            <div class="watchlist-caught-up-body watchlist-archive-body">
+                                                                <p class="watchlist-archive-caption">
+                                                                    "Ongoing series where you've watched all available UK episodes and no new drop date is confirmed yet (A–Z)."
+                                                                </p>
+                                                                {WatchlistGrid(WatchlistGridProps {
+                                                                    entries: caught_up,
+                                                                    on_card_click,
+                                                                    on_watchlist_toggle,
+                                                                })}
+                                                            </div>
+                                                        }.into_any()
+                                                    } else {
+                                                        view! { <span class="caught-up-collapsed" /> }.into_any()
+                                                    }}
+                                                </section>
+                                            }.into_any()
+                                        } else {
+                                            view! { <span class="no-caught-up-section" /> }.into_any()
                                         }}
 
                                         {if !ended.is_empty() {

@@ -136,28 +136,32 @@ pub fn is_series_caught_up(
         }
         true
     } else {
-        // When next_episode_to_air is None (e.g. unconfirmed UK drop / returning series):
-        // The series is only caught up when prior seasons are completed AND every remaining
-        // unstarted season has no already-aired UK episodes (so past-aired seasons like
-        // Lioness S3 or Return to Paradise S3 do not falsely read as Caught Up).
+        // When next_episode_to_air is None (e.g. Citadel S1-S2 all watched, or unconfirmed UK drop):
+        // An ongoing series is caught up once at least one regular season is completed and every
+        // remaining regular season is either completed or unstarted awaiting UK confirmation
+        // (with no already-aired confirmed UK episodes left unwatched).
         let regular_seasons: Vec<&SeasonDetail> =
             seasons.iter().filter(|s| s.season_number > 0).collect();
 
-        let has_unstarted_awaiting_uk = regular_seasons.iter().any(|s| {
-            compute_season_watch_status(s, None) == SeasonWatchStatus::Unstarted
-                && !s.episodes.iter().any(|ep| {
-                    ep.air_date
-                        .as_deref()
-                        .is_some_and(|d| !crate::utils::date::is_future_or_today(d))
-                })
-        });
+        let has_completed_season = regular_seasons
+            .iter()
+            .any(|s| compute_season_watch_status(s, None) == SeasonWatchStatus::Completed);
 
         let has_unstarted_with_past_air_date = regular_seasons.iter().any(|s| {
             compute_season_watch_status(s, None) == SeasonWatchStatus::Unstarted
                 && s.episodes.iter().any(|ep| {
-                    ep.air_date
-                        .as_deref()
-                        .is_some_and(|d| !crate::utils::date::is_future_or_today(d))
+                    let is_unconfirmed_or_tba = matches!(
+                        ep.regional_date,
+                        Some(
+                            shared::models::RegionalDate::Unconfirmed
+                                | shared::models::RegionalDate::Tba
+                        )
+                    );
+                    !is_unconfirmed_or_tba
+                        && ep
+                            .air_date
+                            .as_deref()
+                            .is_some_and(|d| !crate::utils::date::is_future_or_today(d))
                 })
         });
 
@@ -166,7 +170,7 @@ pub fn is_series_caught_up(
             st == SeasonWatchStatus::Completed || st == SeasonWatchStatus::Unstarted
         });
 
-        has_unstarted_awaiting_uk && !has_unstarted_with_past_air_date && all_prior_completed
+        has_completed_season && !has_unstarted_with_past_air_date && all_prior_completed
     }
 }
 

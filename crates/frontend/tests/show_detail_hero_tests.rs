@@ -1000,6 +1000,73 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             "Series must NOT be marked Caught Up when a prior season is still in progress"
         );
     }
+
+    #[test]
+    fn bdd_case_h_returning_series_with_all_seasons_completed_and_no_next_episode_is_caught_up() {
+        let _ = Executor::init_tokio();
+        let _owner = Owner::new();
+        _owner.set();
+
+        let s1 = SeasonDetail {
+            season_number: 1,
+            episode_count: 1,
+            name: "Season 1".into(),
+            episodes: vec![EpisodeDetail {
+                season_number: 1,
+                episode_number: 1,
+                name: "S1E1".into(),
+                air_date: Some("2023-04-27".into()),
+                overview: None,
+                watched: true,
+                still_path: None,
+                runtime: None,
+                regional_date: None,
+            }],
+        };
+        let s2 = SeasonDetail {
+            season_number: 2,
+            episode_count: 1,
+            name: "Season 2".into(),
+            episodes: vec![EpisodeDetail {
+                season_number: 2,
+                episode_number: 1,
+                name: "S2E1".into(),
+                air_date: Some("2026-05-06".into()),
+                overview: None,
+                watched: true,
+                still_path: None,
+                runtime: None,
+                regional_date: None,
+            }],
+        };
+
+        assert!(
+            is_series_caught_up(&[s1.clone(), s2.clone()], None),
+            "Ongoing Returning Series with all released seasons watched (Citadel #114922) must be Caught Up"
+        );
+
+        let detail = RichShowDetail {
+            id: "114922".into(),
+            title: "Citadel".into(),
+            status: Some("Returning Series".into()),
+            next_episode_to_air: None,
+            ..Default::default()
+        };
+
+        let html = ShowDetailPage(ShowDetailPageProps {
+            show_id: "114922".into(),
+            initial_detail: Some(detail),
+            initial_seasons: Some(vec![s1, s2]),
+            initial_in_watchlist: Some(true),
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains("hero-caught-up-badge"),
+            "ShowDetailPage must render hero-caught-up-badge for ongoing Citadel (#114922) once all seasons are watched: {html}"
+        );
+    }
 }
 
 mod when_formatting_upcoming_drop_subtitles_on_cards {

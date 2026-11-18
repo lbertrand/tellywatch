@@ -22,6 +22,27 @@ pub fn is_show_ended_and_completed(entry: &WatchlistEntry) -> bool {
     is_show_ended(entry.status.as_deref()) && entry.progress.is_completed
 }
 
+/// Helper to determine if an ongoing show is caught up with no confirmed UK drop scheduled yet.
+/// These shows move out of the main active grid into the collapsible "Caught Up" bar until a
+/// new confirmed release appears (moving them to `AvailableNow` or `AiringSoon`).
+pub fn is_show_caught_up_awaiting_drop(entry: &WatchlistEntry) -> bool {
+    if is_show_ended_and_completed(entry) {
+        return false;
+    }
+    if let Some(ref avail) = entry.availability {
+        return matches!(avail.category, shared::models::WatchCategory::CaughtUp)
+            || (avail.is_caught_up
+                && matches!(
+                    avail.category,
+                    shared::models::WatchCategory::AwaitingUkDate { .. }
+                ));
+    }
+    !is_show_ended(entry.status.as_deref())
+        && entry.progress.watched_episodes > 0
+        && entry.progress.is_completed
+        && entry.progress.up_next.is_none()
+}
+
 /// Priority rank for active watchlist entries:
 /// 0: Ready in-progress (Netflix drops / released episodes in progress)
 /// 1: Ready unstarted (episodes available now, unstarted)
@@ -115,6 +136,34 @@ pub fn sort_active_watchlist_entries(entries: &mut [WatchlistEntry]) {
         }
         a.title.to_lowercase().cmp(&b.title.to_lowercase())
     });
+}
+
+/// Splits watchlist entries into active shows (smart priority order),
+/// caught-up ongoing shows without a confirmed UK drop (A–Z),
+/// and ended-completed shows (A–Z alphabetical archive).
+pub fn partition_watchlist_sections(
+    mut entries: Vec<WatchlistEntry>,
+) -> (
+    Vec<WatchlistEntry>,
+    Vec<WatchlistEntry>,
+    Vec<WatchlistEntry>,
+) {
+    let mut active = Vec::new();
+    let mut caught_up = Vec::new();
+    let mut ended_completed = Vec::new();
+    for entry in entries.drain(..) {
+        if is_show_ended_and_completed(&entry) {
+            ended_completed.push(entry);
+        } else if is_show_caught_up_awaiting_drop(&entry) {
+            caught_up.push(entry);
+        } else {
+            active.push(entry);
+        }
+    }
+    sort_active_watchlist_entries(&mut active);
+    caught_up.sort_by_key(|a| a.title.to_lowercase());
+    ended_completed.sort_by_key(|a| a.title.to_lowercase());
+    (active, caught_up, ended_completed)
 }
 
 /// Splits watchlist entries into active shows (smart priority order)

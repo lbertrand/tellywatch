@@ -154,9 +154,9 @@ flowchart TD
 - **Pure Clock Boundary**: `uk_today: &str` passed into `ShowAvailabilityResolver::resolve`; `uk_today_from_epoch_secs(epoch_secs)` computes `Europe/London` calendar dates deterministically.
 
 ### 2.5 Integration, Mounting & Routing Architecture (RE-81, RE-82, RE-83, RE-84)
-- **Watchlist & Episodes**: `WatchlistStore::get_watchlist` & `get_show_seasons` (`crates/engine/src/sqlite/watchlist.rs`) -> `GET /api/v1/watchlist` & `/api/v1/shows/:id/seasons` -> `WatchlistView` (`crates/frontend/src/components/watchlist/{types,card_item}.rs`) & `SeasonTabsSection`.
+- **Watchlist & Episodes**: `WatchlistStore::get_watchlist` & `get_show_seasons` (`crates/engine/src/sqlite/watchlist.rs`) -> `GET /api/v1/watchlist` & `/api/v1/shows/:id/seasons` -> `WatchlistView` (`crates/frontend/src/components/watchlist/{types,card_item,mod}.rs`: partitions `Completed` into `"Ended & Completed"` archive and ongoing caught-up shows without a confirmed drop into collapsible `"Caught Up"` bar directly above it, moving back into the active grid once `AiringSoon` or `AvailableNow`) & `SeasonTabsSection`.
 - **Home "Up Next"**: `DashboardStore::get_continue_watching` (`crates/engine/src/sqlite/dashboard.rs`) -> filters watchlist shows by `WatchlistEntry::is_up_next_ready()` (`WatchCategory::AvailableNow { in_progress: true }`) -> `GET /api/v1/dashboard` -> `HomeView` (`crates/frontend/src/pages/home.rs`).
-- **Show Detail Hero**: `ShowDetailStore::get_show_detail` (`crates/engine/src/sqlite/details.rs`) -> populates `RichShowDetail.availability` -> `GET /api/v1/shows/:id` -> `HeroBanner` (`crates/frontend/src/pages/show_detail/hero.rs`).
+- **Show Detail Hero**: `ShowDetailStore::get_show_detail` (`crates/engine/src/sqlite/details.rs`) -> populates `RichShowDetail.availability` -> `GET /api/v1/shows/:id` -> `HeroBanner` (`crates/frontend/src/pages/show_detail/hero.rs`, with `seasons::is_series_caught_up` treating completed ongoing `Returning Series` like *Citadel* `114922` as Caught Up).
 - **Header Worker Telemetry**: `WorkerCoordinator` -> `WorkerStatus` in `GET /api/v1/status` -> `ambient_dot.rs` (`PipelineView`, `#worker-telemetry`).
 
 ### 2.6 Hyrum's Law Awareness & External Dependencies

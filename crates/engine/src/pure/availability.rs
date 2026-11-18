@@ -581,7 +581,11 @@ impl ShowAvailabilityResolver {
                                 } else {
                                     AvailabilityBadge::UkDateUnconfirmed
                                 },
-                                caught_up_so_far,
+                                if is_undated_catalog {
+                                    false
+                                } else {
+                                    caught_up_so_far
+                                },
                                 !is_undated_catalog,
                                 Some(next_avail),
                             )

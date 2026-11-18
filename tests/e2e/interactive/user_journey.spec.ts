@@ -680,6 +680,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
         ('226637', 'High Potential', 'US', 'ABC', '["disney_plus_uk"]', 98.0),
         ('114461', 'Ahsoka', 'US', 'Disney+', '["disney_plus_uk"]', 94.0),
         ('113962', 'Lioness', 'US', 'Paramount+', '["paramount_plus", "itvx"]', 96.0),
+        ('114922', 'Citadel', 'US', 'Prime Video', '["prime_video_uk"]', 92.0),
         ('12786', 'Murdoch Mysteries', 'CA', 'CBC Television', '["sky_tv"]', 90.0),
         ('81723', 'The Gilded Age', 'US', 'HBO', '["sky_tv"]', 89.0),
         ('244978', 'Return to Paradise', 'AU', 'BBC One', '["bbc_iplayer", "sky_tv"]', 88.0),
@@ -694,6 +695,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
         ('226637', 'Returning Series', 3, 1, 'Garage Band', '2027-01-05'),
         ('114461', 'Returning Series', 2, 1, 'Episode 1', '2027-01-20'),
         ('113962', 'Returning Series', NULL, NULL, NULL, NULL),
+        ('114922', 'Returning Series', NULL, NULL, NULL, NULL),
         ('12786', 'Returning Series', 20, 5, 'Upcoming CA Episode', '2026-11-23'),
         ('81723', 'Returning Series', 4, 3, 'Future HBO Episode', '2026-11-23'),
         ('244978', 'Returning Series', NULL, NULL, NULL, NULL),
@@ -708,6 +710,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
         ('226637', 'disney_plus_uk', 'Disney+ UK', 'https://disneyplus.com/hp', 'GB'),
         ('114461', 'disney_plus_uk', 'Disney+ UK', 'https://disneyplus.com/ahsoka', 'GB'),
         ('113962', 'paramount_plus', 'Paramount+', 'https://paramountplus.com/lioness', 'GB'),
+        ('114922', 'prime_video_uk', 'Prime Video UK', 'https://amazon.co.uk/citadel', 'GB'),
         ('12786', 'sky_tv', 'Sky TV', 'https://sky.com/murdoch', 'GB'),
         ('81723', 'sky_tv', 'Sky TV', 'https://sky.com/gilded', 'GB'),
         ('244978', 'bbc_iplayer', 'BBC iPlayer', 'https://bbc.co.uk/rtp', 'GB'),
@@ -728,6 +731,8 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
         ('113962', 1, 1, 'Season 1'),
         ('113962', 2, 1, 'Season 2'),
         ('113962', 3, 1, 'Season 3'),
+        ('114922', 1, 1, 'Season 1'),
+        ('114922', 2, 1, 'Season 2'),
         ('12786', 19, 1, 'Season 19'),
         ('12786', 20, 1, 'Season 20'),
         ('81723', 0, 1, 'Specials'),
@@ -759,6 +764,8 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
         ('113962', 1, 1, 'Sacrificial Soldiers', '2023-07-23'),
         ('113962', 2, 1, 'Beware the Old Soldier', '2024-10-27'),
         ('113962', 3, 1, 'The Spider and the Fly', '2026-08-02'),
+        ('114922', 1, 1, 'The Human Enigma', '2023-04-27'),
+        ('114922', 2, 1, 'Baked Alaskas', '2026-05-06'),
         ('12786', 19, 1, 'S19 Opener', '2025-10-06'),
         ('12786', 20, 1, 'The Maltese Falconer', '2026-10-05'),
         ('81723', 0, 1, 'Behind the Gilded Curtain', '2024-01-01'),
@@ -782,7 +789,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
         ('1396', 1, 1, 'Pilot', '2008-01-20');
     `);
     seedWatchlist([
-      '226637', '114461', '113962', '12786', '81723',
+      '226637', '114461', '113962', '114922', '12786', '81723',
       '244978', '84773', '245703', '111110', '20101', '99001', '1396',
     ]);
     seedWatchHistory('226637', 1, [1]);
@@ -790,6 +797,8 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     seedWatchHistory('114461', 1, [1]);
     seedWatchHistory('113962', 1, [1]);
     seedWatchHistory('113962', 2, [1]);
+    seedWatchHistory('114922', 1, [1]);
+    seedWatchHistory('114922', 2, [1]);
     seedWatchHistory('12786', 19, [1]);
     seedWatchHistory('81723', 3, [1]);
     seedWatchHistory('244978', 1, [1]);
@@ -808,6 +817,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="244978"]')).toBeVisible();
       await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="84773"]')).toBeVisible();
       await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="84773"] .card-subtitle')).toContainText('S3:E1');
+      await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="114922"]')).toHaveCount(0);
       await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="226637"]')).toHaveCount(0);
       await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="114461"]')).toHaveCount(0);
       await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="12786"]')).toHaveCount(0);
@@ -818,59 +828,75 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="99001"]')).toHaveCount(0);
       await expect(upNextRow.locator('.scroll-card-wrapper[data-show-id="1396"]')).toHaveCount(0);
 
-      // 2. Verify Watchlist cards, badges, all 6 priority tiers, and Completed archive
+      // 2. Verify Watchlist active grid, collapsible Caught Up bar, and Completed archive
       await appPage.goto('/#watchlist');
       await expect(appPage.locator('.watchlist-container')).toBeVisible();
 
-      const activeCards = appPage.locator('.watchlist-grid[aria-label="Your Watchlist Grid"]').first().locator('.watchlist-card-wrapper');
-      await expect(activeCards).toHaveCount(11);
+      const activeCards = appPage.locator('.watchlist-active-section .watchlist-card-wrapper');
+      await expect(activeCards).toHaveCount(7);
       const activeIds = await activeCards.evaluateAll((els) =>
         els.map((el) => el.getAttribute('data-show-id')),
       );
+      // Active Grid Priority Order:
       // Tier 0: ReadyInProgress (Lioness, Return to Paradise, Rings of Power)
       // Tier 1: ReadyUnstarted (Foreign Archive 20101 back-catalogue)
       // Tier 2: AiringSoon sorted soonest date first (High Potential 2027-01-05 before Ahsoka 2027-01-20)
-      // Tier 3: CaughtUp / AwaitingUkDate (Dept. Q, Murdoch, ONE PIECE, The Gilded Age)
       // Tier 4: NotOnYourServices (Now Only Show 99001)
       expect(activeIds.slice(0, 3).sort()).toEqual(['113962', '244978', '84773']);
       expect(activeIds[3]).toBe('20101');
       expect(activeIds.slice(4, 6)).toEqual(['226637', '114461']);
-      expect(activeIds.slice(6, 10).sort()).toEqual(['111110', '12786', '245703', '81723']);
-      expect(activeIds[10]).toBe('99001');
+      expect(activeIds[6]).toBe('99001');
 
-      const hpCard = appPage.locator('.watchlist-card-wrapper[data-show-id="226637"]');
+      const hpCard = appPage.locator('.watchlist-active-section .watchlist-card-wrapper[data-show-id="226637"]');
       await expect(hpCard.locator('.card-subtitle')).toContainText('S3:E1 • Garage Band');
       await expect(hpCard.locator('.card-drop-badge')).toContainText('Drops Tue, 5 Jan');
 
-      const ahsokaCard = appPage.locator('.watchlist-card-wrapper[data-show-id="114461"]');
+      const ahsokaCard = appPage.locator('.watchlist-active-section .watchlist-card-wrapper[data-show-id="114461"]');
       await expect(ahsokaCard.locator('.card-subtitle')).toContainText('S2:E1 • Episode 1');
       await expect(ahsokaCard.locator('.card-drop-badge')).toContainText('Drops Wed, 20 Jan');
 
-      const lionessCard = appPage.locator('.watchlist-card-wrapper[data-show-id="113962"]');
+      const lionessCard = appPage.locator('.watchlist-active-section .watchlist-card-wrapper[data-show-id="113962"]');
       await expect(lionessCard.locator('.card-subtitle')).toContainText('S3:E1 • The Spider and the Fly');
       await expect(lionessCard.locator('.card-available-badge')).toContainText('Available Now');
 
-      const murdochCard = appPage.locator('.watchlist-card-wrapper[data-show-id="12786"]');
+      // Collapsible "Caught Up" line sits right above "Ended & Completed" and holds caught-up shows without a confirmed UK drop
+      const caughtUpSection = appPage.locator('.watchlist-caught-up-section');
+      await expect(caughtUpSection).toBeVisible();
+      await expect(caughtUpSection.locator('.watchlist-caught-up-toggle-btn')).toContainText('5 shows');
+      await expect(caughtUpSection.locator('.watchlist-card-wrapper')).toHaveCount(0);
+      await caughtUpSection.locator('.watchlist-caught-up-toggle-btn').click();
+      await expect(caughtUpSection.locator('.watchlist-card-wrapper')).toHaveCount(5);
+
+      const caughtUpIds = await caughtUpSection.locator('.watchlist-card-wrapper').evaluateAll((els) =>
+        els.map((el) => el.getAttribute('data-show-id')),
+      );
+      // Sorted A-Z: Citadel (114922), Dept. Q (245703), Murdoch Mysteries (12786), ONE PIECE (111110), The Gilded Age (81723)
+      expect(caughtUpIds).toEqual(['114922', '245703', '12786', '111110', '81723']);
+
+      const citadelCard = caughtUpSection.locator('.watchlist-card-wrapper[data-show-id="114922"]');
+      await expect(citadelCard.locator('.card-up-next-badge')).toHaveCount(0);
+
+      const murdochCard = caughtUpSection.locator('.watchlist-card-wrapper[data-show-id="12786"]');
       await expect(murdochCard.locator('.card-subtitle')).toContainText('S20:E1 • The Maltese Falconer');
       await expect(murdochCard.locator('.card-unconfirmed-badge')).toContainText('UK Date Unconfirmed');
 
-      const gildedCard = appPage.locator('.watchlist-card-wrapper[data-show-id="81723"]');
+      const gildedCard = caughtUpSection.locator('.watchlist-card-wrapper[data-show-id="81723"]');
       await expect(gildedCard.locator('.card-subtitle')).toContainText('S4:E1 • Ring the Bells');
       await expect(gildedCard.locator('.card-unconfirmed-badge')).toContainText('UK Date Unconfirmed');
 
-      const deptQCard = appPage.locator('.watchlist-card-wrapper[data-show-id="245703"]');
+      const deptQCard = caughtUpSection.locator('.watchlist-card-wrapper[data-show-id="245703"]');
       await expect(deptQCard.locator('.card-up-next-badge')).toHaveCount(0);
 
-      const onePieceCard = appPage.locator('.watchlist-card-wrapper[data-show-id="111110"]');
+      const onePieceCard = caughtUpSection.locator('.watchlist-card-wrapper[data-show-id="111110"]');
       await expect(onePieceCard.locator('.card-up-next-badge')).toHaveCount(0);
 
       // Completed Ended Archive section contains Breaking Bad (1396)
-      const archiveSection = appPage.locator('.watchlist-archive-section');
+      const archiveSection = appPage.locator('.watchlist-archive-section:not(.watchlist-caught-up-section)');
       await expect(archiveSection).toBeVisible();
       await archiveSection.locator('.watchlist-archive-toggle-btn').click();
       await expect(archiveSection.locator('.watchlist-card-wrapper[data-show-id="1396"]')).toBeVisible();
 
-      // Filter pills: "In Progress" & "Unstarted" work accurately
+      // Filter pills: "In Progress", "Unstarted", and "Completed" work accurately
       await appPage.locator('.watchlist-filter-pill', { hasText: 'In Progress' }).click();
       await expect(appPage.locator('.watchlist-active-section .watchlist-card-wrapper[data-show-id="113962"]')).toBeVisible();
       await expect(appPage.locator('.watchlist-active-section .watchlist-card-wrapper[data-show-id="20101"]')).toHaveCount(0);
@@ -880,6 +906,11 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       await expect(appPage.locator('.watchlist-active-section .watchlist-card-wrapper[data-show-id="113962"]')).toHaveCount(0);
 
       // 3. Verify Show Detail alignment for every tricky show
+      await appPage.goto('/#show/114922');
+      const citadelDetail = appPage.locator('.show-detail-container[data-show-id="114922"]');
+      await expect(citadelDetail.locator('.hero-caught-up-badge')).toBeVisible();
+      await expect(citadelDetail.locator('.uk-air-date-disclaimer')).toHaveCount(0);
+      await expect(citadelDetail.locator('.next-episode-countdown')).toHaveCount(0);
       await appPage.goto('/#show/226637');
       const hpDetail = appPage.locator('.show-detail-container[data-show-id="226637"]');
       await expect(hpDetail.locator('.hero-caught-up-badge')).toBeVisible();
