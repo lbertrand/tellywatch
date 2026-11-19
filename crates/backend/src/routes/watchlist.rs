@@ -63,7 +63,12 @@ pub async fn add_to_watchlist_handler(
         ));
     }
     match state.watchlist_store.add_to_watchlist(&id).await {
-        Ok(()) => Ok(StatusCode::OK),
+        Ok(()) => {
+            if let Some(ref backup) = state.backup_coordinator {
+                backup.notify_user_state_changed();
+            }
+            Ok(StatusCode::OK)
+        }
         Err(e) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to add show to watchlist: {e}"),
@@ -84,7 +89,12 @@ pub async fn remove_from_watchlist_handler(
         ));
     }
     match state.watchlist_store.remove_from_watchlist(&id).await {
-        Ok(()) => Ok(StatusCode::OK),
+        Ok(()) => {
+            if let Some(ref backup) = state.backup_coordinator {
+                backup.notify_user_state_changed();
+            }
+            Ok(StatusCode::OK)
+        }
         Err(e) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to remove show from watchlist: {e}"),
@@ -143,6 +153,10 @@ pub async fn toggle_episode_watch_handler(
             )
         })?;
 
+    if let Some(ref backup) = state.backup_coordinator {
+        backup.notify_user_state_changed();
+    }
+
     let progress = state
         .watchlist_store
         .get_show_progress(&payload.show_id)
@@ -181,6 +195,10 @@ pub async fn toggle_season_watch_handler(
                 format!("Failed to update season watch state: {e}"),
             )
         })?;
+
+    if let Some(ref backup) = state.backup_coordinator {
+        backup.notify_user_state_changed();
+    }
 
     let progress = state
         .watchlist_store
@@ -221,6 +239,10 @@ pub async fn toggle_series_watch_handler(
             )
         })?;
 
+    if let Some(ref backup) = state.backup_coordinator {
+        backup.notify_user_state_changed();
+    }
+
     let progress = state
         .watchlist_store
         .get_show_progress(&payload.show_id)
@@ -259,6 +281,10 @@ pub async fn reset_watch_handler(
                 format!("Failed to reset watch progress: {e}"),
             )
         })?;
+
+    if let Some(ref backup) = state.backup_coordinator {
+        backup.notify_user_state_changed();
+    }
 
     let progress = state
         .watchlist_store

@@ -42,13 +42,18 @@ pub async fn update_subscriptions_handler(
         .update_subscriptions(&payload.enabled_provider_ids)
         .await
     {
-        Ok(()) => (
-            StatusCode::OK,
-            Json(serde_json::json!({
-                "status": "ok"
-            })),
-        )
-            .into_response(),
+        Ok(()) => {
+            if let Some(ref backup) = state.backup_coordinator {
+                backup.notify_user_state_changed();
+            }
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({
+                    "status": "ok"
+                })),
+            )
+                .into_response()
+        }
         Err(EngineError::NotFound(message)) => (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({

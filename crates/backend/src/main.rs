@@ -1,11 +1,12 @@
 use backend::{
     resolve_launcher_mode, resolve_parent_pid, spawn_daily_sync_runner, spawn_parent_death_watcher,
-    spawn_worker_coordinator, BrowserLauncher, DailySyncService, LauncherMode, NoopBrowserLauncher,
-    ServerState, SystemBrowserLauncher, TellywatchApp, WorkerCoordinator,
+    spawn_worker_coordinator, BrowserLauncher, CloudBackupCoordinator, DailySyncService,
+    LauncherMode, NoopBrowserLauncher, ServerState, SystemBrowserLauncher, TellywatchApp,
+    WorkerCoordinator,
 };
 use engine::{
-    ConfigStore, FsConfigStore, SqliteEngine, StorageEngine, TmdbClient, TmdbExportSeeder,
-    TmdbPrefetcher, TmdbScheduleAdapter, TrendingProvider, TvMazeClient,
+    ConfigStore, FsConfigStore, GoogleDriveClient, SqliteEngine, StorageEngine, TmdbClient,
+    TmdbExportSeeder, TmdbPrefetcher, TmdbScheduleAdapter, TrendingProvider, TvMazeClient,
 };
 
 use std::sync::Arc;
@@ -86,6 +87,10 @@ where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
     let listener = bind_listener(bind_addr).await?;
+    let bound_port = listener
+        .local_addr()
+        .map(|addr| addr.port())
+        .unwrap_or(9090);
     let db_path = resolve_db_path();
 
     info!("Starting tellywatch single-binary server");
@@ -135,44 +140,8 @@ where
 
     tracing::info!("TMDB worker pool configured: worker_concurrency={prefetch_concurrency}");
 
-    // Initialize unified DailySyncService encompassing the 3 daily tasks:
-    // 1. TMDB Daily Export Seeder
-    // 2. TMDB Delta Sweeper (using shared sync date)
-    // 3. Trending UK Refresh
-    let trending_provider =
-        Arc::new(TrendingProvider::new().with_config_store(config_store.clone()));
-    let (sync_service, trigger_rx) = DailySyncService::new(
-        seeder.clone(),
-        engine.clone(),
-        engine.clone(),
-        Arc::new(tmdb_client.changes_client()),
-        trending_provider.clone(),
-        engine.clone(),
-    );
-    let sync_service = Arc::new(
-        sync_service
-            .with_queue_store(engine.clone())
-            .with_watchlist_store(engine.clone())
-            .with_provider_sync(config_store.clone(), tmdb_adapter.clone(), engine.clone()),
-    );
-
-    let (state, priority_rx) = ServerState::with_catalog(
-        engine.clone(),
-        engine.clone(),
-        engine.clone(),
-        engine.clone(),
-        config_store.clone(),
-        tmdb_client.clone(),
-        tvmaze_client,
-        tmdb_adapter,
-        sync_service.clone(),
-    )
-    .with_watchlist_store(engine.clone())
-    .with_show_detail_store(engine.clone())
-    .with_dashboard_store(engine.clone())
-    .with_queue_store(engine.clone())
-    .with_catalog_enricher(meta_prefetcher.clone())
-    .with_paired_priority_channel(1024);
+    let stats_cache = Arc::new(tokio::sync::RwLock::new(None));
+    let (priority_tx, priority_rx) = tokio::sync::mpsc::channel(1024);
 
     let coordinator = Arc::new(
         WorkerCoordinator::new(
@@ -188,13 +157,61 @@ where
         .with_delta_sweeper_enabled(false),
     );
 
-    let state = state.with_coordinator(coordinator.clone());
+    let google_drive_client = Arc::new(GoogleDriveClient::from_env());
+    let backup_coordinator = Arc::new(
+        CloudBackupCoordinator::new(engine.clone(), google_drive_client, config_store.clone())
+            .with_worker_coordinator(coordinator.clone())
+            .with_stats_cache(stats_cache.clone()),
+    );
+
+    // Initialize unified DailySyncService encompassing the 3 daily tasks + Tier 2 post-sync snapshot:
+    let trending_provider =
+        Arc::new(TrendingProvider::new().with_config_store(config_store.clone()));
+    let (sync_service, trigger_rx) = DailySyncService::new(
+        seeder.clone(),
+        engine.clone(),
+        engine.clone(),
+        Arc::new(tmdb_client.changes_client()),
+        trending_provider.clone(),
+        engine.clone(),
+    );
+    let sync_service = Arc::new(
+        sync_service
+            .with_queue_store(engine.clone())
+            .with_watchlist_store(engine.clone())
+            .with_provider_sync(config_store.clone(), tmdb_adapter.clone(), engine.clone())
+            .with_backup_coordinator(backup_coordinator.clone()),
+    );
+
+    let mut state = ServerState::with_catalog(
+        engine.clone(),
+        engine.clone(),
+        engine.clone(),
+        engine.clone(),
+        config_store.clone(),
+        tmdb_client.clone(),
+        tvmaze_client,
+        tmdb_adapter,
+        sync_service.clone(),
+    )
+    .with_watchlist_store(engine.clone())
+    .with_show_detail_store(engine.clone())
+    .with_dashboard_store(engine.clone())
+    .with_queue_store(engine.clone())
+    .with_catalog_enricher(meta_prefetcher.clone())
+    .with_priority_tx(priority_tx)
+    .with_coordinator(coordinator.clone())
+    .with_backup_coordinator(backup_coordinator.clone())
+    .with_bound_port(bound_port);
+    state.stats_cache = stats_cache;
 
     let coordinator_to_spawn = coordinator.clone();
     let coordinator_shutdown = coordinator.clone();
+    let backup_to_spawn = backup_coordinator.clone();
     let sync_service_to_spawn = sync_service.clone();
     tokio::spawn(async move {
         spawn_worker_coordinator((*coordinator_to_spawn).clone());
+        backup_to_spawn.spawn_debounce_worker(coordinator_to_spawn.shutdown_receiver());
         spawn_daily_sync_runner(
             sync_service_to_spawn,
             std::time::Duration::from_secs(3600 * 24),

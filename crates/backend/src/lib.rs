@@ -15,23 +15,28 @@ pub use launcher::{
     NoopBrowserLauncher, OsProcessLivenessChecker, ProcessLivenessChecker, SystemBrowserLauncher,
 };
 pub use routes::{
-    add_to_watchlist_handler, catalog_status_handler, get_catalog_status_handler,
-    get_config_handler, get_dashboard_handler, get_schedule_handler, get_show_detail,
-    get_show_progress_handler, get_show_seasons_handler, get_subscriptions_handler,
-    get_watchlist_handler, health_handler, remove_from_watchlist_handler, reset_watch_handler,
-    search_handler, search_shows_handler, set_config_handler, sync_catalog_handler,
-    sync_schedule_handler, sync_uk_schedule, system_status_handler, toggle_episode_watch_handler,
-    toggle_season_watch_handler, toggle_series_watch_handler, update_subscriptions_handler,
-    CatalogState, CatalogStatusResponse, ConfigState, DashboardRouter, DashboardState,
-    EpisodeWatchPayload, ResetWatchPayload, ScheduleState, SeasonWatchPayload, SeriesWatchPayload,
-    ShowsRouter, ShowsState, SubscriptionState, SyncResponse, WatchlistState,
+    add_to_watchlist_handler, catalog_status_handler, get_backup_status_handler,
+    get_catalog_status_handler, get_config_handler, get_dashboard_handler, get_schedule_handler,
+    get_show_detail, get_show_progress_handler, get_show_seasons_handler,
+    get_subscriptions_handler, get_watchlist_handler, google_auth_url_handler,
+    google_disconnect_handler, google_oauth_callback_handler, health_handler,
+    remove_from_watchlist_handler, reset_watch_handler, restore_db_snapshot_handler,
+    restore_user_data_handler, search_handler, search_shows_handler, set_config_handler,
+    sync_catalog_handler, sync_db_snapshot_handler, sync_schedule_handler, sync_uk_schedule,
+    sync_user_data_handler, system_status_handler, toggle_episode_watch_handler,
+    toggle_season_watch_handler, toggle_series_watch_handler, update_backup_config_handler,
+    update_subscriptions_handler, BackupState, CatalogState, CatalogStatusResponse, ConfigState,
+    DashboardRouter, DashboardState, EpisodeWatchPayload, ResetWatchPayload, ScheduleState,
+    SeasonWatchPayload, SeriesWatchPayload, ShowsRouter, ShowsState, SubscriptionState,
+    SyncResponse, WatchlistState,
 };
 pub use state::ServerState;
 pub use worker::{
     run_daily_sync_loop, run_recurring_seeder_loop, spawn_daily_sync_runner,
     spawn_provider_sync_worker, spawn_recurring_tmdb_seeder_worker, spawn_tmdb_seeder_worker,
-    spawn_trending_refresh_worker, spawn_worker_coordinator, sync_tmdb_providers, CycleOutcome,
-    DailySyncCoordinator, DailySyncService, ManualSyncCommand, WorkerCoordinator,
+    spawn_trending_refresh_worker, spawn_worker_coordinator, sync_tmdb_providers,
+    CloudBackupCoordinator, CycleOutcome, DailySyncCoordinator, DailySyncService,
+    ManualSyncCommand, WorkerCoordinator,
 };
 
 /// Constructs the Axum application router with health endpoint, config endpoints, schedule endpoint, catalog endpoints, image endpoint, watchlist endpoints, and static asset fallback.
@@ -89,6 +94,39 @@ pub fn create_router(state: ServerState) -> Router {
         .route(
             "/api/v1/watch/reset",
             axum::routing::post(reset_watch_handler),
+        )
+        .route("/api/v1/backup/status", get(get_backup_status_handler))
+        .route(
+            "/api/v1/backup/config",
+            axum::routing::post(update_backup_config_handler),
+        )
+        .route(
+            "/api/v1/backup/google/auth-url",
+            get(google_auth_url_handler),
+        )
+        .route(
+            "/api/v1/backup/google/callback",
+            get(google_oauth_callback_handler),
+        )
+        .route(
+            "/api/v1/backup/google/disconnect",
+            axum::routing::post(google_disconnect_handler),
+        )
+        .route(
+            "/api/v1/backup/sync",
+            axum::routing::post(sync_user_data_handler),
+        )
+        .route(
+            "/api/v1/backup/restore",
+            axum::routing::post(restore_user_data_handler),
+        )
+        .route(
+            "/api/v1/backup/db/sync",
+            axum::routing::post(sync_db_snapshot_handler),
+        )
+        .route(
+            "/api/v1/backup/db/restore",
+            axum::routing::post(restore_db_snapshot_handler),
         )
         .fallback(static_asset_handler)
         .layer(tower_http::compression::CompressionLayer::new())

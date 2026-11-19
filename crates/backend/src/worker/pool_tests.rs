@@ -143,6 +143,7 @@ async fn test_run_summary_logger_ticks_and_shuts_down() {
         None,
         telemetry.clone(),
         Duration::from_millis(10),
+        Arc::new(tokio::sync::RwLock::new(())),
         shutdown_rx,
     ));
 
@@ -180,6 +181,7 @@ async fn test_run_summary_logger_with_queue_store_and_delta() {
         Some(queue_store.clone()),
         telemetry.clone(),
         Duration::from_millis(10),
+        Arc::new(tokio::sync::RwLock::new(())),
         shutdown_rx,
     ));
 

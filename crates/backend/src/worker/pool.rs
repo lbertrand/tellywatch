@@ -199,6 +199,7 @@ pub(crate) async fn run_worker_pool(
     concurrency: usize,
     initial_backoff: Duration,
     max_backoff: Duration,
+    pause_lock: Arc<tokio::sync::RwLock<()>>,
     shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
     let pool_size = concurrency.max(1);
@@ -211,6 +212,7 @@ pub(crate) async fn run_worker_pool(
         let hyd = hydrator.clone();
         let prx = priority_rx.clone();
         let telem = telemetry.clone();
+        let p_lock = pause_lock.clone();
         let mut s_rx = shutdown_rx.clone();
         let mut cur_backoff = initial_backoff;
         let mut failures = 0u32;
@@ -221,130 +223,33 @@ pub(crate) async fn run_worker_pool(
                     break;
                 }
 
-                // 1. Priority channel wakeup (handled via persistent queue when queue_store is present,
-                //    or directly when running without a persistent queue)
-                let priority_show = {
-                    if let Ok(mut guard) = prx.try_lock() {
-                        guard.try_recv().ok()
-                    } else {
-                        None
-                    }
-                };
-                if q.is_none() {
-                    if let Some(show_id) = priority_show {
-                        let _active_guard = telem.catalog.enter_active();
-                        let res = execute_hydration_with_queue(
-                            &show_id,
-                            &*ds,
-                            &*hyd,
-                            None,
-                            100,
-                            &mut cur_backoff,
-                            &mut failures,
-                            initial_backoff,
-                            max_backoff,
-                        )
-                        .await;
-                        match res {
-                            Ok(outcome) => {
-                                if outcome.is_some() {
-                                    telem.catalog.record_processed(1);
-                                }
-                            }
-                            Err(err) => {
-                                telem.catalog.record_error();
-                                tracing::warn!("Priority worker hydration error for {show_id}: {err}");
-                            }
-                        }
-                        continue;
-                    }
-                }
+                let mut sleep_after_step: Option<Duration> = None;
+                let mut did_work = false;
 
-                // 2. Persistent priority queue if configured
-                if let Some(ref q) = q {
-                    // Atomically claim the highest priority job (ordered by priority DESC, popularity DESC, id ASC)
-                    let claim_res = q.claim_tmdb_jobs(1, 120).await;
-                    match claim_res {
-                        Ok(jobs) => {
-                            if let Some(job) = jobs.into_iter().next() {
-                                let _active_guard = telem.catalog.enter_active();
-                                let res = if job.job_type == "season" && job.season_number >= 0 {
-                                    execute_season_hydration(
-                                        &job.show_id,
-                                        job.season_number as u32,
-                                        &*ds,
-                                        &*hyd,
-                                        &mut cur_backoff,
-                                        &mut failures,
-                                        initial_backoff,
-                                        max_backoff,
-                                    )
-                                    .await
-                                } else {
-                                    execute_hydration_with_queue(
-                                        &job.show_id,
-                                        &*ds,
-                                        &*hyd,
-                                        Some(&**q),
-                                        job.priority,
-                                        &mut cur_backoff,
-                                        &mut failures,
-                                        initial_backoff,
-                                        max_backoff,
-                                    )
-                                    .await
-                                };
-
-                                match res {
-                                    Ok(Some(_)) | Ok(None) => {
-                                        let _ = q.complete_tmdb_job(job.id).await;
-                                        telem.catalog.record_processed(1);
-                                        // Cooperative yield to interleave SQLite write lock acquisitions across concurrent workers
-                                        tokio::task::yield_now().await;
-                                    }
-                                    Err(err) => {
-                                        telem.catalog.record_error();
-                                        tracing::warn!(
-                                            "Unified worker job {} error for {} ({}): {err}",
-                                            job.id,
-                                            job.show_id,
-                                            job.job_type
-                                        );
-                                        let backoff_secs = cur_backoff.as_secs().max(5);
-                                        let _ = q.fail_tmdb_job(job.id, Some(backoff_secs)).await;
-                                        tokio::select! {
-                                            _ = s_rx.changed() => {
-                                                if *s_rx.borrow() { break; }
-                                            }
-                                            _ = tokio::time::sleep(cur_backoff) => {}
-                                        }
-                                    }
-                                }
-                                continue;
-                            }
-                        }
-                        Err(e) => {
-                            tracing::warn!("Unified worker pool failed to claim job: {e}");
-                            tokio::select! {
-                                _ = s_rx.changed() => {
-                                    if *s_rx.borrow() { break; }
-                                }
-                                _ = tokio::time::sleep(Duration::from_millis(500)) => {}
-                            }
-                            continue;
-                        }
+                {
+                    let _pause_guard = p_lock.read().await;
+                    if *s_rx.borrow() {
+                        break;
                     }
-                } else if worker_idx == 0 {
-                    // 3. Fallback when queue_store is None: only worker 0 sweeps unleased catalog to prevent duplicates
-                    if let Ok(delta_shows) = ds.get_shows_needing_update(1).await {
-                        if let Some(show_id) = delta_shows.into_iter().next() {
+
+                    // 1. Priority channel wakeup (handled via persistent queue when queue_store is present,
+                    //    or directly when running without a persistent queue)
+                    let priority_show = {
+                        if let Ok(mut guard) = prx.try_lock() {
+                            guard.try_recv().ok()
+                        } else {
+                            None
+                        }
+                    };
+                    if q.is_none() {
+                        if let Some(show_id) = priority_show {
                             let _active_guard = telem.catalog.enter_active();
                             let res = execute_hydration_with_queue(
                                 &show_id,
                                 &*ds,
                                 &*hyd,
                                 None,
-                                50,
+                                100,
                                 &mut cur_backoff,
                                 &mut failures,
                                 initial_backoff,
@@ -357,57 +262,169 @@ pub(crate) async fn run_worker_pool(
                                         telem.catalog.record_processed(1);
                                     }
                                 }
-                                Err(e) => {
+                                Err(err) => {
                                     telem.catalog.record_error();
-                                    tracing::warn!("Delta hydration error for {show_id}: {e}");
+                                    tracing::warn!("Priority worker hydration error for {show_id}: {err}");
                                 }
                             }
-                            continue;
+                            did_work = true;
                         }
                     }
 
-                    if let Ok(shows) = cs.get_shows_needing_hydration(1).await {
-                        if let Some(show) = shows.into_iter().next() {
-                            let _active_guard = telem.catalog.enter_active();
-                            let res = execute_hydration_with_queue(
-                                &show.id,
-                                &*ds,
-                                &*hyd,
-                                None,
-                                1,
-                                &mut cur_backoff,
-                                &mut failures,
-                                initial_backoff,
-                                max_backoff,
-                            )
-                            .await;
-                            match res {
-                                Ok(outcome) => {
-                                    if outcome.is_some() {
-                                        telem.catalog.record_processed(1);
+                    // 2. Persistent priority queue if configured
+                    if !did_work {
+                        if let Some(ref q) = q {
+                            let claim_res = q.claim_tmdb_jobs(1, 120).await;
+                            match claim_res {
+                                Ok(jobs) => {
+                                    if let Some(job) = jobs.into_iter().next() {
+                                        did_work = true;
+                                        let _active_guard = telem.catalog.enter_active();
+                                        let res = if job.job_type == "season" && job.season_number >= 0 {
+                                            execute_season_hydration(
+                                                &job.show_id,
+                                                job.season_number as u32,
+                                                &*ds,
+                                                &*hyd,
+                                                &mut cur_backoff,
+                                                &mut failures,
+                                                initial_backoff,
+                                                max_backoff,
+                                            )
+                                            .await
+                                        } else {
+                                            execute_hydration_with_queue(
+                                                &job.show_id,
+                                                &*ds,
+                                                &*hyd,
+                                                Some(&**q),
+                                                job.priority,
+                                                &mut cur_backoff,
+                                                &mut failures,
+                                                initial_backoff,
+                                                max_backoff,
+                                            )
+                                            .await
+                                        };
+
+                                        match res {
+                                            Ok(Some(_)) | Ok(None) => {
+                                                let _ = q.complete_tmdb_job(job.id).await;
+                                                telem.catalog.record_processed(1);
+                                                tokio::task::yield_now().await;
+                                            }
+                                            Err(err) => {
+                                                telem.catalog.record_error();
+                                                tracing::warn!(
+                                                    "Unified worker job {} error for {} ({}): {err}",
+                                                    job.id,
+                                                    job.show_id,
+                                                    job.job_type
+                                                );
+                                                let backoff_secs = cur_backoff.as_secs().max(5);
+                                                let _ = q.fail_tmdb_job(job.id, Some(backoff_secs)).await;
+                                                sleep_after_step = Some(cur_backoff);
+                                            }
+                                        }
                                     }
                                 }
                                 Err(e) => {
-                                    telem.catalog.record_error();
-                                    let err_str = e.to_string();
-                                    if err_str.contains("401")
-                                        || err_str.to_lowercase().contains("unauthorized")
-                                    {
-                                        tracing::error!(
-                                            "TMDB API returned 401 Unauthorized for catalog show {}: please check your TMDB API key in settings or configuration",
-                                            show.id
-                                        );
-                                    } else {
-                                        tracing::warn!(
-                                            "Catalog hydration error for {}: {e}",
-                                            show.id
-                                        );
+                                    tracing::warn!("Unified worker pool failed to claim job: {e}");
+                                    did_work = true;
+                                    sleep_after_step = Some(Duration::from_millis(500));
+                                }
+                            }
+                        } else if worker_idx == 0 {
+                            // 3. Fallback when queue_store is None: only worker 0 sweeps unleased catalog to prevent duplicates
+                            if let Ok(delta_shows) = ds.get_shows_needing_update(1).await {
+                                if let Some(show_id) = delta_shows.into_iter().next() {
+                                    did_work = true;
+                                    let _active_guard = telem.catalog.enter_active();
+                                    let res = execute_hydration_with_queue(
+                                        &show_id,
+                                        &*ds,
+                                        &*hyd,
+                                        None,
+                                        50,
+                                        &mut cur_backoff,
+                                        &mut failures,
+                                        initial_backoff,
+                                        max_backoff,
+                                    )
+                                    .await;
+                                    match res {
+                                        Ok(outcome) => {
+                                            if outcome.is_some() {
+                                                telem.catalog.record_processed(1);
+                                            }
+                                        }
+                                        Err(e) => {
+                                            telem.catalog.record_error();
+                                            tracing::warn!("Delta hydration error for {show_id}: {e}");
+                                        }
                                     }
                                 }
                             }
-                            continue;
+
+                            if !did_work {
+                                if let Ok(shows) = cs.get_shows_needing_hydration(1).await {
+                                    if let Some(show) = shows.into_iter().next() {
+                                        did_work = true;
+                                        let _active_guard = telem.catalog.enter_active();
+                                        let res = execute_hydration_with_queue(
+                                            &show.id,
+                                            &*ds,
+                                            &*hyd,
+                                            None,
+                                            1,
+                                            &mut cur_backoff,
+                                            &mut failures,
+                                            initial_backoff,
+                                            max_backoff,
+                                        )
+                                        .await;
+                                        match res {
+                                            Ok(outcome) => {
+                                                if outcome.is_some() {
+                                                    telem.catalog.record_processed(1);
+                                                }
+                                            }
+                                            Err(e) => {
+                                                telem.catalog.record_error();
+                                                let err_str = e.to_string();
+                                                if err_str.contains("401")
+                                                    || err_str.to_lowercase().contains("unauthorized")
+                                                {
+                                                    tracing::error!(
+                                                        "TMDB API returned 401 Unauthorized for catalog show {}: please check your TMDB API key in settings or configuration",
+                                                        show.id
+                                                    );
+                                                } else {
+                                                    tracing::warn!(
+                                                        "Catalog hydration error for {}: {e}",
+                                                        show.id
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
+                }
+
+                if let Some(delay) = sleep_after_step {
+                    tokio::select! {
+                        _ = s_rx.changed() => {
+                            if *s_rx.borrow() { break; }
+                        }
+                        _ = tokio::time::sleep(delay) => {}
+                    }
+                    continue;
+                }
+                if did_work {
+                    continue;
                 }
 
                 telem.catalog.set_idle_if_none_active();
@@ -427,6 +444,7 @@ pub(crate) async fn run_worker_pool(
                     maybe_priority = recv_fut => {
                         if q.is_none() {
                             if let Some(show_id) = maybe_priority {
+                                let _pause_guard = p_lock.read().await;
                                 let _active_guard = telem.catalog.enter_active();
                                 let res = execute_hydration_with_queue(
                                     &show_id,
@@ -468,6 +486,7 @@ pub(crate) async fn run_summary_logger(
     queue_store: Option<Arc<dyn engine::QueueStore>>,
     telemetry: Arc<CoordinatorTelemetry>,
     interval: Duration,
+    pause_lock: Arc<tokio::sync::RwLock<()>>,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
     let mut ticker = tokio::time::interval(interval);
@@ -487,6 +506,7 @@ pub(crate) async fn run_summary_logger(
                 }
             }
             _ = ticker.tick() => {
+                let _pause_guard = pause_lock.read().await;
                 let cat = telemetry.catalog.to_status();
                 let delta_cat = cat.processed_count.saturating_sub(last_cat_processed);
                 last_cat_processed = cat.processed_count;

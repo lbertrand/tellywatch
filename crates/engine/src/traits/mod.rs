@@ -42,6 +42,21 @@ pub trait ConfigStore: Send + Sync {
     async fn set_prefetch_concurrency(&self, _concurrency: usize) -> Result<(), ConfigError> {
         Ok(())
     }
+
+    /// Retrieves the Google Drive OAuth and backup configuration section.
+    async fn get_google_drive_config(
+        &self,
+    ) -> Result<shared::models::GoogleDriveConfig, ConfigError> {
+        Ok(shared::models::GoogleDriveConfig::default())
+    }
+
+    /// Persists the Google Drive OAuth and backup configuration section.
+    async fn set_google_drive_config(
+        &self,
+        _config: &shared::models::GoogleDriveConfig,
+    ) -> Result<(), ConfigError> {
+        Ok(())
+    }
 }
 
 /// TMDB API key validation interface.
@@ -197,6 +212,8 @@ pub trait TmdbChangesProvider: Send + Sync {
 
 pub mod availability;
 pub use availability::ShowAvailabilityStore;
+pub mod backup;
+pub use backup::*;
 pub mod details;
 pub use details::{RichShowHydrator, ShowDetailStore};
 

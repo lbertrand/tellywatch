@@ -57,6 +57,7 @@ pub struct DailySyncService {
     config_store: Option<Arc<dyn ConfigStore>>,
     tmdb_provider: Option<Arc<dyn MetadataProvider>>,
     subscription_store: Option<Arc<dyn SubscriptionStore>>,
+    backup_coordinator: Option<Arc<crate::worker::CloudBackupCoordinator>>,
     pub sqlite_engine: Arc<SqliteEngine>,
     pub is_syncing: Arc<AtomicBool>,
     trigger_tx: tokio::sync::mpsc::Sender<ManualSyncCommand>,
@@ -84,6 +85,7 @@ impl DailySyncService {
                 config_store: None,
                 tmdb_provider: None,
                 subscription_store: None,
+                backup_coordinator: None,
                 sqlite_engine,
                 is_syncing: Arc::new(AtomicBool::new(false)),
                 trigger_tx,
@@ -111,6 +113,14 @@ impl DailySyncService {
         self.config_store = Some(config_store);
         self.tmdb_provider = Some(tmdb_provider);
         self.subscription_store = Some(subscription_store);
+        self
+    }
+
+    pub fn with_backup_coordinator(
+        mut self,
+        backup_coordinator: Arc<crate::worker::CloudBackupCoordinator>,
+    ) -> Self {
+        self.backup_coordinator = Some(backup_coordinator);
         self
     }
 
@@ -261,6 +271,11 @@ impl DailySyncService {
         // 4. Advance the delta sweep watermark only when Task 2 succeeded
         if delta_succeeded {
             let _ = self.detail_store.set_last_delta_sweep_at(&now_iso).await;
+        }
+
+        // 5. Post-daily-sync Tier 2 Google Drive DB snapshot (when connected & enabled)
+        if let Some(ref backup) = self.backup_coordinator {
+            backup.trigger_daily_db_snapshot_if_enabled().await;
         }
 
         Ok(seeder_outcome)

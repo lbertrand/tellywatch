@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use shared::models::ConfigError;
+use shared::models::{ConfigError, GoogleDriveConfig};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -12,6 +12,7 @@ pub struct MockConfigStore {
     key: Arc<RwLock<Option<String>>>,
     region: Arc<RwLock<Option<String>>>,
     concurrency: Arc<RwLock<Option<usize>>>,
+    google_drive: Arc<RwLock<GoogleDriveConfig>>,
     fail_get: Arc<AtomicBool>,
     fail_set: Arc<AtomicBool>,
 }
@@ -28,6 +29,7 @@ impl MockConfigStore {
             key: Arc::new(RwLock::new(Some(key.into()))),
             region: Arc::new(RwLock::new(None)),
             concurrency: Arc::new(RwLock::new(None)),
+            google_drive: Arc::new(RwLock::new(GoogleDriveConfig::default())),
             fail_get: Arc::new(AtomicBool::new(false)),
             fail_set: Arc::new(AtomicBool::new(false)),
         }
@@ -54,6 +56,12 @@ impl MockConfigStore {
     /// Pre-configures a region code.
     pub fn with_region<S: Into<String>>(mut self, region: S) -> Self {
         self.region = Arc::new(RwLock::new(Some(region.into())));
+        self
+    }
+
+    /// Pre-configures Google Drive OAuth and backup settings.
+    pub fn with_google_drive_config(mut self, config: GoogleDriveConfig) -> Self {
+        self.google_drive = Arc::new(RwLock::new(config));
         self
     }
 }
@@ -108,6 +116,23 @@ impl ConfigStore for MockConfigStore {
         }
         let mut guard = self.concurrency.write().await;
         *guard = Some(concurrency);
+        Ok(())
+    }
+
+    async fn get_google_drive_config(&self) -> Result<GoogleDriveConfig, ConfigError> {
+        if self.fail_get.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock get failure".to_string()));
+        }
+        let guard = self.google_drive.read().await;
+        Ok(guard.clone())
+    }
+
+    async fn set_google_drive_config(&self, config: &GoogleDriveConfig) -> Result<(), ConfigError> {
+        if self.fail_set.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock set failure".to_string()));
+        }
+        let mut guard = self.google_drive.write().await;
+        *guard = config.clone();
         Ok(())
     }
 }

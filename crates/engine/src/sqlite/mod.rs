@@ -10,6 +10,8 @@ use tracing::info;
 use crate::traits::StorageEngine;
 
 pub mod availability;
+pub mod backup;
+pub mod backup_swap;
 pub mod catalog;
 pub mod catalog_mapping;
 pub mod dashboard;
@@ -112,14 +114,8 @@ impl SqliteMigrator {
 }
 
 impl SqliteEngine {
-    /// Initializes SQLite storage engine and executes migrations up to and including the specified version.
-    pub async fn initialize_up_to(&self, max_version: i64) -> Result<(), EngineError> {
-        if let Some(parent) = self.db_path.parent() {
-            tokio::fs::create_dir_all(parent).await.map_err(|error| {
-                EngineError::DatabaseError(format!("Failed to create database directory: {error}"))
-            })?;
-        }
-
+    /// Opens a WAL-configured SQLite connection pool against `self.db_path`.
+    pub(crate) async fn open_wal_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
         let connect_options = SqliteConnectOptions::new()
             .filename(&self.db_path)
             .create_if_missing(true)
@@ -136,14 +132,25 @@ impl SqliteEngine {
                 std::time::Duration::from_secs(1),
             );
 
-        let pool = SqlitePoolOptions::new()
+        SqlitePoolOptions::new()
             .max_connections(24)
             .acquire_timeout(std::time::Duration::from_secs(30))
             .connect_with(connect_options)
             .await
             .map_err(|error| {
                 EngineError::DatabaseError(format!("Failed to connect to SQLite: {error}"))
+            })
+    }
+
+    /// Initializes SQLite storage engine and executes migrations up to and including the specified version.
+    pub async fn initialize_up_to(&self, max_version: i64) -> Result<(), EngineError> {
+        if let Some(parent) = self.db_path.parent() {
+            tokio::fs::create_dir_all(parent).await.map_err(|error| {
+                EngineError::DatabaseError(format!("Failed to create database directory: {error}"))
             })?;
+        }
+
+        let pool = self.open_wal_pool().await?;
 
         SqliteMigrator::run_up_to(&pool, max_version).await?;
 

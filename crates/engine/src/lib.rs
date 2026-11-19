@@ -1,3 +1,4 @@
+pub mod cloud;
 pub mod config;
 pub mod mock;
 pub mod pure;
@@ -7,11 +8,13 @@ pub mod tmdb;
 pub mod traits;
 pub mod tvmaze;
 
+pub use cloud::GoogleDriveClient;
 pub use config::fs::FsConfigStore;
 pub use config::mock::MockConfigStore;
 pub use mock::{
-    MockCatalogStore, MockDashboardStore, MockQueueStore, MockScheduleStore, MockShowDetailStore,
-    MockStorageEngine, MockSubscriptionStore, MockTmdbSeeder, MockWatchlistStore,
+    MockCatalogStore, MockCloudDriveProvider, MockDashboardStore, MockQueueStore,
+    MockScheduleStore, MockShowDetailStore, MockStorageEngine, MockSubscriptionStore,
+    MockTmdbSeeder, MockUserBackupStore, MockWatchlistStore,
 };
 
 pub use pure::{
@@ -34,10 +37,13 @@ pub use tmdb::seeder::TmdbExportSeeder;
 pub use tmdb::trending::TrendingProvider;
 
 pub use traits::{
-    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, ExternalProviderSource,
-    MetadataProvider, QueueStats, QueueStore, RichShowHydrator, ScheduleProvider, ScheduleStore,
-    ShowAvailabilityStore, ShowDetailStore, ShowMetadataUpdate, StorageEngine, SubscriptionStore,
-    TmdbChangesProvider, TmdbJob, TmdbSeeder, TmdbValidator, ValidatorError, WatchlistStore,
+    generate_random_token, has_required_drive_scope, is_permanent_auth_error, CatalogEnricher,
+    CatalogStore, CloudDriveProvider, ConfigStore, DashboardStore, DriveFileHandle,
+    ExternalProviderSource, GoogleOAuthTokens, MetadataProvider, QueueStats, QueueStore,
+    RichShowHydrator, ScheduleProvider, ScheduleStore, ShowAvailabilityStore, ShowDetailStore,
+    ShowMetadataUpdate, SnapshotExportArtifact, StorageEngine, SubscriptionStore,
+    TmdbChangesProvider, TmdbJob, TmdbSeeder, TmdbValidator, UserBackupStore, ValidatorError,
+    WatchlistStore, GOOGLE_DRIVE_FILE_SCOPE,
 };
 
 pub use tvmaze::{MockScheduleProvider, TvMazeClient};

@@ -26,6 +26,8 @@ pub struct ServerState {
     pub queue_store: Arc<dyn QueueStore>,
     pub priority_tx: tokio::sync::mpsc::Sender<String>,
     pub coordinator: Option<Arc<crate::worker::WorkerCoordinator>>,
+    pub backup_coordinator: Option<Arc<crate::worker::CloudBackupCoordinator>>,
+    pub bound_port: u16,
     pub stats_cache: Arc<tokio::sync::RwLock<Option<(Instant, shared::models::CatalogStats)>>>,
     pub start_time: Instant,
 }
@@ -57,6 +59,8 @@ impl ServerState {
             queue_store: Arc::new(engine::MockQueueStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
+            backup_coordinator: None,
+            bound_port: 9090,
             stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
             start_time: Instant::now(),
         }
@@ -91,6 +95,8 @@ impl ServerState {
             queue_store: Arc::new(engine::MockQueueStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
+            backup_coordinator: None,
+            bound_port: 9090,
             stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
             start_time: Instant::now(),
         }
@@ -114,6 +120,8 @@ impl ServerState {
             queue_store: Arc::new(engine::MockQueueStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
+            backup_coordinator: None,
+            bound_port: 9090,
             stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
             start_time: Instant::now(),
         }
@@ -140,6 +148,8 @@ impl ServerState {
             queue_store: Arc::new(engine::MockQueueStore::new()),
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
+            backup_coordinator: None,
+            bound_port: 9090,
             stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
             start_time: Instant::now(),
         }
@@ -199,6 +209,19 @@ impl ServerState {
         self
     }
 
+    pub fn with_backup_coordinator(
+        mut self,
+        backup_coordinator: Arc<crate::worker::CloudBackupCoordinator>,
+    ) -> Self {
+        self.backup_coordinator = Some(backup_coordinator);
+        self
+    }
+
+    pub fn with_bound_port(mut self, port: u16) -> Self {
+        self.bound_port = port;
+        self
+    }
+
     pub fn uptime_seconds(&self) -> u64 {
         self.start_time.elapsed().as_secs()
     }
@@ -237,6 +260,7 @@ impl axum::extract::FromRef<ServerState> for ConfigState {
 pub struct SubscriptionState {
     pub subscription_store: Arc<dyn SubscriptionStore>,
     pub config_store: Arc<dyn ConfigStore>,
+    pub backup_coordinator: Option<Arc<crate::worker::CloudBackupCoordinator>>,
 }
 
 impl axum::extract::FromRef<ServerState> for SubscriptionState {
@@ -244,6 +268,7 @@ impl axum::extract::FromRef<ServerState> for SubscriptionState {
         Self {
             subscription_store: state.subscription_store.clone(),
             config_store: state.config_store.clone(),
+            backup_coordinator: state.backup_coordinator.clone(),
         }
     }
 }
@@ -306,12 +331,32 @@ impl axum::extract::FromRef<ServerState> for CatalogState {
 #[derive(Clone)]
 pub struct WatchlistState {
     pub watchlist_store: Arc<dyn WatchlistStore>,
+    pub backup_coordinator: Option<Arc<crate::worker::CloudBackupCoordinator>>,
 }
 
 impl axum::extract::FromRef<ServerState> for WatchlistState {
     fn from_ref(state: &ServerState) -> Self {
         Self {
             watchlist_store: state.watchlist_store.clone(),
+            backup_coordinator: state.backup_coordinator.clone(),
+        }
+    }
+}
+
+/// Extractor state for cloud backup and restore endpoints.
+#[derive(Clone)]
+pub struct BackupState {
+    pub backup_coordinator: Option<Arc<crate::worker::CloudBackupCoordinator>>,
+    pub config_store: Arc<dyn ConfigStore>,
+    pub bound_port: u16,
+}
+
+impl axum::extract::FromRef<ServerState> for BackupState {
+    fn from_ref(state: &ServerState) -> Self {
+        Self {
+            backup_coordinator: state.backup_coordinator.clone(),
+            config_store: state.config_store.clone(),
+            bound_port: state.bound_port,
         }
     }
 }

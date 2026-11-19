@@ -163,6 +163,10 @@ pub fn spawn_trending_refresh_worker(
     })
 }
 
+pub mod backup_ops;
+pub mod backup_sync;
+pub use backup_sync::CloudBackupCoordinator;
+
 pub mod coordinator;
 pub use coordinator::*;
 

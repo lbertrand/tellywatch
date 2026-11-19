@@ -1,10 +1,12 @@
 pub mod availability;
+pub mod backup;
 pub mod common;
 pub mod dashboard;
 pub mod details;
 pub mod watchlist;
 
 pub use availability::*;
+pub use backup::*;
 pub use common::*;
 pub use dashboard::*;
 pub use details::*;

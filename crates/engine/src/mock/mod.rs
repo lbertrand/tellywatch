@@ -8,8 +8,10 @@ use tokio::sync::RwLock;
 
 use crate::traits::{ScheduleStore, StorageEngine, SubscriptionStore};
 
+pub mod backup;
 pub mod catalog;
 pub mod dashboard;
+pub use backup::{MockCloudDriveProvider, MockUserBackupStore};
 pub use catalog::MockCatalogStore;
 pub use dashboard::MockDashboardStore;
 

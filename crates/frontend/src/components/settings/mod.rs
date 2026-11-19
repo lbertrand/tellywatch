@@ -2,6 +2,8 @@ pub mod attribution;
 pub mod catalog_status;
 pub mod catalog_status_format;
 pub mod catalog_status_ops;
+pub mod cloud_backup;
+pub mod cloud_backup_ops;
 pub mod grid;
 pub mod handlers;
 pub mod page;
@@ -9,6 +11,8 @@ pub mod view;
 
 pub use attribution::*;
 pub use catalog_status::*;
+pub use cloud_backup::*;
+pub use cloud_backup_ops::*;
 pub use grid::*;
 pub use handlers::*;
 pub use page::*;

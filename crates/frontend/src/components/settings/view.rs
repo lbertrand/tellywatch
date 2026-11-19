@@ -185,6 +185,8 @@ pub fn SettingsModalView(
                     />
                 </div>
 
+                <super::cloud_backup::CloudBackupSection />
+
                 <super::grid::AttributionFooter />
             </div>
         </div>

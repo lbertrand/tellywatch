@@ -208,6 +208,8 @@ pub fn SettingsView(
                     on_toggle=on_toggle
                     error_message=error_message
                 />
+
+                <super::cloud_backup::CloudBackupSection />
             </section>
         </main>
     }

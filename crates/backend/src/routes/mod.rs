@@ -1,3 +1,4 @@
+pub mod backup;
 pub mod catalog;
 pub mod config;
 pub mod dashboard;
@@ -8,6 +9,11 @@ pub mod status;
 pub mod subscriptions;
 pub mod watchlist;
 
+pub use backup::{
+    get_backup_status_handler, google_auth_url_handler, google_disconnect_handler,
+    google_oauth_callback_handler, restore_db_snapshot_handler, restore_user_data_handler,
+    sync_db_snapshot_handler, sync_user_data_handler, update_backup_config_handler, BackupState,
+};
 pub use dashboard::{get_dashboard_handler, DashboardRouter, DashboardState};
 pub use shows::{get_show_detail, ShowsRouter, ShowsState};
 

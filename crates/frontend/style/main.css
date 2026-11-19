@@ -4079,3 +4079,205 @@ body {
   padding: 3rem 1rem;
   color: var(--text-secondary);
 }
+
+/* Cloud Backup & Sync (Google Drive) Settings Section */
+.cloud-backup-section {
+  border-top: 1px solid var(--surface-border);
+  padding-top: 2rem;
+  margin-top: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.cloud-backup-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.cloud-backup-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.cloud-backup-folder-hint {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.cloud-backup-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 6px;
+  background-color: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #FCD34D;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.cloud-backup-credentials {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.cloud-backup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.cloud-backup-input {
+  width: 100%;
+  box-sizing: border-box;
+  background-color: #0F172A;
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  padding: 0.65rem 0.85rem;
+  font-size: 0.9rem;
+  outline: none;
+}
+
+.cloud-backup-input:focus {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+}
+
+.cloud-backup-tiers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  background-color: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: 8px;
+}
+
+.cloud-backup-tier-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.cloud-backup-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--text-primary);
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cloud-backup-tier-meta {
+  padding-left: 1.5rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.cloud-backup-actions,
+.cloud-backup-connected-actions,
+.cloud-backup-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.cloud-backup-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.55rem 0.95rem;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--surface-border);
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.cloud-backup-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cloud-backup-btn-primary {
+  background-color: var(--accent-primary);
+  color: #ffffff;
+  border-color: var(--accent-primary);
+}
+
+.cloud-backup-btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-primary-hover);
+}
+
+.cloud-backup-btn-secondary {
+  background-color: #1F2937;
+  color: var(--text-primary);
+}
+
+.cloud-backup-btn-secondary:hover:not(:disabled) {
+  background-color: #374151;
+}
+
+.cloud-backup-btn-danger {
+  background-color: rgba(239, 68, 68, 0.18);
+  color: #FCA5A5;
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+.cloud-backup-btn-danger:hover:not(:disabled) {
+  background-color: rgba(239, 68, 68, 0.3);
+}
+
+.cloud-backup-confirm-banner {
+  background-color: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  border-radius: 8px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.cloud-backup-confirm-text {
+  color: #FDE68A;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.cloud-backup-feedback {
+  background-color: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  color: #6EE7B7;
+  font-size: 0.875rem;
+}
+
+.cloud-backup-error {
+  background-color: rgba(239, 68, 68, 0.15);
+  border: 1px solid var(--status-red);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #FCA5A5;
+  font-size: 0.875rem;
+}

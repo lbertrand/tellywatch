@@ -1462,7 +1462,7 @@
             {
               "id": "T01",
               "title": "Shared Dual-Tier Backup DTOs, ConfigStore Google Drive Section & SQLite UserBackupStore",
-              "status": "READY",
+              "status": "COMPLETED",
               "blocks": [
                 "T02",
                 "T03"
@@ -1471,7 +1471,7 @@
             {
               "id": "T02",
               "title": "Google Drive OAuth 2.0 & REST v3 Client (JSON & Resumable DB Upload)",
-              "status": "PENDING",
+              "status": "COMPLETED",
               "depends_on": [
                 "T01"
               ],
@@ -1482,7 +1482,7 @@
             {
               "id": "T03",
               "title": "Dual-Tier Backup Coordinator, Mutation/Daily Hooks & Backup REST Endpoints",
-              "status": "PENDING",
+              "status": "COMPLETED",
               "depends_on": [
                 "T01",
                 "T02"
@@ -1495,7 +1495,7 @@
             {
               "id": "T04",
               "title": "Settings Cloud Backup & Sync Card UI (Tier 1 User Sync & Tier 2 Full DB Recovery)",
-              "status": "PENDING",
+              "status": "COMPLETED",
               "depends_on": [
                 "T03"
               ],
@@ -1506,7 +1506,7 @@
             {
               "id": "T05",
               "title": "Closed-Loop Assembly, Dual-Tier Disaster Recovery & Capstone Playwright E2E",
-              "status": "PENDING",
+              "status": "COMPLETED",
               "depends_on": [
                 "T03",
                 "T04"

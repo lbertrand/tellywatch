@@ -44,6 +44,7 @@ pub struct WorkerCoordinator {
     summary_interval: Duration,
     delta_sweep_interval: Duration,
     delta_sweeper_enabled: bool,
+    pause_lock: Arc<tokio::sync::RwLock<()>>,
     shutdown_tx: tokio::sync::watch::Sender<bool>,
     shutdown_rx: tokio::sync::watch::Receiver<bool>,
 }
@@ -73,6 +74,7 @@ impl WorkerCoordinator {
             summary_interval: Duration::from_secs(60),
             delta_sweep_interval: Duration::from_secs(24 * 60 * 60),
             delta_sweeper_enabled: true,
+            pause_lock: Arc::new(tokio::sync::RwLock::new(())),
             shutdown_tx,
             shutdown_rx,
         }
@@ -170,6 +172,12 @@ impl WorkerCoordinator {
 
     pub fn shutdown_receiver(&self) -> tokio::sync::watch::Receiver<bool> {
         self.shutdown_rx.clone()
+    }
+
+    /// Acquires an exclusive write lock on the worker pause gate so active DB workers
+    /// finish their in-flight step and pause before an atomic SQLite pool hot-swap.
+    pub async fn pause_for_db_swap(&self) -> tokio::sync::OwnedRwLockWriteGuard<()> {
+        self.pause_lock.clone().write_owned().await
     }
 
     /// Executes a single priority-ordered coordination cycle.
@@ -341,6 +349,7 @@ impl WorkerCoordinator {
             self.worker_concurrency,
             self.initial_backoff,
             self.max_backoff,
+            self.pause_lock.clone(),
             self.shutdown_rx.clone(),
         );
         let summary = run_summary_logger(
@@ -348,6 +357,7 @@ impl WorkerCoordinator {
             self.queue_store.clone(),
             self.telemetry.clone(),
             self.summary_interval,
+            self.pause_lock.clone(),
             self.shutdown_rx.clone(),
         );
         let sweeper = async {

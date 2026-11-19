@@ -1,8 +1,10 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use shared::models::ConfigError;
+use shared::models::{ConfigError, GoogleDriveConfig};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tokio::fs;
+use tokio::sync::Mutex;
 
 use crate::traits::ConfigStore;
 
@@ -17,11 +19,14 @@ pub struct TellywatchConfig {
     pub prefetch_concurrency: Option<usize>,
     #[serde(default)]
     pub region: Option<String>,
+    #[serde(default)]
+    pub google_drive: Option<GoogleDriveConfig>,
 }
 
 #[derive(Debug, Clone)]
 pub struct FsConfigStore {
     config_path: PathBuf,
+    write_lock: Arc<Mutex<()>>,
 }
 
 impl FsConfigStore {
@@ -30,13 +35,17 @@ impl FsConfigStore {
         let home_dir = dirs::home_dir()
             .ok_or_else(|| ConfigError::IoError("Unable to resolve home directory".into()))?;
         let config_path = home_dir.join(CONFIG_DIR_NAME).join(CONFIG_FILE_NAME);
-        Ok(Self { config_path })
+        Ok(Self {
+            config_path,
+            write_lock: Arc::new(Mutex::new(())),
+        })
     }
 
     /// Creates a new `FsConfigStore` with an explicit configuration file path.
     pub fn with_path<P: AsRef<Path>>(path: P) -> Self {
         Self {
             config_path: path.as_ref().to_path_buf(),
+            write_lock: Arc::new(Mutex::new(())),
         }
     }
 
@@ -70,6 +79,13 @@ impl FsConfigStore {
     }
 
     async fn write_config(&self, config: &TellywatchConfig) -> Result<(), ConfigError> {
+        if self.config_path.is_dir() {
+            return Err(ConfigError::IoError(format!(
+                "Target config path {} is a directory",
+                self.config_path.display()
+            )));
+        }
+
         if let Some(parent) = self.config_path.parent() {
             fs::create_dir_all(parent).await.map_err(|error| {
                 ConfigError::IoError(format!(
@@ -84,15 +100,36 @@ impl FsConfigStore {
             ConfigError::SerializationError(format!("Failed to serialize config: {}", error))
         })?;
 
-        fs::write(&self.config_path, serialized)
-            .await
-            .map_err(|error| {
-                ConfigError::IoError(format!(
-                    "Failed to write config file {}: {}",
-                    self.config_path.display(),
-                    error
-                ))
-            })?;
+        let tmp_name = format!(
+            ".{}.tmp.{}",
+            self.config_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(CONFIG_FILE_NAME),
+            uuid::Uuid::new_v4()
+        );
+        let tmp_path = match self.config_path.parent() {
+            Some(parent) => parent.join(tmp_name),
+            None => PathBuf::from(tmp_name),
+        };
+
+        if let Err(error) = fs::write(&tmp_path, serialized).await {
+            let _ = fs::remove_file(&tmp_path).await;
+            return Err(ConfigError::IoError(format!(
+                "Failed to write config file {}: {}",
+                self.config_path.display(),
+                error
+            )));
+        }
+
+        if let Err(error) = fs::rename(&tmp_path, &self.config_path).await {
+            let _ = fs::remove_file(&tmp_path).await;
+            return Err(ConfigError::IoError(format!(
+                "Failed to replace config file {}: {}",
+                self.config_path.display(),
+                error
+            )));
+        }
 
         Ok(())
     }
@@ -110,6 +147,7 @@ impl ConfigStore for FsConfigStore {
     }
 
     async fn set_tmdb_api_key(&self, key: &str) -> Result<(), ConfigError> {
+        let _guard = self.write_lock.lock().await;
         let mut config = self.read_config().await.unwrap_or_default();
         config.tmdb_api_key = Some(key.to_string());
         self.write_config(&config).await
@@ -126,6 +164,7 @@ impl ConfigStore for FsConfigStore {
     }
 
     async fn set_region(&self, region: &str) -> Result<(), ConfigError> {
+        let _guard = self.write_lock.lock().await;
         let mut config = self.read_config().await.unwrap_or_default();
         config.region = Some(region.trim().to_uppercase());
         self.write_config(&config).await
@@ -137,8 +176,21 @@ impl ConfigStore for FsConfigStore {
     }
 
     async fn set_prefetch_concurrency(&self, concurrency: usize) -> Result<(), ConfigError> {
+        let _guard = self.write_lock.lock().await;
         let mut config = self.read_config().await.unwrap_or_default();
         config.prefetch_concurrency = Some(concurrency);
+        self.write_config(&config).await
+    }
+
+    async fn get_google_drive_config(&self) -> Result<GoogleDriveConfig, ConfigError> {
+        let config = self.read_config().await?;
+        Ok(config.google_drive.unwrap_or_default())
+    }
+
+    async fn set_google_drive_config(&self, gdrive: &GoogleDriveConfig) -> Result<(), ConfigError> {
+        let _guard = self.write_lock.lock().await;
+        let mut config = self.read_config().await.unwrap_or_default();
+        config.google_drive = Some(gdrive.clone());
         self.write_config(&config).await
     }
 }
