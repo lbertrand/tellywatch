@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use shared::models::{matches_sky_linear_subscription, EngineError, ScheduleItem};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::pure::daily_export::{format_rfc3339, parse_rfc3339_to_timestamp};
 use crate::pure::xmltv::{EpgSyncMetadata, XmltvProgramme};
@@ -175,25 +175,152 @@ impl EpgStore for SqliteEngine {
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
         let programmes = self.get_active_epg_programmes(&min_date).await?;
-        let mut items = Vec::new();
-        for p in programmes {
-            if !matches_sky_linear_subscription(&p.provider_id, &enabled_set) {
+        let enabled_progs: Vec<XmltvProgramme> = programmes
+            .into_iter()
+            .filter(|p| matches_sky_linear_subscription(&p.provider_id, &enabled_set))
+            .collect();
+        if enabled_progs.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Batch 1: Load watchlist shows (tiny table) and index by normalized title
+        type CandidateShow = (String, String, Option<String>); // (id, title, poster_url)
+        let mut candidates_by_norm: HashMap<String, Vec<CandidateShow>> = HashMap::new();
+        let insert_candidate =
+            |map: &mut HashMap<String, Vec<CandidateShow>>,
+             id: String,
+             title: String,
+             orig_title: Option<String>,
+             poster: Option<String>| {
+                for raw in std::iter::once(title.as_str()).chain(orig_title.as_deref()) {
+                    let norm = crate::pure::xmltv::normalize_epg_title(raw);
+                    if norm.is_empty() {
+                        continue;
+                    }
+                    let list = map.entry(norm).or_default();
+                    if !list.iter().any(|(cid, _, _)| cid == &id) {
+                        list.push((id.clone(), title.clone(), poster.clone()));
+                    }
+                }
+            };
+
+        let watchlist_rows: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT s.id, s.title, s.original_title, s.poster_url \
+             FROM watchlist w JOIN shows s ON s.id = w.show_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap_or_default();
+        for (id, title, orig, poster) in watchlist_rows {
+            insert_candidate(&mut candidates_by_norm, id, title, orig, poster);
+        }
+
+        // Batch 2: Indexed lookup in `shows` for remaining enabled EPG titles
+        let mut missing_raw_keys: Vec<String> = Vec::new();
+        let mut seen_raw_keys: HashSet<String> = HashSet::new();
+        for p in &enabled_progs {
+            if candidates_by_norm.contains_key(&p.normalized_title) {
                 continue;
             }
+            let stripped_lower = crate::pure::xmltv::strip_epg_title_prefixes(&p.title)
+                .to_ascii_lowercase();
+            if !stripped_lower.is_empty() && seen_raw_keys.insert(stripped_lower.clone()) {
+                missing_raw_keys.push(stripped_lower);
+            }
+        }
+
+        for key_chunk in missing_raw_keys.chunks(400) {
+            let mut title_qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+                "SELECT id, title, original_title, poster_url FROM shows WHERE LOWER(TRIM(title)) IN (",
+            );
+            {
+                let mut separated = title_qb.separated(", ");
+                for k in key_chunk {
+                    separated.push_bind(k);
+                }
+            }
+            title_qb.push(")");
+            let rows: Vec<(String, String, Option<String>, Option<String>)> = title_qb
+                .build_query_as()
+                .fetch_all(&pool)
+                .await
+                .unwrap_or_default();
+            for (id, title, orig, poster) in rows {
+                insert_candidate(&mut candidates_by_norm, id, title, orig, poster);
+            }
+
+            let mut orig_qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+                "SELECT id, title, original_title, poster_url FROM shows WHERE LOWER(TRIM(original_title)) IN (",
+            );
+            {
+                let mut separated = orig_qb.separated(", ");
+                for k in key_chunk {
+                    separated.push_bind(k);
+                }
+            }
+            orig_qb.push(")");
+            let orig_rows: Vec<(String, String, Option<String>, Option<String>)> = orig_qb
+                .build_query_as()
+                .fetch_all(&pool)
+                .await
+                .unwrap_or_default();
+            for (id, title, orig, poster) in orig_rows {
+                insert_candidate(&mut candidates_by_norm, id, title, orig, poster);
+            }
+        }
+
+        // Batch 3: Load episodes once for all candidate shows actually referenced by enabled EPG items
+        let mut matched_show_ids: Vec<String> = Vec::new();
+        let mut seen_show_ids: HashSet<String> = HashSet::new();
+        for p in &enabled_progs {
+            if let Some(cands) = candidates_by_norm.get(&p.normalized_title) {
+                for (cid, _, _) in cands {
+                    if seen_show_ids.insert(cid.clone()) {
+                        matched_show_ids.push(cid.clone());
+                    }
+                }
+            }
+        }
+
+        type EpRow = (u32, u32, String, Option<String>);
+        let mut episodes_by_show: HashMap<String, Vec<EpRow>> = HashMap::new();
+        for id_chunk in matched_show_ids.chunks(200) {
+            let mut ep_qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+                "SELECT show_id, season_number, episode_number, name, overview FROM episodes \
+                 WHERE season_number > 0 AND show_id IN (",
+            );
+            {
+                let mut separated = ep_qb.separated(", ");
+                for id in id_chunk {
+                    separated.push_bind(id);
+                }
+            }
+            ep_qb.push(")");
+            let ep_rows: Vec<(String, i64, i64, String, Option<String>)> = ep_qb
+                .build_query_as()
+                .fetch_all(&pool)
+                .await
+                .unwrap_or_default();
+            for (sid, s, e, name, ov) in ep_rows {
+                if s > 0 && e >= 0 {
+                    episodes_by_show
+                        .entry(sid)
+                        .or_default()
+                        .push((s as u32, e as u32, name, ov));
+                }
+            }
+        }
+
+        let mut items = Vec::with_capacity(enabled_progs.len());
+        for p in enabled_progs {
             let is_free = matches!(
                 p.provider_id.as_str(),
                 "bbc_iplayer" | "itvx" | "channel4" | "channel5"
             );
-            let candidates: Vec<(String, String, Option<String>)> = sqlx::query_as(
-                "SELECT id, title, poster_url FROM shows \
-                 WHERE REPLACE(REPLACE(LOWER(TRIM(title)), '.', ''), '''', '') = ? \
-                    OR REPLACE(REPLACE(LOWER(TRIM(original_title)), '.', ''), '''', '') = ?",
-            )
-            .bind(&p.normalized_title)
-            .bind(&p.normalized_title)
-            .fetch_all(&pool)
-            .await
-            .unwrap_or_default();
+            let candidates = candidates_by_norm
+                .get(&p.normalized_title)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
 
             let mut show_id: Option<String> = None;
             let mut poster_url: Option<String> = None;
@@ -207,17 +334,11 @@ impl EpgStore for SqliteEngine {
             if let (Some(s), Some(e)) = (p.season_number, p.episode_number) {
                 if s > 0 && !candidates.is_empty() {
                     let mut picked: Option<(String, Option<String>)> = None;
-                    for (cid, _ctitle, cposter) in &candidates {
-                        let has_ep: Option<(i64,)> = sqlx::query_as(
-                            "SELECT 1 FROM episodes WHERE show_id = ? AND season_number = ? AND episode_number = ? LIMIT 1",
-                        )
-                        .bind(cid)
-                        .bind(i64::from(s))
-                        .bind(i64::from(e))
-                        .fetch_optional(&pool)
-                        .await
-                        .unwrap_or(None);
-                        if has_ep.is_some() {
+                    for (cid, _ctitle, cposter) in candidates {
+                        let has_ep = episodes_by_show
+                            .get(cid)
+                            .is_some_and(|eps| eps.iter().any(|(es, ee, _, _)| *es == s && *ee == e));
+                        if has_ep {
                             picked = Some((cid.clone(), cposter.clone()));
                             break;
                         }
@@ -242,15 +363,11 @@ impl EpgStore for SqliteEngine {
                             && s != "pilot"
                     });
 
-                for (cid, ctitle, cposter) in &candidates {
-                    let ep_rows: Vec<(i64, i64, String, Option<String>)> = sqlx::query_as(
-                        "SELECT season_number, episode_number, name, overview FROM episodes \
-                         WHERE show_id = ? AND season_number > 0",
-                    )
-                    .bind(cid)
-                    .fetch_all(&pool)
-                    .await
-                    .unwrap_or_default();
+                for (cid, ctitle, cposter) in candidates {
+                    let ep_rows = episodes_by_show
+                        .get(cid)
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
 
                     let mut matched_ep: Option<(u32, u32, String)> = None;
                     if let Some(ref sub) = norm_sub {
@@ -258,7 +375,7 @@ impl EpgStore for SqliteEngine {
                             .iter()
                             .filter_map(|(s, e, name, _)| {
                                 if name.trim().to_ascii_lowercase() == *sub {
-                                    Some((*s as u32, *e as u32, name.clone()))
+                                    Some((*s, *e, name.clone()))
                                 } else {
                                     None
                                 }
@@ -277,7 +394,7 @@ impl EpgStore for SqliteEngine {
                                     ov.as_deref()
                                         .map(str::trim)
                                         .filter(|t| !t.is_empty())
-                                        .map(|t| (*s as u32, *e as u32, t))
+                                        .map(|t| (*s, *e, t))
                                 })
                                 .collect();
                             if let Some((ms, me)) =
@@ -289,7 +406,7 @@ impl EpgStore for SqliteEngine {
                             {
                                 let mname = ep_rows
                                     .iter()
-                                    .find(|(s, e, _, _)| *s as u32 == ms && *e as u32 == me)
+                                    .find(|(s, e, _, _)| *s == ms && *e == me)
                                     .map(|(_, _, n, _)| n.clone())
                                     .unwrap_or_else(|| format!("Episode {me}"));
                                 matched_ep = Some((ms, me, mname));

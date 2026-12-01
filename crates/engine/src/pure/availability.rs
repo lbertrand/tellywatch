@@ -350,92 +350,103 @@ impl ResolutionContext {
             })
             .unwrap_or_else(|| "US".to_string());
 
-        let episode_overviews: Vec<(u32, u32, &str)> = regular_episodes
-            .iter()
-            .filter_map(|e| {
-                e.overview
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|ov| !ov.is_empty())
-                    .map(|ov| (e.season_number, e.episode_number, ov))
-            })
-            .collect();
+        let is_ended_or_canceled = is_show_ended_or_canceled(input.status.as_deref());
+        let skip_epg_matching = input.uk_epg.is_empty()
+            || is_uk_domestic
+            || day_and_date_provider_label.is_some()
+            || is_ended_or_canceled;
 
         let mut epg_by_ep: HashMap<(u32, u32), Vec<EpgFact>> = HashMap::new();
         let mut max_enabled_epg_ep_by_season: HashMap<u32, (u32, String, String)> = HashMap::new();
 
-        for epg in &input.uk_epg {
-            let resolved_ep = match (epg.season_number, epg.episode_number) {
-                (Some(s), Some(e)) if s > 0 => Some((s, e)),
-                _ => {
-                    let by_sub = epg
-                        .sub_title
+        if !skip_epg_matching {
+            let episode_overviews: Vec<(u32, u32, &str)> = regular_episodes
+                .iter()
+                .filter_map(|e| {
+                    e.overview
                         .as_deref()
-                        .map(|s| s.trim().to_ascii_lowercase())
-                        .filter(|norm_sub| {
-                            !norm_sub.is_empty()
-                                && !norm_sub.starts_with("episode ")
-                                && norm_sub != "tba"
-                                && norm_sub != "pilot"
-                        })
-                        .and_then(|norm_sub| {
-                            let matches: Vec<(u32, u32)> = regular_episodes
-                                .iter()
-                                .filter(|ep| ep.name.trim().to_ascii_lowercase() == norm_sub)
-                                .map(|ep| (ep.season_number, ep.episode_number))
-                                .collect();
-                            if matches.len() == 1 {
-                                Some(matches[0])
-                            } else {
-                                None
-                            }
-                        });
+                        .map(str::trim)
+                        .filter(|ov| !ov.is_empty())
+                        .map(|ov| (e.season_number, e.episode_number, ov))
+                })
+                .collect();
 
-                    by_sub.or_else(|| {
-                        epg.description.as_deref().and_then(|desc| {
-                            crate::pure::xmltv::match_epg_description_to_episode(
-                                desc,
-                                input.show_title.as_deref(),
-                                &episode_overviews,
-                            )
+            for epg in &input.uk_epg {
+                let resolved_ep = match (epg.season_number, epg.episode_number) {
+                    (Some(s), Some(e)) if s > 0 => Some((s, e)),
+                    _ => {
+                        let by_sub = epg
+                            .sub_title
+                            .as_deref()
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .filter(|norm_sub| {
+                                !norm_sub.is_empty()
+                                    && !norm_sub.starts_with("episode ")
+                                    && norm_sub != "tba"
+                                    && norm_sub != "pilot"
+                            })
+                            .and_then(|norm_sub| {
+                                let matches: Vec<(u32, u32)> = regular_episodes
+                                    .iter()
+                                    .filter(|ep| ep.name.trim().to_ascii_lowercase() == norm_sub)
+                                    .map(|ep| (ep.season_number, ep.episode_number))
+                                    .collect();
+                                if matches.len() == 1 {
+                                    Some(matches[0])
+                                } else {
+                                    None
+                                }
+                            });
+
+                        by_sub.or_else(|| {
+                            epg.description.as_deref().and_then(|desc| {
+                                crate::pure::xmltv::match_epg_description_to_episode(
+                                    desc,
+                                    input.show_title.as_deref(),
+                                    &episode_overviews,
+                                )
+                            })
                         })
-                    })
+                    }
+                };
+
+                let Some((s, e)) = resolved_ep else {
+                    continue;
+                };
+
+                let is_epg_enabled = epg.is_enabled
+                    || matches_sky_linear_subscription(
+                        &epg.provider_id,
+                        &input.enabled_subscriptions,
+                    );
+                if is_epg_enabled {
+                    if let Some(date) = normalize_iso_date(Some(&epg.uk_air_date)) {
+                        max_enabled_epg_ep_by_season
+                            .entry(s)
+                            .and_modify(|cur| {
+                                if e > cur.0 {
+                                    *cur = (e, epg.channel_name.clone(), date.clone());
+                                }
+                            })
+                            .or_insert_with(|| (e, epg.channel_name.clone(), date));
+                    }
                 }
-            };
 
-            let Some((s, e)) = resolved_ep else {
-                continue;
-            };
-
-            let is_epg_enabled = epg.is_enabled
-                || matches_sky_linear_subscription(&epg.provider_id, &input.enabled_subscriptions);
-            if is_epg_enabled {
-                if let Some(date) = normalize_iso_date(Some(&epg.uk_air_date)) {
-                    max_enabled_epg_ep_by_season
-                        .entry(s)
-                        .and_modify(|cur| {
-                            if e > cur.0 {
-                                *cur = (e, epg.channel_name.clone(), date.clone());
-                            }
-                        })
-                        .or_insert_with(|| (e, epg.channel_name.clone(), date));
-                }
+                epg_by_ep.entry((s, e)).or_default().push(epg.clone());
             }
 
-            epg_by_ep.entry((s, e)).or_default().push(epg.clone());
-        }
-
-        for rows in epg_by_ep.values_mut() {
-            rows.sort_by(|a, b| {
-                a.uk_air_date
-                    .cmp(&b.uk_air_date)
-                    .then_with(|| a.uk_air_time.cmp(&b.uk_air_time))
-            });
+            for rows in epg_by_ep.values_mut() {
+                rows.sort_by(|a, b| {
+                    a.uk_air_date
+                        .cmp(&b.uk_air_date)
+                        .then_with(|| a.uk_air_time.cmp(&b.uk_air_time))
+                });
+            }
         }
 
         Self {
             is_uk_domestic,
-            is_ended_or_canceled: is_show_ended_or_canceled(input.status.as_deref()),
+            is_ended_or_canceled,
             origin_country_label,
             effective_gb_providers,
             season_gb_providers: input.season_gb_providers.clone(),

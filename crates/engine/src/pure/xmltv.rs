@@ -751,12 +751,9 @@ pub fn parse_episode_num(system: &str, raw: &str) -> (Option<u32>, Option<u32>) 
     (None, None)
 }
 
-/// Normalizes a show title for EPG matching:
-/// - Strips EPG prefixes (`"New: "`, `"NEW: "`, `"All New: "`, `"Premiere: "`)
-/// - Strips trailing `(YYYY)` year suffix
-/// - Removes `.` and `'` so `"S.W.A.T. Exiles"` == `"SWAT Exiles"`
-/// - Replaces other punctuation with spaces, lowercases, and collapses whitespace.
-pub fn normalize_epg_title(raw: &str) -> String {
+/// Strips EPG prefixes (`"New: "`, `"NEW: "`, `"All New: "`, `"Premiere: "`) and trailing `(YYYY)`
+/// while preserving punctuation so `LOWER(TRIM(...))` can hit SQLite title indexes.
+pub fn strip_epg_title_prefixes(raw: &str) -> String {
     let mut s = raw.trim().to_string();
     loop {
         let lower = s.to_ascii_lowercase();
@@ -786,6 +783,17 @@ pub fn normalize_epg_title(raw: &str) -> String {
         }
     }
 
+    s
+}
+
+/// Normalizes a show title for EPG matching:
+/// - Strips EPG prefixes (`"New: "`, `"NEW: "`, `"All New: "`, `"Premiere: "`)
+/// - Strips trailing `(YYYY)` year suffix
+/// - Removes `.` and `'` so `"S.W.A.T. Exiles"` == `"SWAT Exiles"`
+/// - Converts `&` to `" and "` and other punctuation to spaces, lowercases, and collapses whitespace.
+pub fn normalize_epg_title(raw: &str) -> String {
+    let s = strip_epg_title_prefixes(raw);
+
     let mut cleaned = String::with_capacity(s.len() + 8);
     for ch in s.chars() {
         if ch == '.' || ch == '\'' || ch == '’' {
@@ -802,13 +810,33 @@ pub fn normalize_epg_title(raw: &str) -> String {
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn strip_leading_article(s: &str) -> &str {
+/// Strips a single leading English article (`"the "`, `"a "`, `"an "`) from a normalized title.
+pub fn strip_leading_article(s: &str) -> &str {
     for prefix in ["the ", "a ", "an "] {
         if let Some(rest) = s.strip_prefix(prefix) {
             return rest;
         }
     }
     s
+}
+
+/// Returns all normalized EPG lookup keys equivalent to `title` under `epg_titles_match`
+/// so SQLite `normalized_title IN (...)` queries run in O(1) via `idx_epg_programmes_norm_title`.
+pub fn epg_lookup_keys(title: &str) -> Vec<String> {
+    let norm = normalize_epg_title(title);
+    if norm.is_empty() {
+        return Vec::new();
+    }
+    let mut keys = vec![norm.clone()];
+    let stripped = strip_leading_article(&norm);
+    if stripped != norm && !stripped.is_empty() {
+        keys.push(stripped.to_string());
+    } else if !norm.starts_with("the ") && !norm.starts_with("a ") && !norm.starts_with("an ") {
+        keys.push(format!("the {norm}"));
+        keys.push(format!("a {norm}"));
+        keys.push(format!("an {norm}"));
+    }
+    keys
 }
 
 /// Checks whether a catalog show title and an EPG programme title match.

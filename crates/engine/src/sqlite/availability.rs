@@ -11,10 +11,10 @@ use crate::pure::availability::{
     uk_today_date_string, EpgFact, EpisodeFact, ScheduleFact, ShowAvailabilityInput,
     ShowAvailabilityResolver,
 };
-use crate::pure::xmltv::{epg_titles_match, normalize_epg_title, XmltvProgramme};
+use crate::pure::xmltv::epg_lookup_keys;
 use crate::sqlite::details_mapping::parse_next_episode;
 use crate::sqlite::SqliteEngine;
-use crate::traits::{EpgStore, ShowAvailabilityStore};
+use crate::traits::ShowAvailabilityStore;
 
 type ShowMetaRow = (
     String,
@@ -88,17 +88,6 @@ impl ShowAvailabilityStore for SqliteEngine {
             .fetch_one(&pool)
             .await
             .unwrap_or_else(|_| (uk_today.clone(),));
-        let active_epg = self
-            .get_active_epg_programmes(&epg_min_date)
-            .await
-            .unwrap_or_default();
-        let mut epg_by_norm_title: HashMap<String, Vec<usize>> = HashMap::new();
-        for (idx, prog) in active_epg.iter().enumerate() {
-            epg_by_norm_title
-                .entry(prog.normalized_title.clone())
-                .or_default()
-                .push(idx);
-        }
 
         let mut results = HashMap::with_capacity(unique_ids.len());
 
@@ -108,8 +97,7 @@ impl ShowAvailabilityStore for SqliteEngine {
                     &pool,
                     chunk,
                     &enabled_subscriptions,
-                    &active_epg,
-                    &epg_by_norm_title,
+                    &epg_min_date,
                 )
                 .await?;
             for (id, input) in inputs {
@@ -128,8 +116,7 @@ impl SqliteEngine {
         pool: &Pool<Sqlite>,
         ids: &[String],
         enabled_subscriptions: &HashSet<String>,
-        active_epg: &[XmltvProgramme],
-        epg_by_norm_title: &HashMap<String, Vec<usize>>,
+        epg_min_date: &str,
     ) -> Result<HashMap<String, ShowAvailabilityInput>, EngineError> {
         let mut inputs: HashMap<String, ShowAvailabilityInput> = HashMap::with_capacity(ids.len());
         for id in ids {
@@ -171,6 +158,10 @@ impl SqliteEngine {
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
         let mut title_to_ids: HashMap<String, Vec<String>> = HashMap::new();
+        let mut show_epg_keys: HashMap<String, Vec<String>> = HashMap::new();
+        let mut unique_epg_keys: Vec<String> = Vec::new();
+        let mut seen_epg_keys: HashSet<String> = HashSet::new();
+
         for (
             id,
             title,
@@ -207,54 +198,19 @@ impl SqliteEngine {
                 next_air_date,
             );
 
-            // Match active UK XMLTV EPG programmes by normalized title (or fuzzy fallback)
-            let mut matched_epg_facts: Vec<EpgFact> = Vec::new();
-            if !active_epg.is_empty() {
-                let mut matched_indices: Vec<usize> = Vec::new();
-                let mut seen_epg_idx: HashSet<usize> = HashSet::new();
-                let candidate_titles: Vec<&str> = std::iter::once(title.as_str())
-                    .chain(original_title.as_deref())
-                    .filter(|t| !t.trim().is_empty())
-                    .collect();
-
-                for cand in &candidate_titles {
-                    let norm = normalize_epg_title(cand);
-                    if let Some(idxs) = epg_by_norm_title.get(&norm) {
-                        for &idx in idxs {
-                            if seen_epg_idx.insert(idx) {
-                                matched_indices.push(idx);
-                            }
-                        }
+            let mut keys_for_show: Vec<String> = Vec::new();
+            for cand in std::iter::once(title.as_str()).chain(original_title.as_deref()) {
+                for key in epg_lookup_keys(cand) {
+                    if !keys_for_show.contains(&key) {
+                        keys_for_show.push(key.clone());
+                    }
+                    if seen_epg_keys.insert(key.clone()) {
+                        unique_epg_keys.push(key);
                     }
                 }
-                if matched_indices.is_empty() {
-                    for (idx, prog) in active_epg.iter().enumerate() {
-                        if candidate_titles
-                            .iter()
-                            .any(|cand| epg_titles_match(cand, &prog.title))
-                            && seen_epg_idx.insert(idx)
-                        {
-                            matched_indices.push(idx);
-                        }
-                    }
-                }
-                for idx in matched_indices {
-                    let p = &active_epg[idx];
-                    matched_epg_facts.push(EpgFact {
-                        channel_name: p.channel_name.clone(),
-                        provider_id: p.provider_id.clone(),
-                        season_number: p.season_number,
-                        episode_number: p.episode_number,
-                        sub_title: p.sub_title.clone(),
-                        description: p.description.clone(),
-                        uk_air_date: p.uk_air_date.clone(),
-                        uk_air_time: p.uk_air_time.clone(),
-                        is_enabled: matches_sky_linear_subscription(
-                            &p.provider_id,
-                            enabled_subscriptions,
-                        ),
-                    });
-                }
+            }
+            if !keys_for_show.is_empty() {
+                show_epg_keys.insert(id.clone(), keys_for_show);
             }
 
             if let Some(entry) = inputs.get_mut(&id) {
@@ -264,7 +220,90 @@ impl SqliteEngine {
                 entry.status = status;
                 entry.gb_providers = parsed_provider_ids;
                 entry.tmdb_next_episode = tmdb_next_episode;
-                entry.uk_epg = matched_epg_facts;
+            }
+        }
+
+        // 1b. Indexed EPG lookup for only the titles present in this chunk
+        if !unique_epg_keys.is_empty() {
+            type EpgCacheRow = (
+                String,
+                String,
+                String,
+                Option<String>,
+                Option<i64>,
+                Option<i64>,
+                String,
+                String,
+                Option<String>,
+            );
+            let mut epg_by_norm: HashMap<String, Vec<EpgFact>> = HashMap::new();
+            for key_chunk in unique_epg_keys.chunks(400) {
+                let mut epg_qb = sqlx::QueryBuilder::<Sqlite>::new(
+                    "SELECT channel_name, provider_id, normalized_title, sub_title, \
+                     season_number, episode_number, uk_air_date, uk_air_time, description \
+                     FROM epg_programmes WHERE uk_air_date >= ",
+                );
+                epg_qb.push_bind(epg_min_date);
+                epg_qb.push(" AND normalized_title IN (");
+                {
+                    let mut separated = epg_qb.separated(", ");
+                    for key in key_chunk {
+                        separated.push_bind(key);
+                    }
+                }
+                epg_qb.push(")");
+
+                let rows: Vec<EpgCacheRow> = epg_qb
+                    .build_query_as()
+                    .fetch_all(pool)
+                    .await
+                    .unwrap_or_default();
+
+                for (
+                    channel_name,
+                    provider_id,
+                    normalized_title,
+                    sub_title,
+                    season_number,
+                    episode_number,
+                    uk_air_date,
+                    uk_air_time,
+                    description,
+                ) in rows
+                {
+                    let is_enabled =
+                        matches_sky_linear_subscription(&provider_id, enabled_subscriptions);
+                    epg_by_norm
+                        .entry(normalized_title)
+                        .or_default()
+                        .push(EpgFact {
+                            channel_name,
+                            provider_id,
+                            season_number: season_number.and_then(|n| u32::try_from(n).ok()),
+                            episode_number: episode_number.and_then(|n| u32::try_from(n).ok()),
+                            sub_title,
+                            description,
+                            uk_air_date,
+                            uk_air_time,
+                            is_enabled,
+                        });
+                }
+            }
+
+            if !epg_by_norm.is_empty() {
+                for (show_id, keys) in show_epg_keys {
+                    let mut matched: Vec<EpgFact> = Vec::new();
+                    for key in &keys {
+                        if let Some(facts) = epg_by_norm.get(key) {
+                            matched.extend(facts.iter().cloned());
+                        }
+                    }
+                    if !matched.is_empty() {
+                        if let Some(entry) = inputs.get_mut(&show_id) {
+                            entry.uk_epg = matched;
+                        }
+                    }
+                }
             }
         }
 
@@ -354,9 +393,9 @@ impl SqliteEngine {
             })
             .collect();
 
-        // 4. Load regular episodes (season_number > 0)
+        // 4. Load regular episodes (season_number > 0, lightweight without overview)
         let mut ep_qb = sqlx::QueryBuilder::<Sqlite>::new(
-            "SELECT show_id, season_number, episode_number, name, air_date, overview FROM episodes \
+            "SELECT show_id, season_number, episode_number, name, air_date FROM episodes \
              WHERE season_number > 0 AND show_id IN (",
         );
         {
@@ -367,14 +406,14 @@ impl SqliteEngine {
         }
         ep_qb.push(") ORDER BY show_id ASC, season_number ASC, episode_number ASC");
 
-        type EpisodeMetaRow = (String, i64, i64, String, Option<String>, Option<String>);
+        type EpisodeMetaRow = (String, i64, i64, String, Option<String>);
         let episode_rows: Vec<EpisodeMetaRow> = ep_qb
             .build_query_as()
             .fetch_all(pool)
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        for (show_id, s, e, name, air_date, overview) in episode_rows {
+        for (show_id, s, e, name, air_date) in episode_rows {
             if s <= 0 || e < 0 {
                 continue;
             }
@@ -387,9 +426,65 @@ impl SqliteEngine {
                     episode_number: e_u32,
                     name,
                     air_date,
-                    overview,
+                    overview: None,
                     watched,
                 });
+            }
+        }
+
+        // 4b. Only fetch episode overviews for the small subset of shows with unnumbered UK EPG hits
+        let unnumbered_epg_show_ids: Vec<String> = inputs
+            .iter()
+            .filter_map(|(sid, entry)| {
+                let has_unnumbered = entry
+                    .uk_epg
+                    .iter()
+                    .any(|e| e.season_number.is_none() && e.episode_number.is_none());
+                if has_unnumbered {
+                    Some(sid.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        if !unnumbered_epg_show_ids.is_empty() {
+            let mut ov_qb = sqlx::QueryBuilder::<Sqlite>::new(
+                "SELECT show_id, season_number, episode_number, overview FROM episodes \
+                 WHERE season_number > 0 AND overview IS NOT NULL AND TRIM(overview) != '' \
+                 AND show_id IN (",
+            );
+            {
+                let mut separated = ov_qb.separated(", ");
+                for id in &unnumbered_epg_show_ids {
+                    separated.push_bind(id);
+                }
+            }
+            ov_qb.push(")");
+
+            let ov_rows: Vec<(String, i64, i64, String)> = ov_qb
+                .build_query_as()
+                .fetch_all(pool)
+                .await
+                .unwrap_or_default();
+
+            let mut ov_map: HashMap<String, HashMap<(u32, u32), String>> = HashMap::new();
+            for (sid, s, e, ov) in ov_rows {
+                if s > 0 && e >= 0 {
+                    ov_map
+                        .entry(sid)
+                        .or_default()
+                        .insert((s as u32, e as u32), ov);
+                }
+            }
+            for (sid, ep_ov) in ov_map {
+                if let Some(entry) = inputs.get_mut(&sid) {
+                    for ep in &mut entry.episodes {
+                        if let Some(ov) = ep_ov.get(&(ep.season_number, ep.episode_number)) {
+                            ep.overview = Some(ov.clone());
+                        }
+                    }
+                }
             }
         }
 
