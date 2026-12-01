@@ -241,6 +241,49 @@ pub fn is_strictly_future(date_str: &str) -> bool {
     is_strictly_future_from(date_str, current_days)
 }
 
+/// Structured calendar-tile representation for an ISO `YYYY-MM-DD` date.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalendarDateBadge {
+    pub iso_date: String,
+    pub weekday: String,
+    pub day: String,
+    pub month: String,
+    pub relative_label: Option<String>,
+}
+
+fn calendar_date_badge_from(air_date: &str, current_days_since_epoch: i64) -> CalendarDateBadge {
+    let trimmed = air_date.trim();
+    if let Some(civil) = parse_civil_date(trimmed) {
+        let delta = civil.days_since_epoch - current_days_since_epoch;
+        let relative_label = match delta {
+            0 => Some("Today".to_string()),
+            1 => Some("Tomorrow".to_string()),
+            _ => None,
+        };
+        CalendarDateBadge {
+            iso_date: trimmed.to_string(),
+            weekday: civil.weekday.to_string(),
+            day: civil.day.to_string(),
+            month: civil.month_name.to_string(),
+            relative_label,
+        }
+    } else {
+        CalendarDateBadge {
+            iso_date: trimmed.to_string(),
+            weekday: "TBA".to_string(),
+            day: "—".to_string(),
+            month: String::new(),
+            relative_label: None,
+        }
+    }
+}
+
+/// Formats an ISO `YYYY-MM-DD` air date into a calendar tile badge with UK-local relative day label.
+pub fn calendar_date_badge(air_date: &str) -> CalendarDateBadge {
+    let current_days = (uk_local_epoch_seconds(current_epoch_seconds()) / 86_400) as i64;
+    calendar_date_badge_from(air_date, current_days)
+}
+
 /// Formats the countdown / air date string for an upcoming next episode (e.g. "Airs Fri, 20 Nov (2026-11-20)").
 pub fn format_next_episode_countdown(air_date: &str) -> String {
     let trimmed = air_date.trim();
@@ -313,5 +356,32 @@ mod when_evaluating_civil_date_future_or_today {
             civil_from_epoch_days((uk_local_epoch_seconds(nov_2330_utc) / 86_400) as i64),
             (2026, 11, 18)
         );
+    }
+
+    #[test]
+    fn calendar_date_badge_formats_fields_and_relative_labels() {
+        let base = parse_civil_date("2026-12-02").unwrap().days_since_epoch;
+
+        let today = calendar_date_badge_from("2026-12-02", base);
+        assert_eq!(today.iso_date, "2026-12-02");
+        assert_eq!(today.weekday, "Wed");
+        assert_eq!(today.day, "2");
+        assert_eq!(today.month, "Dec");
+        assert_eq!(today.relative_label.as_deref(), Some("Today"));
+
+        let tomorrow = calendar_date_badge_from("2026-12-03", base);
+        assert_eq!(tomorrow.weekday, "Thu");
+        assert_eq!(tomorrow.day, "3");
+        assert_eq!(tomorrow.month, "Dec");
+        assert_eq!(tomorrow.relative_label.as_deref(), Some("Tomorrow"));
+
+        let later = calendar_date_badge_from("2026-12-06", base);
+        assert_eq!(later.weekday, "Sun");
+        assert_eq!(later.day, "6");
+        assert_eq!(later.relative_label, None);
+
+        let invalid = calendar_date_badge_from("TBA", base);
+        assert_eq!(invalid.weekday, "TBA");
+        assert_eq!(invalid.day, "—");
     }
 }

@@ -293,8 +293,8 @@ mod when_dashboard_has_shows {
             let drops_idx = html.find("upcoming-drops-row").unwrap();
             let trending_idx = html.find("trending-shows-row").unwrap();
             assert!(
-                drops_idx < trending_idx,
-                "Strict DOM row order requires Upcoming Drops before Trending in UK when Up Next collapses"
+                trending_idx < drops_idx,
+                "Strict DOM row order requires Trending in UK before Upcoming Drops when Up Next collapses"
             );
         }
     }
@@ -577,8 +577,8 @@ mod when_dashboard_has_shows {
             let trending_idx = html.find("id=\"trending-shows-row\"").unwrap();
 
             assert!(
-                up_next_idx < drops_idx && drops_idx < trending_idx,
-                "Strict DOM priority order requires Up Next -> Upcoming Drops -> Trending in UK"
+                up_next_idx < trending_idx && trending_idx < drops_idx,
+                "Strict DOM priority order requires Up Next -> Trending in UK -> Upcoming Drops"
             );
 
             // Proving pure show cards across all 3 rows
@@ -1443,6 +1443,282 @@ mod when_mounting_in_application_shell {
                     );
                 })
                 .await;
+        }
+    }
+
+    mod given_all_four_sections_and_calendar_grouping {
+        use super::*;
+
+        #[test]
+        fn renders_up_next_trending_premieres_calendar_and_drops_calendar_in_strict_order() {
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let up_next_entry = WatchlistEntry {
+                show_id: "slow-horses".into(),
+                title: "Slow Horses".into(),
+                poster_url: None,
+                provider_ids: vec!["apple_tv_plus".into()],
+                progress: ShowProgress {
+                    total_episodes: 12,
+                    watched_episodes: 5,
+                    percentage: 41.7,
+                    up_next: Some(UpNextEpisode {
+                        season_number: 2,
+                        episode_number: 1,
+                        title: "Last Stop".into(),
+                        air_date: Some("2026-12-01".into()),
+                    }),
+                    is_completed: false,
+                },
+                in_watchlist: true,
+                status: None,
+                availability: None,
+            };
+
+            let trend = TrendingShowCard {
+                id: "blue-lights".into(),
+                title: "Blue Lights".into(),
+                poster_url: None,
+                backdrop_url: None,
+                provider_ids: vec!["bbc_iplayer".into()],
+                popularity: Some(85.0),
+                overview: None,
+                in_watchlist: false,
+            };
+
+            let premiere = UpcomingDropCard {
+                show_id: Some("dept-q".into()),
+                show_title: "Dept. Q".into(),
+                episode_title: "Episode 1".into(),
+                season_number: 1,
+                episode_number: 1,
+                air_date: "2026-12-02".into(),
+                air_time: Some("21:00".into()),
+                provider_id: "netflix_uk".into(),
+                provider_name: "Netflix UK".into(),
+                network_name: None,
+                poster_url: None,
+                drop_subtitle: "Series Premiere • Wed, 2 Dec".into(),
+                total_episodes_in_window: 1,
+                in_watchlist: false,
+                is_priority: false,
+                watchlist_priority: false,
+            };
+
+            let drop_day1_a = UpcomingDropCard {
+                show_id: Some("swat-exiles".into()),
+                show_title: "S.W.A.T. Exiles".into(),
+                episode_title: "Molotov Cocktail Attire".into(),
+                season_number: 1,
+                episode_number: 5,
+                air_date: "2026-12-02".into(),
+                air_time: Some("23:00".into()),
+                provider_id: "sky_tv".into(),
+                provider_name: "Sky TV".into(),
+                network_name: Some("Sky One".into()),
+                poster_url: None,
+                drop_subtitle: "Wed, 2 Dec • 23:00".into(),
+                total_episodes_in_window: 1,
+                in_watchlist: true,
+                is_priority: true,
+                watchlist_priority: true,
+            };
+
+            let drop_day1_b = UpcomingDropCard {
+                show_id: Some("luther".into()),
+                show_title: "Luther".into(),
+                episode_title: "Ep 2".into(),
+                season_number: 2,
+                episode_number: 2,
+                air_date: "2026-12-02".into(),
+                air_time: Some("21:00".into()),
+                provider_id: "bbc_iplayer".into(),
+                provider_name: "BBC iPlayer".into(),
+                network_name: Some("BBC One".into()),
+                poster_url: None,
+                drop_subtitle: "Wed, 2 Dec • 21:00".into(),
+                total_episodes_in_window: 1,
+                in_watchlist: false,
+                is_priority: false,
+                watchlist_priority: false,
+            };
+
+            let drop_day2 = UpcomingDropCard {
+                show_id: Some("gilded-age".into()),
+                show_title: "The Gilded Age".into(),
+                episode_title: "Ep 6".into(),
+                season_number: 4,
+                episode_number: 6,
+                air_date: "2026-12-06".into(),
+                air_time: Some("21:00".into()),
+                provider_id: "sky_tv".into(),
+                provider_name: "Sky TV".into(),
+                network_name: Some("Sky Atlantic".into()),
+                poster_url: None,
+                drop_subtitle: "Sun, 6 Dec".into(),
+                total_episodes_in_window: 1,
+                in_watchlist: true,
+                is_priority: true,
+                watchlist_priority: true,
+            };
+
+            let data = DashboardData {
+                up_next: vec![up_next_entry],
+                trending_shows: vec![trend],
+                premieres: vec![premiere],
+                upcoming_drops: vec![drop_day2, drop_day1_b, drop_day1_a],
+                continue_watching: vec![],
+            };
+
+            let html = HomeView(HomeViewProps {
+                initial_state: Some(DashboardState::Populated(data)),
+                state: None,
+                on_card_click: None,
+                on_watchlist_toggle: None,
+                active_tab: None,
+                on_retry: None,
+            })
+            .into_view()
+            .to_html();
+
+            let up_next_idx = html.find("id=\"up-next-row\"").unwrap();
+            let trending_idx = html.find("id=\"trending-shows-row\"").unwrap();
+            let premieres_idx = html.find("id=\"premieres-row\"").unwrap();
+            let drops_idx = html.find("id=\"upcoming-drops-row\"").unwrap();
+
+            assert!(
+                up_next_idx < trending_idx
+                    && trending_idx < premieres_idx
+                    && premieres_idx < drops_idx,
+                "Strict DOM order must be Up Next -> Trending in UK -> New Series Premieres -> Upcoming Drops"
+            );
+
+            // Both premieres and upcoming drops render as calendar agenda sections with horizontal date strips
+            assert_eq!(html.matches("calendar-agenda-section").count(), 2);
+            assert_eq!(html.matches("calendar-date-strip").count(), 2);
+            assert!(html.contains("calendar-date-tile"));
+
+            // Chronological day order inside Upcoming Drops strip (Dec 2 before Dec 6, skipping empty days)
+            let drops_html = &html[drops_idx..];
+            let dec2_pos = drops_html.find("data-date=\"2026-12-02\"").unwrap();
+            let dec6_pos = drops_html.find("data-date=\"2026-12-06\"").unwrap();
+            assert!(dec2_pos < dec6_pos);
+            assert!(!drops_html.contains("data-date=\"2026-12-04\""));
+
+            // Multi-day section renders the "All" toggle and defaults to selecting the first day only
+            assert!(drops_html.contains("data-action=\"toggle-all\""));
+            assert!(drops_html.contains("data-selected-date=\"2026-12-02\""));
+            assert!(drops_html.contains("S.W.A.T. Exiles"));
+            assert!(drops_html.contains("Luther"));
+            assert!(
+                !drops_html.contains("The Gilded Age"),
+                "Second day's shows should remain collapsed until its tile or All is selected"
+            );
+        }
+
+        #[test]
+        fn calendar_selection_switches_between_selected_day_and_all_days() {
+            use frontend::pages::home::calendar::{
+                CalendarAgendaSection, CalendarAgendaSectionProps, CalendarSelection,
+            };
+
+            let _owner = leptos::reactive::owner::Owner::new();
+            _owner.set();
+
+            let drop_day1_a = UpcomingDropCard {
+                show_id: Some("swat-exiles".into()),
+                show_title: "S.W.A.T. Exiles".into(),
+                episode_title: "Molotov Cocktail Attire".into(),
+                season_number: 1,
+                episode_number: 5,
+                air_date: "2026-12-02".into(),
+                air_time: Some("23:00".into()),
+                provider_id: "sky_tv".into(),
+                provider_name: "Sky TV".into(),
+                network_name: Some("Sky One".into()),
+                poster_url: None,
+                drop_subtitle: "Wed, 2 Dec • 23:00".into(),
+                total_episodes_in_window: 1,
+                in_watchlist: true,
+                is_priority: true,
+                watchlist_priority: true,
+            };
+
+            let drop_day1_b = UpcomingDropCard {
+                show_id: Some("luther".into()),
+                show_title: "Luther".into(),
+                episode_title: "Ep 2".into(),
+                season_number: 2,
+                episode_number: 2,
+                air_date: "2026-12-02".into(),
+                air_time: Some("21:00".into()),
+                provider_id: "bbc_iplayer".into(),
+                provider_name: "BBC iPlayer".into(),
+                network_name: Some("BBC One".into()),
+                poster_url: None,
+                drop_subtitle: "Wed, 2 Dec • 21:00".into(),
+                total_episodes_in_window: 1,
+                in_watchlist: false,
+                is_priority: false,
+                watchlist_priority: false,
+            };
+
+            let drop_day2 = UpcomingDropCard {
+                show_id: Some("gilded-age".into()),
+                show_title: "The Gilded Age".into(),
+                episode_title: "Ep 6".into(),
+                season_number: 4,
+                episode_number: 6,
+                air_date: "2026-12-06".into(),
+                air_time: Some("21:00".into()),
+                provider_id: "sky_tv".into(),
+                provider_name: "Sky TV".into(),
+                network_name: Some("Sky Atlantic".into()),
+                poster_url: None,
+                drop_subtitle: "Sun, 6 Dec".into(),
+                total_episodes_in_window: 1,
+                in_watchlist: true,
+                is_priority: true,
+                watchlist_priority: true,
+            };
+
+            let drops = vec![drop_day2, drop_day1_b, drop_day1_a];
+            let noop_click = Callback::new(|_: String| {});
+            let noop_toggle = Callback::new(|_: WatchlistAction| {});
+
+            let day2_html = CalendarAgendaSection(CalendarAgendaSectionProps {
+                title: "Upcoming Drops".to_string(),
+                section_id: "upcoming-drops-row".to_string(),
+                drops: drops.clone(),
+                on_card_click: noop_click,
+                on_watchlist_toggle: noop_toggle,
+                initial_selection: Some(CalendarSelection::Day("2026-12-06".to_string())),
+            })
+            .into_view()
+            .to_html();
+
+            assert!(day2_html.contains("data-selected-date=\"2026-12-06\""));
+            assert!(day2_html.contains("The Gilded Age"));
+            assert!(!day2_html.contains("S.W.A.T. Exiles"));
+            assert!(!day2_html.contains("Luther"));
+
+            let all_html = CalendarAgendaSection(CalendarAgendaSectionProps {
+                title: "Upcoming Drops".to_string(),
+                section_id: "upcoming-drops-row".to_string(),
+                drops,
+                on_card_click: noop_click,
+                on_watchlist_toggle: noop_toggle,
+                initial_selection: Some(CalendarSelection::All),
+            })
+            .into_view()
+            .to_html();
+
+            assert!(all_html.contains("calendar-agenda-list"));
+            assert_eq!(all_html.matches("calendar-day-row").count(), 2);
+            assert!(all_html.contains("S.W.A.T. Exiles"));
+            assert!(all_html.contains("Luther"));
+            assert!(all_html.contains("The Gilded Age"));
         }
     }
 }

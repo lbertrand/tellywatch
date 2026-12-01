@@ -1,8 +1,11 @@
 //! Living HomeView component rendering prioritized horizontal scroll rows
 //! for UK TV dashboard feeds.
 
+pub mod calendar;
 pub mod row;
 pub mod state;
+
+pub use calendar::{group_drops_by_date, CalendarAgendaSection, CalendarDayGroup};
 
 pub use row::{
     calculate_drag_scroll_position, calculate_scroll_step, compute_row_dom_id,
@@ -88,9 +91,9 @@ pub fn HomeView(
                         view! {
                             <div class="home-loading-state" aria-busy="true">
                                 <HorizontalRow title="Up Next".to_string() is_loading=true skeleton_count=5 />
-                                <HorizontalRow title="Upcoming Drops".to_string() is_loading=true skeleton_count=5 />
-                                <HorizontalRow title="New Series Premieres".to_string() is_loading=true skeleton_count=5 />
                                 <HorizontalRow title="Trending in UK".to_string() is_loading=true skeleton_count=5 />
+                                <HorizontalRow title="New Series Premieres".to_string() is_loading=true skeleton_count=5 />
+                                <HorizontalRow title="Upcoming Drops".to_string() is_loading=true skeleton_count=5 />
                             </div>
                         }.into_any()
                     }
@@ -125,9 +128,12 @@ pub fn HomeView(
 
                         let has_tracked_shows = !up_next_entries.is_empty();
                         let up_next_suppress = RwSignal::new(false);
-                        let drops_suppress = RwSignal::new(false);
-                        let premieres_suppress = RwSignal::new(false);
                         let trending_suppress = RwSignal::new(false);
+                        let calendar_no_drag = RwSignal::new(false);
+                        let calendar_card_click = Callback::new(move |id: String| {
+                            make_card_click(id.clone(), calendar_no_drag).run(id);
+                        });
+                        let calendar_watchlist_toggle = make_watchlist_toggle(calendar_no_drag);
 
                         view! {
                             <div class="home-populated-feed">
@@ -185,94 +191,6 @@ pub fn HomeView(
                                     view! { <span class="up-next-collapsed" /> }.into_any()
                                 }}
 
-                                {if !data.upcoming_drops.is_empty() {
-                                    view! {
-                                        <HorizontalRow
-                                            title="Upcoming Drops".to_string()
-                                            row_id="upcoming-drops-row".to_string()
-                                            suppress_next_click=drops_suppress
-                                        >
-                                            {data.upcoming_drops.into_iter().map(|drop| {
-                                                let show_id = drop.show_id.clone().unwrap_or_else(|| drop.show_title.clone());
-                                                let id_clone = show_id.clone();
-                                                let drop_subtitle = if drop.drop_subtitle.trim().is_empty() {
-                                                    drop.air_date.clone()
-                                                } else {
-                                                    drop.drop_subtitle.clone()
-                                                };
-                                                let card_view = PureShowCard(PureShowCardProps {
-                                                    id: show_id.clone(),
-                                                    title: drop.show_title.clone(),
-                                                    poster_url: drop.poster_url.clone(),
-                                                    provider_name: Some(drop.provider_name.clone()),
-                                                    provider_id: Some(drop.provider_id.clone()),
-                                                    provider_ids: None,
-                                                    season_count: None,
-                                                    up_next: None,
-                                                    upcoming_drop: Some(drop_subtitle),
-                                                    progress_percentage: None,
-                                                    in_watchlist: Some(drop.in_watchlist),
-                                                    is_ended: None,
-                                                    availability_badge: None,
-                                                    on_watchlist_toggle: Some(make_watchlist_toggle(drops_suppress)),
-                                                    on_click: Some(make_card_click(id_clone.clone(), drops_suppress)),
-                                                });
-                                                view! {
-                                                    <div class="scroll-card-wrapper" data-show-id=show_id>
-                                                        {card_view}
-                                                    </div>
-                                                }
-                                            }).collect_view()}
-                                        </HorizontalRow>
-                                    }.into_any()
-                                } else {
-                                    view! { <span class="upcoming-drops-empty" /> }.into_any()
-                                }}
-
-                                {if !data.premieres.is_empty() {
-                                    view! {
-                                        <HorizontalRow
-                                            title="New Series Premieres".to_string()
-                                            row_id="premieres-row".to_string()
-                                            suppress_next_click=premieres_suppress
-                                        >
-                                            {data.premieres.into_iter().map(|drop| {
-                                                let show_id = drop.show_id.clone().unwrap_or_else(|| drop.show_title.clone());
-                                                let id_clone = show_id.clone();
-                                                let drop_subtitle = if drop.drop_subtitle.trim().is_empty() {
-                                                    drop.air_date.clone()
-                                                } else {
-                                                    drop.drop_subtitle.clone()
-                                                };
-                                                let card_view = PureShowCard(PureShowCardProps {
-                                                    id: show_id.clone(),
-                                                    title: drop.show_title.clone(),
-                                                    poster_url: drop.poster_url.clone(),
-                                                    provider_name: Some(drop.provider_name.clone()),
-                                                    provider_id: Some(drop.provider_id.clone()),
-                                                    provider_ids: None,
-                                                    season_count: None,
-                                                    up_next: None,
-                                                    upcoming_drop: Some(drop_subtitle),
-                                                    progress_percentage: None,
-                                                    in_watchlist: Some(drop.in_watchlist),
-                                                    is_ended: None,
-                                                    availability_badge: None,
-                                                    on_watchlist_toggle: Some(make_watchlist_toggle(premieres_suppress)),
-                                                    on_click: Some(make_card_click(id_clone.clone(), premieres_suppress)),
-                                                });
-                                                view! {
-                                                    <div class="scroll-card-wrapper" data-show-id=show_id>
-                                                        {card_view}
-                                                    </div>
-                                                }
-                                            }).collect_view()}
-                                        </HorizontalRow>
-                                    }.into_any()
-                                } else {
-                                    view! { <span class="premieres-empty new-series-premieres-empty" /> }.into_any()
-                                }}
-
                                 {if !data.trending_shows.is_empty() {
                                     view! {
                                         <HorizontalRow
@@ -309,6 +227,34 @@ pub fn HomeView(
                                     }.into_any()
                                 } else {
                                     view! { <span class="trending-shows-empty" /> }.into_any()
+                                }}
+
+                                {if !data.premieres.is_empty() {
+                                    view! {
+                                        <CalendarAgendaSection
+                                            title="New Series Premieres".to_string()
+                                            section_id="premieres-row".to_string()
+                                            drops=data.premieres
+                                            on_card_click=calendar_card_click
+                                            on_watchlist_toggle=calendar_watchlist_toggle
+                                        />
+                                    }.into_any()
+                                } else {
+                                    view! { <span class="premieres-empty new-series-premieres-empty" /> }.into_any()
+                                }}
+
+                                {if !data.upcoming_drops.is_empty() {
+                                    view! {
+                                        <CalendarAgendaSection
+                                            title="Upcoming Drops".to_string()
+                                            section_id="upcoming-drops-row".to_string()
+                                            drops=data.upcoming_drops
+                                            on_card_click=calendar_card_click
+                                            on_watchlist_toggle=calendar_watchlist_toggle
+                                        />
+                                    }.into_any()
+                                } else {
+                                    view! { <span class="upcoming-drops-empty" /> }.into_any()
                                 }}
                             </div>
                         }.into_any()
