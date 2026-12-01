@@ -505,16 +505,60 @@ pub fn HeroBanner(
                             }}
                         </div>
 
-                        {if detail.availability.as_ref().map(|a| a.lacks_confirmed_uk_schedule).unwrap_or_else(|| is_non_uk_show(detail.origin_country.as_deref()) && lacks_confirmed_uk_schedule(&detail)) {
-                            view! {
-                                <div class="uk-air-date-disclaimer" data-disclaimer="unconfirmed">
-                                    <span class="disclaimer-icon" aria-hidden="true">"ℹ"</span>
-                                    <span class="disclaimer-text">"UK air date unconfirmed"</span>
-                                </div>
-                            }.into_any()
-                        } else {
-                            view! { <span class="no-disclaimer" style="display: none;" /> }.into_any()
-                        }}
+                        {
+                            let tiered_badge = detail.availability.as_ref().map(|a| &a.badge);
+                            match tiered_badge {
+                                Some(badge @ shared::models::AvailabilityBadge::LinearBroadcast { .. }) => {
+                                    if detail.next_episode_to_air.is_none() {
+                                        let label = badge.display_label().unwrap_or_default();
+                                        view! {
+                                            <div class="uk-linear-status" data-status="linear-uk">
+                                                <span class="status-text">{label}</span>
+                                            </div>
+                                        }.into_any()
+                                    } else {
+                                        view! { <span class="no-disclaimer" style="display: none;" /> }.into_any()
+                                    }
+                                }
+                                Some(badge @ shared::models::AvailabilityBadge::StreamingOnUk(_)) => {
+                                    let label = badge.display_label().unwrap_or_default();
+                                    view! {
+                                        <div class="uk-streaming-status" data-status="streaming-uk">
+                                            <span class="status-text">{label}</span>
+                                        </div>
+                                    }.into_any()
+                                }
+                                Some(badge @ shared::models::AvailabilityBadge::OriginDateFallback { .. }) => {
+                                    let label = badge.display_label().unwrap_or_default();
+                                    view! {
+                                        <div class="uk-air-date-disclaimer" data-disclaimer="origin-date-fallback">
+                                            <span class="disclaimer-icon" aria-hidden="true">"ℹ"</span>
+                                            <span class="disclaimer-text">{label}</span>
+                                        </div>
+                                    }.into_any()
+                                }
+                                _ => {
+                                    let show_unconfirmed = detail
+                                        .availability
+                                        .as_ref()
+                                        .map(|a| a.lacks_confirmed_uk_schedule)
+                                        .unwrap_or_else(|| {
+                                            is_non_uk_show(detail.origin_country.as_deref())
+                                                && lacks_confirmed_uk_schedule(&detail)
+                                        });
+                                    if show_unconfirmed {
+                                        view! {
+                                            <div class="uk-air-date-disclaimer" data-disclaimer="unconfirmed">
+                                                <span class="disclaimer-icon" aria-hidden="true">"ℹ"</span>
+                                                <span class="disclaimer-text">"UK air date unconfirmed"</span>
+                                            </div>
+                                        }.into_any()
+                                    } else {
+                                        view! { <span class="no-disclaimer" style="display: none;" /> }.into_any()
+                                    }
+                                }
+                            }
+                        }
 
                         {if let Some(next_episode) = detail.next_episode_to_air.as_ref() {
                             let episode_label = format!("S{}:E{}", next_episode.season_number, next_episode.episode_number);

@@ -32,6 +32,21 @@ pub async fn sync_uk_schedule(
     Ok(items.len())
 }
 
+/// Syncs UK XMLTV EPG programmes using any configured override URL or the built-in default for GB/UK.
+pub async fn sync_uk_epg(
+    client: &engine::XmltvEpgClient,
+    store: &dyn engine::EpgStore,
+    config_store: &dyn ConfigStore,
+    region: &str,
+    force: bool,
+) -> Result<usize, shared::models::EngineError> {
+    let override_url = config_store.get_xmltv_epg_url().await.ok().flatten();
+    let Some(url) = client.resolve_epg_url(override_url.as_deref(), region) else {
+        return Ok(0);
+    };
+    client.sync_epg_feed(&url, store, force).await
+}
+
 /// Retrieves schedule drops filtered by user subscriptions and sorted with Free-to-Air first.
 /// Concurrently executes requests to TVMaze and TMDB, gracefully handling missing TMDB keys or rate limits.
 pub async fn get_schedule_handler(
@@ -108,11 +123,74 @@ pub async fn get_schedule_handler(
         }
     };
 
-    let (tvmaze_res, tmdb_items) = tokio::join!(tvmaze_fut, tmdb_fut);
-    let tvmaze_items = tvmaze_res?;
-    let items = ScheduleMerger::merge(tvmaze_items, tmdb_items);
+    let epg_fut = async {
+        match &state.epg_store {
+            Some(store) => store.get_epg_schedule_items().await.unwrap_or_default(),
+            None => Vec::new(),
+        }
+    };
+
+    let (tvmaze_res, tmdb_items, epg_items) = tokio::join!(tvmaze_fut, tmdb_fut, epg_fut);
+    let mut linear_items = tvmaze_res?;
+    if !epg_items.is_empty() {
+        linear_items = ScheduleMerger::merge(linear_items, epg_items);
+    }
+    let items = ScheduleMerger::merge(linear_items, tmdb_items);
 
     Ok(Json(items))
+}
+
+#[derive(Debug, serde::Deserialize, Default)]
+pub struct EpgSyncPayload {
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+/// On-demand endpoint to sync the configured UK XMLTV EPG feed into SQLite.
+pub async fn sync_epg_handler(
+    State(state): State<ScheduleState>,
+    payload: Option<Json<EpgSyncPayload>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let client = state
+        .epg_client
+        .as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "EPG client unavailable".to_string()))?;
+    let store = state
+        .epg_store
+        .as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "EPG store unavailable".to_string()))?;
+
+    let url = match payload.and_then(|p| p.0.url).filter(|u| !u.trim().is_empty()) {
+        Some(u) => u,
+        None => {
+            let override_url = state.config_store.get_xmltv_epg_url().await.map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Failed to read XMLTV EPG URL: {e}"),
+                )
+            })?;
+            let region = configured_region(&*state.config_store).await;
+            client
+                .resolve_epg_url(override_url.as_deref(), &region)
+                .ok_or_else(|| {
+                    (
+                        StatusCode::BAD_REQUEST,
+                        "No XMLTV EPG URL configured".to_string(),
+                    )
+                })?
+        }
+    };
+
+    match client.sync_epg_feed(&url, &**store, true).await {
+        Ok(count) => Ok(Json(serde_json::json!({
+            "status": "ok",
+            "synced_programmes": count
+        }))),
+        Err(error) => Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to sync UK XMLTV EPG: {error}"),
+        )),
+    }
 }
 
 /// On-demand endpoint to trigger schedule sync from external provider into SQLite store.
@@ -120,7 +198,7 @@ pub async fn sync_schedule_handler(
     State(state): State<ScheduleState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let region = configured_region(&*state.config_store).await;
-    match sync_uk_schedule(
+    let tvmaze_count = match sync_uk_schedule(
         &*state.schedule_provider,
         &*state.schedule_store,
         &*state.subscription_store,
@@ -128,15 +206,32 @@ pub async fn sync_schedule_handler(
     )
     .await
     {
-        Ok(count) => Ok(Json(serde_json::json!({
-            "status": "ok",
-            "synced_items": count
-        }))),
-        Err(error) => Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to sync schedule: {error}"),
-        )),
+        Ok(count) => count,
+        Err(error) => {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to sync schedule: {error}"),
+            ));
+        }
+    };
+
+    let mut body = serde_json::json!({
+        "status": "ok",
+        "synced_items": tvmaze_count
+    });
+
+    if let (Some(client), Some(store)) = (&state.epg_client, &state.epg_store) {
+        match sync_uk_epg(client, &**store, &*state.config_store, &region, true).await {
+            Ok(epg_count) => {
+                body["epg_synced_programmes"] = serde_json::json!(epg_count);
+            }
+            Err(error) => {
+                tracing::warn!("Best-effort UK XMLTV EPG sync warning: {error}");
+            }
+        }
     }
+
+    Ok(Json(body))
 }
 
 #[cfg(test)]
@@ -158,6 +253,8 @@ mod tests {
             tmdb_provider: Arc::new(MockMetadataProvider::new()),
             subscription_store: Arc::new(MockSubscriptionStore::new()),
             config_store: Arc::new(MockConfigStore::new()),
+            epg_store: None,
+            epg_client: None,
         }
     }
 

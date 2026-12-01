@@ -155,6 +155,7 @@ pub fn is_series_caught_up(
                         Some(
                             shared::models::RegionalDate::Unconfirmed
                                 | shared::models::RegionalDate::Tba
+                                | shared::models::RegionalDate::OriginDateOnly { .. }
                         )
                     );
                     !is_unconfirmed_or_tba
@@ -255,6 +256,36 @@ pub fn execute_episode_toggle(
     next_state
 }
 
+/// Formats an episode's air date for display in EpisodeRow and EpisodeCard,
+/// surfacing UK linear broadcast channel/time or canonical origin-country air date fallback.
+pub fn format_episode_air_date(episode: &EpisodeDetail) -> Option<String> {
+    match &episode.regional_date {
+        Some(shared::models::RegionalDate::Confirmed {
+            date,
+            air_time,
+            network_or_provider,
+            source: shared::models::DateSource::UkEpg,
+        }) => shared::models::AvailabilityBadge::LinearBroadcast {
+            channel: network_or_provider
+                .clone()
+                .unwrap_or_else(|| "Sky One".to_string()),
+            air_date: date.clone(),
+            air_time: air_time.clone().unwrap_or_default(),
+        }
+        .display_label(),
+        Some(shared::models::RegionalDate::OriginDateOnly {
+            origin_country,
+            date,
+        }) => shared::models::AvailabilityBadge::OriginDateFallback {
+            origin_country: origin_country.clone(),
+            air_date: date.clone(),
+            has_aired: !crate::utils::date::is_strictly_future(date),
+        }
+        .display_label(),
+        _ => episode.air_date.clone(),
+    }
+}
+
 /// Episode row component rendering title, air date, and interactive watch toggle button.
 #[component]
 pub fn EpisodeRow(
@@ -266,7 +297,7 @@ pub fn EpisodeRow(
     let episode_number = episode.episode_number;
     let watched_signal = RwSignal::new(episode.watched);
     let title = episode.name.clone();
-    let air_date = episode.air_date.clone();
+    let air_date = format_episode_air_date(&episode);
 
     let show_id_click = show_id.clone();
     let handle_toggle = move |ev: leptos::web_sys::MouseEvent| {

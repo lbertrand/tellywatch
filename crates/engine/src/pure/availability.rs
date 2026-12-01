@@ -2,10 +2,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use shared::models::{
-    canonical_display_priority, canonical_provider_display_name, infer_uk_provider_from_network,
-    is_global_svod_network, is_global_svod_provider, is_uk_domestic_network, matches_subscription,
-    AvailabilityBadge, DateSource, EpisodeAvailability, NextEpisodeAirInfo, RegionalDate,
-    ShowAvailability, ShowProgress, UpNextEpisode, WatchCategory,
+    canonical_display_priority, canonical_provider_display_name, format_uk_streaming_label,
+    infer_uk_provider_from_network, is_global_svod_network, is_global_svod_provider,
+    is_uk_domestic_network, is_uk_ott_sky_provider, matches_sky_linear_subscription,
+    matches_subscription, AvailabilityBadge, DateSource, EpisodeAvailability, NextEpisodeAirInfo,
+    RegionalDate, ShowAvailability, ShowProgress, UpNextEpisode, WatchCategory,
 };
 
 /// Minimal regular-episode metadata needed to resolve regional UK availability.
@@ -31,6 +32,19 @@ pub struct ScheduleFact {
     pub is_enabled: bool,
 }
 
+/// Minimal UK linear EPG programme entry needed for Tier 2 schedule resolution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EpgFact {
+    pub channel_name: String,
+    pub provider_id: String,
+    pub season_number: Option<u32>,
+    pub episode_number: Option<u32>,
+    pub sub_title: Option<String>,
+    pub uk_air_date: String,
+    pub uk_air_time: String,
+    pub is_enabled: bool,
+}
+
 /// Pure fact bundle loaded for a single show prior to availability resolution.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShowAvailabilityInput {
@@ -39,9 +53,11 @@ pub struct ShowAvailabilityInput {
     pub original_network: Option<String>,
     pub status: Option<String>,
     pub gb_providers: Vec<String>,
+    pub season_gb_providers: HashMap<u32, Vec<String>>,
     pub enabled_subscriptions: HashSet<String>,
     pub episodes: Vec<EpisodeFact>,
     pub uk_schedule: Vec<ScheduleFact>,
+    pub uk_epg: Vec<EpgFact>,
     pub tmdb_next_episode: Option<NextEpisodeAirInfo>,
 }
 
@@ -175,12 +191,17 @@ fn canonicalize_provider_key(raw: &str) -> String {
 struct ResolutionContext {
     is_uk_domestic: bool,
     is_ended_or_canceled: bool,
+    origin_country_label: String,
     effective_gb_providers: Vec<String>,
+    season_gb_providers: HashMap<u32, Vec<String>>,
+    enabled_subscriptions: HashSet<String>,
     has_enabled_uk_provider: bool,
     day_and_date_provider_label: Option<String>,
     watch_on: Vec<String>,
     max_dated_season: Option<u32>,
     schedule_by_ep: HashMap<(u32, u32), Vec<ScheduleFact>>,
+    uk_epg: Vec<EpgFact>,
+    first_unwatched_latest_ep: Option<(u32, u32)>,
 }
 
 impl ResolutionContext {
@@ -247,6 +268,18 @@ impl ResolutionContext {
                 }
             }
         }
+        for epg in &input.uk_epg {
+            if epg.is_enabled {
+                let canonical = canonicalize_provider_key(&epg.provider_id);
+                if seen_enabled.insert(canonical.clone()) {
+                    let display = canonical_provider_display_name(&canonical)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| epg.channel_name.clone());
+                    let prio = canonical_display_priority(&canonical);
+                    enabled_pairs.push((prio, canonical, display));
+                }
+            }
+        }
         enabled_pairs.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
         let watch_on: Vec<String> = enabled_pairs.iter().map(|p| p.2.clone()).collect();
         let has_enabled_uk_provider = !enabled_pairs.is_empty();
@@ -303,26 +336,105 @@ impl ResolutionContext {
             rows.sort_by(|a, b| a.air_date.cmp(&b.air_date));
         }
 
+        let origin_country_label = input
+            .origin_country
+            .as_deref()
+            .and_then(|raw| {
+                raw.split([',', '/'])
+                    .map(str::trim)
+                    .find(|s| !s.is_empty())
+                    .map(|s| s.to_ascii_uppercase())
+            })
+            .unwrap_or_else(|| "US".to_string());
+
+        let max_ep_season = regular_episodes.iter().map(|e| e.season_number).max();
+        let first_unwatched_latest_ep = max_ep_season.and_then(|latest_s| {
+            regular_episodes
+                .iter()
+                .find(|e| e.season_number == latest_s && !e.watched)
+                .map(|e| (e.season_number, e.episode_number))
+        });
+
+        let mut uk_epg = input.uk_epg.clone();
+        uk_epg.sort_by(|a, b| {
+            a.uk_air_date
+                .cmp(&b.uk_air_date)
+                .then_with(|| a.uk_air_time.cmp(&b.uk_air_time))
+        });
+
         Self {
             is_uk_domestic,
             is_ended_or_canceled: is_show_ended_or_canceled(input.status.as_deref()),
+            origin_country_label,
             effective_gb_providers,
+            season_gb_providers: input.season_gb_providers.clone(),
+            enabled_subscriptions: input.enabled_subscriptions.clone(),
             has_enabled_uk_provider,
             day_and_date_provider_label,
             watch_on,
             max_dated_season,
             schedule_by_ep,
+            uk_epg,
+            first_unwatched_latest_ep,
         }
+    }
+
+    fn match_uk_epg(&self, season_number: u32, episode_number: u32, episode_name: &str) -> Vec<&EpgFact> {
+        let exact: Vec<&EpgFact> = self
+            .uk_epg
+            .iter()
+            .filter(|e| {
+                e.season_number == Some(season_number) && e.episode_number == Some(episode_number)
+            })
+            .collect();
+        if !exact.is_empty() {
+            return exact;
+        }
+
+        let norm_ep = episode_name.trim().to_ascii_lowercase();
+        if !norm_ep.is_empty()
+            && !norm_ep.starts_with("episode ")
+            && norm_ep != "tba"
+            && norm_ep != "pilot"
+        {
+            let by_sub: Vec<&EpgFact> = self
+                .uk_epg
+                .iter()
+                .filter(|e| {
+                    e.sub_title
+                        .as_deref()
+                        .map(|s| s.trim().to_ascii_lowercase() == norm_ep)
+                        .unwrap_or(false)
+                })
+                .collect();
+            if !by_sub.is_empty() {
+                return by_sub;
+            }
+        }
+
+        if self.first_unwatched_latest_ep == Some((season_number, episode_number)) {
+            let show_level: Vec<&EpgFact> = self
+                .uk_epg
+                .iter()
+                .filter(|e| e.season_number.is_none() && e.episode_number.is_none())
+                .collect();
+            if !show_level.is_empty() {
+                return show_level;
+            }
+        }
+
+        Vec::new()
     }
 
     fn resolve_episode_date(
         &self,
         season_number: u32,
         episode_number: u32,
+        episode_name: &str,
         tmdb_air_date: Option<&str>,
         uk_today: &str,
     ) -> RegionalDate {
-        // Step 1 & 2: Check UK schedule_items for (s, e)
+        // Tier 1: Check TVMaze UK schedule_items for (s, e)
         if let Some(rows) = self.schedule_by_ep.get(&(season_number, episode_number)) {
             if let Some(enabled_row) = rows.iter().find(|r| r.is_enabled) {
                 if let Some(date) = normalize_iso_date(Some(&enabled_row.air_date)) {
@@ -354,6 +466,27 @@ impl ResolutionContext {
             }
             // Rows exist for this episode in UK schedule, all on disabled providers.
             return RegionalDate::NotOnYourServices;
+        }
+
+        // Tier 2: Check local cached UK XMLTV EPG (Sky One, Sky Showcase, Sky Max, etc.)
+        let epg_matches = self.match_uk_epg(season_number, episode_number, episode_name);
+        if !epg_matches.is_empty() {
+            let enabled_epg = epg_matches.iter().copied().find(|e| {
+                e.is_enabled
+                    || matches_sky_linear_subscription(&e.provider_id, &self.enabled_subscriptions)
+            });
+            if let Some(epg) = enabled_epg {
+                if let Some(date) = normalize_iso_date(Some(&epg.uk_air_date)) {
+                    return RegionalDate::Confirmed {
+                        date,
+                        air_time: Some(epg.uk_air_time.clone()).filter(|t| !t.trim().is_empty()),
+                        network_or_provider: Some(epg.channel_name.clone()),
+                        source: DateSource::UkEpg,
+                    };
+                }
+            } else {
+                return RegionalDate::NotOnYourServices;
+            }
         }
 
         // Step 3: Placeholder stub with no TMDB air_date anywhere.
@@ -405,8 +538,47 @@ impl ResolutionContext {
             };
         }
 
-        // Step 8: Foreign ongoing latest/future season with no confirmed UK schedule evidence.
-        RegionalDate::Unconfirmed
+        // Tier 3: UK Streaming / Simulcast Check via TMDB watch/providers (NOW / Sky Go / Sky).
+        // Only applies when the episode has already aired/dropped (tmdb_date <= uk_today), AND:
+        // - explicit season-level TMDB `/season/{n}/watch/providers` is present for `season_number`, OR
+        // - this is a single-season (Season 1) show where series-level providers unambiguously describe S1.
+        // This prevents multi-season shows (e.g. Murdoch Mysteries S20, The Gilded Age S4) from falsely
+        // flipping to AvailableNow just because prior seasons are on Sky/NOW.
+        if tmdb_date.as_str() <= uk_today {
+            let candidate_providers: Option<&[String]> =
+                if let Some(season_providers) = self.season_gb_providers.get(&season_number) {
+                    Some(season_providers.as_slice())
+                } else if season_number == 1 && self.max_dated_season == Some(1) {
+                    Some(self.effective_gb_providers.as_slice())
+                } else {
+                    None
+                };
+
+            if let Some(providers) = candidate_providers {
+                let matched_sky_ott: Vec<String> = providers
+                    .iter()
+                    .filter(|p| {
+                        is_uk_ott_sky_provider(p)
+                            && matches_subscription(p, &self.enabled_subscriptions)
+                    })
+                    .cloned()
+                    .collect();
+                if !matched_sky_ott.is_empty() {
+                    return RegionalDate::Confirmed {
+                        date: tmdb_date,
+                        air_time: None,
+                        network_or_provider: Some(format_uk_streaming_label(&matched_sky_ott)),
+                        source: DateSource::UkStreamingProvider,
+                    };
+                }
+            }
+        }
+
+        // Tier 4: Canonical origin air date fallback (does NOT block episode tracking)
+        RegionalDate::OriginDateOnly {
+            origin_country: self.origin_country_label.clone(),
+            date: tmdb_date,
+        }
     }
 }
 
@@ -440,6 +612,7 @@ impl ShowAvailabilityResolver {
             let status = ctx.resolve_episode_date(
                 ep.season_number,
                 ep.episode_number,
+                &ep.name,
                 ep.air_date.as_deref(),
                 uk_today,
             );
@@ -558,6 +731,47 @@ impl ShowAvailabilityResolver {
                         in_progress && all_available_confirmed_watched && !ctx.is_ended_or_canceled;
 
                     match &regional_date {
+                        RegionalDate::Confirmed {
+                            date,
+                            air_time,
+                            network_or_provider,
+                            source: DateSource::UkEpg,
+                        } => {
+                            let badge = AvailabilityBadge::LinearBroadcast {
+                                channel: network_or_provider
+                                    .clone()
+                                    .unwrap_or_else(|| "Sky One".to_string()),
+                                air_date: date.clone(),
+                                air_time: air_time.clone().unwrap_or_default(),
+                            };
+                            let category = if date.as_str() <= uk_today {
+                                WatchCategory::AvailableNow { in_progress }
+                            } else {
+                                WatchCategory::AiringSoon { date: date.clone() }
+                            };
+                            let caught_up = if date.as_str() <= uk_today {
+                                false
+                            } else {
+                                caught_up_so_far
+                            };
+                            (category, badge, caught_up, false, Some(next_avail))
+                        }
+                        RegionalDate::Confirmed {
+                            date,
+                            network_or_provider,
+                            source: DateSource::UkStreamingProvider,
+                            ..
+                        } if date.as_str() <= uk_today => (
+                            WatchCategory::AvailableNow { in_progress },
+                            AvailabilityBadge::StreamingOnUk(
+                                network_or_provider
+                                    .clone()
+                                    .unwrap_or_else(|| "NOW / Sky".to_string()),
+                            ),
+                            false,
+                            false,
+                            Some(next_avail),
+                        ),
                         RegionalDate::Confirmed { date, .. } if date.as_str() <= uk_today => (
                             WatchCategory::AvailableNow { in_progress },
                             AvailabilityBadge::AvailableNow,
@@ -570,6 +784,20 @@ impl ShowAvailabilityResolver {
                             AvailabilityBadge::Drops(date.clone()),
                             caught_up_so_far,
                             false,
+                            Some(next_avail),
+                        ),
+                        RegionalDate::OriginDateOnly {
+                            origin_country,
+                            date,
+                        } => (
+                            WatchCategory::AwaitingUkDate { in_progress },
+                            AvailabilityBadge::OriginDateFallback {
+                                origin_country: origin_country.clone(),
+                                air_date: date.clone(),
+                                has_aired: date.as_str() <= uk_today,
+                            },
+                            caught_up_so_far,
+                            true,
                             Some(next_avail),
                         ),
                         RegionalDate::Unconfirmed | RegionalDate::Tba => {
@@ -677,8 +905,13 @@ fn resolve_next_uk_release(
         if seen_keys.contains(&key) {
             continue;
         }
-        let regional =
-            ctx.resolve_episode_date(sched.season_number, sched.episode_number, None, uk_today);
+        let regional = ctx.resolve_episode_date(
+            sched.season_number,
+            sched.episode_number,
+            &sched.episode_title,
+            None,
+            uk_today,
+        );
         if let RegionalDate::Confirmed {
             date,
             air_time,
@@ -700,6 +933,36 @@ fn resolve_next_uk_release(
         }
     }
 
+    // Include enabled future uk_epg items not yet present in `episodes`.
+    for epg in &input.uk_epg {
+        let is_enabled = epg.is_enabled
+            || matches_sky_linear_subscription(&epg.provider_id, &ctx.enabled_subscriptions);
+        if !is_enabled {
+            continue;
+        }
+        if let Some(date) = normalize_iso_date(Some(&epg.uk_air_date)) {
+            if date.as_str() >= uk_today {
+                let (s, e) = match (epg.season_number, epg.episode_number) {
+                    (Some(s), Some(e)) if s > 0 => (s, e),
+                    _ => ctx.first_unwatched_latest_ep.unwrap_or((1, 1)),
+                };
+                if seen_keys.insert((s, e)) {
+                    candidates.push(NextEpisodeAirInfo {
+                        season_number: s,
+                        episode_number: e,
+                        name: epg
+                            .sub_title
+                            .clone()
+                            .unwrap_or_else(|| format!("Episode {e}")),
+                        air_date: date,
+                        air_time: Some(epg.uk_air_time.clone()).filter(|t| !t.trim().is_empty()),
+                        network_name: Some(epg.channel_name.clone()),
+                    });
+                }
+            }
+        }
+    }
+
     // Include tmdb_next_episode if it is not already covered by `episodes`/`schedule_items`.
     if let Some(tmdb_next) = &input.tmdb_next_episode {
         let key = (tmdb_next.season_number, tmdb_next.episode_number);
@@ -707,6 +970,7 @@ fn resolve_next_uk_release(
             let regional = ctx.resolve_episode_date(
                 tmdb_next.season_number,
                 tmdb_next.episode_number,
+                &tmdb_next.name,
                 Some(&tmdb_next.air_date),
                 uk_today,
             );
@@ -846,6 +1110,7 @@ mod tests {
                     air_time: None,
                     network_name: None,
                 }),
+                ..Default::default()
             },
             "2026-11-18",
         );
@@ -896,7 +1161,7 @@ mod tests {
                 enabled_subscriptions: subs(&["paramount_plus", "itvx"]),
                 episodes,
                 uk_schedule: vec![],
-                tmdb_next_episode: None,
+                ..Default::default()
             },
             "2026-11-18",
         );
@@ -950,6 +1215,7 @@ mod tests {
                     air_time: None,
                     network_name: None,
                 }),
+                ..Default::default()
             },
             "2026-11-18",
         );
@@ -958,7 +1224,14 @@ mod tests {
             avail.category,
             WatchCategory::AwaitingUkDate { in_progress: true }
         );
-        assert_eq!(avail.badge, AvailabilityBadge::UkDateUnconfirmed);
+        assert_eq!(
+            avail.badge,
+            AvailabilityBadge::OriginDateFallback {
+                origin_country: "CA".into(),
+                air_date: "2026-10-05".into(),
+                has_aired: true,
+            }
+        );
         assert!(!avail.is_up_next_ready());
         assert!(avail.is_caught_up);
         assert!(avail.lacks_confirmed_uk_schedule);
@@ -966,7 +1239,10 @@ mod tests {
         assert_eq!(avail.next_uk_release, None);
         assert_eq!(
             avail.episode_status.get(&(20, 1)),
-            Some(&RegionalDate::Unconfirmed)
+            Some(&RegionalDate::OriginDateOnly {
+                origin_country: "CA".into(),
+                date: "2026-10-05".into(),
+            })
         );
         assert!(matches!(
             avail.episode_status.get(&(19, 1)),
@@ -1002,7 +1278,7 @@ mod tests {
                     network_name: Some("BBC One".into()),
                     is_enabled: true,
                 }],
-                tmdb_next_episode: None,
+                ..Default::default()
             },
             "2026-11-18",
         );
@@ -1032,7 +1308,7 @@ mod tests {
                     ep(2, 1, "TBA Future Ep", None, false),
                 ],
                 uk_schedule: vec![],
-                tmdb_next_episode: None,
+                ..Default::default()
             },
             "2026-11-18",
         );
@@ -1065,7 +1341,7 @@ mod tests {
                     ep(3, 5, "S3E5", Some("2026-11-18"), false),
                 ],
                 uk_schedule: vec![],
-                tmdb_next_episode: None,
+                ..Default::default()
             },
             "2026-11-18",
         );
@@ -1099,7 +1375,7 @@ mod tests {
                     ep(4, 1, "Ring the Bells", Some("2026-09-01"), false),
                 ],
                 uk_schedule: vec![],
-                tmdb_next_episode: None,
+                ..Default::default()
             },
             "2026-11-18",
         );
@@ -1108,7 +1384,14 @@ mod tests {
             avail.category,
             WatchCategory::AwaitingUkDate { in_progress: true }
         );
-        assert_eq!(avail.badge, AvailabilityBadge::UkDateUnconfirmed);
+        assert_eq!(
+            avail.badge,
+            AvailabilityBadge::OriginDateFallback {
+                origin_country: "US".into(),
+                air_date: "2026-09-01".into(),
+                has_aired: true,
+            }
+        );
         assert!(avail.is_caught_up);
         assert!(avail.lacks_confirmed_uk_schedule);
         assert_eq!(avail.progress.percentage, 100.0);
@@ -1127,7 +1410,7 @@ mod tests {
                 enabled_subscriptions: subs(&["bbc_iplayer"]),
                 episodes: vec![ep(1, 1, "Ep 1", Some("2026-10-01"), false)],
                 uk_schedule: vec![],
-                tmdb_next_episode: None,
+                ..Default::default()
             },
             "2026-11-18",
         );
@@ -1158,7 +1441,7 @@ mod tests {
                     ep(5, 16, "Felina", Some("2013-09-29"), true),
                 ],
                 uk_schedule: vec![],
-                tmdb_next_episode: None,
+                ..Default::default()
             },
             "2026-11-18",
         );
@@ -1193,7 +1476,7 @@ mod tests {
                     ep(2, 1, "Episode 1", Some("2027-01-20"), false),
                 ],
                 uk_schedule: vec![],
-                tmdb_next_episode: None,
+                ..Default::default()
             },
             "2026-11-18",
         );
@@ -1243,7 +1526,7 @@ mod tests {
                     network_name: Some("Channel 5".into()),
                     is_enabled: true,
                 }],
-                tmdb_next_episode: None,
+                ..Default::default()
             },
             "2026-11-18",
         );
@@ -1270,7 +1553,10 @@ mod tests {
         ));
         assert_eq!(
             avail.episode_status.get(&(2, 2)),
-            Some(&RegionalDate::Unconfirmed)
+            Some(&RegionalDate::OriginDateOnly {
+                origin_country: "CA".into(),
+                date: "2026-10-08".into(),
+            })
         );
 
         // Step 2: schedule on disabled provider only -> NotOnYourServices
@@ -1293,13 +1579,175 @@ mod tests {
                     network_name: Some("NOW".into()),
                     is_enabled: false,
                 }],
-                tmdb_next_episode: None,
+                ..Default::default()
             },
             "2026-11-18",
         );
         assert_eq!(
             disabled_sched.episode_status.get(&(1, 1)),
             Some(&RegionalDate::NotOnYourServices)
+        );
+    }
+
+    #[test]
+    fn swat_exiles_sky_one_epg_resolves_tier_2_linear_broadcast() {
+        let avail = ShowAvailabilityResolver::resolve(
+            &ShowAvailabilityInput {
+                show_id: "292742".into(),
+                origin_country: Some("US".into()),
+                original_network: Some("STARZ".into()),
+                status: Some("Returning Series".into()),
+                gb_providers: vec![],
+                enabled_subscriptions: subs(&["sky_tv"]),
+                episodes: vec![
+                    ep(1, 1, "Clean Entry", Some("2026-09-25"), false),
+                    ep(1, 2, "Take the Shot", Some("2026-10-02"), false),
+                ],
+                uk_schedule: vec![],
+                uk_epg: vec![EpgFact {
+                    channel_name: "Sky One".into(),
+                    provider_id: "sky_tv".into(),
+                    season_number: Some(1),
+                    episode_number: Some(1),
+                    sub_title: Some("Clean Entry".into()),
+                    uk_air_date: "2026-12-03".into(), // Thursday
+                    uk_air_time: "21:00".into(),
+                    is_enabled: true,
+                }],
+                ..Default::default()
+            },
+            "2026-12-01",
+        );
+
+        assert_eq!(
+            avail.category,
+            WatchCategory::AiringSoon {
+                date: "2026-12-03".into()
+            }
+        );
+        assert_eq!(
+            avail.badge,
+            AvailabilityBadge::LinearBroadcast {
+                channel: "Sky One".into(),
+                air_date: "2026-12-03".into(),
+                air_time: "21:00".into(),
+            }
+        );
+        assert_eq!(
+            avail.badge.display_label().as_deref(),
+            Some("Sky One • Thu, 21:00")
+        );
+        assert!(!avail.lacks_confirmed_uk_schedule);
+        let release = avail.next_uk_release.unwrap();
+        assert_eq!(release.network_name.as_deref(), Some("Sky One"));
+        assert_eq!(release.air_time.as_deref(), Some("21:00"));
+        assert_eq!(release.air_date, "2026-12-03");
+    }
+
+    #[test]
+    fn gilded_age_s4_resolves_tier_3_only_with_season_level_confirmation() {
+        let mut season_gb_providers = HashMap::new();
+        season_gb_providers.insert(4, vec!["now_tv".into(), "sky_tv".into()]);
+
+        let avail = ShowAvailabilityResolver::resolve(
+            &ShowAvailabilityInput {
+                show_id: "81723".into(),
+                origin_country: Some("US".into()),
+                original_network: Some("HBO".into()),
+                status: Some("Returning Series".into()),
+                gb_providers: vec!["sky_tv".into(), "now_tv".into()],
+                season_gb_providers,
+                enabled_subscriptions: subs(&["sky_tv", "now_tv"]),
+                episodes: vec![
+                    ep(3, 8, "S3E8", Some("2025-08-10"), true),
+                    ep(4, 1, "Ring the Bells", Some("2026-11-01"), false),
+                ],
+                ..Default::default()
+            },
+            "2026-12-01",
+        );
+
+        assert_eq!(
+            avail.category,
+            WatchCategory::AvailableNow { in_progress: true }
+        );
+        assert_eq!(
+            avail.badge,
+            AvailabilityBadge::StreamingOnUk("NOW / Sky".into())
+        );
+        assert_eq!(
+            avail.badge.display_label().as_deref(),
+            Some("Streaming on NOW / Sky")
+        );
+        assert!(!avail.lacks_confirmed_uk_schedule);
+    }
+
+    #[test]
+    fn swat_exiles_s1_resolves_tier_3_when_tmdb_gb_has_now_or_sky() {
+        let avail = ShowAvailabilityResolver::resolve(
+            &ShowAvailabilityInput {
+                show_id: "292742".into(),
+                origin_country: Some("US".into()),
+                original_network: Some("STARZ".into()),
+                status: Some("Returning Series".into()),
+                gb_providers: vec!["now_tv".into()],
+                enabled_subscriptions: subs(&["now_tv"]),
+                episodes: vec![ep(1, 1, "Clean Entry", Some("2026-09-25"), false)],
+                ..Default::default()
+            },
+            "2026-12-01",
+        );
+
+        assert_eq!(
+            avail.category,
+            WatchCategory::AvailableNow { in_progress: false }
+        );
+        assert_eq!(
+            avail.badge,
+            AvailabilityBadge::StreamingOnUk("NOW".into())
+        );
+        assert!(!avail.lacks_confirmed_uk_schedule);
+    }
+
+    #[test]
+    fn dig_290826_falls_back_to_tier_4_origin_date_without_blocking_tracking() {
+        let avail = ShowAvailabilityResolver::resolve(
+            &ShowAvailabilityInput {
+                show_id: "290826".into(),
+                origin_country: Some("US".into()),
+                original_network: Some("Peacock".into()),
+                status: Some("Returning Series".into()),
+                gb_providers: vec![],
+                enabled_subscriptions: subs(&["sky_tv"]),
+                episodes: vec![ep(1, 1, "Pilot", Some("2026-11-23"), false)],
+                ..Default::default()
+            },
+            "2026-12-01",
+        );
+
+        assert_eq!(
+            avail.category,
+            WatchCategory::AwaitingUkDate { in_progress: false }
+        );
+        assert_eq!(
+            avail.badge,
+            AvailabilityBadge::OriginDateFallback {
+                origin_country: "US".into(),
+                air_date: "2026-11-23".into(),
+                has_aired: true,
+            }
+        );
+        assert_eq!(
+            avail.badge.display_label().as_deref(),
+            Some("US Aired: 2026-11-23 • UK Date TBA")
+        );
+        assert!(avail.lacks_confirmed_uk_schedule);
+        assert_eq!(
+            avail.episode_status.get(&(1, 1)),
+            Some(&RegionalDate::OriginDateOnly {
+                origin_country: "US".into(),
+                date: "2026-11-23".into(),
+            })
         );
     }
 }

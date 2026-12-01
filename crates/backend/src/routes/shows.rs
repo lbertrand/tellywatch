@@ -66,6 +66,63 @@ pub async fn get_show_detail(
                     .await;
                 let _ = state.priority_tx.try_send(canonical_id.clone());
             }
+            if !unhydrated {
+                let is_non_uk = detail
+                    .origin_country
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|c| !c.is_empty())
+                    .map(|c| !c.eq_ignore_ascii_case("GB") && !c.eq_ignore_ascii_case("UK"))
+                    .unwrap_or(false);
+                let lacks_uk = detail
+                    .availability
+                    .as_ref()
+                    .map(|a| a.lacks_confirmed_uk_schedule)
+                    .unwrap_or(false);
+
+                if is_non_uk && lacks_uk {
+                    if let (Some(ref tmdb_client), Some(ref wp_cache)) =
+                        (&state.tmdb_client, &state.watch_provider_cache)
+                    {
+                        let latest_season = detail
+                            .availability
+                            .as_ref()
+                            .and_then(|a| {
+                                a.next_to_watch
+                                    .as_ref()
+                                    .map(|n| n.season_number)
+                                    .or_else(|| a.episode_status.keys().map(|(s, _)| *s).max())
+                            })
+                            .filter(|&s| s > 0);
+                        if let Some(season_num) = latest_season {
+                            let client = tmdb_client.clone();
+                            let cache = wp_cache.clone();
+                            let cfg = state.config_store.clone();
+                            let show_id_bg = canonical_id.clone();
+                            tokio::spawn(async move {
+                                let region = cfg
+                                    .get_region()
+                                    .await
+                                    .unwrap_or_else(|_| "GB".to_string());
+                                if let Err(e) = client
+                                    .fetch_tv_watch_providers_cached(
+                                        &show_id_bg,
+                                        Some(season_num),
+                                        &region,
+                                        &*cache,
+                                    )
+                                    .await
+                                {
+                                    tracing::debug!(
+                                        "Background season watch/providers check failed for {show_id_bg} S{season_num}: {e}"
+                                    );
+                                }
+                            });
+                        }
+                    }
+                }
+            }
+
             detail.is_pending_hydration = unhydrated;
             Ok(Json(detail))
         }

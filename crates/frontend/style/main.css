@@ -1416,8 +1416,41 @@ body {
   color: #34d399;
 }
 
+.card-linear-badge {
+  color: #38bdf8;
+}
+
+.card-streaming-badge {
+  color: #34d399;
+}
+
+.card-origin-date-badge {
+  color: #cbd5e1;
+}
+
 .card-unconfirmed-badge {
   color: #94a3b8;
+}
+
+.uk-streaming-status,
+.uk-linear-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 9999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #34d399;
+}
+
+.uk-linear-status {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
 }
 
 .card-ended-badge {

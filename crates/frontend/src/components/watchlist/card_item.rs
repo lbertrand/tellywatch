@@ -62,7 +62,8 @@ pub fn WatchlistCardItem(
                     let is_ended = crate::components::watchlist::types::is_show_ended(entry.status.as_deref());
                     let upcoming_drop = match &badge_override {
                         Some(shared::models::AvailabilityBadge::Drops(d)) => Some(d.clone()),
-                        _ => current_progress
+                        Some(_) => None,
+                        None => current_progress
                             .up_next
                             .as_ref()
                             .and_then(|up_next_episode| up_next_episode.air_date.as_deref())
@@ -83,6 +84,7 @@ pub fn WatchlistCardItem(
                         progress_percentage: Some(current_progress.percentage),
                         in_watchlist: Some(true),
                         is_ended: Some(is_ended),
+                        availability_badge: badge_override.clone(),
                         on_watchlist_toggle,
                         on_click: Some(Callback::new(handle_card_nav)),
                     })

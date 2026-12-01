@@ -108,5 +108,33 @@ pub(crate) async fn upsert_show_videos_and_providers(
         }
     }
 
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let fetched_at = crate::pure::daily_export::format_rfc3339(now_secs);
+    let ids_json = serde_json::to_string(&detail.provider_ids).unwrap_or_else(|_| "[]".into());
+    let names: Vec<&str> = detail
+        .provider_links
+        .iter()
+        .map(|l| l.provider_name.as_str())
+        .collect();
+    let names_json = serde_json::to_string(&names).unwrap_or_else(|_| "[]".into());
+    sqlx::query(
+        "INSERT INTO show_watch_provider_cache (show_id, season_number, region, provider_ids, raw_provider_names, fetched_at) \
+         VALUES (?, -1, 'GB', ?, ?, ?) \
+         ON CONFLICT(show_id, season_number, region) DO UPDATE SET \
+           provider_ids = excluded.provider_ids, \
+           raw_provider_names = excluded.raw_provider_names, \
+           fetched_at = excluded.fetched_at",
+    )
+    .bind(&detail.id)
+    .bind(ids_json)
+    .bind(names_json)
+    .bind(fetched_at)
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
     Ok(())
 }

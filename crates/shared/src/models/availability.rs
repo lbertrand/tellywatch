@@ -10,6 +10,10 @@ use super::watchlist::ShowProgress;
 pub enum DateSource {
     /// Confirmed from TVMaze UK broadcast/streaming schedule_items.
     UkSchedule,
+    /// Confirmed from local cached UK XMLTV linear EPG (e.g. Sky One).
+    UkEpg,
+    /// Active UK OTT/simulcast availability from TMDB `results.GB` watch providers (e.g. NOW / Sky Go).
+    UkStreamingProvider,
     /// Domestic UK commission/broadcaster (GB origin or UK domestic network).
     UkDomestic,
     /// Global simultaneous SVOD platform on an enabled subscription.
@@ -27,6 +31,11 @@ pub enum RegionalDate {
         air_time: Option<String>,
         network_or_provider: Option<String>,
         source: DateSource,
+    },
+    /// Canonical origin-country air date preserved when UK linear/OTT date is TBA.
+    OriginDateOnly {
+        origin_country: String,
+        date: String,
     },
     /// Aired or scheduled in origin country, but no confirmed UK air date yet.
     #[default]
@@ -69,12 +78,99 @@ pub enum WatchCategory {
 pub enum AvailabilityBadge {
     AvailableNow,
     Drops(String),
+    LinearBroadcast {
+        channel: String,
+        air_date: String,
+        air_time: String,
+    },
+    StreamingOnUk(String),
+    OriginDateFallback {
+        origin_country: String,
+        air_date: String,
+        has_aired: bool,
+    },
     UkDateUnconfirmed,
     NotOnYourServices,
     CaughtUp,
     Ended,
     #[default]
     None,
+}
+
+/// Computes the 3-letter weekday abbreviation (`Mon`..`Sun`) for an ISO `YYYY-MM-DD` date
+/// using Howard Hinnant's civil-days algorithm.
+pub fn weekday_short_from_iso(date: &str) -> Option<&'static str> {
+    let trimmed = date.trim();
+    if trimmed.len() < 10 {
+        return None;
+    }
+    let prefix = &trimmed[..10];
+    let bytes = prefix.as_bytes();
+    if bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let y: i64 = prefix[..4].parse().ok()?;
+    let m: u64 = prefix[5..7].parse().ok()?;
+    let d: u64 = prefix[8..10].parse().ok()?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let y = y - if m <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days_since_epoch = era * 146_097 + (doe as i64) - 719_468;
+    let dow = (days_since_epoch + 4).rem_euclid(7);
+    Some(match dow {
+        0 => "Sun",
+        1 => "Mon",
+        2 => "Tue",
+        3 => "Wed",
+        4 => "Thu",
+        5 => "Fri",
+        _ => "Sat",
+    })
+}
+
+impl AvailabilityBadge {
+    /// Formats a human-readable badge label for tiered UK availability states.
+    pub fn display_label(&self) -> Option<String> {
+        match self {
+            Self::LinearBroadcast {
+                channel,
+                air_date,
+                air_time,
+            } => {
+                let time = air_time.trim();
+                match (weekday_short_from_iso(air_date), time.is_empty()) {
+                    (Some(day), false) => Some(format!("{channel} • {day}, {time}")),
+                    (Some(day), true) => Some(format!("{channel} • {day}")),
+                    (None, false) => Some(format!("{channel} • {time}")),
+                    (None, true) => Some(channel.clone()),
+                }
+            }
+            Self::StreamingOnUk(label) => Some(format!("Streaming on {label}")),
+            Self::OriginDateFallback {
+                origin_country,
+                air_date,
+                has_aired,
+            } => {
+                if *has_aired {
+                    Some(format!("{origin_country} Aired: {air_date} • UK Date TBA"))
+                } else {
+                    Some(format!("{origin_country} Airs: {air_date} • UK Date TBA"))
+                }
+            }
+            Self::AvailableNow => Some("Available Now".to_string()),
+            Self::Drops(date) => Some(format!("Drops {date}")),
+            Self::UkDateUnconfirmed => Some("UK Date Unconfirmed".to_string()),
+            Self::NotOnYourServices => Some("Not on your services".to_string()),
+            Self::CaughtUp => Some("Caught Up".to_string()),
+            Self::Ended => Some("Ended".to_string()),
+            Self::None => None,
+        }
+    }
 }
 
 mod episode_status_serde {
@@ -214,5 +310,58 @@ mod tests {
         let parsed: ShowAvailability =
             serde_json::from_str(&json).expect("deserialize ShowAvailability");
         assert_eq!(parsed, avail);
+    }
+
+    #[test]
+    fn tiered_uk_availability_badges_and_serde_roundtrip() {
+        let linear = AvailabilityBadge::LinearBroadcast {
+            channel: "Sky One".into(),
+            air_date: "2026-12-03".into(), // Thursday
+            air_time: "21:00".into(),
+        };
+        assert_eq!(linear.display_label().as_deref(), Some("Sky One • Thu, 21:00"));
+
+        let streaming = AvailabilityBadge::StreamingOnUk("NOW / Sky".into());
+        assert_eq!(
+            streaming.display_label().as_deref(),
+            Some("Streaming on NOW / Sky")
+        );
+
+        let aired_origin = AvailabilityBadge::OriginDateFallback {
+            origin_country: "US".into(),
+            air_date: "2026-10-05".into(),
+            has_aired: true,
+        };
+        assert_eq!(
+            aired_origin.display_label().as_deref(),
+            Some("US Aired: 2026-10-05 • UK Date TBA")
+        );
+
+        let future_origin = AvailabilityBadge::OriginDateFallback {
+            origin_country: "US".into(),
+            air_date: "2027-03-15".into(),
+            has_aired: false,
+        };
+        assert_eq!(
+            future_origin.display_label().as_deref(),
+            Some("US Airs: 2027-03-15 • UK Date TBA")
+        );
+
+        let rd_origin = RegionalDate::OriginDateOnly {
+            origin_country: "US".into(),
+            date: "2026-10-05".into(),
+        };
+        let json = serde_json::to_string(&rd_origin).unwrap();
+        let back: RegionalDate = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, rd_origin);
+
+        for src in [
+            DateSource::UkEpg,
+            DateSource::UkStreamingProvider,
+        ] {
+            let s = serde_json::to_string(&src).unwrap();
+            let b: DateSource = serde_json::from_str(&s).unwrap();
+            assert_eq!(b, src);
+        }
     }
 }

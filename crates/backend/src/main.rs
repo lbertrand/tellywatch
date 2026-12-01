@@ -108,6 +108,7 @@ where
     let tmdb_client = Arc::new(TmdbClient::new().with_config_store(config_store.clone()));
     let tvmaze_client = Arc::new(TvMazeClient::new());
     let tmdb_adapter = Arc::new(TmdbScheduleAdapter::new());
+    let epg_client = Arc::new(engine::XmltvEpgClient::new());
 
     // Ingest/sync schedule listings from TvMazeClient into SQLite store for the configured region:
     let region = config_store
@@ -119,6 +120,31 @@ where
     {
         tracing::warn!("Initial TVMaze schedule ingestion warning: {error}");
     }
+
+    // Non-blocking startup sync for UK XMLTV EPG (respects 24h cooldown):
+    let epg_client_startup = epg_client.clone();
+    let engine_startup = engine.clone();
+    let config_store_startup = config_store.clone();
+    let region_startup = region.clone();
+    tokio::spawn(async move {
+        match backend::sync_uk_epg(
+            &epg_client_startup,
+            &*engine_startup,
+            &*config_store_startup,
+            &region_startup,
+            false,
+        )
+        .await
+        {
+            Ok(count) if count > 0 => {
+                tracing::info!("Initial UK XMLTV EPG sync ready: {count} programmes cached");
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!("Initial UK XMLTV EPG sync warning: {error}");
+            }
+        }
+    });
 
     // Spawn background TMDB cumulative snapshot seeder worker followed by WorkerCoordinator:
     let seeder = Arc::new(TmdbExportSeeder::new());
@@ -180,6 +206,7 @@ where
             .with_queue_store(engine.clone())
             .with_watchlist_store(engine.clone())
             .with_provider_sync(config_store.clone(), tmdb_adapter.clone(), engine.clone())
+            .with_epg_sync(epg_client.clone(), engine.clone())
             .with_backup_coordinator(backup_coordinator.clone()),
     );
 
@@ -202,6 +229,10 @@ where
     .with_priority_tx(priority_tx)
     .with_coordinator(coordinator.clone())
     .with_backup_coordinator(backup_coordinator.clone())
+    .with_epg_store(engine.clone())
+    .with_epg_client(epg_client)
+    .with_watch_provider_cache(engine.clone())
+    .with_tmdb_client(tmdb_client)
     .with_bound_port(bound_port);
     state.stats_cache = stats_cache;
 

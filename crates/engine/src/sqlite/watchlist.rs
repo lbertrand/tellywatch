@@ -445,7 +445,8 @@ impl WatchlistStore for SqliteEngine {
                     .get(&(season_num_u32, episode_num_u32))
                     .cloned();
                 let eff_date = match &rd {
-                    Some(RegionalDate::Confirmed { date, .. }) => Some(date.clone()),
+                    Some(RegionalDate::Confirmed { date, .. })
+                    | Some(RegionalDate::OriginDateOnly { date, .. }) => Some(date.clone()),
                     Some(_) => None,
                     None => None,
                 };

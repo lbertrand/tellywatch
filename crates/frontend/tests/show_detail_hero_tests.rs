@@ -1090,6 +1090,7 @@ mod when_formatting_upcoming_drop_subtitles_on_cards {
             progress_percentage: None,
             in_watchlist: Some(true),
             is_ended: None,
+            availability_badge: None,
             on_watchlist_toggle: None,
             on_click: None,
         };

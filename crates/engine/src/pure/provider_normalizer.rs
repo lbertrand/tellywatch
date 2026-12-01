@@ -263,8 +263,10 @@ impl ProviderNormalizer {
             }
             "sky tv" | "sky go" | "sky" | "sky atlantic" | "sky max" | "sky witness"
             | "sky comedy" | "sky documentaries" | "sky crime" | "sky arts" | "sky cinema"
-            | "sky sports" => c("sky_tv", "Sky TV"),
-            "now" | "now tv" | "now tv cinema" | "now tv entertainment" => c("now_tv", "NOW"),
+            | "sky sports" | "sky one" | "sky showcase" | "sky sci-fi" | "sky scifi"
+            | "sky replay" | "sky mix" | "sky history" | "sky nature" => c("sky_tv", "Sky TV"),
+            "now" | "now tv" | "now tv cinema" | "now tv entertainment" | "now entertainment"
+            | "now sky" | "now tv sky" => c("now_tv", "NOW"),
             "netflix" | "netflix uk" => c("netflix_uk", "Netflix UK"),
             "disney+" | "disney plus" | "disney+ uk" => c("disney_plus_uk", "Disney+ UK"),
             "apple tv+" | "apple tv plus" | "apple tv" => c("apple_tv_plus", "Apple TV+"),
@@ -339,7 +341,10 @@ mod tests {
                     ("ITVX Premium", "itvx", "ITVX"),
                     ("Channel 4", "channel4", "Channel 4"),
                     ("Sky Go", "sky_tv", "Sky TV"),
+                    ("Sky One", "sky_tv", "Sky TV"),
+                    ("Sky Showcase", "sky_tv", "Sky TV"),
                     ("NOW", "now_tv", "NOW"),
+                    ("NOW Entertainment", "now_tv", "NOW"),
                     ("Amazon Prime Video", "prime_video_uk", "Prime Video UK"),
                     ("Apple TV+", "apple_tv_plus", "Apple TV+"),
                 ];

@@ -13,6 +13,7 @@ pub struct MockConfigStore {
     region: Arc<RwLock<Option<String>>>,
     concurrency: Arc<RwLock<Option<usize>>>,
     google_drive: Arc<RwLock<GoogleDriveConfig>>,
+    xmltv_epg_url: Arc<RwLock<Option<String>>>,
     fail_get: Arc<AtomicBool>,
     fail_set: Arc<AtomicBool>,
 }
@@ -30,6 +31,7 @@ impl MockConfigStore {
             region: Arc::new(RwLock::new(None)),
             concurrency: Arc::new(RwLock::new(None)),
             google_drive: Arc::new(RwLock::new(GoogleDriveConfig::default())),
+            xmltv_epg_url: Arc::new(RwLock::new(None)),
             fail_get: Arc::new(AtomicBool::new(false)),
             fail_set: Arc::new(AtomicBool::new(false)),
         }
@@ -62,6 +64,12 @@ impl MockConfigStore {
     /// Pre-configures Google Drive OAuth and backup settings.
     pub fn with_google_drive_config(mut self, config: GoogleDriveConfig) -> Self {
         self.google_drive = Arc::new(RwLock::new(config));
+        self
+    }
+
+    /// Pre-configures an XMLTV EPG feed URL.
+    pub fn with_xmltv_epg_url<S: Into<String>>(mut self, url: S) -> Self {
+        self.xmltv_epg_url = Arc::new(RwLock::new(Some(url.into())));
         self
     }
 }
@@ -133,6 +141,21 @@ impl ConfigStore for MockConfigStore {
         }
         let mut guard = self.google_drive.write().await;
         *guard = config.clone();
+        Ok(())
+    }
+
+    async fn get_xmltv_epg_url(&self) -> Result<Option<String>, ConfigError> {
+        if self.fail_get.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock get failure".to_string()));
+        }
+        Ok(self.xmltv_epg_url.read().await.clone())
+    }
+
+    async fn set_xmltv_epg_url(&self, url: Option<&str>) -> Result<(), ConfigError> {
+        if self.fail_set.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock set failure".to_string()));
+        }
+        *self.xmltv_epg_url.write().await = url.map(str::to_string);
         Ok(())
     }
 }

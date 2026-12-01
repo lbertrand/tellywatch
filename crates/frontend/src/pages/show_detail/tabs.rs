@@ -30,7 +30,7 @@ pub fn EpisodeCard(
     let episode_number = episode.episode_number;
     let watched_signal = RwSignal::new(episode.watched);
     let title = episode.name.clone();
-    let air_date = episode.air_date.clone();
+    let air_date = super::seasons::format_episode_air_date(&episode);
     let synopsis = episode
         .overview
         .clone()

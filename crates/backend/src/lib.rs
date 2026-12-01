@@ -16,14 +16,14 @@ pub use launcher::{
 };
 pub use routes::{
     add_to_watchlist_handler, catalog_status_handler, get_backup_status_handler,
-    get_catalog_status_handler, get_config_handler, get_dashboard_handler, get_schedule_handler,
-    get_show_detail, get_show_progress_handler, get_show_seasons_handler,
+    get_catalog_status_handler, get_config_handler, get_dashboard_handler, get_epg_config_handler,
+    get_schedule_handler, get_show_detail, get_show_progress_handler, get_show_seasons_handler,
     get_subscriptions_handler, get_watchlist_handler, google_auth_url_handler,
     google_disconnect_handler, google_oauth_callback_handler, health_handler,
     remove_from_watchlist_handler, reset_watch_handler, restore_db_snapshot_handler,
     restore_user_data_handler, search_handler, search_shows_handler, set_config_handler,
-    sync_catalog_handler, sync_db_snapshot_handler, sync_schedule_handler, sync_uk_schedule,
-    sync_user_data_handler, system_status_handler, toggle_episode_watch_handler,
+    set_epg_config_handler, sync_catalog_handler, sync_db_snapshot_handler, sync_epg_handler,
+    sync_schedule_handler, sync_uk_epg, sync_uk_schedule, sync_user_data_handler, system_status_handler, toggle_episode_watch_handler,
     toggle_season_watch_handler, toggle_series_watch_handler, update_backup_config_handler,
     update_subscriptions_handler, BackupState, CatalogState, CatalogStatusResponse, ConfigState,
     DashboardRouter, DashboardState, EpisodeWatchPayload, ResetWatchPayload, ScheduleState,
@@ -54,6 +54,10 @@ pub fn create_router(state: ServerState) -> Router {
             axum::routing::post(set_config_handler),
         )
         .route(
+            "/api/v1/config/epg",
+            get(get_epg_config_handler).post(set_epg_config_handler),
+        )
+        .route(
             "/api/v1/config/subscriptions",
             get(get_subscriptions_handler).post(update_subscriptions_handler),
         )
@@ -61,6 +65,10 @@ pub fn create_router(state: ServerState) -> Router {
         .route(
             "/api/v1/schedule/sync",
             axum::routing::post(sync_schedule_handler),
+        )
+        .route(
+            "/api/v1/schedule/epg/sync",
+            axum::routing::post(sync_epg_handler),
         )
         .route("/api/v1/shows/search", get(search_shows_handler))
         .route("/api/v1/shows/{id}", get(get_show_detail))

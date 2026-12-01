@@ -111,3 +111,60 @@ pub async fn set_config_handler(
             .into_response(),
     }
 }
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct EpgConfigPayload {
+    pub xmltv_epg_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_url: Option<String>,
+}
+
+/// Handler for `GET /api/v1/config/epg`.
+pub async fn get_epg_config_handler(State(config_state): State<ConfigState>) -> impl IntoResponse {
+    match config_state.config_store.get_xmltv_epg_url().await {
+        Ok(xmltv_epg_url) => (
+            StatusCode::OK,
+            Json(EpgConfigPayload {
+                xmltv_epg_url,
+                default_url: Some(engine::DEFAULT_UK_XMLTV_EPG_URL.to_string()),
+            }),
+        )
+            .into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({
+                "error": format!("Failed to read EPG configuration: {error}")
+            })),
+        )
+            .into_response(),
+    }
+}
+
+/// Handler for `POST /api/v1/config/epg`.
+pub async fn set_epg_config_handler(
+    State(config_state): State<ConfigState>,
+    Json(payload): Json<EpgConfigPayload>,
+) -> impl IntoResponse {
+    let cleaned = payload
+        .xmltv_epg_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    match config_state.config_store.set_xmltv_epg_url(cleaned).await {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(EpgConfigPayload {
+                xmltv_epg_url: cleaned.map(str::to_string),
+                default_url: None,
+            }),
+        )
+            .into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({
+                "error": format!("Failed to persist EPG configuration: {error}")
+            })),
+        )
+            .into_response(),
+    }
+}

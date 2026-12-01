@@ -1,20 +1,25 @@
 use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
-use shared::models::{matches_subscription, EngineError, NextEpisodeAirInfo, ShowAvailability};
+use shared::models::{
+    matches_sky_linear_subscription, matches_subscription, EngineError, NextEpisodeAirInfo,
+    ShowAvailability,
+};
 use sqlx::{Pool, Sqlite};
 
 use crate::pure::availability::{
-    uk_today_date_string, EpisodeFact, ScheduleFact, ShowAvailabilityInput,
+    uk_today_date_string, EpgFact, EpisodeFact, ScheduleFact, ShowAvailabilityInput,
     ShowAvailabilityResolver,
 };
+use crate::pure::xmltv::{epg_titles_match, normalize_epg_title, XmltvProgramme};
 use crate::sqlite::details_mapping::parse_next_episode;
 use crate::sqlite::SqliteEngine;
-use crate::traits::ShowAvailabilityStore;
+use crate::traits::{EpgStore, ShowAvailabilityStore};
 
 type ShowMetaRow = (
     String,
     String,
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -79,11 +84,33 @@ impl ShowAvailabilityStore for SqliteEngine {
         let enabled_subscriptions: HashSet<String> = enabled_rows.into_iter().collect();
 
         let uk_today = uk_today_date_string();
+        let (epg_min_date,): (String,) = sqlx::query_as("SELECT DATE('now', '-2 days')")
+            .fetch_one(&pool)
+            .await
+            .unwrap_or_else(|_| (uk_today.clone(),));
+        let active_epg = self
+            .get_active_epg_programmes(&epg_min_date)
+            .await
+            .unwrap_or_default();
+        let mut epg_by_norm_title: HashMap<String, Vec<usize>> = HashMap::new();
+        for (idx, prog) in active_epg.iter().enumerate() {
+            epg_by_norm_title
+                .entry(prog.normalized_title.clone())
+                .or_default()
+                .push(idx);
+        }
+
         let mut results = HashMap::with_capacity(unique_ids.len());
 
         for chunk in unique_ids.chunks(200) {
             let inputs = self
-                .load_availability_inputs_chunk(&pool, chunk, &enabled_subscriptions)
+                .load_availability_inputs_chunk(
+                    &pool,
+                    chunk,
+                    &enabled_subscriptions,
+                    &active_epg,
+                    &epg_by_norm_title,
+                )
                 .await?;
             for (id, input) in inputs {
                 let resolved = ShowAvailabilityResolver::resolve(&input, &uk_today);
@@ -101,6 +128,8 @@ impl SqliteEngine {
         pool: &Pool<Sqlite>,
         ids: &[String],
         enabled_subscriptions: &HashSet<String>,
+        active_epg: &[XmltvProgramme],
+        epg_by_norm_title: &HashMap<String, Vec<usize>>,
     ) -> Result<HashMap<String, ShowAvailabilityInput>, EngineError> {
         let mut inputs: HashMap<String, ShowAvailabilityInput> = HashMap::with_capacity(ids.len());
         for id in ids {
@@ -117,6 +146,7 @@ impl SqliteEngine {
         // 1. Load core show + show_details metadata
         let mut shows_qb = sqlx::QueryBuilder::<Sqlite>::new(
             "SELECT s.id, COALESCE(NULLIF(TRIM(s.title), ''), s.id), \
+             COALESCE(sd.original_title, s.original_title), \
              COALESCE(sd.origin_country, s.origin_country), \
              COALESCE(sd.original_network, s.original_network), \
              sd.status, s.provider_ids, \
@@ -144,6 +174,7 @@ impl SqliteEngine {
         for (
             id,
             title,
+            original_title,
             origin_country,
             original_network,
             status,
@@ -176,12 +207,62 @@ impl SqliteEngine {
                 next_air_date,
             );
 
+            // Match active UK XMLTV EPG programmes by normalized title (or fuzzy fallback)
+            let mut matched_epg_facts: Vec<EpgFact> = Vec::new();
+            if !active_epg.is_empty() {
+                let mut matched_indices: Vec<usize> = Vec::new();
+                let mut seen_epg_idx: HashSet<usize> = HashSet::new();
+                let candidate_titles: Vec<&str> = std::iter::once(title.as_str())
+                    .chain(original_title.as_deref())
+                    .filter(|t| !t.trim().is_empty())
+                    .collect();
+
+                for cand in &candidate_titles {
+                    let norm = normalize_epg_title(cand);
+                    if let Some(idxs) = epg_by_norm_title.get(&norm) {
+                        for &idx in idxs {
+                            if seen_epg_idx.insert(idx) {
+                                matched_indices.push(idx);
+                            }
+                        }
+                    }
+                }
+                if matched_indices.is_empty() {
+                    for (idx, prog) in active_epg.iter().enumerate() {
+                        if candidate_titles
+                            .iter()
+                            .any(|cand| epg_titles_match(cand, &prog.title))
+                            && seen_epg_idx.insert(idx)
+                        {
+                            matched_indices.push(idx);
+                        }
+                    }
+                }
+                for idx in matched_indices {
+                    let p = &active_epg[idx];
+                    matched_epg_facts.push(EpgFact {
+                        channel_name: p.channel_name.clone(),
+                        provider_id: p.provider_id.clone(),
+                        season_number: p.season_number,
+                        episode_number: p.episode_number,
+                        sub_title: p.sub_title.clone(),
+                        uk_air_date: p.uk_air_date.clone(),
+                        uk_air_time: p.uk_air_time.clone(),
+                        is_enabled: matches_sky_linear_subscription(
+                            &p.provider_id,
+                            enabled_subscriptions,
+                        ),
+                    });
+                }
+            }
+
             if let Some(entry) = inputs.get_mut(&id) {
                 entry.origin_country = origin_country;
                 entry.original_network = original_network;
                 entry.status = status;
                 entry.gb_providers = parsed_provider_ids;
                 entry.tmdb_next_episode = tmdb_next_episode;
+                entry.uk_epg = matched_epg_facts;
             }
         }
 
@@ -208,6 +289,35 @@ impl SqliteEngine {
             if let Some(entry) = inputs.get_mut(&show_id) {
                 if !entry.gb_providers.contains(&provider_id) {
                     entry.gb_providers.push(provider_id);
+                }
+            }
+        }
+
+        // 2b. Load season-level TMDB watch_provider_cache rows (season_number > 0, GB/UK)
+        let mut season_prov_qb = sqlx::QueryBuilder::<Sqlite>::new(
+            "SELECT show_id, season_number, provider_ids FROM show_watch_provider_cache \
+             WHERE season_number > 0 AND UPPER(region) IN ('GB', 'UK') AND show_id IN (",
+        );
+        {
+            let mut separated = season_prov_qb.separated(", ");
+            for id in ids {
+                separated.push_bind(id);
+            }
+        }
+        season_prov_qb.push(")");
+
+        let season_prov_rows: Vec<(String, i64, String)> = season_prov_qb
+            .build_query_as()
+            .fetch_all(pool)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        for (show_id, season_num, provider_ids_json) in season_prov_rows {
+            if let Ok(sn) = u32::try_from(season_num) {
+                if let Ok(pids) = serde_json::from_str::<Vec<String>>(&provider_ids_json) {
+                    if let Some(entry) = inputs.get_mut(&show_id) {
+                        entry.season_gb_providers.insert(sn, pids);
+                    }
                 }
             }
         }

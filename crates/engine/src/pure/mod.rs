@@ -7,9 +7,10 @@ pub mod provider_normalizer;
 pub mod regional_air_date;
 pub mod schedule_merger;
 pub mod up_next;
+pub mod xmltv;
 
 pub use availability::{
-    uk_today_date_string, uk_today_from_epoch_secs, EpisodeFact, ScheduleFact,
+    uk_today_date_string, uk_today_from_epoch_secs, EpgFact, EpisodeFact, ScheduleFact,
     ShowAvailabilityInput, ShowAvailabilityResolver,
 };
 pub use bbfc::{extract_bbfc_rating, parse_bbfc_rating, BbfcRating};
@@ -28,3 +29,7 @@ pub use regional_air_date::{
 pub use schedule_merger::{merge_schedules, ScheduleMerger};
 pub use shared::models::{DashboardData, RawScheduleDrop, TrendingShowCard, UpcomingDropCard};
 pub use up_next::UpNextEngine;
+pub use xmltv::{
+    canonicalize_uk_epg_channel, epg_titles_match, normalize_epg_title, parse_episode_num,
+    parse_xmltv_timestamp, EpgSyncMetadata, XmltvChannel, XmltvParser, XmltvProgramme,
+};

@@ -63,6 +63,7 @@ impl PureShowCardInteractiveDriver {
             progress_percentage: None,
             in_watchlist: Some(self.in_watchlist.get()),
             is_ended: None,
+            availability_badge: None,
             on_watchlist_toggle: Some(self.on_watchlist_toggle),
             on_click: Some(self.on_click),
         };
@@ -123,6 +124,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: None,
                 in_watchlist: None,
                 is_ended: None,
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -170,6 +172,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: None,
                 in_watchlist: Some(false),
                 is_ended: None,
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -227,6 +230,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: None,
                 in_watchlist: None,
                 is_ended: None,
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: None,
             };
@@ -268,6 +272,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: None,
                 in_watchlist: None,
                 is_ended: None,
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: None,
             };
@@ -315,6 +320,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: None,
                 in_watchlist: None,
                 is_ended: None,
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: None,
             };
@@ -367,6 +373,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: Some(45.5),
                 in_watchlist: Some(true),
                 is_ended: None,
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -417,6 +424,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: None,
                 in_watchlist: Some(false),
                 is_ended: None,
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -455,6 +463,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: None,
                 in_watchlist: Some(false),
                 is_ended: Some(true),
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: None,
             };
@@ -488,6 +497,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: None,
                 in_watchlist: Some(false),
                 is_ended: Some(true),
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: None,
             };
@@ -523,6 +533,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: Some(0.0), // 0% progress
                 in_watchlist: Some(false),
                 is_ended: None,
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -567,6 +578,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: None,
                 in_watchlist: None,
                 is_ended: None,
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -611,6 +623,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: None,
                 in_watchlist: Some(false),
                 is_ended: None,
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };
@@ -653,6 +666,7 @@ mod when_rendering_pure_show_card {
                 progress_percentage: None,
                 in_watchlist: Some(true),
                 is_ended: None,
+                availability_badge: None,
                 on_watchlist_toggle: None,
                 on_click: Some(on_click),
             };

@@ -1,0 +1,958 @@
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Cursor};
+
+use flate2::read::GzDecoder;
+use serde::{Deserialize, Serialize};
+
+use crate::pure::availability::uk_today_from_epoch_secs;
+use crate::pure::daily_export::format_rfc3339;
+
+/// Parsed `<channel>` metadata from an XMLTV feed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmltvChannel {
+    pub id: String,
+    pub display_names: Vec<String>,
+}
+
+/// Parsed and UK-canonicalized `<programme>` entry from an XMLTV feed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmltvProgramme {
+    pub id: String,
+    pub channel_id: String,
+    pub channel_name: String,
+    pub provider_id: String,
+    pub title: String,
+    pub normalized_title: String,
+    pub sub_title: Option<String>,
+    pub season_number: Option<u32>,
+    pub episode_number: Option<u32>,
+    pub start_utc: String,
+    pub stop_utc: String,
+    pub uk_air_date: String,
+    pub uk_air_time: String,
+    pub description: Option<String>,
+}
+
+/// Metadata recording the most recent UK XMLTV EPG sync.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EpgSyncMetadata {
+    pub source_url: String,
+    pub last_synced_at: String,
+    pub programme_count: u64,
+}
+
+/// Pure XMLTV parser for UK linear broadcast schedules (plain XML or `.xml.gz`).
+pub struct XmltvParser;
+
+impl XmltvParser {
+    /// Parses an XMLTV payload from raw bytes (automatically decompressing gzip if `[0x1f, 0x8b]` is present).
+    pub fn parse_bytes(bytes: &[u8]) -> Result<Vec<XmltvProgramme>, String> {
+        if bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b {
+            let decoder = GzDecoder::new(Cursor::new(bytes));
+            Self::parse_reader(BufReader::new(decoder))
+        } else {
+            Self::parse_reader(BufReader::new(Cursor::new(bytes)))
+        }
+    }
+
+    /// Parses an XMLTV stream from a `BufRead` source, filtering to recognized UK linear channels.
+    pub fn parse_reader<R: BufRead>(mut reader: R) -> Result<Vec<XmltvProgramme>, String> {
+        let mut raw = String::new();
+        reader
+            .read_to_string(&mut raw)
+            .map_err(|e| format!("Failed to read XMLTV stream: {e}"))?;
+        Self::parse_str(&raw)
+    }
+
+    /// Parses an XMLTV XML string into UK-canonicalized `XmltvProgramme` entries.
+    pub fn parse_str(xml: &str) -> Result<Vec<XmltvProgramme>, String> {
+        let mut channels: HashMap<String, XmltvChannel> = HashMap::new();
+        let mut raw_programmes: Vec<RawProgramme> = Vec::new();
+
+        let bytes = xml.as_bytes();
+        let len = bytes.len();
+        let mut i = 0;
+
+        let mut in_channel: Option<XmltvChannel> = None;
+        let mut in_programme: Option<RawProgramme> = None;
+        let mut current_tag: Option<(String, String)> = None; // (tag_name, attr_system)
+        let mut text_buf = String::new();
+
+        while i < len {
+            if bytes[i] == b'<' {
+                // Flush accumulated text into current element if inside a leaf tag
+                if let Some((ref tag, ref system)) = current_tag {
+                    let decoded = decode_xml_entities(text_buf.trim());
+                    if !decoded.is_empty() {
+                        if let Some(ref mut ch) = in_channel {
+                            if tag == "display-name" {
+                                ch.display_names.push(decoded);
+                            }
+                        } else if let Some(ref mut prog) = in_programme {
+                            match tag.as_str() {
+                                "title" => {
+                                    if prog.title.is_none() {
+                                        prog.title = Some(decoded);
+                                    }
+                                }
+                                "sub-title" => {
+                                    if prog.sub_title.is_none() {
+                                        prog.sub_title = Some(decoded);
+                                    }
+                                }
+                                "desc" => {
+                                    if prog.description.is_none() {
+                                        prog.description = Some(decoded);
+                                    }
+                                }
+                                "episode-num" => {
+                                    prog.episode_nums.push((system.clone(), decoded));
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    text_buf.clear();
+                }
+
+                // Comment <!-- ... -->
+                if xml[i..].starts_with("<!--") {
+                    if let Some(end) = xml[i + 4..].find("-->") {
+                        i += 4 + end + 3;
+                        continue;
+                    } else {
+                        break;
+                    }
+                }
+
+                // CDATA <![CDATA[ ... ]]>
+                if xml[i..].starts_with("<![CDATA[") {
+                    if let Some(end) = xml[i + 9..].find("]]>") {
+                        if current_tag.is_some() {
+                            text_buf.push_str(&xml[i + 9..i + 9 + end]);
+                        }
+                        i += 9 + end + 3;
+                        continue;
+                    } else {
+                        break;
+                    }
+                }
+
+                // Processing instruction <?...?> or <!DOCTYPE ...>
+                if xml[i..].starts_with("<?") || xml[i..].starts_with("<!") {
+                    if let Some(end) = xml[i..].find('>') {
+                        i += end + 1;
+                        continue;
+                    } else {
+                        break;
+                    }
+                }
+
+                let Some(close_rel) = find_tag_end(&xml[i + 1..]) else {
+                    break;
+                };
+                let tag_inner = xml[i + 1..i + 1 + close_rel].trim();
+                i += 1 + close_rel + 1;
+
+                if tag_inner.is_empty() {
+                    continue;
+                }
+
+                if let Some(closing) = tag_inner.strip_prefix('/') {
+                    let tag_name = closing.trim().to_ascii_lowercase();
+                    if current_tag
+                        .as_ref()
+                        .is_some_and(|(t, _)| t == &tag_name)
+                    {
+                        current_tag = None;
+                        text_buf.clear();
+                    }
+                    if tag_name == "channel" {
+                        if let Some(ch) = in_channel.take() {
+                            channels.insert(ch.id.clone(), ch);
+                        }
+                    } else if tag_name == "programme" {
+                        if let Some(prog) = in_programme.take() {
+                            raw_programmes.push(prog);
+                        }
+                    }
+                } else {
+                    let self_closing = tag_inner.ends_with('/');
+                    let inner_clean = tag_inner.trim_end_matches('/').trim();
+                    let (tag_name, attrs) = split_tag_and_attrs(inner_clean);
+                    let tag_lower = tag_name.to_ascii_lowercase();
+
+                    if !self_closing {
+                        match tag_lower.as_str() {
+                            "channel" => {
+                                let id = get_attr(attrs, "id").unwrap_or_default();
+                                in_channel = Some(XmltvChannel {
+                                    id,
+                                    display_names: Vec::new(),
+                                });
+                            }
+                            "programme" => {
+                                in_programme = Some(RawProgramme {
+                                    channel_id: get_attr(attrs, "channel").unwrap_or_default(),
+                                    start_raw: get_attr(attrs, "start").unwrap_or_default(),
+                                    stop_raw: get_attr(attrs, "stop").unwrap_or_default(),
+                                    title: None,
+                                    sub_title: None,
+                                    description: None,
+                                    episode_nums: Vec::new(),
+                                });
+                            }
+                            "display-name" | "title" | "sub-title" | "desc" | "episode-num" => {
+                                let system = get_attr(attrs, "system").unwrap_or_default();
+                                current_tag = Some((tag_lower, system));
+                                text_buf.clear();
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            } else if current_tag.is_some() {
+                if let Some(next_lt) = xml[i..].find('<') {
+                    text_buf.push_str(&xml[i..i + next_lt]);
+                    i += next_lt;
+                } else {
+                    text_buf.push_str(&xml[i..]);
+                    break;
+                }
+            } else if let Some(next_lt) = xml[i..].find('<') {
+                i += next_lt;
+            } else {
+                break;
+            }
+        }
+
+        let mut out = Vec::new();
+        for raw in raw_programmes {
+            let Some(title) = raw.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+            else {
+                continue;
+            };
+            let display_names = channels
+                .get(&raw.channel_id)
+                .map(|c| c.display_names.as_slice())
+                .unwrap_or(&[]);
+            let Some((channel_name, provider_id)) =
+                canonicalize_uk_epg_channel(&raw.channel_id, display_names)
+            else {
+                continue;
+            };
+            let Some((start_utc, uk_air_date, uk_air_time)) =
+                parse_xmltv_timestamp(&raw.start_raw)
+            else {
+                continue;
+            };
+            let stop_utc = parse_xmltv_timestamp(&raw.stop_raw)
+                .map(|(utc, _, _)| utc)
+                .unwrap_or_else(|| start_utc.clone());
+
+            let (season_number, episode_number) = resolve_episode_numbers(&raw.episode_nums);
+            let normalized_title = normalize_epg_title(&title);
+            let id = format!("epg:{}:{}:{}", raw.channel_id, start_utc, normalized_title);
+
+            out.push(XmltvProgramme {
+                id,
+                channel_id: raw.channel_id,
+                channel_name,
+                provider_id,
+                title,
+                normalized_title,
+                sub_title: raw.sub_title,
+                season_number,
+                episode_number,
+                start_utc,
+                stop_utc,
+                uk_air_date,
+                uk_air_time,
+                description: raw.description,
+            });
+        }
+
+        Ok(out)
+    }
+}
+
+#[derive(Debug)]
+struct RawProgramme {
+    channel_id: String,
+    start_raw: String,
+    stop_raw: String,
+    title: Option<String>,
+    sub_title: Option<String>,
+    description: Option<String>,
+    episode_nums: Vec<(String, String)>,
+}
+
+fn find_tag_end(s: &str) -> Option<usize> {
+    let mut quote: Option<u8> = None;
+    for (idx, b) in s.bytes().enumerate() {
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => quote = Some(b),
+            None if b == b'>' => return Some(idx),
+            None => {}
+        }
+    }
+    None
+}
+
+fn split_tag_and_attrs(inner: &str) -> (&str, &str) {
+    match inner.find(char::is_whitespace) {
+        Some(pos) => (&inner[..pos], inner[pos..].trim()),
+        None => (inner, ""),
+    }
+}
+
+fn get_attr(attrs: &str, key: &str) -> Option<String> {
+    let bytes = attrs.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    while i < len {
+        while i < len && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let start_k = i;
+        while i < len && bytes[i] != b'=' && !bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let name = &attrs[start_k..i];
+        while i < len && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i < len && bytes[i] == b'=' {
+            i += 1;
+            while i < len && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i < len && (bytes[i] == b'"' || bytes[i] == b'\'') {
+                let q = bytes[i];
+                i += 1;
+                let start_v = i;
+                while i < len && bytes[i] != q {
+                    i += 1;
+                }
+                let val = &attrs[start_v..i];
+                if i < len {
+                    i += 1;
+                }
+                if name.eq_ignore_ascii_case(key) {
+                    return Some(decode_xml_entities(val));
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+fn decode_xml_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_string();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp + 1..];
+        if let Some(semi) = after.find(';') {
+            let entity = &after[..semi];
+            let replaced = match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                    u32::from_str_radix(&entity[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                }
+                _ if entity.starts_with('#') => {
+                    entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+                }
+                _ => None,
+            };
+            if let Some(ch) = replaced {
+                out.push(ch);
+                rest = &after[semi + 1..];
+            } else {
+                out.push('&');
+                rest = after;
+            }
+        } else {
+            out.push('&');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Maps an XMLTV channel ID and display names to a canonical `(channel_name, provider_id)`.
+/// Returns `None` for `+1` timeshift channels or non-UK/unrecognized channels.
+pub fn canonicalize_uk_epg_channel(
+    channel_id: &str,
+    display_names: &[String],
+) -> Option<(String, String)> {
+    let mut candidates: Vec<&str> = display_names.iter().map(String::as_str).collect();
+    candidates.push(channel_id);
+
+    for raw in &candidates {
+        let lower = raw.trim().to_ascii_lowercase();
+        if lower.contains("+1") || lower.contains("plus 1") || lower.contains("plus1") {
+            return None;
+        }
+    }
+
+    for raw in candidates {
+        let clean = raw
+            .trim()
+            .to_ascii_lowercase()
+            .replace(".uk", "")
+            .replace(".co", "")
+            .replace(['_', '.'], " ");
+        let normalized = clean
+            .split_whitespace()
+            .filter(|tok| !matches!(*tok, "hd" | "uhd" | "sd" | "uk"))
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        if normalized == "sky one" || normalized == "sky1" || normalized == "sky 1" {
+            return Some(("Sky One".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "sky showcase" {
+            return Some(("Sky Showcase".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "sky max" {
+            return Some(("Sky Max".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "sky atlantic" {
+            return Some(("Sky Atlantic".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "sky witness" {
+            return Some(("Sky Witness".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "sky comedy" {
+            return Some(("Sky Comedy".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "sky sci-fi" || normalized == "sky scifi" || normalized == "sky sci fi" {
+            return Some(("Sky Sci-Fi".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "sky crime" {
+            return Some(("Sky Crime".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "sky documentaries" {
+            return Some(("Sky Documentaries".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "sky arts" {
+            return Some(("Sky Arts".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "sky mix" {
+            return Some(("Sky Mix".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "sky history" {
+            return Some(("Sky History".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "sky nature" {
+            return Some(("Sky Nature".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "u&alibi" || normalized == "alibi" {
+            return Some(("U&Alibi".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "u&dave" || normalized == "dave" {
+            return Some(("U&Dave".to_string(), "sky_tv".to_string()));
+        }
+        if normalized == "bbc one" || normalized == "bbc1" {
+            return Some(("BBC One".to_string(), "bbc_iplayer".to_string()));
+        }
+        if normalized == "bbc two" || normalized == "bbc2" {
+            return Some(("BBC Two".to_string(), "bbc_iplayer".to_string()));
+        }
+        if normalized == "bbc three" || normalized == "bbc3" {
+            return Some(("BBC Three".to_string(), "bbc_iplayer".to_string()));
+        }
+        if normalized == "bbc four" || normalized == "bbc4" {
+            return Some(("BBC Four".to_string(), "bbc_iplayer".to_string()));
+        }
+        if normalized == "itv1"
+            || normalized == "itv 1"
+            || normalized == "itv"
+            || normalized == "itv1 london"
+        {
+            return Some(("ITV1".to_string(), "itvx".to_string()));
+        }
+        if normalized == "itv2" || normalized == "itv 2" {
+            return Some(("ITV2".to_string(), "itvx".to_string()));
+        }
+        if normalized == "itv3" || normalized == "itv 3" {
+            return Some(("ITV3".to_string(), "itvx".to_string()));
+        }
+        if normalized == "itv4" || normalized == "itv 4" {
+            return Some(("ITV4".to_string(), "itvx".to_string()));
+        }
+        if normalized == "channel 4" || normalized == "channel4" || normalized == "c4" {
+            return Some(("Channel 4".to_string(), "channel4".to_string()));
+        }
+        if normalized == "e4" {
+            return Some(("E4".to_string(), "channel4".to_string()));
+        }
+        if normalized == "more4" || normalized == "more 4" {
+            return Some(("More4".to_string(), "channel4".to_string()));
+        }
+        if normalized == "channel 5" || normalized == "channel5" || normalized == "5" {
+            return Some(("Channel 5".to_string(), "channel5".to_string()));
+        }
+        if normalized == "5star" || normalized == "5 star" {
+            return Some(("5STAR".to_string(), "channel5".to_string()));
+        }
+        if normalized == "5usa" || normalized == "5 usa" {
+            return Some(("5USA".to_string(), "channel5".to_string()));
+        }
+    }
+
+    None
+}
+
+/// Parses an XMLTV timestamp (`YYYYMMDDHHMMSS +0000` or `YYYYMMDDHHMMSS ±HHMM`) into
+/// `(start_utc_rfc3339, uk_air_date, uk_air_time)`.
+pub fn parse_xmltv_timestamp(raw: &str) -> Option<(String, String, String)> {
+    let trimmed = raw.trim();
+    if trimmed.len() < 14 {
+        return None;
+    }
+    let dt = &trimmed[..14];
+    if !dt.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let year: i64 = dt[0..4].parse().ok()?;
+    let month: u32 = dt[4..6].parse().ok()?;
+    let day: u32 = dt[6..8].parse().ok()?;
+    let hour: u64 = dt[8..10].parse().ok()?;
+    let minute: u64 = dt[10..12].parse().ok()?;
+    let second: u64 = dt[12..14].parse().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+
+    let offset_secs: i64 = {
+        let rest = trimmed[14..].trim();
+        if rest.is_empty() || rest == "Z" || rest == "UTC" {
+            0
+        } else if (rest.starts_with('+') || rest.starts_with('-')) && rest.len() >= 5 {
+            let sign: i64 = if rest.starts_with('-') { -1 } else { 1 };
+            let digits: String = rest[1..].chars().filter(|c| c.is_ascii_digit()).take(4).collect();
+            if digits.len() == 4 {
+                let oh: i64 = digits[0..2].parse().ok()?;
+                let om: i64 = digits[2..4].parse().ok()?;
+                sign * (oh * 3_600 + om * 60)
+            } else {
+                0
+            }
+        } else {
+            0
+        }
+    };
+
+    let days = days_from_civil(year, month, day);
+    let local_epoch = days * 86_400 + (hour as i64) * 3_600 + (minute as i64) * 60 + (second as i64);
+    let utc_epoch = (local_epoch - offset_secs).max(0) as u64;
+
+    let start_utc = format_rfc3339(utc_epoch);
+    let uk_air_date = uk_today_from_epoch_secs(utc_epoch);
+    let uk_secs = uk_local_epoch_secs(utc_epoch);
+    let uk_tod = uk_secs % 86_400;
+    let uk_hour = uk_tod / 3_600;
+    let uk_min = (uk_tod % 3_600) / 60;
+    let uk_air_time = format!("{uk_hour:02}:{uk_min:02}");
+
+    Some((start_utc, uk_air_date, uk_air_time))
+}
+
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = y - if m <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m = m as u64;
+    let d = d as u64;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + (doe as i64) - 719_468
+}
+
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    (year, m as u32, d as u32)
+}
+
+fn uk_local_epoch_secs(utc_secs: u64) -> u64 {
+    let (year, _, _) = civil_from_days((utc_secs / 86_400) as i64);
+    let march31 = days_from_civil(year, 3, 31);
+    let bst_start = ((march31 - (march31 + 4).rem_euclid(7)) as u64) * 86_400 + 3_600;
+    let oct31 = days_from_civil(year, 10, 31);
+    let bst_end = ((oct31 - (oct31 + 4).rem_euclid(7)) as u64) * 86_400 + 3_600;
+    if utc_secs >= bst_start && utc_secs < bst_end {
+        utc_secs + 3_600
+    } else {
+        utc_secs
+    }
+}
+
+fn resolve_episode_numbers(entries: &[(String, String)]) -> (Option<u32>, Option<u32>) {
+    let mut best: (Option<u32>, Option<u32>) = (None, None);
+    // Prefer xmltv_ns when present
+    for (system, raw) in entries {
+        if system.eq_ignore_ascii_case("xmltv_ns") {
+            let parsed = parse_episode_num(system, raw);
+            if parsed.0.is_some() && parsed.1.is_some() {
+                return parsed;
+            }
+            if best.0.is_none() {
+                best = parsed;
+            }
+        }
+    }
+    for (system, raw) in entries {
+        let parsed = parse_episode_num(system, raw);
+        if parsed.0.is_some() && parsed.1.is_some() {
+            return parsed;
+        }
+        if best.0.is_none() && best.1.is_none() {
+            best = parsed;
+        }
+    }
+    best
+}
+
+/// Parses an XMLTV `<episode-num>` value (`xmltv_ns` 0-indexed or `onscreen` 1-indexed).
+pub fn parse_episode_num(system: &str, raw: &str) -> (Option<u32>, Option<u32>) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (None, None);
+    }
+
+    if system.eq_ignore_ascii_case("xmltv_ns") {
+        let mut parts = trimmed.split('.');
+        let season = parts
+            .next()
+            .and_then(|p| p.split('/').next())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| s.parse::<u32>().ok())
+            .map(|n| n + 1);
+        let episode = parts
+            .next()
+            .and_then(|p| p.split('/').next())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| s.parse::<u32>().ok())
+            .map(|n| n + 1);
+        return (season, episode);
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+
+    // Match S01E03, S1 E3, S1:E3
+    if let Some(s_idx) = lower.find('s') {
+        let after_s = &lower[s_idx + 1..];
+        let s_digits: String = after_s.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !s_digits.is_empty() {
+            let rest = after_s[s_digits.len()..].trim_start_matches([':', ' ', '-', '.']);
+            if let Some(after_e) = rest.strip_prefix('e') {
+                let after_e = after_e.trim_start();
+                let e_digits: String = after_e.chars().take_while(|c| c.is_ascii_digit()).collect();
+                if !e_digits.is_empty() {
+                    if let (Ok(s), Ok(e)) = (s_digits.parse::<u32>(), e_digits.parse::<u32>()) {
+                        return (Some(s), Some(e));
+                    }
+                }
+            }
+        }
+    }
+
+    // Match "1x04"
+    if let Some(x_idx) = lower.find('x') {
+        let before = lower[..x_idx].trim();
+        let after = lower[x_idx + 1..].trim();
+        let s_digits: String = before.chars().rev().take_while(|c| c.is_ascii_digit()).collect();
+        let s_digits: String = s_digits.chars().rev().collect();
+        let e_digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !s_digits.is_empty() && !e_digits.is_empty() {
+            if let (Ok(s), Ok(e)) = (s_digits.parse::<u32>(), e_digits.parse::<u32>()) {
+                return (Some(s), Some(e));
+            }
+        }
+    }
+
+    // Match "Series 1, Episode 3" / "Season 2 Episode 5"
+    let mut numbers = Vec::new();
+    let mut cur = String::new();
+    for ch in lower.chars() {
+        if ch.is_ascii_digit() {
+            cur.push(ch);
+        } else if !cur.is_empty() {
+            if let Ok(n) = cur.parse::<u32>() {
+                numbers.push(n);
+            }
+            cur.clear();
+        }
+    }
+    if !cur.is_empty() {
+        if let Ok(n) = cur.parse::<u32>() {
+            numbers.push(n);
+        }
+    }
+
+    if (lower.contains("series") || lower.contains("season"))
+        && (lower.contains("episode") || lower.contains("ep"))
+        && numbers.len() >= 2
+    {
+        return (Some(numbers[0]), Some(numbers[1]));
+    }
+    if (lower.contains("episode") || lower.starts_with("ep")) && numbers.len() == 1 {
+        return (None, Some(numbers[0]));
+    }
+
+    (None, None)
+}
+
+/// Normalizes a show title for EPG matching:
+/// - Strips EPG prefixes (`"New: "`, `"NEW: "`, `"All New: "`, `"Premiere: "`)
+/// - Strips trailing `(YYYY)` year suffix
+/// - Removes `.` and `'` so `"S.W.A.T. Exiles"` == `"SWAT Exiles"`
+/// - Replaces other punctuation with spaces, lowercases, and collapses whitespace.
+pub fn normalize_epg_title(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    loop {
+        let lower = s.to_ascii_lowercase();
+        let stripped = if lower.starts_with("all new:") {
+            Some(s["all new:".len()..].trim().to_string())
+        } else if lower.starts_with("new:") {
+            Some(s["new:".len()..].trim().to_string())
+        } else if lower.starts_with("premiere:") {
+            Some(s["premiere:".len()..].trim().to_string())
+        } else {
+            None
+        };
+        match stripped {
+            Some(next) => s = next,
+            None => break,
+        }
+    }
+
+    // Strip trailing (YYYY)
+    let trimmed = s.trim();
+    if trimmed.ends_with(')') {
+        if let Some(open) = trimmed.rfind('(') {
+            let inside = trimmed[open + 1..trimmed.len() - 1].trim();
+            if inside.len() == 4 && inside.bytes().all(|b| b.is_ascii_digit()) {
+                s = trimmed[..open].trim().to_string();
+            }
+        }
+    }
+
+    let mut cleaned = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if ch == '.' || ch == '\'' || ch == '’' {
+            continue;
+        } else if ch.is_ascii_alphanumeric() {
+            cleaned.push(ch.to_ascii_lowercase());
+        } else {
+            cleaned.push(' ');
+        }
+    }
+
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn strip_leading_article(s: &str) -> &str {
+    for prefix in ["the ", "a ", "an "] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            return rest;
+        }
+    }
+    s
+}
+
+fn levenshtein_distance(a: &str, b: &str) -> usize {
+    let a_chars: Vec<char> = a.chars().collect();
+    let b_chars: Vec<char> = b.chars().collect();
+    let n = b_chars.len();
+    let mut prev: Vec<usize> = (0..=n).collect();
+    let mut curr = vec![0; n + 1];
+    for (i, &ca) in a_chars.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, &cb) in b_chars.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[n]
+}
+
+/// Checks whether a catalog show title and an EPG programme title match.
+pub fn epg_titles_match(show_title: &str, epg_title: &str) -> bool {
+    let norm_show = normalize_epg_title(show_title);
+    let norm_epg = normalize_epg_title(epg_title);
+    if norm_show.is_empty() || norm_epg.is_empty() {
+        return false;
+    }
+    if norm_show == norm_epg {
+        return true;
+    }
+    let s1 = strip_leading_article(&norm_show);
+    let s2 = strip_leading_article(&norm_epg);
+    if !s1.is_empty() && s1 == s2 {
+        return true;
+    }
+
+    let min_len = norm_show.len().min(norm_epg.len());
+    if min_len < 5 {
+        return false;
+    }
+    let max_dist = if min_len >= 10 { 2 } else { 1 };
+    levenshtein_distance(&norm_show, &norm_epg) <= max_dist
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+
+    #[test]
+    fn parses_plain_and_gzipped_xmltv_with_sky_channels_and_excludes_plus1() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="SkyOne.uk">
+    <display-name>Sky One HD</display-name>
+  </channel>
+  <channel id="SkyOnePlus1.uk">
+    <display-name>Sky One +1</display-name>
+  </channel>
+  <channel id="SkyShowcase.uk">
+    <display-name>Sky Showcase</display-name>
+  </channel>
+  <programme start="20261203210000 +0000" stop="20261203220000 +0000" channel="SkyOne.uk">
+    <title>New: S.W.A.T. Exiles</title>
+    <sub-title>Pilot</sub-title>
+    <episode-num system="xmltv_ns">0.0.0/1</episode-num>
+    <desc>Action drama &amp; thrills.</desc>
+  </programme>
+  <programme start="20261203220000 +0000" stop="20261203230000 +0000" channel="SkyOnePlus1.uk">
+    <title>New: S.W.A.T. Exiles</title>
+    <episode-num system="xmltv_ns">0.0.0/1</episode-num>
+  </programme>
+  <programme start="20260715200000 +0000" stop="20260715210000 +0000" channel="SkyShowcase.uk">
+    <title>Summer Drama</title>
+    <episode-num system="onscreen">S02E05</episode-num>
+  </programme>
+</tv>"#;
+
+        let plain = XmltvParser::parse_bytes(xml.as_bytes()).expect("parse plain XMLTV");
+        assert_eq!(plain.len(), 2, "Sky One +1 must be excluded");
+
+        let swat = &plain[0];
+        assert_eq!(swat.channel_name, "Sky One");
+        assert_eq!(swat.provider_id, "sky_tv");
+        assert_eq!(swat.title, "New: S.W.A.T. Exiles");
+        assert_eq!(swat.normalized_title, "swat exiles");
+        assert_eq!(swat.sub_title.as_deref(), Some("Pilot"));
+        assert_eq!(swat.season_number, Some(1));
+        assert_eq!(swat.episode_number, Some(1));
+        assert_eq!(swat.uk_air_date, "2026-12-03");
+        assert_eq!(swat.uk_air_time, "21:00");
+        assert_eq!(swat.description.as_deref(), Some("Action drama & thrills."));
+
+        // BST check: 20:00 UTC on 2026-07-15 == 21:00 BST
+        let summer = &plain[1];
+        assert_eq!(summer.channel_name, "Sky Showcase");
+        assert_eq!(summer.uk_air_date, "2026-07-15");
+        assert_eq!(summer.uk_air_time, "21:00");
+        assert_eq!(summer.season_number, Some(2));
+        assert_eq!(summer.episode_number, Some(5));
+
+        // Gzipped roundtrip
+        let mut enc = GzEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(xml.as_bytes()).unwrap();
+        let gz = enc.finish().unwrap();
+        let from_gz = XmltvParser::parse_bytes(&gz).expect("parse gzipped XMLTV");
+        assert_eq!(from_gz, plain);
+    }
+
+    #[test]
+    fn episode_num_parses_xmltv_ns_and_onscreen_formats() {
+        assert_eq!(parse_episode_num("xmltv_ns", "0.2.0/1"), (Some(1), Some(3)));
+        assert_eq!(parse_episode_num("xmltv_ns", "19.0."), (Some(20), Some(1)));
+        assert_eq!(parse_episode_num("onscreen", "S03E07"), (Some(3), Some(7)));
+        assert_eq!(
+            parse_episode_num("onscreen", "Series 2, Episode 4"),
+            (Some(2), Some(4))
+        );
+        assert_eq!(parse_episode_num("onscreen", "1x12"), (Some(1), Some(12)));
+        assert_eq!(parse_episode_num("onscreen", "Episode 5"), (None, Some(5)));
+    }
+
+    #[test]
+    fn title_normalization_and_fuzzy_matching_work_safely() {
+        assert_eq!(normalize_epg_title("New: S.W.A.T. Exiles"), "swat exiles");
+        assert_eq!(normalize_epg_title("All New: Dig (2026)"), "dig");
+        assert!(epg_titles_match("S.W.A.T. Exiles", "New: SWAT Exiles"));
+        assert!(epg_titles_match("The Gilded Age", "Gilded Age"));
+        assert!(epg_titles_match("Dig", "New: Dig"));
+        // Short titles must not fuzzy-match unrelated short titles
+        assert!(!epg_titles_match("Dig", "Dog"));
+    }
+
+    #[test]
+    fn parses_open_epg_sky_one_and_itv1_london_without_episode_num() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="SkyOne.uk"><display-name>Sky One.uk</display-name></channel>
+  <channel id="ITV1London.uk"><display-name>ITV1 London.uk</display-name></channel>
+  <channel id="ITV1Granada.uk"><display-name>ITV1 Granada.uk</display-name></channel>
+  <programme start="20261202230000 +0000" stop="20261203000000 +0000" channel="SkyOne.uk">
+    <title>S.W.A.T. Exiles</title>
+    <desc>When a foreign dignitary is targeted, the Exiles race to stop a gala attack.</desc>
+  </programme>
+  <programme start="20261202210000 +0000" stop="20261202220000 +0000" channel="ITV1London.uk">
+    <title>Trigger Point</title>
+  </programme>
+  <programme start="20261202210000 +0000" stop="20261202220000 +0000" channel="ITV1Granada.uk">
+    <title>Trigger Point</title>
+  </programme>
+</tv>"#;
+
+        let progs = XmltvParser::parse_str(xml).expect("parse Open-EPG XML");
+        assert_eq!(progs.len(), 2);
+
+        let swat = &progs[0];
+        assert_eq!(swat.channel_name, "Sky One");
+        assert_eq!(swat.provider_id, "sky_tv");
+        assert_eq!(swat.normalized_title, "swat exiles");
+        assert_eq!(swat.uk_air_date, "2026-12-02");
+        assert_eq!(swat.uk_air_time, "23:00");
+        assert_eq!(swat.season_number, None);
+        assert_eq!(swat.episode_number, None);
+
+        let itv = &progs[1];
+        assert_eq!(itv.channel_name, "ITV1");
+        assert_eq!(itv.provider_id, "itvx");
+    }
+}

@@ -7,6 +7,7 @@ pub mod mock_enricher;
 pub mod prefetch;
 pub mod seeder;
 pub mod trending;
+pub mod watch_providers;
 
 pub use changes::TmdbChangesClient;
 pub use client::TmdbClient;
@@ -16,3 +17,4 @@ pub use mock_enricher::MockCatalogEnricher;
 pub use prefetch::TmdbPrefetcher;
 pub use seeder::{DailyExportParser, TmdbExportSeeder, TmdbSeeder};
 pub use trending::TrendingProvider;
+pub use watch_providers::{parse_region_watch_providers, ShowWatchProvidersResult};

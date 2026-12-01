@@ -57,6 +57,16 @@ pub trait ConfigStore: Send + Sync {
     ) -> Result<(), ConfigError> {
         Ok(())
     }
+
+    /// Retrieves the configured UK XMLTV EPG feed URL, if set.
+    async fn get_xmltv_epg_url(&self) -> Result<Option<String>, ConfigError> {
+        Ok(None)
+    }
+
+    /// Sets the UK XMLTV EPG feed URL in the configuration store.
+    async fn set_xmltv_epg_url(&self, _url: Option<&str>) -> Result<(), ConfigError> {
+        Ok(())
+    }
 }
 
 /// TMDB API key validation interface.
@@ -212,6 +222,8 @@ pub trait TmdbChangesProvider: Send + Sync {
 
 pub mod availability;
 pub use availability::ShowAvailabilityStore;
+pub mod epg;
+pub use epg::{EpgStore, WatchProviderCacheStore};
 pub mod backup;
 pub use backup::*;
 pub mod details;

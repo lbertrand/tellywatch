@@ -2,9 +2,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use engine::{
-    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, MetadataProvider, QueueStore,
-    ScheduleProvider, ScheduleStore, ShowDetailStore, StorageEngine, SubscriptionStore, TmdbSeeder,
-    TmdbValidator, WatchlistStore,
+    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, EpgStore, MetadataProvider,
+    QueueStore, ScheduleProvider, ScheduleStore, ShowDetailStore, StorageEngine, SubscriptionStore,
+    TmdbClient, TmdbSeeder, TmdbValidator, WatchProviderCacheStore, WatchlistStore,
+    XmltvEpgClient,
 };
 
 /// Application state shared across Axum routes.
@@ -27,6 +28,10 @@ pub struct ServerState {
     pub priority_tx: tokio::sync::mpsc::Sender<String>,
     pub coordinator: Option<Arc<crate::worker::WorkerCoordinator>>,
     pub backup_coordinator: Option<Arc<crate::worker::CloudBackupCoordinator>>,
+    pub epg_store: Option<Arc<dyn EpgStore>>,
+    pub epg_client: Option<Arc<XmltvEpgClient>>,
+    pub watch_provider_cache: Option<Arc<dyn WatchProviderCacheStore>>,
+    pub tmdb_client: Option<Arc<TmdbClient>>,
     pub bound_port: u16,
     pub stats_cache: Arc<tokio::sync::RwLock<Option<(Instant, shared::models::CatalogStats)>>>,
     pub start_time: Instant,
@@ -60,6 +65,10 @@ impl ServerState {
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
             backup_coordinator: None,
+            epg_store: None,
+            epg_client: None,
+            watch_provider_cache: None,
+            tmdb_client: None,
             bound_port: 9090,
             stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
             start_time: Instant::now(),
@@ -96,6 +105,10 @@ impl ServerState {
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
             backup_coordinator: None,
+            epg_store: None,
+            epg_client: None,
+            watch_provider_cache: None,
+            tmdb_client: None,
             bound_port: 9090,
             stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
             start_time: Instant::now(),
@@ -121,6 +134,10 @@ impl ServerState {
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
             backup_coordinator: None,
+            epg_store: None,
+            epg_client: None,
+            watch_provider_cache: None,
+            tmdb_client: None,
             bound_port: 9090,
             stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
             start_time: Instant::now(),
@@ -149,6 +166,10 @@ impl ServerState {
             priority_tx: tokio::sync::mpsc::channel(1024).0,
             coordinator: None,
             backup_coordinator: None,
+            epg_store: None,
+            epg_client: None,
+            watch_provider_cache: None,
+            tmdb_client: None,
             bound_port: 9090,
             stats_cache: Arc::new(tokio::sync::RwLock::new(None)),
             start_time: Instant::now(),
@@ -222,6 +243,29 @@ impl ServerState {
         self
     }
 
+    pub fn with_epg_store(mut self, epg_store: Arc<dyn EpgStore>) -> Self {
+        self.epg_store = Some(epg_store);
+        self
+    }
+
+    pub fn with_epg_client(mut self, epg_client: Arc<XmltvEpgClient>) -> Self {
+        self.epg_client = Some(epg_client);
+        self
+    }
+
+    pub fn with_watch_provider_cache(
+        mut self,
+        cache: Arc<dyn WatchProviderCacheStore>,
+    ) -> Self {
+        self.watch_provider_cache = Some(cache);
+        self
+    }
+
+    pub fn with_tmdb_client(mut self, tmdb_client: Arc<TmdbClient>) -> Self {
+        self.tmdb_client = Some(tmdb_client);
+        self
+    }
+
     pub fn uptime_seconds(&self) -> u64 {
         self.start_time.elapsed().as_secs()
     }
@@ -281,6 +325,8 @@ pub struct ScheduleState {
     pub tmdb_provider: Arc<dyn MetadataProvider>,
     pub subscription_store: Arc<dyn SubscriptionStore>,
     pub config_store: Arc<dyn ConfigStore>,
+    pub epg_store: Option<Arc<dyn EpgStore>>,
+    pub epg_client: Option<Arc<XmltvEpgClient>>,
 }
 
 impl axum::extract::FromRef<ServerState> for ScheduleState {
@@ -291,6 +337,8 @@ impl axum::extract::FromRef<ServerState> for ScheduleState {
             tmdb_provider: state.tmdb_provider.clone(),
             subscription_store: state.subscription_store.clone(),
             config_store: state.config_store.clone(),
+            epg_store: state.epg_store.clone(),
+            epg_client: state.epg_client.clone(),
         }
     }
 }
@@ -368,6 +416,9 @@ pub struct ShowsState {
     pub catalog_store: Arc<dyn CatalogStore>,
     pub queue_store: Arc<dyn QueueStore>,
     pub priority_tx: tokio::sync::mpsc::Sender<String>,
+    pub config_store: Arc<dyn ConfigStore>,
+    pub watch_provider_cache: Option<Arc<dyn WatchProviderCacheStore>>,
+    pub tmdb_client: Option<Arc<TmdbClient>>,
 }
 
 impl axum::extract::FromRef<ServerState> for ShowsState {
@@ -377,6 +428,9 @@ impl axum::extract::FromRef<ServerState> for ShowsState {
             catalog_store: state.catalog_store.clone(),
             queue_store: state.queue_store.clone(),
             priority_tx: state.priority_tx.clone(),
+            config_store: state.config_store.clone(),
+            watch_provider_cache: state.watch_provider_cache.clone(),
+            tmdb_client: state.tmdb_client.clone(),
         }
     }
 }

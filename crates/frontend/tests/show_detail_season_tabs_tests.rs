@@ -369,4 +369,99 @@ mod when_rendering_episode_card_grid {
             html
         );
     }
+
+    #[test]
+    fn renders_tiered_uk_hero_statuses_and_episode_dates() {
+        use frontend::pages::show_detail::seasons::{EpisodeRow, EpisodeRowProps};
+        use shared::models::{
+            AvailabilityBadge, DateSource, EpisodeDetail, RegionalDate, ShowAvailability,
+            WatchCategory,
+        };
+        let _ = Executor::init_tokio();
+        let _owner = Owner::new();
+        _owner.set();
+
+        let streaming_detail = RichShowDetail {
+            id: "81723".into(),
+            title: "The Gilded Age".into(),
+            origin_country: Some("US".into()),
+            availability: Some(ShowAvailability {
+                show_id: "81723".into(),
+                category: WatchCategory::AvailableNow { in_progress: true },
+                badge: AvailabilityBadge::StreamingOnUk("NOW / Sky".into()),
+                lacks_confirmed_uk_schedule: false,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let streaming_html = HeroBanner(HeroBannerProps {
+            detail: streaming_detail,
+            in_watchlist: None,
+            is_caught_up: None,
+            is_series_watched: None,
+            on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
+            browser_launcher: None,
+        })
+        .into_view()
+        .to_html();
+        assert!(streaming_html.contains("Streaming on NOW / Sky"));
+        assert!(!streaming_html.contains("UK air date unconfirmed"));
+
+        let origin_detail = RichShowDetail {
+            id: "290826".into(),
+            title: "DIG".into(),
+            origin_country: Some("US".into()),
+            availability: Some(ShowAvailability {
+                show_id: "290826".into(),
+                category: WatchCategory::AwaitingUkDate { in_progress: false },
+                badge: AvailabilityBadge::OriginDateFallback {
+                    origin_country: "US".into(),
+                    air_date: "2026-11-23".into(),
+                    has_aired: true,
+                },
+                lacks_confirmed_uk_schedule: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let origin_html = HeroBanner(HeroBannerProps {
+            detail: origin_detail,
+            in_watchlist: None,
+            is_caught_up: None,
+            is_series_watched: None,
+            on_watchlist_toggle: None,
+            on_mark_series_watched: None,
+            on_reset_progress: None,
+            browser_launcher: None,
+        })
+        .into_view()
+        .to_html();
+        assert!(origin_html.contains("US Aired: 2026-11-23 • UK Date TBA"));
+
+        let epg_ep_html = EpisodeRow(EpisodeRowProps {
+            show_id: "292742".into(),
+            episode: EpisodeDetail {
+                season_number: 1,
+                episode_number: 1,
+                name: "Clean Entry".into(),
+                air_date: Some("2026-12-03".into()),
+                overview: None,
+                watched: false,
+                still_path: None,
+                runtime: None,
+                regional_date: Some(RegionalDate::Confirmed {
+                    date: "2026-12-03".into(),
+                    air_time: Some("21:00".into()),
+                    network_or_provider: Some("Sky One".into()),
+                    source: DateSource::UkEpg,
+                }),
+            },
+            on_toggle: None,
+        })
+        .into_view()
+        .to_html();
+        assert!(epg_ep_html.contains("Sky One • Thu, 21:00"));
+    }
 }

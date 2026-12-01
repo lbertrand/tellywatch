@@ -91,6 +91,8 @@ pub fn is_uk_domestic_network(name: &str) -> bool {
         || lower == "dave"
         || lower == "now"
         || lower == "now tv"
+        || lower == "now entertainment"
+        || lower.starts_with("now ")
 }
 
 /// Infers canonical UK provider ID from a network or service name if well-known.
@@ -148,7 +150,11 @@ pub fn infer_uk_provider_from_network(
         {
             return Some("sky_tv");
         }
-        if lower == "now" || lower == "now tv" {
+        if lower == "now"
+            || lower == "now tv"
+            || lower == "now entertainment"
+            || lower.starts_with("now ")
+        {
             return Some("now_tv");
         }
     }
@@ -264,6 +270,56 @@ pub fn matches_subscription(
     provider_id_aliases(&clean)
         .iter()
         .any(|alias| subscriptions.contains(*alias))
+}
+
+/// Returns true if the provider ID represents a UK Sky / NOW OTT or pay-TV platform.
+pub fn is_uk_ott_sky_provider(id: &str) -> bool {
+    let clean = id.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+    matches!(
+        clean.as_str(),
+        "now_tv" | "now" | "now_entertainment" | "sky_tv" | "sky" | "sky_go"
+    )
+}
+
+/// Checks whether a linear UK channel provider matches the user's subscriptions,
+/// treating Sky linear channels (`sky_tv` / `sky`) as covered when `now_tv` is enabled.
+pub fn matches_sky_linear_subscription(
+    provider_id: &str,
+    subscriptions: &std::collections::HashSet<String>,
+) -> bool {
+    if matches_subscription(provider_id, subscriptions) {
+        return true;
+    }
+    let clean = provider_id
+        .trim()
+        .to_ascii_lowercase()
+        .replace(['-', ' '], "_");
+    matches!(clean.as_str(), "sky_tv" | "sky" | "sky_go")
+        && matches_subscription("now_tv", subscriptions)
+}
+
+/// Formats a concise UK streaming label from a list of matched Sky/NOW provider IDs.
+pub fn format_uk_streaming_label(providers: &[String]) -> String {
+    let mut has_now = false;
+    let mut has_sky = false;
+    for p in providers {
+        let clean = p.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+        match clean.as_str() {
+            "now_tv" | "now" | "now_entertainment" => has_now = true,
+            "sky_tv" | "sky" | "sky_go" => has_sky = true,
+            _ => {}
+        }
+    }
+    match (has_now, has_sky) {
+        (true, true) => "NOW / Sky".to_string(),
+        (true, false) => "NOW".to_string(),
+        (false, true) => "Sky".to_string(),
+        (false, false) => providers
+            .first()
+            .and_then(|p| canonical_provider_display_name(p).map(str::to_string))
+            .or_else(|| providers.first().cloned())
+            .unwrap_or_else(|| "NOW / Sky".to_string()),
+    }
 }
 
 /// Returns true if the given title corresponds to a curated primary UK service.

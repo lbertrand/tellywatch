@@ -1905,3 +1905,87 @@ fn test_partition_watchlist_sections_moves_caught_up_without_confirmed_drop_into
     assert!(html.contains("Ended &amp; Completed") || html.contains("Ended & Completed"));
     assert!(html.contains("1 shows"));
 }
+
+#[test]
+fn test_watchlist_card_renders_tiered_uk_schedule_badges() {
+    use shared::models::{AvailabilityBadge, ShowAvailability, WatchCategory};
+    let _owner = leptos::reactive::owner::Owner::new();
+    _owner.set();
+
+    let make_entry = |id: &str, title: &str, badge: AvailabilityBadge| WatchlistEntry {
+        show_id: id.into(),
+        title: title.into(),
+        poster_url: None,
+        progress: ShowProgress {
+            total_episodes: 10,
+            watched_episodes: 0,
+            percentage: 0.0,
+            up_next: Some(UpNextEpisode {
+                season_number: 1,
+                episode_number: 1,
+                title: "Pilot".into(),
+                air_date: None,
+            }),
+            is_completed: false,
+        },
+        provider_ids: vec!["sky_tv".into()],
+        in_watchlist: true,
+        status: Some("Returning Series".into()),
+        availability: Some(ShowAvailability {
+            show_id: id.into(),
+            category: WatchCategory::AwaitingUkDate { in_progress: false },
+            badge,
+            ..Default::default()
+        }),
+    };
+
+    let linear_html = WatchlistCardItem(WatchlistCardItemProps {
+        entry: make_entry(
+            "292742",
+            "S.W.A.T. Exiles",
+            AvailabilityBadge::LinearBroadcast {
+                channel: "Sky One".into(),
+                air_date: "2026-12-03".into(),
+                air_time: "21:00".into(),
+            },
+        ),
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+    assert!(linear_html.contains("Sky One • Thu, 21:00"));
+    assert!(linear_html.contains("card-linear-badge"));
+
+    let streaming_html = WatchlistCardItem(WatchlistCardItemProps {
+        entry: make_entry(
+            "81723",
+            "The Gilded Age",
+            AvailabilityBadge::StreamingOnUk("NOW / Sky".into()),
+        ),
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+    assert!(streaming_html.contains("Streaming on NOW / Sky"));
+    assert!(streaming_html.contains("card-streaming-badge"));
+
+    let origin_html = WatchlistCardItem(WatchlistCardItemProps {
+        entry: make_entry(
+            "290826",
+            "DIG",
+            AvailabilityBadge::OriginDateFallback {
+                origin_country: "US".into(),
+                air_date: "2026-11-23".into(),
+                has_aired: true,
+            },
+        ),
+        on_card_click: None,
+        on_watchlist_toggle: None,
+    })
+    .into_view()
+    .to_html();
+    assert!(origin_html.contains("US Aired: 2026-11-23 • UK Date TBA"));
+    assert!(origin_html.contains("card-origin-date-badge"));
+}

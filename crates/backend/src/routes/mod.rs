@@ -22,9 +22,15 @@ pub use catalog::{
     sync_catalog_handler, CatalogState, CatalogStatusResponse, SearchQuery, SyncQuery,
     SyncResponse,
 };
-pub use config::{get_config_handler, set_config_handler, ConfigState};
+pub use config::{
+    get_config_handler, get_epg_config_handler, set_config_handler, set_epg_config_handler,
+    ConfigState,
+};
 pub use health::health_handler;
-pub use schedule::{get_schedule_handler, sync_schedule_handler, sync_uk_schedule, ScheduleState};
+pub use schedule::{
+    get_schedule_handler, sync_epg_handler, sync_schedule_handler, sync_uk_epg, sync_uk_schedule,
+    ScheduleState,
+};
 pub use status::system_status_handler;
 pub use subscriptions::{
     get_subscriptions_handler, update_subscriptions_handler, SubscriptionState,

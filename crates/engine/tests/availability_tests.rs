@@ -424,7 +424,14 @@ async fn sqlite_availability_unifies_all_real_world_show_cases_and_batches() {
         murdoch.category,
         WatchCategory::AwaitingUkDate { in_progress: true }
     );
-    assert_eq!(murdoch.badge, AvailabilityBadge::UkDateUnconfirmed);
+    assert!(matches!(
+        murdoch.badge,
+        AvailabilityBadge::OriginDateFallback {
+            ref origin_country,
+            has_aired: true,
+            ..
+        } if origin_country == "CA"
+    ));
     assert!(murdoch.is_caught_up);
     assert!(murdoch.lacks_confirmed_uk_schedule);
     assert_eq!(murdoch.next_uk_release, None);

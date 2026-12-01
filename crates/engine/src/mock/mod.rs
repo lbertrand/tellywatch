@@ -11,9 +11,11 @@ use crate::traits::{ScheduleStore, StorageEngine, SubscriptionStore};
 pub mod backup;
 pub mod catalog;
 pub mod dashboard;
+pub mod epg;
 pub use backup::{MockCloudDriveProvider, MockUserBackupStore};
 pub use catalog::MockCatalogStore;
 pub use dashboard::MockDashboardStore;
+pub use epg::MockEpgStore;
 
 /// In-memory mock implementation of `StorageEngine` for testing.
 #[derive(Debug, Clone)]

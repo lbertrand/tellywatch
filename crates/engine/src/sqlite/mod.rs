@@ -18,6 +18,7 @@ pub mod dashboard;
 pub mod dashboard_mapping;
 pub mod details;
 pub mod details_mapping;
+pub mod epg;
 pub mod provider_ingest;
 pub mod queue;
 pub mod schedule;

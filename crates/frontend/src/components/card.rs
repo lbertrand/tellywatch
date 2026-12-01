@@ -148,6 +148,7 @@ pub fn PureShowCard(
     #[prop(optional)] progress_percentage: Option<f32>,
     #[prop(optional)] in_watchlist: Option<bool>,
     #[prop(optional)] is_ended: Option<bool>,
+    #[prop(optional)] availability_badge: Option<shared::models::AvailabilityBadge>,
     #[prop(optional)] on_watchlist_toggle: Option<Callback<WatchlistAction>>,
     #[prop(optional)] on_click: Option<Callback<String>>,
 ) -> impl IntoView {
@@ -375,31 +376,61 @@ pub fn PureShowCard(
                 }}
                 {
                     let show_drop_badge = has_upcoming_drop && (up_next.is_some() || season_count.is_some());
-                    if show_drop_badge {
-                        let formatted_drop = format_upcoming_drop(upcoming_drop.as_deref().unwrap_or_default());
-                        view! {
-                            <span class="card-up-next-badge card-drop-badge" aria-label="Upcoming release">
-                                {formatted_drop}
-                            </span>
-                        }.into_any()
-                    } else if has_upcoming_drop {
-                        view! { <span class="no-up-next" /> }.into_any()
-                    } else if let Some(ref next_ep) = up_next {
-                        if next_ep.air_date.is_some() {
+                    match availability_badge.as_ref() {
+                        Some(badge @ shared::models::AvailabilityBadge::LinearBroadcast { .. }) => {
+                            let label = badge.display_label().unwrap_or_default();
                             view! {
-                                <span class="card-up-next-badge card-available-badge" aria-label="Available to watch now">
-                                    "Available Now"
-                                </span>
-                            }.into_any()
-                        } else {
-                            view! {
-                                <span class="card-up-next-badge card-unconfirmed-badge" aria-label="UK air date unconfirmed">
-                                    "UK Date Unconfirmed"
+                                <span class="card-up-next-badge card-linear-badge" aria-label="UK linear broadcast">
+                                    {label}
                                 </span>
                             }.into_any()
                         }
-                    } else {
-                        view! { <span class="no-up-next" /> }.into_any()
+                        Some(badge @ shared::models::AvailabilityBadge::StreamingOnUk(_)) => {
+                            let label = badge.display_label().unwrap_or_default();
+                            view! {
+                                <span class="card-up-next-badge card-streaming-badge" aria-label="Streaming in UK">
+                                    {label}
+                                </span>
+                            }.into_any()
+                        }
+                        Some(badge @ shared::models::AvailabilityBadge::OriginDateFallback { .. }) => {
+                            let label = badge.display_label().unwrap_or_default();
+                            view! {
+                                <span class="card-up-next-badge card-origin-date-badge" aria-label="UK air date TBA">
+                                    {label}
+                                </span>
+                            }.into_any()
+                        }
+                        _ if show_drop_badge => {
+                            let formatted_drop = format_upcoming_drop(upcoming_drop.as_deref().unwrap_or_default());
+                            view! {
+                                <span class="card-up-next-badge card-drop-badge" aria-label="Upcoming release">
+                                    {formatted_drop}
+                                </span>
+                            }.into_any()
+                        }
+                        _ if has_upcoming_drop => {
+                            view! { <span class="no-up-next" /> }.into_any()
+                        }
+                        _ => {
+                            if let Some(ref next_ep) = up_next {
+                                if next_ep.air_date.is_some() {
+                                    view! {
+                                        <span class="card-up-next-badge card-available-badge" aria-label="Available to watch now">
+                                            "Available Now"
+                                        </span>
+                                    }.into_any()
+                                } else {
+                                    view! {
+                                        <span class="card-up-next-badge card-unconfirmed-badge" aria-label="UK air date unconfirmed">
+                                            "UK Date Unconfirmed"
+                                        </span>
+                                    }.into_any()
+                                }
+                            } else {
+                                view! { <span class="no-up-next" /> }.into_any()
+                            }
+                        }
                     }
                 }
             </div>

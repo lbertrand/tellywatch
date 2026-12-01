@@ -57,6 +57,8 @@ pub struct DailySyncService {
     config_store: Option<Arc<dyn ConfigStore>>,
     tmdb_provider: Option<Arc<dyn MetadataProvider>>,
     subscription_store: Option<Arc<dyn SubscriptionStore>>,
+    epg_client: Option<Arc<engine::XmltvEpgClient>>,
+    epg_store: Option<Arc<dyn engine::EpgStore>>,
     backup_coordinator: Option<Arc<crate::worker::CloudBackupCoordinator>>,
     pub sqlite_engine: Arc<SqliteEngine>,
     pub is_syncing: Arc<AtomicBool>,
@@ -85,6 +87,8 @@ impl DailySyncService {
                 config_store: None,
                 tmdb_provider: None,
                 subscription_store: None,
+                epg_client: None,
+                epg_store: None,
                 backup_coordinator: None,
                 sqlite_engine,
                 is_syncing: Arc::new(AtomicBool::new(false)),
@@ -121,6 +125,16 @@ impl DailySyncService {
         backup_coordinator: Arc<crate::worker::CloudBackupCoordinator>,
     ) -> Self {
         self.backup_coordinator = Some(backup_coordinator);
+        self
+    }
+
+    pub fn with_epg_sync(
+        mut self,
+        epg_client: Arc<engine::XmltvEpgClient>,
+        epg_store: Arc<dyn engine::EpgStore>,
+    ) -> Self {
+        self.epg_client = Some(epg_client);
+        self.epg_store = Some(epg_store);
         self
     }
 
@@ -266,7 +280,28 @@ impl DailySyncService {
             }
         };
 
-        let (delta_succeeded, ()) = tokio::join!(delta_task, trending_task);
+        let epg_task = async {
+            if let (Some(ref cfg), Some(ref client), Some(ref store)) =
+                (&self.config_store, &self.epg_client, &self.epg_store)
+            {
+                let region = cfg.get_region().await.unwrap_or_else(|_| "GB".to_string());
+                let override_url = cfg.get_xmltv_epg_url().await.ok().flatten();
+                if let Some(url) = client.resolve_epg_url(override_url.as_deref(), &region) {
+                    match client.sync_epg_feed(&url, &**store, force).await {
+                        Ok(count) => {
+                            tracing::info!(
+                                "Daily sync: UK XMLTV EPG sync completed: {count} programmes cached"
+                            );
+                        }
+                        Err(e) => {
+                            tracing::warn!("Daily sync: UK XMLTV EPG sync error: {e}");
+                        }
+                    }
+                }
+            }
+        };
+
+        let (delta_succeeded, (), ()) = tokio::join!(delta_task, trending_task, epg_task);
 
         // 4. Advance the delta sweep watermark only when Task 2 succeeded
         if delta_succeeded {
