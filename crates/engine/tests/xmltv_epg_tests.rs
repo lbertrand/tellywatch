@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use axum::{http::StatusCode, routing::get, Router};
 use engine::{
-    EpgStore, ShowAvailabilityStore, ShowDetailStore, SqliteEngine, StorageEngine, XmltvEpgClient,
-    DEFAULT_UK_XMLTV_EPG_URL,
+    EpgStore, ShowAvailabilityStore, ShowDetailStore, SqliteEngine, StorageEngine, WatchlistStore,
+    XmltvEpgClient, DEFAULT_UK_XMLTV_EPG_URL,
 };
 use flate2::write::GzEncoder;
 use flate2::Compression;
@@ -263,14 +263,32 @@ async fn open_epg_show_level_programme_without_episode_num_resolves_swat_exiles(
         .upsert_rich_show_detail(
             &detail,
             &[],
-            &[EpisodeRecord {
-                show_id: "292742".into(),
-                season_number: 1,
-                episode_number: 1,
-                name: "Clean Entry".into(),
-                air_date: Some("2026-09-25".into()),
-                ..Default::default()
-            }],
+            &[
+                EpisodeRecord {
+                    show_id: "292742".into(),
+                    season_number: 1,
+                    episode_number: 1,
+                    name: "Clean Entry".into(),
+                    air_date: Some("2026-09-25".into()),
+                    overview: Some(
+                        "Hondo Harrelson gets one shot at redemption: build an S.W.A.T. unit from LA's overlooked talent."
+                            .into(),
+                    ),
+                    ..Default::default()
+                },
+                EpisodeRecord {
+                    show_id: "292742".into(),
+                    season_number: 1,
+                    episode_number: 5,
+                    name: "Molotov Cocktail Attire".into(),
+                    air_date: Some("2026-10-23".into()),
+                    overview: Some(
+                        "When a foreign dignitary is targeted in a hit hidden inside a protest scheme, the Exiles race to stop a deadly gala attack."
+                            .into(),
+                    ),
+                    ..Default::default()
+                },
+            ],
         )
         .await
         .unwrap();
@@ -287,7 +305,7 @@ async fn open_epg_show_level_programme_without_episode_num_resolves_swat_exiles(
   <channel id="SkyOne.uk"><display-name>Sky One.uk</display-name></channel>
   <programme start="{ymd}230000 +0000" stop="{ymd}235900 +0000" channel="SkyOne.uk">
     <title>S.W.A.T. Exiles</title>
-    <desc>Action drama on Sky One.</desc>
+    <desc>When a foreign dignitary is targeted in a hit hidden inside a protest scheme, the Exiles race to stop a deadly gala attack.</desc>
   </programme>
 </tv>"#
     );
@@ -309,8 +327,129 @@ async fn open_epg_show_level_programme_without_episode_num_resolves_swat_exiles(
     let avail = engine.get_show_availability("292742").await.unwrap();
     assert!(!avail.lacks_confirmed_uk_schedule);
     assert!(matches!(
-        avail.badge,
-        AvailabilityBadge::LinearBroadcast { ref channel, .. } if channel == "Sky One"
+        avail.episode_status.get(&(1, 5)),
+        Some(RegionalDate::Confirmed {
+            source: DateSource::UkEpg,
+            network_or_provider: Some(ref ch),
+            ..
+        }) if ch == "Sky One"
+    ));
+    assert!(matches!(
+        avail.episode_status.get(&(1, 1)),
+        Some(RegionalDate::Confirmed {
+            source: DateSource::BackCatalogue,
+            network_or_provider: Some(ref ch),
+            ..
+        }) if ch == "Sky One"
+    ));
+    let sched_items = engine.get_epg_schedule_items().await.unwrap();
+    assert_eq!(sched_items.len(), 1);
+    assert_eq!(sched_items[0].show_id.as_deref(), Some("292742"));
+    assert_eq!(sched_items[0].season_number, 1);
+    assert_eq!(sched_items[0].episode_number, 5);
+
+    handle.abort();
+}
+
+#[tokio::test]
+async fn murdoch_mysteries_alibi_daytime_repeat_does_not_confirm_s20e1() {
+    let dir = TempDir::new().unwrap();
+    let engine = SqliteEngine::new(dir.path().join("epg_murdoch.db"));
+    engine.initialize().await.unwrap();
+
+    let pool = engine.pool().await.unwrap();
+    sqlx::query("INSERT OR IGNORE INTO all_providers (id, name, provider_type) VALUES ('sky_tv', 'Sky TV', 'subscription')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('sky_tv', 1)")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let detail = RichShowDetail {
+        id: "12786".into(),
+        title: "Murdoch Mysteries".into(),
+        origin_country: Some("CA".into()),
+        original_network: Some("CBC Television".into()),
+        status: Some("Returning Series".into()),
+        provider_ids: vec!["sky_tv".into()],
+        is_hydrated: true,
+        ..Default::default()
+    };
+    engine
+        .upsert_rich_show_detail(
+            &detail,
+            &[],
+            &[
+                EpisodeRecord {
+                    show_id: "12786".into(),
+                    season_number: 19,
+                    episode_number: 1,
+                    name: "Prior Season Ep".into(),
+                    air_date: Some("2025-10-06".into()),
+                    overview: Some("Murdoch solves a crime at the railway station.".into()),
+                    ..Default::default()
+                },
+                EpisodeRecord {
+                    show_id: "12786".into(),
+                    season_number: 20,
+                    episode_number: 1,
+                    name: "Future Case".into(),
+                    air_date: Some("2026-10-05".into()),
+                    overview: Some(
+                        "Murdoch investigates a mysterious disappearance at a Toronto university robotics exhibition."
+                            .into(),
+                    ),
+                    ..Default::default()
+                },
+            ],
+        )
+        .await
+        .unwrap();
+    engine.set_season_watched("12786", 19, true).await.unwrap();
+
+    let (today,): (String,) = sqlx::query_as("SELECT DATE('now')")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let ymd = today.replace('-', "");
+
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="UandAlibi.uk"><display-name>U&amp;Alibi.uk</display-name></channel>
+  <programme start="{ymd}080000 +0000" stop="{ymd}090000 +0000" channel="UandAlibi.uk">
+    <title>Murdoch Mysteries</title>
+    <desc>After Ogden is sentenced to three years in prison for the death of an alderman's wife, Murdoch pursues the cocky politician with a vengeance.</desc>
+  </programme>
+  <programme start="{ymd}150000 +0000" stop="{ymd}160000 +0000" channel="UandAlibi.uk">
+    <title>Murdoch Mysteries</title>
+    <desc>Murdoch suspects that an art dealer's murder is linked to a cache of erotic drawings.</desc>
+  </programme>
+</tv>"#
+    );
+
+    let app = Router::new().route("/alibi.xml", get(move || async move { xml.clone() }));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let client = XmltvEpgClient::new();
+    let count = client
+        .sync_epg_feed(&format!("http://{addr}/alibi.xml"), &engine, true)
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+
+    let avail = engine.get_show_availability("12786").await.unwrap();
+    assert!(avail.lacks_confirmed_uk_schedule);
+    assert!(avail.next_uk_release.is_none());
+    assert!(matches!(
+        avail.episode_status.get(&(20, 1)),
+        Some(RegionalDate::OriginDateOnly { .. })
     ));
 
     handle.abort();

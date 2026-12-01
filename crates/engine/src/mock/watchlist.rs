@@ -256,6 +256,7 @@ impl crate::traits::ShowAvailabilityStore for MockWatchlistStore {
                 episode_number: e.episode_number,
                 name: e.name,
                 air_date: e.air_date,
+                overview: e.overview,
             })
             .collect();
 

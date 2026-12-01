@@ -786,10 +786,12 @@ pub fn normalize_epg_title(raw: &str) -> String {
         }
     }
 
-    let mut cleaned = String::with_capacity(s.len());
+    let mut cleaned = String::with_capacity(s.len() + 8);
     for ch in s.chars() {
         if ch == '.' || ch == '\'' || ch == '’' {
             continue;
+        } else if ch == '&' {
+            cleaned.push_str(" and ");
         } else if ch.is_ascii_alphanumeric() {
             cleaned.push(ch.to_ascii_lowercase());
         } else {
@@ -809,24 +811,9 @@ fn strip_leading_article(s: &str) -> &str {
     s
 }
 
-fn levenshtein_distance(a: &str, b: &str) -> usize {
-    let a_chars: Vec<char> = a.chars().collect();
-    let b_chars: Vec<char> = b.chars().collect();
-    let n = b_chars.len();
-    let mut prev: Vec<usize> = (0..=n).collect();
-    let mut curr = vec![0; n + 1];
-    for (i, &ca) in a_chars.iter().enumerate() {
-        curr[0] = i + 1;
-        for (j, &cb) in b_chars.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
-        }
-        std::mem::swap(&mut prev, &mut curr);
-    }
-    prev[n]
-}
-
 /// Checks whether a catalog show title and an EPG programme title match.
+/// Requires exact normalized equality (or leading-article-stripped equality);
+/// does not use edit-distance fuzzy matching to avoid false collisions like "The Trap" vs "The Trip".
 pub fn epg_titles_match(show_title: &str, epg_title: &str) -> bool {
     let norm_show = normalize_epg_title(show_title);
     let norm_epg = normalize_epg_title(epg_title);
@@ -838,16 +825,199 @@ pub fn epg_titles_match(show_title: &str, epg_title: &str) -> bool {
     }
     let s1 = strip_leading_article(&norm_show);
     let s2 = strip_leading_article(&norm_epg);
-    if !s1.is_empty() && s1 == s2 {
-        return true;
+    !s1.is_empty() && s1 == s2
+}
+
+fn normalize_synopsis_text(raw: &str) -> String {
+    let mut s = raw.to_ascii_lowercase();
+    for marker in [
+        "[s]",
+        "[ad]",
+        "new and exclusive.",
+        "new and exclusive",
+        "strong language and distressing scenes.",
+        "strong language and distressing scenes",
+        "strong language",
+        "distressing scenes",
+        "flashing images",
+        "adult humour",
+        "adult humor",
+    ] {
+        s = s.replace(marker, " ");
     }
 
-    let min_len = norm_show.len().min(norm_epg.len());
-    if min_len < 5 {
-        return false;
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if ch == '\'' || ch == '’' {
+            continue;
+        } else if ch.is_ascii_alphanumeric() {
+            out.push(ch);
+        } else {
+            out.push(' ');
+        }
     }
-    let max_dist = if min_len >= 10 { 2 } else { 1 };
-    levenshtein_distance(&norm_show, &norm_epg) <= max_dist
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_synopsis_stopword(tok: &str) -> bool {
+    matches!(
+        tok,
+        "the"
+            | "and"
+            | "for"
+            | "are"
+            | "but"
+            | "not"
+            | "you"
+            | "all"
+            | "can"
+            | "her"
+            | "was"
+            | "one"
+            | "our"
+            | "out"
+            | "his"
+            | "has"
+            | "had"
+            | "who"
+            | "she"
+            | "him"
+            | "its"
+            | "when"
+            | "with"
+            | "from"
+            | "that"
+            | "this"
+            | "into"
+            | "their"
+            | "about"
+            | "after"
+            | "while"
+            | "where"
+            | "they"
+            | "them"
+            | "have"
+            | "been"
+            | "will"
+            | "what"
+            | "more"
+            | "some"
+            | "over"
+            | "back"
+            | "find"
+            | "finds"
+            | "must"
+            | "help"
+            | "helps"
+            | "make"
+            | "makes"
+            | "take"
+            | "takes"
+            | "team"
+            | "case"
+            | "murder"
+            | "death"
+            | "episode"
+            | "series"
+            | "season"
+            | "strong"
+            | "language"
+            | "scenes"
+            | "distressing"
+            | "violence"
+            | "contains"
+            | "adult"
+            | "new"
+            | "exclusive"
+    )
+}
+
+fn extract_meaningful_tokens<'a>(
+    norm_text: &'a str,
+    title_tokens: &std::collections::HashSet<String>,
+) -> std::collections::HashSet<&'a str> {
+    norm_text
+        .split_whitespace()
+        .filter(|tok| {
+            tok.len() >= 3 && !is_synopsis_stopword(tok) && !title_tokens.contains(*tok)
+        })
+        .collect()
+}
+
+/// Matches an EPG programme description (`<desc>`) against candidate episode overviews
+/// `[(season_number, episode_number, overview)]`.
+///
+/// Returns `Some((season_number, episode_number))` only when a single episode has a
+/// strictly highest qualifying match score; returns `None` on ties or insufficient overlap.
+pub fn match_epg_description_to_episode(
+    epg_desc: &str,
+    show_title: Option<&str>,
+    episodes: &[(u32, u32, &str)],
+) -> Option<(u32, u32)> {
+    let norm_desc = normalize_synopsis_text(epg_desc);
+    if norm_desc.len() < 15 {
+        return None;
+    }
+
+    let title_tokens: std::collections::HashSet<String> = show_title
+        .map(normalize_synopsis_text)
+        .map(|t| t.split_whitespace().map(str::to_string).collect())
+        .unwrap_or_default();
+
+    let desc_tokens = extract_meaningful_tokens(&norm_desc, &title_tokens);
+    if desc_tokens.is_empty() {
+        return None;
+    }
+
+    let mut best: Option<((u32, u32), usize)> = None;
+    let mut second_best_score: usize = 0;
+
+    for &(season_num, episode_num, overview) in episodes {
+        let norm_ov = normalize_synopsis_text(overview);
+        if norm_ov.len() < 15 {
+            continue;
+        }
+        let ov_tokens = extract_meaningful_tokens(&norm_ov, &title_tokens);
+        if ov_tokens.is_empty() {
+            continue;
+        }
+
+        let shared = desc_tokens.intersection(&ov_tokens).count();
+        let min_len = desc_tokens.len().min(ov_tokens.len());
+        let qualifies = shared >= 4 || (shared >= 3 && min_len > 0 && shared * 100 >= min_len * 35);
+        if !qualifies {
+            continue;
+        }
+
+        let substring_bonus = if (norm_desc.len() >= 25 && norm_ov.contains(&norm_desc))
+            || (norm_ov.len() >= 25 && norm_desc.contains(&norm_ov))
+        {
+            1_000
+        } else {
+            0
+        };
+        let score = substring_bonus + shared * 100 + (shared * 100) / min_len.max(1);
+
+        match best {
+            Some((_, best_score)) if score > best_score => {
+                second_best_score = best_score;
+                best = Some(((season_num, episode_num), score));
+            }
+            Some((_, _)) => {
+                if score > second_best_score {
+                    second_best_score = score;
+                }
+            }
+            None => {
+                best = Some(((season_num, episode_num), score));
+            }
+        }
+    }
+
+    match best {
+        Some((ep, best_score)) if best_score > second_best_score => Some(ep),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -937,8 +1107,12 @@ mod tests {
         assert!(epg_titles_match("S.W.A.T. Exiles", "New: SWAT Exiles"));
         assert!(epg_titles_match("The Gilded Age", "Gilded Age"));
         assert!(epg_titles_match("Dig", "New: Dig"));
-        // Short titles must not fuzzy-match unrelated short titles
+        // Short titles and 1-letter-different titles must not fuzzy-match unrelated shows
         assert!(!epg_titles_match("Dig", "Dog"));
+        assert!(!epg_titles_match("The Trap", "The Trip"));
+        assert!(!epg_titles_match("The Wire", "The Wife"));
+        assert!(!epg_titles_match("The Fall", "The Wall"));
+        assert!(epg_titles_match("Law & Order", "Law and Order"));
     }
 
     #[test]
@@ -975,5 +1149,97 @@ mod tests {
         let itv = &progs[1];
         assert_eq!(itv.channel_name, "ITV1");
         assert_eq!(itv.provider_id, "itvx");
+    }
+
+    #[test]
+    fn synopsis_matcher_matches_swat_exiles_and_good_daughter_and_rejects_reruns_or_collisions() {
+        let swat_episodes = [
+            (1, 1, "Hondo Harrelson gets one shot at redemption: build an S.W.A.T. unit from LA's overlooked talent."),
+            (1, 5, "When a foreign dignitary is targeted in a hit hidden inside a protest scheme, the Exiles race to stop a deadly gala attack."),
+            (1, 10, "With bodies piling up and a citywide gala underway, Hondo and the Exiles make their final stand."),
+        ];
+        assert_eq!(
+            match_epg_description_to_episode(
+                "When a foreign dignitary is targeted in a hit hidden inside a protest scheme, the Exiles race to stop a deadly gala attack.",
+                Some("S.W.A.T. Exiles"),
+                &swat_episodes,
+            ),
+            Some((1, 5))
+        );
+
+        let good_daughter_episodes = [
+            (1, 1, "Lawyer Charlie Quinn finds herself at a school during a shooting, which resurfaces trauma."),
+            (1, 5, "Charlie finally tells Sam what really happened in the woods; while at the farmhouse search, Sam uncovers shocking evidence linked to Zack Culpepper."),
+            (1, 6, "Huck shows up at the farmhouse, where, after a heated conflict, he makes a staggering revelation about the school shooting."),
+        ];
+        assert_eq!(
+            match_epg_description_to_episode(
+                "Charlie reveals the truth about the woods, while Sam uncovers shocking evidence linked to Zack Culpepper. Strong language and distressing scenes.",
+                Some("The Good Daughter"),
+                &good_daughter_episodes,
+            ),
+            Some((1, 5))
+        );
+        assert_eq!(
+            match_epg_description_to_episode(
+                "Huck makes a staggering revelation. Charlie, Sam and Ben figure out what really happened at the school. Strong language and distressing scenes.",
+                Some("The Good Daughter"),
+                &good_daughter_episodes,
+            ),
+            Some((1, 6))
+        );
+
+        // Murdoch Mysteries old-season U&Alibi repeat must NOT match S20E1
+        let murdoch_s20_only = [(
+            20,
+            1,
+            "Murdoch investigates a mysterious disappearance at a Toronto university robotics exhibition.",
+        )];
+        let alibi_repeat_desc = "After Ogden is sentenced to three years in prison for the death of an alderman's wife, Murdoch pursues the cocky politician with a vengeance.";
+        assert_eq!(
+            match_epg_description_to_episode(
+                alibi_repeat_desc,
+                Some("Murdoch Mysteries"),
+                &murdoch_s20_only,
+            ),
+            None
+        );
+
+        // When the actual old season is present, it matches that old episode instead
+        let murdoch_with_old = [
+            (
+                15,
+                2,
+                "After Ogden is sentenced to three years in prison for the death of an alderman's wife, Murdoch pursues the politician.",
+            ),
+            (
+                20,
+                1,
+                "Murdoch investigates a mysterious disappearance at a Toronto university robotics exhibition.",
+            ),
+        ];
+        assert_eq!(
+            match_epg_description_to_episode(
+                alibi_repeat_desc,
+                Some("Murdoch Mysteries"),
+                &murdoch_with_old,
+            ),
+            Some((15, 2))
+        );
+
+        // Channel 4 Countdown quiz show must NOT match Prime Video drama Countdown
+        let countdown_drama = [(
+            1,
+            1,
+            "An LAPD detective is recruited to a secret task force to investigate a Homeland Security officer's assassination.",
+        )];
+        assert_eq!(
+            match_epg_description_to_episode(
+                "Colin Murray, Rachel Riley and Susie Dent host, with Jo Good in Dictionary Corner, as contestants race against the clock to pit their wits against vowels, consonants and numbers. [S]",
+                Some("Countdown"),
+                &countdown_drama,
+            ),
+            None
+        );
     }
 }

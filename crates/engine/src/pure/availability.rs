@@ -16,6 +16,7 @@ pub struct EpisodeFact {
     pub episode_number: u32,
     pub name: String,
     pub air_date: Option<String>,
+    pub overview: Option<String>,
     pub watched: bool,
 }
 
@@ -40,6 +41,7 @@ pub struct EpgFact {
     pub season_number: Option<u32>,
     pub episode_number: Option<u32>,
     pub sub_title: Option<String>,
+    pub description: Option<String>,
     pub uk_air_date: String,
     pub uk_air_time: String,
     pub is_enabled: bool,
@@ -49,6 +51,7 @@ pub struct EpgFact {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ShowAvailabilityInput {
     pub show_id: String,
+    pub show_title: Option<String>,
     pub origin_country: Option<String>,
     pub original_network: Option<String>,
     pub status: Option<String>,
@@ -200,8 +203,8 @@ struct ResolutionContext {
     watch_on: Vec<String>,
     max_dated_season: Option<u32>,
     schedule_by_ep: HashMap<(u32, u32), Vec<ScheduleFact>>,
-    uk_epg: Vec<EpgFact>,
-    first_unwatched_latest_ep: Option<(u32, u32)>,
+    epg_by_ep: HashMap<(u32, u32), Vec<EpgFact>>,
+    max_enabled_epg_ep_by_season: HashMap<u32, (u32, String, String)>,
 }
 
 impl ResolutionContext {
@@ -347,20 +350,88 @@ impl ResolutionContext {
             })
             .unwrap_or_else(|| "US".to_string());
 
-        let max_ep_season = regular_episodes.iter().map(|e| e.season_number).max();
-        let first_unwatched_latest_ep = max_ep_season.and_then(|latest_s| {
-            regular_episodes
-                .iter()
-                .find(|e| e.season_number == latest_s && !e.watched)
-                .map(|e| (e.season_number, e.episode_number))
-        });
+        let episode_overviews: Vec<(u32, u32, &str)> = regular_episodes
+            .iter()
+            .filter_map(|e| {
+                e.overview
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|ov| !ov.is_empty())
+                    .map(|ov| (e.season_number, e.episode_number, ov))
+            })
+            .collect();
 
-        let mut uk_epg = input.uk_epg.clone();
-        uk_epg.sort_by(|a, b| {
-            a.uk_air_date
-                .cmp(&b.uk_air_date)
-                .then_with(|| a.uk_air_time.cmp(&b.uk_air_time))
-        });
+        let mut epg_by_ep: HashMap<(u32, u32), Vec<EpgFact>> = HashMap::new();
+        let mut max_enabled_epg_ep_by_season: HashMap<u32, (u32, String, String)> = HashMap::new();
+
+        for epg in &input.uk_epg {
+            let resolved_ep = match (epg.season_number, epg.episode_number) {
+                (Some(s), Some(e)) if s > 0 => Some((s, e)),
+                _ => {
+                    let by_sub = epg
+                        .sub_title
+                        .as_deref()
+                        .map(|s| s.trim().to_ascii_lowercase())
+                        .filter(|norm_sub| {
+                            !norm_sub.is_empty()
+                                && !norm_sub.starts_with("episode ")
+                                && norm_sub != "tba"
+                                && norm_sub != "pilot"
+                        })
+                        .and_then(|norm_sub| {
+                            let matches: Vec<(u32, u32)> = regular_episodes
+                                .iter()
+                                .filter(|ep| ep.name.trim().to_ascii_lowercase() == norm_sub)
+                                .map(|ep| (ep.season_number, ep.episode_number))
+                                .collect();
+                            if matches.len() == 1 {
+                                Some(matches[0])
+                            } else {
+                                None
+                            }
+                        });
+
+                    by_sub.or_else(|| {
+                        epg.description.as_deref().and_then(|desc| {
+                            crate::pure::xmltv::match_epg_description_to_episode(
+                                desc,
+                                input.show_title.as_deref(),
+                                &episode_overviews,
+                            )
+                        })
+                    })
+                }
+            };
+
+            let Some((s, e)) = resolved_ep else {
+                continue;
+            };
+
+            let is_epg_enabled = epg.is_enabled
+                || matches_sky_linear_subscription(&epg.provider_id, &input.enabled_subscriptions);
+            if is_epg_enabled {
+                if let Some(date) = normalize_iso_date(Some(&epg.uk_air_date)) {
+                    max_enabled_epg_ep_by_season
+                        .entry(s)
+                        .and_modify(|cur| {
+                            if e > cur.0 {
+                                *cur = (e, epg.channel_name.clone(), date.clone());
+                            }
+                        })
+                        .or_insert_with(|| (e, epg.channel_name.clone(), date));
+                }
+            }
+
+            epg_by_ep.entry((s, e)).or_default().push(epg.clone());
+        }
+
+        for rows in epg_by_ep.values_mut() {
+            rows.sort_by(|a, b| {
+                a.uk_air_date
+                    .cmp(&b.uk_air_date)
+                    .then_with(|| a.uk_air_time.cmp(&b.uk_air_time))
+            });
+        }
 
         Self {
             is_uk_domestic,
@@ -374,63 +445,41 @@ impl ResolutionContext {
             watch_on,
             max_dated_season,
             schedule_by_ep,
-            uk_epg,
-            first_unwatched_latest_ep,
+            epg_by_ep,
+            max_enabled_epg_ep_by_season,
         }
     }
 
-    fn match_uk_epg(&self, season_number: u32, episode_number: u32, episode_name: &str) -> Vec<&EpgFact> {
-        let exact: Vec<&EpgFact> = self
-            .uk_epg
-            .iter()
-            .filter(|e| {
-                e.season_number == Some(season_number) && e.episode_number == Some(episode_number)
-            })
-            .collect();
-        if !exact.is_empty() {
-            return exact;
-        }
-
-        let norm_ep = episode_name.trim().to_ascii_lowercase();
-        if !norm_ep.is_empty()
-            && !norm_ep.starts_with("episode ")
-            && norm_ep != "tba"
-            && norm_ep != "pilot"
-        {
-            let by_sub: Vec<&EpgFact> = self
-                .uk_epg
-                .iter()
-                .filter(|e| {
-                    e.sub_title
-                        .as_deref()
-                        .map(|s| s.trim().to_ascii_lowercase() == norm_ep)
-                        .unwrap_or(false)
-                })
-                .collect();
-            if !by_sub.is_empty() {
-                return by_sub;
+    fn resolve_epg_confirmed(
+        &self,
+        season_number: u32,
+        episode_number: u32,
+    ) -> Option<RegionalDate> {
+        let epg_matches = self.epg_by_ep.get(&(season_number, episode_number))?;
+        let enabled_epg = epg_matches.iter().find(|e| {
+            e.is_enabled
+                || matches_sky_linear_subscription(&e.provider_id, &self.enabled_subscriptions)
+        });
+        if let Some(epg) = enabled_epg {
+            if let Some(date) = normalize_iso_date(Some(&epg.uk_air_date)) {
+                return Some(RegionalDate::Confirmed {
+                    date,
+                    air_time: Some(epg.uk_air_time.clone()).filter(|t| !t.trim().is_empty()),
+                    network_or_provider: Some(epg.channel_name.clone()),
+                    source: DateSource::UkEpg,
+                });
             }
+            None
+        } else {
+            Some(RegionalDate::NotOnYourServices)
         }
-
-        if self.first_unwatched_latest_ep == Some((season_number, episode_number)) {
-            let show_level: Vec<&EpgFact> = self
-                .uk_epg
-                .iter()
-                .filter(|e| e.season_number.is_none() && e.episode_number.is_none())
-                .collect();
-            if !show_level.is_empty() {
-                return show_level;
-            }
-        }
-
-        Vec::new()
     }
 
     fn resolve_episode_date(
         &self,
         season_number: u32,
         episode_number: u32,
-        episode_name: &str,
+        _episode_name: &str,
         tmdb_air_date: Option<&str>,
         uk_today: &str,
     ) -> RegionalDate {
@@ -468,34 +517,23 @@ impl ResolutionContext {
             return RegionalDate::NotOnYourServices;
         }
 
-        // Tier 2: Check local cached UK XMLTV EPG (Sky One, Sky Showcase, Sky Max, etc.)
-        let epg_matches = self.match_uk_epg(season_number, episode_number, episode_name);
-        if !epg_matches.is_empty() {
-            let enabled_epg = epg_matches.iter().copied().find(|e| {
-                e.is_enabled
-                    || matches_sky_linear_subscription(&e.provider_id, &self.enabled_subscriptions)
-            });
-            if let Some(epg) = enabled_epg {
-                if let Some(date) = normalize_iso_date(Some(&epg.uk_air_date)) {
-                    return RegionalDate::Confirmed {
-                        date,
-                        air_time: Some(epg.uk_air_time.clone()).filter(|t| !t.trim().is_empty()),
-                        network_or_provider: Some(epg.channel_name.clone()),
-                        source: DateSource::UkEpg,
-                    };
-                }
-            } else {
-                return RegionalDate::NotOnYourServices;
-            }
-        }
-
         // Step 3: Placeholder stub with no TMDB air_date anywhere.
         let Some(tmdb_date) = normalize_iso_date(tmdb_air_date) else {
+            if let Some(epg_res) = self.resolve_epg_confirmed(season_number, episode_number) {
+                return epg_res;
+            }
             return RegionalDate::Tba;
         };
 
         // Step 4: Known UK providers exist, none enabled by the user.
         if !self.effective_gb_providers.is_empty() && !self.has_enabled_uk_provider {
+            if let Some(RegionalDate::Confirmed { .. }) =
+                self.resolve_epg_confirmed(season_number, episode_number)
+            {
+                return self
+                    .resolve_epg_confirmed(season_number, episode_number)
+                    .unwrap_or(RegionalDate::NotOnYourServices);
+            }
             return RegionalDate::NotOnYourServices;
         }
 
@@ -536,6 +574,26 @@ impl ResolutionContext {
                 network_or_provider: self.watch_on.first().cloned(),
                 source: DateSource::BackCatalogue,
             };
+        }
+
+        // Tier 2: Episode-matched UK XMLTV EPG (Sky One, Sky Showcase, Sky Max, etc.)
+        if let Some(epg_res) = self.resolve_epg_confirmed(season_number, episode_number) {
+            return epg_res;
+        }
+        if let Some((max_e, channel, epg_date)) =
+            self.max_enabled_epg_ep_by_season.get(&season_number)
+        {
+            if episode_number < *max_e
+                && tmdb_date.as_str() <= uk_today
+                && tmdb_date.as_str() <= epg_date.as_str()
+            {
+                return RegionalDate::Confirmed {
+                    date: tmdb_date,
+                    air_time: None,
+                    network_or_provider: Some(channel.clone()),
+                    source: DateSource::BackCatalogue,
+                };
+            }
         }
 
         // Tier 3: UK Streaming / Simulcast Check via TMDB watch/providers (NOW / Sky Go / Sky).
@@ -933,20 +991,23 @@ fn resolve_next_uk_release(
         }
     }
 
-    // Include enabled future uk_epg items not yet present in `episodes`.
-    for epg in &input.uk_epg {
-        let is_enabled = epg.is_enabled
-            || matches_sky_linear_subscription(&epg.provider_id, &ctx.enabled_subscriptions);
-        if !is_enabled {
-            continue;
-        }
-        if let Some(date) = normalize_iso_date(Some(&epg.uk_air_date)) {
-            if date.as_str() >= uk_today {
-                let (s, e) = match (epg.season_number, epg.episode_number) {
-                    (Some(s), Some(e)) if s > 0 => (s, e),
-                    _ => ctx.first_unwatched_latest_ep.unwrap_or((1, 1)),
-                };
-                if seen_keys.insert((s, e)) {
+    // Include enabled future numbered uk_epg items not yet present in `episodes`.
+    // Global day-and-date SVOD originals (Netflix/Prime/Disney+/Apple TV+) do not premiere on UK linear TV.
+    if ctx.day_and_date_provider_label.is_none() {
+        for epg in &input.uk_epg {
+            let (Some(s), Some(e)) = (epg.season_number, epg.episode_number) else {
+                continue;
+            };
+            if s == 0 {
+                continue;
+            }
+            let is_enabled = epg.is_enabled
+                || matches_sky_linear_subscription(&epg.provider_id, &ctx.enabled_subscriptions);
+            if !is_enabled {
+                continue;
+            }
+            if let Some(date) = normalize_iso_date(Some(&epg.uk_air_date)) {
+                if date.as_str() >= uk_today && seen_keys.insert((s, e)) {
                     candidates.push(NextEpisodeAirInfo {
                         season_number: s,
                         episode_number: e,
@@ -1054,6 +1115,25 @@ mod tests {
             episode_number: e,
             name: name.into(),
             air_date: date.map(str::to_string),
+            overview: None,
+            watched,
+        }
+    }
+
+    fn ep_with_overview(
+        s: u32,
+        e: u32,
+        name: &str,
+        date: Option<&str>,
+        overview: &str,
+        watched: bool,
+    ) -> EpisodeFact {
+        EpisodeFact {
+            season_number: s,
+            episode_number: e,
+            name: name.into(),
+            air_date: date.map(str::to_string),
+            overview: Some(overview.into()),
             watched,
         }
     }
@@ -1610,6 +1690,7 @@ mod tests {
                     season_number: Some(1),
                     episode_number: Some(1),
                     sub_title: Some("Clean Entry".into()),
+                    description: None,
                     uk_air_date: "2026-12-03".into(), // Thursday
                     uk_air_time: "21:00".into(),
                     is_enabled: true,
@@ -1749,5 +1830,166 @@ mod tests {
                 date: "2026-11-23".into(),
             })
         );
+    }
+
+    #[test]
+    fn murdoch_mysteries_s20_ignores_unnumbered_alibi_reruns_and_keeps_s20_unconfirmed() {
+        let avail = ShowAvailabilityResolver::resolve(
+            &ShowAvailabilityInput {
+                show_id: "12786".into(),
+                show_title: Some("Murdoch Mysteries".into()),
+                origin_country: Some("CA".into()),
+                original_network: Some("CBC Television".into()),
+                status: Some("Returning Series".into()),
+                gb_providers: vec!["sky_tv".into(), "now_tv".into()],
+                enabled_subscriptions: subs(&["sky_tv"]),
+                episodes: vec![
+                    ep_with_overview(
+                        19,
+                        1,
+                        "The Great Detective",
+                        Some("2025-10-06"),
+                        "Murdoch solves a crime at the Toronto railway station.",
+                        true,
+                    ),
+                    ep_with_overview(
+                        20,
+                        1,
+                        "Future Case",
+                        Some("2026-10-05"),
+                        "Murdoch investigates a mysterious disappearance at a Toronto university robotics exhibition.",
+                        false,
+                    ),
+                ],
+                uk_schedule: vec![],
+                uk_epg: vec![EpgFact {
+                    channel_name: "U&Alibi".into(),
+                    provider_id: "sky_tv".into(),
+                    season_number: None,
+                    episode_number: None,
+                    sub_title: None,
+                    description: Some(
+                        "After Ogden is sentenced to three years in prison for the death of an alderman's wife, Murdoch pursues the cocky politician with a vengeance."
+                            .into(),
+                    ),
+                    uk_air_date: "2026-12-01".into(),
+                    uk_air_time: "08:00".into(),
+                    is_enabled: true,
+                }],
+                ..Default::default()
+            },
+            "2026-12-01",
+        );
+
+        assert_eq!(
+            avail.episode_status.get(&(20, 1)),
+            Some(&RegionalDate::OriginDateOnly {
+                origin_country: "CA".into(),
+                date: "2026-10-05".into(),
+            })
+        );
+        assert!(avail.lacks_confirmed_uk_schedule);
+        assert!(avail.is_caught_up);
+        assert!(avail.next_uk_release.is_none());
+    }
+
+    #[test]
+    fn swat_exiles_unnumbered_open_epg_synopsis_matches_s1e5_and_confirms_earlier_s1_episodes() {
+        let avail = ShowAvailabilityResolver::resolve(
+            &ShowAvailabilityInput {
+                show_id: "292742".into(),
+                show_title: Some("S.W.A.T. Exiles".into()),
+                origin_country: Some("US".into()),
+                original_network: Some("STARZ".into()),
+                status: Some("Returning Series".into()),
+                gb_providers: vec![],
+                enabled_subscriptions: subs(&["sky_tv"]),
+                episodes: vec![
+                    ep_with_overview(
+                        1,
+                        1,
+                        "Clean Entry",
+                        Some("2026-09-25"),
+                        "Hondo Harrelson gets one shot at redemption: build an S.W.A.T. unit from LA's overlooked talent.",
+                        false,
+                    ),
+                    ep_with_overview(
+                        1,
+                        4,
+                        "Get Clear",
+                        Some("2026-10-16"),
+                        "Called to account for a mission gone sideways, Hondo and the Exiles relive a fatal ambush.",
+                        false,
+                    ),
+                    ep_with_overview(
+                        1,
+                        5,
+                        "Molotov Cocktail Attire",
+                        Some("2026-10-23"),
+                        "When a foreign dignitary is targeted in a hit hidden inside a protest scheme, the Exiles race to stop a deadly gala attack.",
+                        false,
+                    ),
+                    ep_with_overview(
+                        1,
+                        6,
+                        "Hate Crime",
+                        Some("2026-10-30"),
+                        "When the FBI comes calling, Jude is pulled back undercover to infiltrate a white supremacist cell.",
+                        false,
+                    ),
+                ],
+                uk_schedule: vec![],
+                uk_epg: vec![EpgFact {
+                    channel_name: "Sky One".into(),
+                    provider_id: "sky_tv".into(),
+                    season_number: None,
+                    episode_number: None,
+                    sub_title: None,
+                    description: Some(
+                        "When a foreign dignitary is targeted in a hit hidden inside a protest scheme, the Exiles race to stop a deadly gala attack."
+                            .into(),
+                    ),
+                    uk_air_date: "2026-12-02".into(),
+                    uk_air_time: "23:00".into(),
+                    is_enabled: true,
+                }],
+                ..Default::default()
+            },
+            "2026-12-01",
+        );
+
+        assert!(matches!(
+            avail.episode_status.get(&(1, 5)),
+            Some(RegionalDate::Confirmed {
+                source: DateSource::UkEpg,
+                network_or_provider: Some(ref ch),
+                ..
+            }) if ch == "Sky One"
+        ));
+        assert!(matches!(
+            avail.episode_status.get(&(1, 1)),
+            Some(RegionalDate::Confirmed {
+                source: DateSource::BackCatalogue,
+                network_or_provider: Some(ref ch),
+                ..
+            }) if ch == "Sky One"
+        ));
+        assert!(matches!(
+            avail.episode_status.get(&(1, 4)),
+            Some(RegionalDate::Confirmed {
+                source: DateSource::BackCatalogue,
+                network_or_provider: Some(ref ch),
+                ..
+            }) if ch == "Sky One"
+        ));
+        assert!(matches!(
+            avail.episode_status.get(&(1, 6)),
+            Some(RegionalDate::OriginDateOnly { .. })
+        ));
+
+        let next_uk = avail.next_uk_release.expect("S1E5 should be next UK release");
+        assert_eq!(next_uk.season_number, 1);
+        assert_eq!(next_uk.episode_number, 5);
+        assert_eq!(next_uk.network_name.as_deref(), Some("Sky One"));
     }
 }

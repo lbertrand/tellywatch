@@ -246,6 +246,7 @@ impl SqliteEngine {
                         season_number: p.season_number,
                         episode_number: p.episode_number,
                         sub_title: p.sub_title.clone(),
+                        description: p.description.clone(),
                         uk_air_date: p.uk_air_date.clone(),
                         uk_air_time: p.uk_air_time.clone(),
                         is_enabled: matches_sky_linear_subscription(
@@ -257,6 +258,7 @@ impl SqliteEngine {
             }
 
             if let Some(entry) = inputs.get_mut(&id) {
+                entry.show_title = Some(title);
                 entry.origin_country = origin_country;
                 entry.original_network = original_network;
                 entry.status = status;
@@ -354,7 +356,7 @@ impl SqliteEngine {
 
         // 4. Load regular episodes (season_number > 0)
         let mut ep_qb = sqlx::QueryBuilder::<Sqlite>::new(
-            "SELECT show_id, season_number, episode_number, name, air_date FROM episodes \
+            "SELECT show_id, season_number, episode_number, name, air_date, overview FROM episodes \
              WHERE season_number > 0 AND show_id IN (",
         );
         {
@@ -365,13 +367,14 @@ impl SqliteEngine {
         }
         ep_qb.push(") ORDER BY show_id ASC, season_number ASC, episode_number ASC");
 
-        let episode_rows: Vec<(String, i64, i64, String, Option<String>)> = ep_qb
+        type EpisodeMetaRow = (String, i64, i64, String, Option<String>, Option<String>);
+        let episode_rows: Vec<EpisodeMetaRow> = ep_qb
             .build_query_as()
             .fetch_all(pool)
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        for (show_id, s, e, name, air_date) in episode_rows {
+        for (show_id, s, e, name, air_date, overview) in episode_rows {
             if s <= 0 || e < 0 {
                 continue;
             }
@@ -384,6 +387,7 @@ impl SqliteEngine {
                     episode_number: e_u32,
                     name,
                     air_date,
+                    overview,
                     watched,
                 });
             }

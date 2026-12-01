@@ -184,29 +184,136 @@ impl EpgStore for SqliteEngine {
                 p.provider_id.as_str(),
                 "bbc_iplayer" | "itvx" | "channel4" | "channel5"
             );
-            let matched_show: Option<(String, Option<String>)> = sqlx::query_as(
-                "SELECT id, poster_url FROM shows \
+            let candidates: Vec<(String, String, Option<String>)> = sqlx::query_as(
+                "SELECT id, title, poster_url FROM shows \
                  WHERE REPLACE(REPLACE(LOWER(TRIM(title)), '.', ''), '''', '') = ? \
-                    OR REPLACE(REPLACE(LOWER(TRIM(original_title)), '.', ''), '''', '') = ? \
-                 LIMIT 1",
+                    OR REPLACE(REPLACE(LOWER(TRIM(original_title)), '.', ''), '''', '') = ?",
             )
             .bind(&p.normalized_title)
             .bind(&p.normalized_title)
-            .fetch_optional(&pool)
+            .fetch_all(&pool)
             .await
-            .unwrap_or(None);
+            .unwrap_or_default();
 
-            let (show_id, poster_url) = match matched_show {
-                Some((sid, poster)) => (Some(sid), poster),
-                None => (None, None),
-            };
+            let mut show_id: Option<String> = None;
+            let mut poster_url: Option<String> = None;
+            let mut season_number = p.season_number.unwrap_or(1);
+            let mut episode_number = p.episode_number.unwrap_or(1);
+            let mut episode_title = p
+                .sub_title
+                .clone()
+                .unwrap_or_else(|| "TBA".to_string());
+
+            if let (Some(s), Some(e)) = (p.season_number, p.episode_number) {
+                if s > 0 && !candidates.is_empty() {
+                    let mut picked: Option<(String, Option<String>)> = None;
+                    for (cid, _ctitle, cposter) in &candidates {
+                        let has_ep: Option<(i64,)> = sqlx::query_as(
+                            "SELECT 1 FROM episodes WHERE show_id = ? AND season_number = ? AND episode_number = ? LIMIT 1",
+                        )
+                        .bind(cid)
+                        .bind(i64::from(s))
+                        .bind(i64::from(e))
+                        .fetch_optional(&pool)
+                        .await
+                        .unwrap_or(None);
+                        if has_ep.is_some() {
+                            picked = Some((cid.clone(), cposter.clone()));
+                            break;
+                        }
+                    }
+                    if picked.is_none() && candidates.len() == 1 {
+                        picked = Some((candidates[0].0.clone(), candidates[0].2.clone()));
+                    }
+                    if let Some((sid, poster)) = picked {
+                        show_id = Some(sid);
+                        poster_url = poster;
+                    }
+                }
+            } else if !candidates.is_empty() {
+                let norm_sub = p
+                    .sub_title
+                    .as_deref()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| {
+                        !s.is_empty()
+                            && !s.starts_with("episode ")
+                            && s != "tba"
+                            && s != "pilot"
+                    });
+
+                for (cid, ctitle, cposter) in &candidates {
+                    let ep_rows: Vec<(i64, i64, String, Option<String>)> = sqlx::query_as(
+                        "SELECT season_number, episode_number, name, overview FROM episodes \
+                         WHERE show_id = ? AND season_number > 0",
+                    )
+                    .bind(cid)
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap_or_default();
+
+                    let mut matched_ep: Option<(u32, u32, String)> = None;
+                    if let Some(ref sub) = norm_sub {
+                        let sub_matches: Vec<(u32, u32, String)> = ep_rows
+                            .iter()
+                            .filter_map(|(s, e, name, _)| {
+                                if name.trim().to_ascii_lowercase() == *sub {
+                                    Some((*s as u32, *e as u32, name.clone()))
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        if sub_matches.len() == 1 {
+                            matched_ep = Some(sub_matches[0].clone());
+                        }
+                    }
+
+                    if matched_ep.is_none() {
+                        if let Some(ref desc) = p.description {
+                            let overviews: Vec<(u32, u32, &str)> = ep_rows
+                                .iter()
+                                .filter_map(|(s, e, _, ov)| {
+                                    ov.as_deref()
+                                        .map(str::trim)
+                                        .filter(|t| !t.is_empty())
+                                        .map(|t| (*s as u32, *e as u32, t))
+                                })
+                                .collect();
+                            if let Some((ms, me)) =
+                                crate::pure::xmltv::match_epg_description_to_episode(
+                                    desc,
+                                    Some(ctitle.as_str()),
+                                    &overviews,
+                                )
+                            {
+                                let mname = ep_rows
+                                    .iter()
+                                    .find(|(s, e, _, _)| *s as u32 == ms && *e as u32 == me)
+                                    .map(|(_, _, n, _)| n.clone())
+                                    .unwrap_or_else(|| format!("Episode {me}"));
+                                matched_ep = Some((ms, me, mname));
+                            }
+                        }
+                    }
+
+                    if let Some((ms, me, mname)) = matched_ep {
+                        show_id = Some(cid.clone());
+                        poster_url = cposter.clone();
+                        season_number = ms;
+                        episode_number = me;
+                        episode_title = mname;
+                        break;
+                    }
+                }
+            }
 
             items.push(ScheduleItem {
                 id: p.id,
                 show_title: p.title,
-                episode_title: p.sub_title.unwrap_or_else(|| "TBA".to_string()),
-                season_number: p.season_number.unwrap_or(1),
-                episode_number: p.episode_number.unwrap_or(1),
+                episode_title,
+                season_number,
+                episode_number,
                 air_date: p.uk_air_date,
                 air_time: p.uk_air_time,
                 provider_id: p.provider_id.clone(),
