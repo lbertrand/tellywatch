@@ -169,13 +169,21 @@ async fn test_upsert_provider_existing_external_id_updates_row_without_new_id() 
         .unwrap();
 
     assert_eq!(updated.id, "bbc_iplayer");
-    assert_eq!(updated.name, "BBC iPlayer HD");
+    assert_eq!(updated.name, "BBC iPlayer");
     assert_eq!(updated.provider_type, "seeded"); // Preserves seeded provenance
     assert!(updated.is_enabled); // Preserves subscription status
+
+    let (raw_name,): (Option<String>,) = sqlx::query_as(
+        "SELECT raw_name FROM provider_external_ids WHERE source = 'tmdb' AND external_id = '38'",
+    )
+    .fetch_one(&engine.pool().await.unwrap())
+    .await
+    .unwrap();
+    assert_eq!(raw_name.as_deref(), Some("BBC iPlayer HD"));
 }
 
 #[tokio::test]
-async fn test_upsert_provider_new_dynamic_generates_v4_uuid() {
+async fn test_upsert_provider_new_dynamic_uses_deterministic_slug() {
     let temp_dir = tempfile::tempdir().unwrap();
     let db_path = temp_dir.path().join("test_upsert_new.db");
     let engine = SqliteEngine::new(&db_path);
@@ -193,15 +201,8 @@ async fn test_upsert_provider_new_dynamic_generates_v4_uuid() {
         .await
         .unwrap();
 
-    // ID is a valid v4 UUID
-    let parsed_uuid = uuid::Uuid::parse_str(&new_provider.id);
-    assert!(
-        parsed_uuid.is_ok(),
-        "ID should be a valid UUID: {}",
-        new_provider.id
-    );
-    assert_eq!(parsed_uuid.unwrap().get_version_num(), 4);
-
+    assert_eq!(new_provider.id, "new_streaming_service");
+    assert_eq!(new_provider.name, "New Streaming Service");
     assert_eq!(new_provider.provider_type, "dynamic");
     assert!(!new_provider.is_enabled); // Disabled by default
 
@@ -455,7 +456,7 @@ async fn test_upsert_provider_existing_icon_slug_coalescing() {
         )
         .await
         .unwrap();
-    assert_eq!(updated.name, "BBC iPlayer Plus");
+    assert_eq!(updated.name, "BBC iPlayer");
     assert_eq!(updated.icon_slug, Some("bbc_iplayer".to_string()));
 
     // 2. Update existing provider with new icon_slug -> overrides
@@ -469,7 +470,7 @@ async fn test_upsert_provider_existing_icon_slug_coalescing() {
         )
         .await
         .unwrap();
-    assert_eq!(updated2.name, "BBC iPlayer Max");
+    assert_eq!(updated2.name, "BBC iPlayer");
     assert_eq!(updated2.icon_slug, Some("bbc_max".to_string()));
 }
 
@@ -1219,4 +1220,200 @@ mod when_querying_providers_ordered_alphabetically {
             ]
         );
     }
+}
+
+#[tokio::test]
+async fn test_upsert_provider_rehomes_legacy_uuid_to_canonical_slug() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_rehome_uuid.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+    let pool = engine.pool().await.unwrap();
+
+    let legacy_uuid = "be4ef704-ff29-4b6c-88b1-8dc73cd06480";
+    sqlx::query("INSERT INTO all_providers (id, name, provider_type) VALUES (?, 'Sky One', 'dynamic')")
+        .bind(legacy_uuid)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO user_subscriptions (provider_id, is_enabled) VALUES (?, 1)")
+        .bind(legacy_uuid)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO provider_regions (provider_id, region) VALUES (?, 'GB')")
+        .bind(legacy_uuid)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO provider_external_ids (provider_id, source, external_id, raw_name) VALUES (?, 'tvmaze', '1848', 'Sky One')",
+    )
+    .bind(legacy_uuid)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let updated = engine
+        .upsert_provider_with_external_id(
+            engine::traits::ExternalProviderSource::TvMaze,
+            "1848",
+            "Sky One",
+            None,
+            "GB",
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(updated.id, "sky_tv");
+    assert_eq!(updated.name, "Sky TV");
+    assert!(updated.is_enabled);
+
+    let resolved = engine
+        .find_provider_by_external_id(engine::traits::ExternalProviderSource::TvMaze, "1848")
+        .await
+        .unwrap();
+    assert_eq!(resolved.as_deref(), Some("sky_tv"));
+
+    let old_row: Option<(String,)> =
+        sqlx::query_as("SELECT id FROM all_providers WHERE id = ?")
+            .bind(legacy_uuid)
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+    assert!(old_row.is_none(), "Legacy UUID row should be removed");
+}
+
+#[tokio::test]
+async fn test_migration_0038_rehomes_legacy_providers_and_purges_orphaned_uuids() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("test_migration_0038.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+    let pool = engine.pool().await.unwrap();
+
+    // Seed shows referenced by show_providers / season_providers
+    sqlx::query("INSERT INTO shows (id, title) VALUES ('s1', 'Test Show 1'), ('s2', 'Test Show 2')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let legacy_providers = [
+        ("5", "5", 1),
+        ("708dd821-7ca9-4707-88cf-67debfd09b5c", "5", 0),
+        ("8d836af3-d410-4a31-851e-9c5566a8b90a", "More4", 1),
+        ("be4ef704-ff29-4b6c-88b1-8dc73cd06480", "Sky One", 1),
+        ("1549621c-32f7-4910-a67d-8aa74f8cecaf", "Sky History", 0),
+        ("e98645a4-dd15-458e-a5a9-4b1bf757b2a8", "BBC Alba", 0),
+        ("stv_player", "STV Player", 0),
+        ("netflix_kids", "Netflix Kids", 0),
+        ("acorntv", "AcornTV", 0),
+        ("curiositystream", "CuriosityStream", 0),
+        ("c64327f6-ce60-4bb1-ac96-fb98bbe6a91c", "U&alibi", 1),
+        ("946bcea7-e60e-4c55-891e-d6aeded1512d", "U&GOLD", 1),
+        ("561d395c-caa0-4f45-8ffe-0f36e0fa2e79", "U&W", 1),
+        ("f2330c7f-28ec-4377-a295-d2eab95fb47c", "U&Yesterday", 1),
+        ("amazon_video", "Amazon Video", 0),
+        ("11111111-1111-4111-8111-111111111111", "Orphaned UUID", 0),
+    ];
+
+    for (id, name, enabled) in legacy_providers {
+        sqlx::query("INSERT OR IGNORE INTO all_providers (id, name, provider_type) VALUES (?, ?, 'dynamic')")
+            .bind(id)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT OR IGNORE INTO user_subscriptions (provider_id, is_enabled) VALUES (?, ?)")
+            .bind(id)
+            .bind(enabled)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT OR IGNORE INTO provider_regions (provider_id, region) VALUES (?, 'GB')")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    sqlx::query("INSERT INTO provider_external_ids (provider_id, source, external_id, raw_name) VALUES ('708dd821-7ca9-4707-88cf-67debfd09b5c', 'tvmaze', '135', '5'), ('8d836af3-d410-4a31-851e-9c5566a8b90a', 'tvmaze', '548', 'More4'), ('be4ef704-ff29-4b6c-88b1-8dc73cd06480', 'tvmaze', '1848', 'Sky One')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    sqlx::query("INSERT INTO schedule_items (id, show_title, episode_title, season_number, episode_number, air_date, air_time, provider_id, is_free_to_air) VALUES ('sch_5', 'Show 5', 'Ep 1', 1, 1, '2026-12-02', '21:00', '708dd821-7ca9-4707-88cf-67debfd09b5c', 0), ('sch_more4', 'Show M4', 'Ep 1', 1, 1, '2026-12-02', '21:00', '8d836af3-d410-4a31-851e-9c5566a8b90a', 0), ('sch_sky', 'Show Sky', 'Ep 1', 1, 1, '2026-12-02', '21:00', 'be4ef704-ff29-4b6c-88b1-8dc73cd06480', 0)")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    sqlx::query("INSERT INTO show_providers (show_id, provider_id, provider_name, region) VALUES ('s1', '5', '5', 'GB'), ('s1', 'amazon_video', 'Amazon Video', 'GB'), ('s2', 'stv_player', 'STV Player', 'GB'), ('s2', 'netflix_kids', 'Netflix Kids', 'GB')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let migration_sql = include_str!("../migrations/0038_normalize_uk_providers_and_cleanup_uuids.sql");
+    sqlx::raw_sql(migration_sql).execute(&pool).await.unwrap();
+
+    // Check channel5 consolidation & enabled preservation
+    let (ch5_enabled,): (i64,) = sqlx::query_as("SELECT is_enabled FROM user_subscriptions WHERE provider_id = 'channel5'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(ch5_enabled, 1);
+
+    let (sch5_pid, sch5_fta): (String, i64) =
+        sqlx::query_as("SELECT provider_id, is_free_to_air FROM schedule_items WHERE id = 'sch_5'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(sch5_pid, "channel5");
+    assert_eq!(sch5_fta, 1);
+
+    let (sch_m4_pid, sch_m4_fta): (String, i64) =
+        sqlx::query_as("SELECT provider_id, is_free_to_air FROM schedule_items WHERE id = 'sch_more4'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(sch_m4_pid, "channel4");
+    assert_eq!(sch_m4_fta, 1);
+
+    let (sch_sky_pid,): (String,) =
+        sqlx::query_as("SELECT provider_id FROM schedule_items WHERE id = 'sch_sky'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(sch_sky_pid, "sky_tv");
+
+    // Check show_providers re-homing & amazon_video removal
+    let s1_providers: Vec<(String,)> = sqlx::query_as("SELECT provider_id FROM show_providers WHERE show_id = 's1'")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(s1_providers, vec![("channel5".to_string(),)]);
+
+    let s2_providers: Vec<(String,)> = sqlx::query_as("SELECT provider_id FROM show_providers WHERE show_id = 's2' ORDER BY provider_id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        s2_providers,
+        vec![("itvx".to_string(),), ("netflix_uk".to_string(),)]
+    );
+
+    // Check uktv_play, acorn_tv, curiosity_stream, and orphan UUID removal
+    let remaining_ids: Vec<(String,)> = sqlx::query_as(
+        "SELECT id FROM all_providers WHERE id IN ('uktv_play', 'acorn_tv', 'curiosity_stream', 'amazon_video', '11111111-1111-4111-8111-111111111111', '5', 'stv_player', 'netflix_kids', 'acorntv', 'curiositystream', '708dd821-7ca9-4707-88cf-67debfd09b5c') ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        remaining_ids,
+        vec![
+            ("acorn_tv".to_string(),),
+            ("curiosity_stream".to_string(),),
+            ("uktv_play".to_string(),),
+        ]
+    );
 }

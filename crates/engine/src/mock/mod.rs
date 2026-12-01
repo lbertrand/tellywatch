@@ -221,10 +221,17 @@ impl SubscriptionStore for MockSubscriptionStore {
         let existing_id = ext_guard.get(&key).cloned();
         drop(ext_guard);
 
+        let canonical_opt = crate::pure::ProviderNormalizer::normalize(name);
+        let canonical_slug = canonical_opt.as_ref().map(|c| c.slug.as_str());
+        let canonical_name = canonical_opt.as_ref().map(|c| c.name.as_str());
+
         if let Some(id) = existing_id {
             let mut guard = self.providers.write().await;
             if let Some(p) = guard.iter_mut().find(|p| p.id == id) {
-                p.name = name.to_string();
+                if p.provider_type == "dynamic" && !shared::models::is_curated_uk_provider_id(&p.id)
+                {
+                    p.name = name.to_string();
+                }
                 if let Some(slug) = icon_slug {
                     p.icon_slug = Some(slug.to_string());
                 }
@@ -236,10 +243,6 @@ impl SubscriptionStore for MockSubscriptionStore {
                 return Ok(p.clone());
             }
         }
-
-        let canonical_opt = crate::pure::ProviderNormalizer::normalize(name);
-        let canonical_slug = canonical_opt.as_ref().map(|c| c.slug.as_str());
-        let canonical_name = canonical_opt.as_ref().map(|c| c.name.as_str());
 
         let mut guard = self.providers.write().await;
         if let Some(p) = guard.iter_mut().find(|p| {
@@ -261,14 +264,21 @@ impl SubscriptionStore for MockSubscriptionStore {
             return Ok(p_clone);
         }
 
-        let new_id = uuid::Uuid::new_v4().to_string();
+        let new_id = canonical_opt
+            .as_ref()
+            .map(|c| c.slug.clone())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let new_name = canonical_name.unwrap_or(name);
+        let new_icon = icon_slug
+            .map(|s| s.to_string())
+            .or_else(|| canonical_opt.as_ref().and_then(|c| c.icon_slug.clone()));
         let new_info = ProviderInfo {
             id: new_id.clone(),
-            name: name.to_string(),
+            name: new_name.to_string(),
             provider_type: "dynamic".to_string(),
             is_enabled: false,
-            icon_slug: icon_slug.map(|s| s.to_string()),
-            display_priority: 100,
+            icon_slug: new_icon,
+            display_priority: shared::models::canonical_display_priority(&new_id),
         };
 
         guard.push(new_info.clone());

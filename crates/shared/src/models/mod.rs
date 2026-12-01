@@ -76,19 +76,35 @@ pub fn is_uk_domestic_network(name: &str) -> bool {
         return false;
     }
     lower.starts_with("bbc")
+        || lower == "cbbc"
+        || lower == "cbeebies"
         || lower.starts_with("itv")
         || lower == "stv"
+        || lower == "stv player"
         || lower.contains("channel 4")
         || lower == "e4"
         || lower == "more4"
+        || lower == "film4"
+        || lower == "4seven"
         || lower.contains("channel 5")
         || lower == "5"
         || lower == "my5"
+        || lower == "5star"
+        || lower == "5usa"
+        || lower == "5action"
+        || lower == "5drama"
+        || lower == "5select"
         || lower.starts_with("sky")
         || lower.contains("u&alibi")
         || lower == "alibi"
+        || lower == "u&gold"
         || lower.contains("u&dave")
         || lower == "dave"
+        || lower == "u&w"
+        || lower == "u&yesterday"
+        || lower == "u&drama"
+        || lower == "u&eden"
+        || lower == "uktv play"
         || lower == "now"
         || lower == "now tv"
         || lower == "now entertainment"
@@ -128,16 +144,29 @@ pub fn infer_uk_provider_from_network(
 
     // UK domestic broadcasters (valid for UK shows or explicitly UK networks)
     if is_uk_domestic || is_uk_domestic_network(network_name) {
-        if lower.starts_with("bbc") {
+        if lower.starts_with("bbc") || lower == "cbbc" || lower == "cbeebies" {
             return Some("bbc_iplayer");
         }
-        if lower.starts_with("itv") || lower == "stv" {
+        if lower.starts_with("itv") || lower == "stv" || lower == "stv player" {
             return Some("itvx");
         }
-        if lower.contains("channel 4") || lower == "e4" || lower == "more4" {
+        if lower.contains("channel 4")
+            || lower == "e4"
+            || lower == "more4"
+            || lower == "film4"
+            || lower == "4seven"
+        {
             return Some("channel4");
         }
-        if lower.contains("channel 5") || lower == "5" || lower == "my5" {
+        if lower.contains("channel 5")
+            || lower == "5"
+            || lower == "my5"
+            || lower == "5star"
+            || lower == "5usa"
+            || lower == "5action"
+            || lower == "5drama"
+            || lower == "5select"
+        {
             return Some("channel5");
         }
         if lower.starts_with("sky")
@@ -145,10 +174,19 @@ pub fn infer_uk_provider_from_network(
             || lower.contains("sky max")
             || lower.contains("u&alibi")
             || lower == "alibi"
-            || lower.contains("u&dave")
-            || lower == "dave"
+            || lower == "u&gold"
         {
             return Some("sky_tv");
+        }
+        if lower == "uktv play"
+            || lower == "u&w"
+            || lower == "u&yesterday"
+            || lower == "u&drama"
+            || lower.contains("u&dave")
+            || lower == "dave"
+            || lower == "u&eden"
+        {
+            return Some("uktv_play");
         }
         if lower == "now"
             || lower == "now tv"
@@ -199,6 +237,7 @@ pub fn canonical_provider_display_name(id: &str) -> Option<&'static str> {
         "paramount_plus" | "paramount_plus_uk" | "paramount" => Some("Paramount+"),
         "hbo_max" | "max" => Some("Max"),
         "discovery_plus" => Some("discovery+"),
+        "uktv_play" => Some("UKTV Play"),
         _ => None,
     }
 }

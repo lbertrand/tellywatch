@@ -129,8 +129,16 @@ struct TvMazeNetwork {
 /// Maps a TV network or web channel name to a canonical UK provider tuple:
 /// `(provider_id, provider_name, is_free_to_air)`
 pub fn map_network_to_uk_provider(name: &str) -> Option<(&'static str, &'static str, bool)> {
-    let lower = name.to_lowercase();
-    if lower.contains("bbc") || lower.contains("cbbc") || lower.contains("cbeebies") {
+    let lower = name.trim().to_lowercase();
+    let is_international_bbc = lower.contains("america")
+        || lower.contains("canada")
+        || lower.contains("australia")
+        || lower.contains("world")
+        || lower.contains("select")
+        || lower.contains("brit");
+    if (lower == "bbc" || lower.starts_with("bbc ") || lower.contains("cbbc") || lower.contains("cbeebies"))
+        && !is_international_bbc
+    {
         Some(("bbc_iplayer", "BBC iPlayer", true))
     } else if lower.contains("itv") || lower.contains("stv") {
         Some(("itvx", "ITVX", true))
@@ -142,8 +150,31 @@ pub fn map_network_to_uk_provider(name: &str) -> Option<(&'static str, &'static 
         || lower.contains("4seven")
     {
         Some(("channel4", "Channel 4", true))
-    } else if lower.contains("sky") {
+    } else if lower == "5"
+        || lower.contains("channel 5")
+        || lower.contains("channel5")
+        || lower == "my5"
+        || lower == "my 5"
+        || lower.contains("5star")
+        || lower.contains("5 star")
+        || lower.contains("5usa")
+        || lower.contains("5 usa")
+        || lower.contains("5action")
+        || lower.contains("5drama")
+        || lower.contains("5select")
+    {
+        Some(("channel5", "Channel 5", true))
+    } else if ((lower == "sky" || lower.starts_with("sky ")) && lower != "sky store")
+        || lower == "u&alibi"
+        || lower == "alibi"
+        || lower == "u&gold"
+    {
         Some(("sky_tv", "Sky TV", false))
+    } else if matches!(
+        lower.as_str(),
+        "uktv play" | "u&w" | "u&yesterday" | "u&drama" | "u&dave" | "u&eden"
+    ) {
+        Some(("uktv_play", "UKTV Play", true))
     } else if lower.contains("netflix") {
         Some(("netflix_uk", "Netflix UK", false))
     } else if lower.contains("disney") {
@@ -152,7 +183,7 @@ pub fn map_network_to_uk_provider(name: &str) -> Option<(&'static str, &'static 
         Some(("apple_tv_plus", "Apple TV+", false))
     } else if lower.contains("prime") || lower.contains("amazon") {
         Some(("prime_video_uk", "Prime Video UK", false))
-    } else if lower.contains("now") {
+    } else if lower == "now" || lower == "now tv" || lower.starts_with("now ") {
         Some(("now_tv", "NOW", false))
     } else if lower.contains("paramount") {
         Some(("paramount_plus", "Paramount+", false))
@@ -410,6 +441,29 @@ mod tests {
             map_network_to_uk_provider("NOW"),
             Some(("now_tv", "NOW", false))
         );
+        assert_eq!(
+            map_network_to_uk_provider("5"),
+            Some(("channel5", "Channel 5", true))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("Channel 5"),
+            Some(("channel5", "Channel 5", true))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("BBC Alba"),
+            Some(("bbc_iplayer", "BBC iPlayer", true))
+        );
+        assert_eq!(map_network_to_uk_provider("BBC America"), None);
+        assert_eq!(
+            map_network_to_uk_provider("U&alibi"),
+            Some(("sky_tv", "Sky TV", false))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("U&W"),
+            Some(("uktv_play", "UKTV Play", true))
+        );
+        assert_eq!(map_network_to_uk_provider("Sundance Now"), None);
+        assert_eq!(map_network_to_uk_provider("Eros Now"), None);
         assert_eq!(map_network_to_uk_provider("HBO Max"), None);
     }
 

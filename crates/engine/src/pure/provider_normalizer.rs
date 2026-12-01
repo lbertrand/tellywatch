@@ -193,6 +193,7 @@ impl ProviderNormalizer {
                     | "curzon home cinema"
                     | "microsoft store"
                     | "sky store"
+                    | "amazon video"
             )
     }
 
@@ -247,32 +248,55 @@ impl ProviderNormalizer {
                 icon_slug: Some(slug.to_string()),
             })
         };
+        let is_international_bbc = lower.contains("america")
+            || lower.contains("canada")
+            || lower.contains("australia")
+            || lower.contains("world")
+            || lower.contains("first")
+            || lower.contains("earth")
+            || lower.contains("lifestyle")
+            || lower.contains("brit")
+            || lower.contains("select")
+            || lower.contains("player")
+            || lower.contains("studios");
+        if lower == "cbbc"
+            || lower == "cbeebies"
+            || ((lower == "bbc" || lower.starts_with("bbc ")) && !is_international_bbc)
+        {
+            return c("bbc_iplayer", "BBC iPlayer");
+        }
+
+        if lower == "sky"
+            || lower.starts_with("sky ")
+            || matches!(lower.as_str(), "u&alibi" | "alibi" | "u&gold")
+        {
+            return c("sky_tv", "Sky TV");
+        }
+
         match lower.as_str() {
             "paramount+" | "paramount plus" | "paramount" => c("paramount_plus", "Paramount+"),
-            "bbc iplayer" | "bbc iplayer hd" | "bbc one" | "bbc two" | "bbc three" | "bbc four"
-            | "cbbc" | "cbeebies" | "bbc news" | "bbc parliament" => {
-                c("bbc_iplayer", "BBC iPlayer")
-            }
             "itvx" | "itv hub" | "itv" | "itv1" | "itv2" | "itv3" | "itv4" | "itvbe" | "citv"
-            | "stv" => c("itvx", "ITVX"),
-            "channel 4" | "channel4" | "all 4" | "all4" | "e4" | "more4" | "film4" | "4seven" => {
-                c("channel4", "Channel 4")
-            }
-            "channel 5" | "channel5" | "my5" | "my 5" | "5star" | "5usa" | "5action" => {
+            | "stv" | "stv player" => c("itvx", "ITVX"),
+            "channel 4" | "channel4" | "all 4" | "all4" | "e4" | "e4 extra" | "more4"
+            | "film4" | "4seven" => c("channel4", "Channel 4"),
+            "5" | "channel 5" | "channel5" | "my5" | "my 5" | "5star" | "5 star" | "5usa"
+            | "5 usa" | "5action" | "5 action" | "5drama" | "5 drama" | "5select" | "5 select" => {
                 c("channel5", "Channel 5")
             }
-            "sky tv" | "sky go" | "sky" | "sky atlantic" | "sky max" | "sky witness"
-            | "sky comedy" | "sky documentaries" | "sky crime" | "sky arts" | "sky cinema"
-            | "sky sports" | "sky one" | "sky showcase" | "sky sci-fi" | "sky scifi"
-            | "sky replay" | "sky mix" | "sky history" | "sky nature" => c("sky_tv", "Sky TV"),
+            "uktv play" | "u&w" | "u&yesterday" | "u&drama" | "u&dave" | "u&eden" => {
+                c("uktv_play", "UKTV Play")
+            }
             "now" | "now tv" | "now tv cinema" | "now tv entertainment" | "now entertainment"
             | "now sky" | "now tv sky" => c("now_tv", "NOW"),
-            "netflix" | "netflix uk" => c("netflix_uk", "Netflix UK"),
+            "netflix" | "netflix uk" | "netflix kids" => c("netflix_uk", "Netflix UK"),
             "disney+" | "disney plus" | "disney+ uk" => c("disney_plus_uk", "Disney+ UK"),
             "apple tv+" | "apple tv plus" | "apple tv" => c("apple_tv_plus", "Apple TV+"),
             "amazon prime video" | "prime video" | "prime video uk" | "amazon prime" => {
                 c("prime_video_uk", "Prime Video UK")
             }
+            "acorn tv" | "acorntv" => c("acorn_tv", "Acorn TV"),
+            "curiosity stream" | "curiositystream" => c("curiosity_stream", "Curiosity Stream"),
+            "discovery" | "discovery+" | "discovery plus" => c("discovery_plus", "Discovery+"),
             _ => None,
         }
     }
@@ -298,6 +322,7 @@ mod tests {
                     "YouTube Buy",
                     "Rakuten TV",
                     "Microsoft Store",
+                    "Amazon Video",
                     "   ",
                     "",
                     "---",
@@ -347,12 +372,34 @@ mod tests {
                     ("NOW Entertainment", "now_tv", "NOW"),
                     ("Amazon Prime Video", "prime_video_uk", "Prime Video UK"),
                     ("Apple TV+", "apple_tv_plus", "Apple TV+"),
+                    ("5", "channel5", "Channel 5"),
+                    ("Channel 5", "channel5", "Channel 5"),
+                    ("5STAR", "channel5", "Channel 5"),
+                    ("5Drama", "channel5", "Channel 5"),
+                    ("BBC Alba", "bbc_iplayer", "BBC iPlayer"),
+                    ("BBC Scotland", "bbc_iplayer", "BBC iPlayer"),
+                    ("BBC News (Europe)", "bbc_iplayer", "BBC iPlayer"),
+                    ("STV Player", "itvx", "ITVX"),
+                    ("E4 Extra", "channel4", "Channel 4"),
+                    ("Netflix Kids", "netflix_uk", "Netflix UK"),
+                    ("U&alibi", "sky_tv", "Sky TV"),
+                    ("U&GOLD", "sky_tv", "Sky TV"),
+                    ("U&W", "uktv_play", "UKTV Play"),
+                    ("U&Yesterday", "uktv_play", "UKTV Play"),
+                    ("UKTV Play", "uktv_play", "UKTV Play"),
+                    ("AcornTV Amazon Channel", "acorn_tv", "Acorn TV"),
+                    ("CuriosityStream Amazon Channel", "curiosity_stream", "Curiosity Stream"),
+                    ("Discovery", "discovery_plus", "Discovery+"),
                 ];
                 for (raw, expected_slug, expected_name) in cases {
                     let p = ProviderNormalizer::normalize(raw).unwrap();
                     assert_eq!(p.slug, expected_slug);
                     assert_eq!(p.name, expected_name);
                 }
+
+                let bbc_america = ProviderNormalizer::normalize("BBC America").unwrap();
+                assert_eq!(bbc_america.slug, "bbc_america");
+                assert_ne!(bbc_america.slug, "bbc_iplayer");
             }
         }
 

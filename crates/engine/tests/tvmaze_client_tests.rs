@@ -141,7 +141,8 @@ mod when_fetching_and_mapping_uk_schedule {
             .unwrap()
             .expect("unmapped network 20 must be registered dynamically");
         assert_eq!(hotd.provider_id, registered);
-        assert_eq!(hotd.provider_name, "Sky Atlantic");
+        assert_eq!(hotd.provider_id, "sky_tv");
+        assert_eq!(hotd.provider_name, "Sky TV");
         assert_eq!(hotd.network_name.as_deref(), Some("Sky Atlantic"));
         assert_eq!(hotd.show_id, None);
         assert!(!hotd.is_free_to_air);

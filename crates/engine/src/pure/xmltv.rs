@@ -465,8 +465,20 @@ pub fn canonicalize_uk_epg_channel(
         if normalized == "u&alibi" || normalized == "alibi" {
             return Some(("U&Alibi".to_string(), "sky_tv".to_string()));
         }
+        if normalized == "u&gold" {
+            return Some(("U&GOLD".to_string(), "sky_tv".to_string()));
+        }
         if normalized == "u&dave" || normalized == "dave" {
-            return Some(("U&Dave".to_string(), "sky_tv".to_string()));
+            return Some(("U&Dave".to_string(), "uktv_play".to_string()));
+        }
+        if normalized == "u&w" {
+            return Some(("U&W".to_string(), "uktv_play".to_string()));
+        }
+        if normalized == "u&yesterday" {
+            return Some(("U&Yesterday".to_string(), "uktv_play".to_string()));
+        }
+        if normalized == "u&drama" {
+            return Some(("U&Drama".to_string(), "uktv_play".to_string()));
         }
         if normalized == "bbc one" || normalized == "bbc1" {
             return Some(("BBC One".to_string(), "bbc_iplayer".to_string()));
@@ -513,6 +525,15 @@ pub fn canonicalize_uk_epg_channel(
         }
         if normalized == "5usa" || normalized == "5 usa" {
             return Some(("5USA".to_string(), "channel5".to_string()));
+        }
+        if normalized == "5action" || normalized == "5 action" {
+            return Some(("5Action".to_string(), "channel5".to_string()));
+        }
+        if normalized == "5drama" || normalized == "5 drama" {
+            return Some(("5Drama".to_string(), "channel5".to_string()));
+        }
+        if normalized == "5select" || normalized == "5 select" {
+            return Some(("5Select".to_string(), "channel5".to_string()));
         }
     }
 
