@@ -141,16 +141,13 @@ async fn tmdb_watch_providers_season_level_cache_and_tier3_resolution() {
         .unwrap()
         .is_some());
 
-    // Now S4 resolves to Tier 3 StreamingOnUk("NOW / Sky")
+    // Now S4 resolves to Tier 3 AvailableNow (confirmed via UkStreamingProvider)
     let after = engine.get_show_availability("81723").await.unwrap();
     assert_eq!(
         after.category,
         WatchCategory::AvailableNow { in_progress: true }
     );
-    assert_eq!(
-        after.badge,
-        AvailabilityBadge::StreamingOnUk("NOW / Sky".into())
-    );
+    assert_eq!(after.badge, AvailabilityBadge::AvailableNow);
     assert!(!after.lacks_confirmed_uk_schedule);
     assert!(matches!(
         after.episode_status.get(&(4, 1)),

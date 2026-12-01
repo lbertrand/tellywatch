@@ -825,22 +825,6 @@ impl ShowAvailabilityResolver {
                             };
                             (category, badge, caught_up, false, Some(next_avail))
                         }
-                        RegionalDate::Confirmed {
-                            date,
-                            network_or_provider,
-                            source: DateSource::UkStreamingProvider,
-                            ..
-                        } if date.as_str() <= uk_today => (
-                            WatchCategory::AvailableNow { in_progress },
-                            AvailabilityBadge::StreamingOnUk(
-                                network_or_provider
-                                    .clone()
-                                    .unwrap_or_else(|| "NOW / Sky".to_string()),
-                            ),
-                            false,
-                            false,
-                            Some(next_avail),
-                        ),
                         RegionalDate::Confirmed { date, .. } if date.as_str() <= uk_today => (
                             WatchCategory::AvailableNow { in_progress },
                             AvailabilityBadge::AvailableNow,
@@ -1763,13 +1747,10 @@ mod tests {
             avail.category,
             WatchCategory::AvailableNow { in_progress: true }
         );
-        assert_eq!(
-            avail.badge,
-            AvailabilityBadge::StreamingOnUk("NOW / Sky".into())
-        );
+        assert_eq!(avail.badge, AvailabilityBadge::AvailableNow);
         assert_eq!(
             avail.badge.display_label().as_deref(),
-            Some("Streaming on NOW / Sky")
+            Some("Available Now")
         );
         assert!(!avail.lacks_confirmed_uk_schedule);
     }
@@ -1794,10 +1775,7 @@ mod tests {
             avail.category,
             WatchCategory::AvailableNow { in_progress: false }
         );
-        assert_eq!(
-            avail.badge,
-            AvailabilityBadge::StreamingOnUk("NOW".into())
-        );
+        assert_eq!(avail.badge, AvailabilityBadge::AvailableNow);
         assert!(!avail.lacks_confirmed_uk_schedule);
     }
 

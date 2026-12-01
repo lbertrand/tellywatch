@@ -207,6 +207,7 @@ where
             .with_watchlist_store(engine.clone())
             .with_provider_sync(config_store.clone(), tmdb_adapter.clone(), engine.clone())
             .with_epg_sync(epg_client.clone(), engine.clone())
+            .with_season_watch_provider_sync(tmdb_client.clone(), engine.clone())
             .with_backup_coordinator(backup_coordinator.clone()),
     );
 

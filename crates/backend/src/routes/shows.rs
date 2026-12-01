@@ -97,14 +97,15 @@ pub async fn get_show_detail(
                         if let Some(season_num) = latest_season {
                             let client = tmdb_client.clone();
                             let cache = wp_cache.clone();
-                            let cfg = state.config_store.clone();
+                            let region = state
+                                .config_store
+                                .get_region()
+                                .await
+                                .unwrap_or_else(|_| "GB".to_string());
                             let show_id_bg = canonical_id.clone();
+                            let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
                             tokio::spawn(async move {
-                                let region = cfg
-                                    .get_region()
-                                    .await
-                                    .unwrap_or_else(|_| "GB".to_string());
-                                if let Err(e) = client
+                                let has_providers = match client
                                     .fetch_tv_watch_providers_cached(
                                         &show_id_bg,
                                         Some(season_num),
@@ -113,11 +114,29 @@ pub async fn get_show_detail(
                                     )
                                     .await
                                 {
-                                    tracing::debug!(
-                                        "Background season watch/providers check failed for {show_id_bg} S{season_num}: {e}"
-                                    );
-                                }
+                                    Ok(res) => !res.provider_ids.is_empty(),
+                                    Err(e) => {
+                                        tracing::debug!(
+                                            "Background season watch/providers check failed for {show_id_bg} S{season_num}: {e}"
+                                        );
+                                        false
+                                    }
+                                };
+                                let _ = tx.send(has_providers);
                             });
+
+                            if let Ok(Ok(true)) = tokio::time::timeout(
+                                std::time::Duration::from_millis(1500),
+                                rx,
+                            )
+                            .await
+                            {
+                                if let Ok(Some(refreshed)) =
+                                    state.show_detail_store.get_show_detail(&canonical_id).await
+                                {
+                                    detail = refreshed;
+                                }
+                            }
                         }
                     }
                 }

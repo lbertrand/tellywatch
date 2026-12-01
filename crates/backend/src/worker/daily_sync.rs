@@ -59,6 +59,8 @@ pub struct DailySyncService {
     subscription_store: Option<Arc<dyn SubscriptionStore>>,
     epg_client: Option<Arc<engine::XmltvEpgClient>>,
     epg_store: Option<Arc<dyn engine::EpgStore>>,
+    tmdb_client: Option<Arc<engine::TmdbClient>>,
+    watch_provider_cache: Option<Arc<dyn engine::WatchProviderCacheStore>>,
     backup_coordinator: Option<Arc<crate::worker::CloudBackupCoordinator>>,
     pub sqlite_engine: Arc<SqliteEngine>,
     pub is_syncing: Arc<AtomicBool>,
@@ -89,6 +91,8 @@ impl DailySyncService {
                 subscription_store: None,
                 epg_client: None,
                 epg_store: None,
+                tmdb_client: None,
+                watch_provider_cache: None,
                 backup_coordinator: None,
                 sqlite_engine,
                 is_syncing: Arc::new(AtomicBool::new(false)),
@@ -135,6 +139,16 @@ impl DailySyncService {
     ) -> Self {
         self.epg_client = Some(epg_client);
         self.epg_store = Some(epg_store);
+        self
+    }
+
+    pub fn with_season_watch_provider_sync(
+        mut self,
+        tmdb_client: Arc<engine::TmdbClient>,
+        watch_provider_cache: Arc<dyn engine::WatchProviderCacheStore>,
+    ) -> Self {
+        self.tmdb_client = Some(tmdb_client);
+        self.watch_provider_cache = Some(watch_provider_cache);
         self
     }
 
@@ -301,7 +315,63 @@ impl DailySyncService {
             }
         };
 
-        let (delta_succeeded, (), ()) = tokio::join!(delta_task, trending_task, epg_task);
+        let season_wp_task = async {
+            if let (Some(ref cfg), Some(ref client), Some(ref cache)) =
+                (&self.config_store, &self.tmdb_client, &self.watch_provider_cache)
+            {
+                let region = cfg.get_region().await.unwrap_or_else(|_| "GB".to_string());
+                if region.eq_ignore_ascii_case("GB") || region.eq_ignore_ascii_case("UK") {
+                    if let Ok(watchlist) = self.sqlite_engine.get_watchlist().await {
+                        let mut checked = 0usize;
+                        let mut confirmed = 0usize;
+                        for entry in watchlist {
+                            let Some(ref avail) = entry.availability else {
+                                continue;
+                            };
+                            if !avail.lacks_confirmed_uk_schedule {
+                                continue;
+                            }
+                            let Some(season_num) = avail
+                                .next_to_watch
+                                .as_ref()
+                                .map(|n| n.season_number)
+                                .or_else(|| avail.episode_status.keys().map(|(s, _)| *s).max())
+                                .filter(|&s| s > 0)
+                            else {
+                                continue;
+                            };
+                            checked += 1;
+                            match client
+                                .fetch_tv_watch_providers_cached(
+                                    &entry.show_id,
+                                    Some(season_num),
+                                    &region,
+                                    &**cache,
+                                )
+                                .await
+                            {
+                                Ok(res) if !res.provider_ids.is_empty() => confirmed += 1,
+                                Ok(_) => {}
+                                Err(e) => {
+                                    tracing::debug!(
+                                        "Daily sync: Season watch/providers check failed for {} S{season_num}: {e}",
+                                        entry.show_id
+                                    );
+                                }
+                            }
+                        }
+                        if checked > 0 {
+                            tracing::info!(
+                                "Daily sync: Season watch-provider sweep checked {checked} unconfirmed watchlist show(s) ({confirmed} with UK providers)"
+                            );
+                        }
+                    }
+                }
+            }
+        };
+
+        let (delta_succeeded, (), (), ()) =
+            tokio::join!(delta_task, trending_task, epg_task, season_wp_task);
 
         // 4. Advance the delta sweep watermark only when Task 2 succeeded
         if delta_succeeded {
