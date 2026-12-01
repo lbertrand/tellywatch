@@ -3,6 +3,7 @@ use flate2::write::GzEncoder;
 use flate2::Compression;
 use shared::models::EngineError;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::{ConnectOptions, Connection};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -210,7 +211,7 @@ impl SqliteEngine {
     pub(crate) async fn export_full_database_snapshot_impl(
         &self,
     ) -> Result<SnapshotExportArtifact, EngineError> {
-        let pool = self.pool().await.ok_or_else(|| {
+        let _pool = self.pool().await.ok_or_else(|| {
             EngineError::ConnectionFailed("Database pool is uninitialized".to_string())
         })?;
 
@@ -242,10 +243,19 @@ impl SqliteEngine {
 
         let vacuum_started = std::time::Instant::now();
         tracing::info!("Full DB backup: running online VACUUM INTO snapshot...");
-        sqlx::query("VACUUM INTO ?")
+        let vacuum_options = SqliteConnectOptions::new()
+            .filename(&self.db_path)
+            .busy_timeout(std::time::Duration::from_secs(30))
+            .disable_statement_logging();
+        let mut vacuum_conn = vacuum_options.connect().await.map_err(|e| {
+            EngineError::DatabaseError(format!("Failed to open connection for VACUUM INTO: {e}"))
+        })?;
+        let vacuum_res = sqlx::query("VACUUM INTO ?")
             .bind(&raw_path_str)
-            .execute(&pool)
-            .await
+            .execute(&mut vacuum_conn)
+            .await;
+        let _ = vacuum_conn.close().await;
+        vacuum_res
             .map_err(|e| EngineError::DatabaseError(format!("VACUUM INTO snapshot failed: {e}")))?;
         tracing::info!(
             "Full DB backup: VACUUM INTO finished in {:.1}s; compressing with gzip...",
