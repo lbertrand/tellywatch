@@ -44,7 +44,7 @@ impl TmdbExportSeeder {
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
-            .user_agent("tellywatch/0.1.0")
+            .user_agent(concat!("tellywatch/", env!("CARGO_PKG_VERSION")))
             .build()
             .unwrap_or_default();
 
@@ -72,7 +72,7 @@ impl TmdbExportSeeder {
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.client = reqwest::Client::builder()
             .timeout(timeout)
-            .user_agent("tellywatch/0.1.0")
+            .user_agent(concat!("tellywatch/", env!("CARGO_PKG_VERSION")))
             .build()
             .unwrap_or_default();
         self
