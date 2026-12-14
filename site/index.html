@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TellyWatch — Local-First TV Series Tracker &amp; UK Release Schedule</title>
+  <meta name="description" content="A local-first, privacy-focused personal TV series tracker and UK broadcast &amp; streaming schedule engine built in 100% Rust.">
+  <link rel="icon" type="image/svg+xml" href="assets/tellywatch-icon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand-link" aria-label="TellyWatch Home">
+        <img src="assets/tellywatch-logo.svg" alt="TellyWatch" class="brand-logo">
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#providers">UK Providers</a>
+        <a href="#install">Install</a>
+        <a href="#quickstart">Quick Start</a>
+        <a href="https://github.com/lbertrand/tellywatch" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <a href="#install" class="btn btn-primary btn-sm">Download</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <span class="eyebrow">100% Rust &bull; Single Binary &bull; Local-First</span>
+          <h1>Your TV watchlist, owned by you — built for UK schedules.</h1>
+          <p class="hero-lead">
+            TellyWatch bundles an Axum server, SQLite + FTS5 database, and Leptos WebAssembly UI
+            into one standalone executable. Sub-10ms offline search, accurate UK broadcast &amp; streaming drops,
+            and zero tracking.
+          </p>
+          <div class="hero-actions">
+            <a href="#install" class="btn btn-primary">Install TellyWatch</a>
+            <a href="https://github.com/lbertrand/tellywatch/releases" class="btn btn-secondary" target="_blank" rel="noopener">GitHub Releases</a>
+            <a href="https://github.com/lbertrand/tellywatch" class="btn btn-ghost" target="_blank" rel="noopener">View Source</a>
+          </div>
+          <div class="hero-meta">
+            <span>macOS &bull; Linux &bull; Windows</span>
+            <span>MIT Licensed</span>
+            <span>No Telemetry</span>
+          </div>
+        </div>
+
+        <div class="preview-window" aria-label="TellyWatch Midnight interface preview">
+          <div class="preview-chrome">
+            <div class="chrome-dots" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <span class="chrome-url">http://127.0.0.1:9090</span>
+            <span class="chrome-badge">Local SQLite &bull; 3.2ms</span>
+          </div>
+          <div class="preview-body">
+            <div class="preview-topbar">
+              <div class="preview-tabs">
+                <span class="preview-tab active">Home</span>
+                <span class="preview-tab">Watchlist</span>
+                <span class="preview-tab">Calendar</span>
+              </div>
+              <div class="preview-search">Search 185k+ series (FTS5)...</div>
+            </div>
+
+            <div class="preview-section-label">14-Day UK Release Strip</div>
+            <div class="calendar-strip">
+              <div class="cal-day active">
+                <span class="cal-dow">MON</span>
+                <span class="cal-num">14</span>
+                <span class="cal-dot dot-blue"></span>
+              </div>
+              <div class="cal-day">
+                <span class="cal-dow">TUE</span>
+                <span class="cal-num">15</span>
+                <span class="cal-dot dot-indigo"></span>
+              </div>
+              <div class="cal-day">
+                <span class="cal-dow">WED</span>
+                <span class="cal-num">16</span>
+              </div>
+              <div class="cal-day">
+                <span class="cal-dow">THU</span>
+                <span class="cal-num">17</span>
+                <span class="cal-dot dot-green"></span>
+              </div>
+              <div class="cal-day">
+                <span class="cal-dow">FRI</span>
+                <span class="cal-num">18</span>
+                <span class="cal-dot dot-blue"></span>
+              </div>
+            </div>
+
+            <div class="preview-section-label">Up Next &amp; Available Now</div>
+            <div class="show-list">
+              <div class="show-row">
+                <div>
+                  <div class="show-title">Slow Horses <span class="ep-code">S05E03</span></div>
+                  <div class="show-sub">Apple TV+ UK &bull; 42m remaining</div>
+                </div>
+                <span class="pill pill-green">Available Now</span>
+              </div>
+              <div class="show-row">
+                <div>
+                  <div class="show-title">The Traitors UK <span class="ep-code">S04E06</span></div>
+                  <div class="show-sub">BBC iPlayer &bull; Tonight 21:00</div>
+                </div>
+                <span class="pill pill-sky">BBC One / iPlayer</span>
+              </div>
+              <div class="show-row">
+                <div>
+                  <div class="show-title">Severance <span class="ep-code">S02E10</span></div>
+                  <div class="show-sub">All aired episodes watched</div>
+                </div>
+                <span class="pill pill-muted">Caught Up</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Built for speed, privacy, and UK television</h2>
+          <p>Everything runs locally on your machine with zero external accounts or cloud lock-in.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="card">
+            <div class="card-tag">Storage</div>
+            <h3>Local-First SQLite + FTS5</h3>
+            <p>Your viewing history, watchlist, and search index live in <code>~/.tellywatch/tellywatch.db</code>. Queries resolve in under 10ms, even offline.</p>
+          </article>
+          <article class="card">
+            <div class="card-tag">Architecture</div>
+            <h3>Single-Binary Rust + WASM</h3>
+            <p>Axum HTTP server and compiled Leptos WebAssembly frontend are embedded in one binary. Launch it and your browser opens straight to your hub.</p>
+          </article>
+          <article class="card">
+            <div class="card-tag">Schedules</div>
+            <h3>Tiered UK EPG &amp; Streaming</h3>
+            <p>Combines UK XMLTV linear broadcast feeds, TVMaze UK listings, and TMDB watch-provider availability for a unified 14-day release calendar.</p>
+          </article>
+          <article class="card">
+            <div class="card-tag">Sync Engine</div>
+            <h3>Priority Background Pool</h3>
+            <p>A 16-worker SQLite-backed job queue prioritizes your live clicks (P100) ahead of daily TMDB delta sweeps and catalog backfills (P10).</p>
+          </article>
+          <article class="card">
+            <div class="card-tag">Discovery</div>
+            <h3>Custom Subscriptions Filter</h3>
+            <p>Toggle the platforms and channels you actually pay for in Settings so discovery and release alerts stay clutter-free.</p>
+          </article>
+          <article class="card">
+            <div class="card-tag">Resilience</div>
+            <h3>Optional BYO Google Drive Backup</h3>
+            <p>Keep your data strictly local, or optionally connect your own Google OAuth client for automated dual-tier snapshots to your private Drive.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="providers" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Native UK Provider Localization</h2>
+          <p>Filter your Up Next queue and release calendar by the UK free-to-air and subscription services you use.</p>
+        </div>
+        <div class="provider-grid">
+          <div class="provider-card">
+            <span class="provider-name">BBC iPlayer</span>
+            <span class="provider-type badge-fta">Free-to-Air</span>
+          </div>
+          <div class="provider-card">
+            <span class="provider-name">ITVX</span>
+            <span class="provider-type badge-fta">Free-to-Air</span>
+          </div>
+          <div class="provider-card">
+            <span class="provider-name">Channel 4</span>
+            <span class="provider-type badge-fta">Free-to-Air</span>
+          </div>
+          <div class="provider-card">
+            <span class="provider-name">Sky TV</span>
+            <span class="provider-type badge-sub">Pay TV</span>
+          </div>
+          <div class="provider-card">
+            <span class="provider-name">NOW</span>
+            <span class="provider-type badge-sub">Streaming</span>
+          </div>
+          <div class="provider-card">
+            <span class="provider-name">Netflix UK</span>
+            <span class="provider-type badge-sub">Streaming</span>
+          </div>
+          <div class="provider-card">
+            <span class="provider-name">Disney+ UK</span>
+            <span class="provider-type badge-sub">Streaming</span>
+          </div>
+          <div class="provider-card">
+            <span class="provider-name">Apple TV+ UK</span>
+            <span class="provider-type badge-sub">Streaming</span>
+          </div>
+          <div class="provider-card">
+            <span class="provider-name">Prime Video UK</span>
+            <span class="provider-type badge-sub">Streaming</span>
+          </div>
+          <div class="provider-card">
+            <span class="provider-name">Paramount+</span>
+            <span class="provider-type badge-sub">Streaming</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Install TellyWatch</h2>
+          <p>Grab a pre-built release binary from GitHub or compile locally with Rust and Trunk.</p>
+        </div>
+
+        <div class="install-box">
+          <div class="install-tabs" role="tablist" aria-label="Installation methods">
+            <button type="button" class="install-tab active" role="tab" aria-selected="true" data-tab="shell">macOS &amp; Linux</button>
+            <button type="button" class="install-tab" role="tab" aria-selected="false" data-tab="binaries">Pre-built Binaries</button>
+            <button type="button" class="install-tab" role="tab" aria-selected="false" data-tab="source">Build from Source</button>
+          </div>
+
+          <div class="install-panel active" data-panel="shell">
+            <p class="panel-note">Downloads the latest GitHub Release tarball, verifies its SHA-256 checksum, and installs <code>tellywatch</code> into <code>~/.local/bin</code>.</p>
+            <div class="code-block">
+              <pre><code id="cmd-shell">curl -fsSL https://lbertrand.github.io/tellywatch/install.sh | sh</code></pre>
+              <button type="button" class="copy-btn" data-copy="cmd-shell">Copy</button>
+            </div>
+          </div>
+
+          <div class="install-panel" data-panel="binaries">
+            <p class="panel-note">Standalone archives for macOS (Apple Silicon &amp; Intel), Linux (x86_64), and Windows (x86_64) are attached to every tagged release.</p>
+            <div class="binary-links">
+              <a href="https://github.com/lbertrand/tellywatch/releases/latest" class="btn btn-primary" target="_blank" rel="noopener">Open Latest Release on GitHub</a>
+              <span class="binary-hint">Includes <code>SHA256SUMS.txt</code> for verification</span>
+            </div>
+          </div>
+
+          <div class="install-panel" data-panel="source">
+            <p class="panel-note">Requires stable Rust, <code>wasm32-unknown-unknown</code>, and <code>trunk</code>.</p>
+            <div class="code-block">
+              <pre><code id="cmd-source">rustup target add wasm32-unknown-unknown
+cargo install --locked trunk
+git clone https://github.com/lbertrand/tellywatch.git
+cd tellywatch
+cargo run --release</code></pre>
+              <button type="button" class="copy-btn" data-copy="cmd-source">Copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>First-Run Quick Start</h2>
+          <p>Up and running in under two minutes.</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <span class="step-num">1</span>
+            <h3>Launch <code>tellywatch</code></h3>
+            <p>Start the binary in your terminal. It initializes <code>~/.tellywatch/tellywatch.db</code>, binds <code>127.0.0.1:9090</code> (or <code>--port</code>), and opens your browser.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">2</span>
+            <h3>Enter a Free TMDB Key</h3>
+            <p>The onboarding modal asks for your personal TMDB v3 API key and stores it locally in <code>~/.tellywatch/tellywatch.toml</code>.</p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">3</span>
+            <h3>Pick Your UK Services</h3>
+            <p>Select your active channels and streaming platforms. TellyWatch syncs the UK catalog and builds your Up Next queue automatically.</p>
+          </div>
+        </div>
+
+        <div class="cli-reference">
+          <h3>Useful Flags &amp; Environment Overrides</h3>
+          <ul>
+            <li><code>tellywatch --port 8080</code> — Bind a custom local port (or set <code>PORT=8080</code>).</li>
+            <li><code>tellywatch --no-browser</code> — Run headless without opening a browser tab.</li>
+            <li><code>TELLYWATCH_DB_PATH=/path/to/db</code> — Store the SQLite database in a custom location.</li>
+            <li><code>TELLYWATCH_XMLTV_URL=...</code> — Override the default UK XMLTV EPG feed URL.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/tellywatch-icon.svg" alt="" width="24" height="24">
+        <span>TellyWatch &bull; MIT License</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/lbertrand/tellywatch" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/lbertrand/tellywatch/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">Metadata by TMDB</a>
+        <a href="https://www.tvmaze.com/" target="_blank" rel="noopener">Schedules by TVMaze (CC BY-SA 4.0)</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

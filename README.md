@@ -3,13 +3,14 @@
 </p>
 
 <p align="center">
-  <strong>Local-First, Privacy-Focused Personal TV Series Tracker & Discovery Engine</strong>
+  <strong>Local-First, Privacy-Focused Personal TV Series Tracker &amp; Discovery Engine</strong>
 </p>
 
 <p align="center">
+  <a href="https://lbertrand.github.io/tellywatch/">Website</a> •
+  <a href="https://github.com/lbertrand/tellywatch/releases">Releases</a> •
   <a href="#key-features">Key Features</a> •
-  <a href="#tech-stack">Tech Stack</a> •
-  <a href="#documentation">Documentation</a> •
+  <a href="#install">Install</a> •
   <a href="#quick-start">Quick Start</a> •
   <a href="#uk-provider-localization">UK Localization</a>
 </p>
@@ -40,6 +41,7 @@ Combining the visual polish of modern streaming platforms with a high-performanc
 * **UK Streaming & Broadcast Localization:** Native availability badges and filter controls tailored specifically to the UK market (Sky TV, BBC iPlayer, ITVX, Channel 4, Netflix UK, Disney+ UK, Apple TV+, Prime Video UK, and NOW).
 * **Custom Subscriptions Filter:** Configure active subscriptions in `/settings` so TellyWatch only surfaces content available on channels and platforms you actually have access to.
 * **14-Day UK Release Calendar & Up Next Queue:** Automatically calculates the next unwatched episode for active series and displays upcoming UK broadcast drops.
+* **Optional BYO Google Drive Backup:** Keep everything strictly local, or optionally connect your own Google OAuth client in Settings for automated dual-tier backups to your own Google Drive.
 
 ---
 
@@ -70,7 +72,8 @@ Combining the visual polish of modern streaming platforms with a high-performanc
 * **Database**: SQLite with FTS5 Full-Text Search
 * **Metadata Adapters**:
   * **TMDB API**: Primary catalog, posters, backdrops, and JustWatch UK provider data.
-  * **TVMaze API**: Secondary zero-cost provider for 100% accurate UK broadcast schedule verification (`country=GB`).
+  * **TVMaze API**: Secondary zero-cost provider for accurate UK broadcast schedule verification (`country=GB`).
+  * **UK XMLTV EPG**: Linear UK broadcast programme enrichment (overridable via `TELLYWATCH_XMLTV_URL`).
 
 ---
 
@@ -101,9 +104,23 @@ TellyWatch is built from the ground up for UK viewers. You can select your activ
 
 ---
 
+## Install
+
+### Shell Installer (macOS & Linux)
+
+```sh
+curl -fsSL https://lbertrand.github.io/tellywatch/install.sh | sh
+```
+
+### Pre-built Binaries (macOS, Linux, Windows)
+
+Download the latest archive and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/lbertrand/tellywatch/releases).
+
+---
+
 ## Quick Start
 
-### Prerequisites
+### Prerequisites (Building from Source)
 * [Rust toolchain](https://www.rust-lang.org/) (stable, with `wasm32-unknown-unknown` target):
   ```bash
   rustup target add wasm32-unknown-unknown
@@ -132,6 +149,14 @@ On first launch, if no TMDB API key is configured in `~/.tellywatch/tellywatch.t
 cargo build --release
 # Standalone binary produced at: target/release/tellywatch
 ```
+
+### CLI Options & Environment Variables
+
+* `tellywatch --port <PORT>` (`-p <PORT>`) — Bind to a custom local port (default `9090`, fallback `PORT` env var).
+* `tellywatch --no-browser` (`--headless`) — Start the server without launching the system browser.
+* `tellywatch --help` / `tellywatch --version` — Print usage or version information.
+* `TELLYWATCH_DB_PATH` — Override the SQLite database path (default `~/.tellywatch/tellywatch.db`).
+* `TELLYWATCH_XMLTV_URL` — Override the default UK XMLTV EPG feed URL.
 
 ---
 

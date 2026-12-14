@@ -338,8 +338,22 @@ pub async fn run_main_app(bind_addr: &str) -> Result<(), Box<dyn std::error::Err
 #[cfg(not(test))]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let args: Vec<String> = std::env::args().collect();
+    match backend::resolve_cli_action(&args) {
+        backend::CliAction::Help => {
+            println!("{}", backend::format_help_text(env!("CARGO_PKG_VERSION")));
+            return Ok(());
+        }
+        backend::CliAction::Version => {
+            println!("tellywatch {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        backend::CliAction::Run => {}
+    }
+
     init_tracing();
-    run_main_app(&resolve_bind_addr(std::env::var("PORT").ok().as_deref())).await
+    let port = backend::resolve_port_arg(&args).or_else(|| std::env::var("PORT").ok());
+    run_main_app_with_args(&resolve_bind_addr(port.as_deref()), args).await
 }
 
 #[cfg(test)]

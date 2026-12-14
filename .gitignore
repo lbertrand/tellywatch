@@ -29,6 +29,7 @@ Thumbs.db
 # --- BEGIN FORGE BLOCK ---
 # Forge Runtime State
 forge/_runtime/
+forge/archives/
 # --- END FORGE BLOCK ---
 
 

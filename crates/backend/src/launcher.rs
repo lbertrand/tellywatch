@@ -38,6 +38,79 @@ pub enum LauncherMode {
     Headless,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CliAction {
+    Run,
+    Help,
+    Version,
+}
+
+/// Resolves whether CLI arguments request `--help`, `--version`, or normal server execution.
+pub fn resolve_cli_action<I, S>(args: I) -> CliAction
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    for arg in args {
+        match arg.as_ref() {
+            "-h" | "--help" => return CliAction::Help,
+            "-V" | "--version" => return CliAction::Version,
+            _ => {}
+        }
+    }
+    CliAction::Run
+}
+
+/// Extracts an explicit `--port` / `-p` value from CLI arguments, if present and non-empty.
+pub fn resolve_port_arg<I, S>(args: I) -> Option<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let args_vec: Vec<String> = args.into_iter().map(|s| s.as_ref().to_string()).collect();
+    let mut iter = args_vec.iter();
+    while let Some(arg) = iter.next() {
+        let candidate = if let Some(val) = arg.strip_prefix("--port=") {
+            Some(val)
+        } else if let Some(val) = arg.strip_prefix("-p=") {
+            Some(val)
+        } else if arg == "--port" || arg == "-p" {
+            iter.next().map(String::as_str)
+        } else {
+            None
+        };
+
+        if let Some(port) = candidate.map(str::trim).filter(|p| !p.is_empty()) {
+            return Some(port.to_string());
+        }
+    }
+    None
+}
+
+/// Formats the CLI usage/help text for `tellywatch`.
+pub fn format_help_text(version: &str) -> String {
+    format!(
+        "tellywatch {version}
+Local-first, privacy-focused TV series tracker and UK release schedule engine.
+
+USAGE:
+    tellywatch [OPTIONS]
+
+OPTIONS:
+    -p, --port <PORT>        Port to bind the local HTTP server (default: 9090)
+        --no-browser         Start server without opening the system browser
+        --headless           Alias for --no-browser
+        --parent-pid <PID>   Exit automatically when the given parent PID terminates
+    -h, --help               Print help information
+    -V, --version            Print version information
+
+ENVIRONMENT:
+    PORT                     Fallback port if --port is not passed (default: 9090)
+    TELLYWATCH_DB_PATH       Override SQLite database path (default: ~/.tellywatch/tellywatch.db)
+    TELLYWATCH_XMLTV_URL     Override UK XMLTV EPG feed URL"
+    )
+}
+
 pub fn resolve_launcher_mode<I, S>(args: I) -> LauncherMode
 where
     I: IntoIterator<Item = S>,
@@ -388,6 +461,86 @@ mod tests {
             let handle = spawn_parent_death_watcher(4_000_000, Duration::from_millis(10));
             let result = tokio::time::timeout(Duration::from_millis(500), handle).await;
             assert!(result.is_ok());
+        }
+    }
+
+    mod when_resolving_cli_action {
+        use super::*;
+
+        #[test]
+        fn defaults_to_run_without_help_or_version() {
+            assert_eq!(
+                resolve_cli_action(["tellywatch", "--no-browser", "--port", "9090"]),
+                CliAction::Run
+            );
+        }
+
+        #[test]
+        fn detects_help_flags() {
+            assert_eq!(resolve_cli_action(["tellywatch", "-h"]), CliAction::Help);
+            assert_eq!(
+                resolve_cli_action(["tellywatch", "--help"]),
+                CliAction::Help
+            );
+        }
+
+        #[test]
+        fn detects_version_flags() {
+            assert_eq!(resolve_cli_action(["tellywatch", "-V"]), CliAction::Version);
+            assert_eq!(
+                resolve_cli_action(["tellywatch", "--version"]),
+                CliAction::Version
+            );
+        }
+    }
+
+    mod when_resolving_port_arg {
+        use super::*;
+
+        #[test]
+        fn returns_none_when_port_absent() {
+            assert_eq!(resolve_port_arg(["tellywatch", "--no-browser"]), None);
+        }
+
+        #[test]
+        fn parses_space_and_equals_forms() {
+            assert_eq!(
+                resolve_port_arg(["tellywatch", "--port", "8080"]),
+                Some("8080".to_string())
+            );
+            assert_eq!(
+                resolve_port_arg(["tellywatch", "--port=8081"]),
+                Some("8081".to_string())
+            );
+            assert_eq!(
+                resolve_port_arg(["tellywatch", "-p", "3000"]),
+                Some("3000".to_string())
+            );
+            assert_eq!(
+                resolve_port_arg(["tellywatch", "-p=3001"]),
+                Some("3001".to_string())
+            );
+        }
+
+        #[test]
+        fn ignores_empty_or_missing_port_values() {
+            assert_eq!(resolve_port_arg(["tellywatch", "--port"]), None);
+            assert_eq!(resolve_port_arg(["tellywatch", "--port="]), None);
+            assert_eq!(resolve_port_arg(["tellywatch", "-p", "   "]), None);
+        }
+    }
+
+    mod when_formatting_help_text {
+        use super::*;
+
+        #[test]
+        fn includes_version_flags_and_env_vars() {
+            let text = format_help_text("0.1.0");
+            assert!(text.contains("tellywatch 0.1.0"));
+            assert!(text.contains("--port <PORT>"));
+            assert!(text.contains("--no-browser"));
+            assert!(text.contains("TELLYWATCH_DB_PATH"));
+            assert!(text.contains("TELLYWATCH_XMLTV_URL"));
         }
     }
 }

@@ -2,6 +2,10 @@
 name = "backend"
 version = "0.1.0"
 edition = "2021"
+description = "Local-first, privacy-focused TV series tracker and UK release schedule engine"
+license = "MIT"
+repository = "https://github.com/lbertrand/tellywatch"
+homepage = "https://lbertrand.github.io/tellywatch/"
 
 [[bin]]
 name = "tellywatch"
@@ -27,6 +31,8 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["compression-full"] }
 webbrowser = "1.0"
 dirs = "7.0"
+
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]

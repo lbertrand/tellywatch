@@ -635,7 +635,11 @@ async fn sqlite_availability_unifies_all_real_world_show_cases_and_batches() {
 
 #[tokio::test]
 async fn audit_live_tellywatch_db_when_present() {
-    let live_db = std::path::PathBuf::from("/Users/l.bertrand/.tellywatch/tellywatch.db");
+    let Some(raw_path) = std::env::var_os("TELLYWATCH_AUDIT_DB_PATH") else {
+        eprintln!("Skipping live DB audit: TELLYWATCH_AUDIT_DB_PATH not set");
+        return;
+    };
+    let live_db = std::path::PathBuf::from(raw_path);
     if !live_db.exists() {
         eprintln!(
             "Skipping live DB audit: {} not accessible in current environment",

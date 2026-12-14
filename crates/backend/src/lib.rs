@@ -10,9 +10,10 @@ use axum::{routing::get, Router};
 pub use app::TellywatchApp;
 pub use assets::{static_asset_handler, EmbeddedAssets};
 pub use launcher::{
-    resolve_launcher_mode, resolve_parent_pid, spawn_parent_death_watcher,
-    spawn_parent_death_watcher_with_checker, BrowserLauncher, LauncherError, LauncherMode,
-    NoopBrowserLauncher, OsProcessLivenessChecker, ProcessLivenessChecker, SystemBrowserLauncher,
+    format_help_text, resolve_cli_action, resolve_launcher_mode, resolve_parent_pid,
+    resolve_port_arg, spawn_parent_death_watcher, spawn_parent_death_watcher_with_checker,
+    BrowserLauncher, CliAction, LauncherError, LauncherMode, NoopBrowserLauncher,
+    OsProcessLivenessChecker, ProcessLivenessChecker, SystemBrowserLauncher,
 };
 pub use routes::{
     add_to_watchlist_handler, catalog_status_handler, get_backup_status_handler,
