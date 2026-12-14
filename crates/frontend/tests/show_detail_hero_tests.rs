@@ -487,7 +487,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 2,
             episode_number: 2,
             name: "S2E2".into(),
-            air_date: "2026-11-20".into(),
+            air_date: "2099-11-20".into(),
             ..Default::default()
         };
 
@@ -563,7 +563,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     season_number: 4,
                     episode_number: e,
                     name: format!("S4E{e}"),
-                    air_date: Some("2026-11-20".into()),
+                    air_date: Some("2099-11-20".into()),
                     overview: None,
                     watched: false,
                     still_path: None,
@@ -577,7 +577,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 4,
             episode_number: 1,
             name: "S4E1".into(),
-            air_date: "2026-11-20".into(),
+            air_date: "2099-11-20".into(),
             ..Default::default()
         };
 
@@ -630,7 +630,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 2,
             episode_number: 1,
             name: "S2E1".into(),
-            air_date: "2026-12-01".into(),
+            air_date: "2099-12-01".into(),
             ..Default::default()
         };
         let s2 = SeasonDetail {
@@ -642,7 +642,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
                     season_number: 2,
                     episode_number: e,
                     name: format!("S2E{e}"),
-                    air_date: Some("2026-12-01".into()),
+                    air_date: Some("2099-12-01".into()),
                     overview: None,
                     watched: false,
                     still_path: None,
@@ -724,7 +724,7 @@ mod when_evaluating_caught_up_vs_completed_watch_status {
             season_number: 2,
             episode_number: 2,
             name: "S2E2".into(),
-            air_date: "2026-11-20".into(),
+            air_date: "2099-11-20".into(),
             ..Default::default()
         };
 
@@ -1418,7 +1418,7 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             season_number: 3,
             episode_number: 1,
             name: "The Final Round".into(),
-            air_date: "2026-11-20".into(),
+            air_date: "2099-11-20".into(),
             ..Default::default()
         };
 
@@ -1457,7 +1457,7 @@ mod when_exercising_interactive_wiring_and_app_mounting {
             "Hero banner must display upcoming episode title"
         );
         assert!(
-            html.contains("Airs Fri, 20 Nov (2026-11-20)"),
+            html.contains("Airs Fri, 20 Nov (2099-11-20)"),
             "Hero banner must format countdown air date"
         );
 

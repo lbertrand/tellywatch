@@ -26,11 +26,13 @@ async fn tmdb_watch_providers_season_level_cache_and_tier3_resolution() {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES (?, 1)")
-            .bind(id)
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES (?, 1)",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
     }
 
     // Seed multi-season show The Gilded Age (81723)

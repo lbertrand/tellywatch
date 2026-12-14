@@ -1976,7 +1976,9 @@ mod tests {
             Some(RegionalDate::OriginDateOnly { .. })
         ));
 
-        let next_uk = avail.next_uk_release.expect("S1E5 should be next UK release");
+        let next_uk = avail
+            .next_uk_release
+            .expect("S1E5 should be next UK release");
         assert_eq!(next_uk.season_number, 1);
         assert_eq!(next_uk.episode_number, 5);
         assert_eq!(next_uk.network_name.as_deref(), Some("Sky One"));

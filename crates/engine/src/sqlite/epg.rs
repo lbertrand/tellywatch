@@ -100,11 +100,13 @@ impl EpgStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        Ok(row.map(|(source_url, last_synced_at, programme_count)| EpgSyncMetadata {
-            source_url,
-            last_synced_at,
-            programme_count: programme_count.max(0) as u64,
-        }))
+        Ok(row.map(
+            |(source_url, last_synced_at, programme_count)| EpgSyncMetadata {
+                source_url,
+                last_synced_at,
+                programme_count: programme_count.max(0) as u64,
+            },
+        ))
     }
 
     async fn get_active_epg_programmes(
@@ -186,23 +188,22 @@ impl EpgStore for SqliteEngine {
         // Batch 1: Load watchlist shows (tiny table) and index by normalized title
         type CandidateShow = (String, String, Option<String>); // (id, title, poster_url)
         let mut candidates_by_norm: HashMap<String, Vec<CandidateShow>> = HashMap::new();
-        let insert_candidate =
-            |map: &mut HashMap<String, Vec<CandidateShow>>,
-             id: String,
-             title: String,
-             orig_title: Option<String>,
-             poster: Option<String>| {
-                for raw in std::iter::once(title.as_str()).chain(orig_title.as_deref()) {
-                    let norm = crate::pure::xmltv::normalize_epg_title(raw);
-                    if norm.is_empty() {
-                        continue;
-                    }
-                    let list = map.entry(norm).or_default();
-                    if !list.iter().any(|(cid, _, _)| cid == &id) {
-                        list.push((id.clone(), title.clone(), poster.clone()));
-                    }
+        let insert_candidate = |map: &mut HashMap<String, Vec<CandidateShow>>,
+                                id: String,
+                                title: String,
+                                orig_title: Option<String>,
+                                poster: Option<String>| {
+            for raw in std::iter::once(title.as_str()).chain(orig_title.as_deref()) {
+                let norm = crate::pure::xmltv::normalize_epg_title(raw);
+                if norm.is_empty() {
+                    continue;
                 }
-            };
+                let list = map.entry(norm).or_default();
+                if !list.iter().any(|(cid, _, _)| cid == &id) {
+                    list.push((id.clone(), title.clone(), poster.clone()));
+                }
+            }
+        };
 
         let watchlist_rows: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
             "SELECT s.id, s.title, s.original_title, s.poster_url \
@@ -222,8 +223,8 @@ impl EpgStore for SqliteEngine {
             if candidates_by_norm.contains_key(&p.normalized_title) {
                 continue;
             }
-            let stripped_lower = crate::pure::xmltv::strip_epg_title_prefixes(&p.title)
-                .to_ascii_lowercase();
+            let stripped_lower =
+                crate::pure::xmltv::strip_epg_title_prefixes(&p.title).to_ascii_lowercase();
             if !stripped_lower.is_empty() && seen_raw_keys.insert(stripped_lower.clone()) {
                 missing_raw_keys.push(stripped_lower);
             }
@@ -326,18 +327,15 @@ impl EpgStore for SqliteEngine {
             let mut poster_url: Option<String> = None;
             let mut season_number = p.season_number.unwrap_or(1);
             let mut episode_number = p.episode_number.unwrap_or(1);
-            let mut episode_title = p
-                .sub_title
-                .clone()
-                .unwrap_or_else(|| "TBA".to_string());
+            let mut episode_title = p.sub_title.clone().unwrap_or_else(|| "TBA".to_string());
 
             if let (Some(s), Some(e)) = (p.season_number, p.episode_number) {
                 if s > 0 && !candidates.is_empty() {
                     let mut picked: Option<(String, Option<String>)> = None;
                     for (cid, _ctitle, cposter) in candidates {
-                        let has_ep = episodes_by_show
-                            .get(cid)
-                            .is_some_and(|eps| eps.iter().any(|(es, ee, _, _)| *es == s && *ee == e));
+                        let has_ep = episodes_by_show.get(cid).is_some_and(|eps| {
+                            eps.iter().any(|(es, ee, _, _)| *es == s && *ee == e)
+                        });
                         if has_ep {
                             picked = Some((cid.clone(), cposter.clone()));
                             break;
@@ -357,17 +355,11 @@ impl EpgStore for SqliteEngine {
                     .as_deref()
                     .map(|s| s.trim().to_ascii_lowercase())
                     .filter(|s| {
-                        !s.is_empty()
-                            && !s.starts_with("episode ")
-                            && s != "tba"
-                            && s != "pilot"
+                        !s.is_empty() && !s.starts_with("episode ") && s != "tba" && s != "pilot"
                     });
 
                 for (cid, ctitle, cposter) in candidates {
-                    let ep_rows = episodes_by_show
-                        .get(cid)
-                        .map(Vec::as_slice)
-                        .unwrap_or(&[]);
+                    let ep_rows = episodes_by_show.get(cid).map(Vec::as_slice).unwrap_or(&[]);
 
                     let mut matched_ep: Option<(u32, u32, String)> = None;
                     if let Some(ref sub) = norm_sub {
@@ -448,10 +440,7 @@ impl EpgStore for SqliteEngine {
         Ok(items)
     }
 
-    async fn prune_expired_epg_programmes(
-        &self,
-        cutoff_uk_date: &str,
-    ) -> Result<u64, EngineError> {
+    async fn prune_expired_epg_programmes(&self, cutoff_uk_date: &str) -> Result<u64, EngineError> {
         let pool = self.acquire_watchlist_pool().await?;
         let res = sqlx::query("DELETE FROM epg_programmes WHERE uk_air_date < ?")
             .bind(cutoff_uk_date)

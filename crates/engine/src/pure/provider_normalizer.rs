@@ -277,8 +277,8 @@ impl ProviderNormalizer {
             "paramount+" | "paramount plus" | "paramount" => c("paramount_plus", "Paramount+"),
             "itvx" | "itv hub" | "itv" | "itv1" | "itv2" | "itv3" | "itv4" | "itvbe" | "citv"
             | "stv" | "stv player" => c("itvx", "ITVX"),
-            "channel 4" | "channel4" | "all 4" | "all4" | "e4" | "e4 extra" | "more4"
-            | "film4" | "4seven" => c("channel4", "Channel 4"),
+            "channel 4" | "channel4" | "all 4" | "all4" | "e4" | "e4 extra" | "more4" | "film4"
+            | "4seven" => c("channel4", "Channel 4"),
             "5" | "channel 5" | "channel5" | "my5" | "my 5" | "5star" | "5 star" | "5usa"
             | "5 usa" | "5action" | "5 action" | "5drama" | "5 drama" | "5select" | "5 select" => {
                 c("channel5", "Channel 5")
@@ -286,8 +286,13 @@ impl ProviderNormalizer {
             "uktv play" | "u&w" | "u&yesterday" | "u&drama" | "u&dave" | "u&eden" => {
                 c("uktv_play", "UKTV Play")
             }
-            "now" | "now tv" | "now tv cinema" | "now tv entertainment" | "now entertainment"
-            | "now sky" | "now tv sky" => c("now_tv", "NOW"),
+            "now"
+            | "now tv"
+            | "now tv cinema"
+            | "now tv entertainment"
+            | "now entertainment"
+            | "now sky"
+            | "now tv sky" => c("now_tv", "NOW"),
             "netflix" | "netflix uk" | "netflix kids" => c("netflix_uk", "Netflix UK"),
             "disney+" | "disney plus" | "disney+ uk" => c("disney_plus_uk", "Disney+ UK"),
             "apple tv+" | "apple tv plus" | "apple tv" => c("apple_tv_plus", "Apple TV+"),
@@ -388,7 +393,11 @@ mod tests {
                     ("U&Yesterday", "uktv_play", "UKTV Play"),
                     ("UKTV Play", "uktv_play", "UKTV Play"),
                     ("AcornTV Amazon Channel", "acorn_tv", "Acorn TV"),
-                    ("CuriosityStream Amazon Channel", "curiosity_stream", "Curiosity Stream"),
+                    (
+                        "CuriosityStream Amazon Channel",
+                        "curiosity_stream",
+                        "Curiosity Stream",
+                    ),
                     ("Discovery", "discovery_plus", "Discovery+"),
                 ];
                 for (raw, expected_slug, expected_name) in cases {

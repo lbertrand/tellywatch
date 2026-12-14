@@ -60,8 +60,7 @@ impl XmltvEpgClient {
             return Some(url.to_string());
         }
         let region_trimmed = region.trim();
-        if (region_trimmed.eq_ignore_ascii_case("GB")
-            || region_trimmed.eq_ignore_ascii_case("UK"))
+        if (region_trimmed.eq_ignore_ascii_case("GB") || region_trimmed.eq_ignore_ascii_case("UK"))
             && !self.default_url.trim().is_empty()
         {
             return Some(self.default_url.trim().to_string());
@@ -88,9 +87,10 @@ impl XmltvEpgClient {
             ));
         }
 
-        let resp = self.client.get(trimmed).send().await.map_err(|e| {
-            EngineError::ConnectionFailed(format!("XMLTV EPG request failed: {e}"))
-        })?;
+        let resp =
+            self.client.get(trimmed).send().await.map_err(|e| {
+                EngineError::ConnectionFailed(format!("XMLTV EPG request failed: {e}"))
+            })?;
 
         if !resp.status().is_success() {
             return Err(EngineError::ConnectionFailed(format!(

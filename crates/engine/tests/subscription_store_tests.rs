@@ -1231,11 +1231,13 @@ async fn test_upsert_provider_rehomes_legacy_uuid_to_canonical_slug() {
     let pool = engine.pool().await.unwrap();
 
     let legacy_uuid = "be4ef704-ff29-4b6c-88b1-8dc73cd06480";
-    sqlx::query("INSERT INTO all_providers (id, name, provider_type) VALUES (?, 'Sky One', 'dynamic')")
-        .bind(legacy_uuid)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO all_providers (id, name, provider_type) VALUES (?, 'Sky One', 'dynamic')",
+    )
+    .bind(legacy_uuid)
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::query("INSERT INTO user_subscriptions (provider_id, is_enabled) VALUES (?, 1)")
         .bind(legacy_uuid)
         .execute(&pool)
@@ -1275,12 +1277,11 @@ async fn test_upsert_provider_rehomes_legacy_uuid_to_canonical_slug() {
         .unwrap();
     assert_eq!(resolved.as_deref(), Some("sky_tv"));
 
-    let old_row: Option<(String,)> =
-        sqlx::query_as("SELECT id FROM all_providers WHERE id = ?")
-            .bind(legacy_uuid)
-            .fetch_optional(&pool)
-            .await
-            .unwrap();
+    let old_row: Option<(String,)> = sqlx::query_as("SELECT id FROM all_providers WHERE id = ?")
+        .bind(legacy_uuid)
+        .fetch_optional(&pool)
+        .await
+        .unwrap();
     assert!(old_row.is_none(), "Legacy UUID row should be removed");
 }
 
@@ -1293,10 +1294,12 @@ async fn test_migration_0038_rehomes_legacy_providers_and_purges_orphaned_uuids(
     let pool = engine.pool().await.unwrap();
 
     // Seed shows referenced by show_providers / season_providers
-    sqlx::query("INSERT INTO shows (id, title) VALUES ('s1', 'Test Show 1'), ('s2', 'Test Show 2')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO shows (id, title) VALUES ('s1', 'Test Show 1'), ('s2', 'Test Show 2')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let legacy_providers = [
         ("5", "5", 1),
@@ -1324,17 +1327,21 @@ async fn test_migration_0038_rehomes_legacy_providers_and_purges_orphaned_uuids(
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT OR IGNORE INTO user_subscriptions (provider_id, is_enabled) VALUES (?, ?)")
-            .bind(id)
-            .bind(enabled)
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT OR IGNORE INTO provider_regions (provider_id, region) VALUES (?, 'GB')")
-            .bind(id)
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT OR IGNORE INTO user_subscriptions (provider_id, is_enabled) VALUES (?, ?)",
+        )
+        .bind(id)
+        .bind(enabled)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT OR IGNORE INTO provider_regions (provider_id, region) VALUES (?, 'GB')",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
     }
 
     sqlx::query("INSERT INTO provider_external_ids (provider_id, source, external_id, raw_name) VALUES ('708dd821-7ca9-4707-88cf-67debfd09b5c', 'tvmaze', '135', '5'), ('8d836af3-d410-4a31-851e-9c5566a8b90a', 'tvmaze', '548', 'More4'), ('be4ef704-ff29-4b6c-88b1-8dc73cd06480', 'tvmaze', '1848', 'Sky One')")
@@ -1352,14 +1359,16 @@ async fn test_migration_0038_rehomes_legacy_providers_and_purges_orphaned_uuids(
         .await
         .unwrap();
 
-    let migration_sql = include_str!("../migrations/0038_normalize_uk_providers_and_cleanup_uuids.sql");
+    let migration_sql =
+        include_str!("../migrations/0038_normalize_uk_providers_and_cleanup_uuids.sql");
     sqlx::raw_sql(migration_sql).execute(&pool).await.unwrap();
 
     // Check channel5 consolidation & enabled preservation
-    let (ch5_enabled,): (i64,) = sqlx::query_as("SELECT is_enabled FROM user_subscriptions WHERE provider_id = 'channel5'")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let (ch5_enabled,): (i64,) =
+        sqlx::query_as("SELECT is_enabled FROM user_subscriptions WHERE provider_id = 'channel5'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(ch5_enabled, 1);
 
     let (sch5_pid, sch5_fta): (String, i64) =
@@ -1370,11 +1379,12 @@ async fn test_migration_0038_rehomes_legacy_providers_and_purges_orphaned_uuids(
     assert_eq!(sch5_pid, "channel5");
     assert_eq!(sch5_fta, 1);
 
-    let (sch_m4_pid, sch_m4_fta): (String, i64) =
-        sqlx::query_as("SELECT provider_id, is_free_to_air FROM schedule_items WHERE id = 'sch_more4'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let (sch_m4_pid, sch_m4_fta): (String, i64) = sqlx::query_as(
+        "SELECT provider_id, is_free_to_air FROM schedule_items WHERE id = 'sch_more4'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(sch_m4_pid, "channel4");
     assert_eq!(sch_m4_fta, 1);
 
@@ -1386,16 +1396,19 @@ async fn test_migration_0038_rehomes_legacy_providers_and_purges_orphaned_uuids(
     assert_eq!(sch_sky_pid, "sky_tv");
 
     // Check show_providers re-homing & amazon_video removal
-    let s1_providers: Vec<(String,)> = sqlx::query_as("SELECT provider_id FROM show_providers WHERE show_id = 's1'")
-        .fetch_all(&pool)
-        .await
-        .unwrap();
+    let s1_providers: Vec<(String,)> =
+        sqlx::query_as("SELECT provider_id FROM show_providers WHERE show_id = 's1'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
     assert_eq!(s1_providers, vec![("channel5".to_string(),)]);
 
-    let s2_providers: Vec<(String,)> = sqlx::query_as("SELECT provider_id FROM show_providers WHERE show_id = 's2' ORDER BY provider_id")
-        .fetch_all(&pool)
-        .await
-        .unwrap();
+    let s2_providers: Vec<(String,)> = sqlx::query_as(
+        "SELECT provider_id FROM show_providers WHERE show_id = 's2' ORDER BY provider_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         s2_providers,
         vec![("itvx".to_string(),), ("netflix_uk".to_string(),)]

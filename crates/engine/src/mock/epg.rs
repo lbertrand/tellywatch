@@ -80,10 +80,7 @@ impl EpgStore for MockEpgStore {
             .collect())
     }
 
-    async fn prune_expired_epg_programmes(
-        &self,
-        cutoff_uk_date: &str,
-    ) -> Result<u64, EngineError> {
+    async fn prune_expired_epg_programmes(&self, cutoff_uk_date: &str) -> Result<u64, EngineError> {
         let mut guard = self.programmes.write().await;
         let before = guard.len();
         guard.retain(|p| p.uk_air_date.as_str() >= cutoff_uk_date);

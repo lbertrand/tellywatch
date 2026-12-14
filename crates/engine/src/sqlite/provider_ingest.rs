@@ -39,12 +39,12 @@ pub async fn upsert_provider_with_external_id_impl(
 
     let canonical_opt = crate::pure::ProviderNormalizer::normalize(name);
 
-    let provider_info = if let Some((id, existing_name, ptype, existing_icon, is_enabled)) = existing {
+    let provider_info = if let Some((id, existing_name, ptype, existing_icon, is_enabled)) =
+        existing
+    {
         if id.len() == 36
             && ptype == "dynamic"
-            && canonical_opt
-                .as_ref()
-                .is_some_and(|c| c.slug != id)
+            && canonical_opt.as_ref().is_some_and(|c| c.slug != id)
         {
             let canonical = canonical_opt.as_ref().expect("checked above");
             let target_id = &canonical.slug;
@@ -344,11 +344,8 @@ pub async fn upsert_provider_with_external_id_impl(
                 .as_ref()
                 .map(|c| c.name.as_str())
                 .unwrap_or(name);
-            let new_icon = icon_slug.or_else(|| {
-                canonical_opt
-                    .as_ref()
-                    .and_then(|c| c.icon_slug.as_deref())
-            });
+            let new_icon =
+                icon_slug.or_else(|| canonical_opt.as_ref().and_then(|c| c.icon_slug.as_deref()));
 
             let new_ptype = if new_id == "channel5" {
                 "seeded"

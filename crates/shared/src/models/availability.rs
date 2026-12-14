@@ -319,7 +319,10 @@ mod tests {
             air_date: "2026-12-03".into(), // Thursday
             air_time: "21:00".into(),
         };
-        assert_eq!(linear.display_label().as_deref(), Some("Sky One • Thu, 21:00"));
+        assert_eq!(
+            linear.display_label().as_deref(),
+            Some("Sky One • Thu, 21:00")
+        );
 
         let streaming = AvailabilityBadge::StreamingOnUk("NOW / Sky".into());
         assert_eq!(
@@ -355,10 +358,7 @@ mod tests {
         let back: RegionalDate = serde_json::from_str(&json).unwrap();
         assert_eq!(back, rd_origin);
 
-        for src in [
-            DateSource::UkEpg,
-            DateSource::UkStreamingProvider,
-        ] {
+        for src in [DateSource::UkEpg, DateSource::UkStreamingProvider] {
             let s = serde_json::to_string(&src).unwrap();
             let b: DateSource = serde_json::from_str(&s).unwrap();
             assert_eq!(b, src);

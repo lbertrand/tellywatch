@@ -4,8 +4,7 @@ use std::time::Instant;
 use engine::{
     CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, EpgStore, MetadataProvider,
     QueueStore, ScheduleProvider, ScheduleStore, ShowDetailStore, StorageEngine, SubscriptionStore,
-    TmdbClient, TmdbSeeder, TmdbValidator, WatchProviderCacheStore, WatchlistStore,
-    XmltvEpgClient,
+    TmdbClient, TmdbSeeder, TmdbValidator, WatchProviderCacheStore, WatchlistStore, XmltvEpgClient,
 };
 
 /// Application state shared across Axum routes.
@@ -253,10 +252,7 @@ impl ServerState {
         self
     }
 
-    pub fn with_watch_provider_cache(
-        mut self,
-        cache: Arc<dyn WatchProviderCacheStore>,
-    ) -> Self {
+    pub fn with_watch_provider_cache(mut self, cache: Arc<dyn WatchProviderCacheStore>) -> Self {
         self.watch_provider_cache = Some(cache);
         self
     }

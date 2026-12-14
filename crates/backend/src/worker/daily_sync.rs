@@ -316,9 +316,11 @@ impl DailySyncService {
         };
 
         let season_wp_task = async {
-            if let (Some(ref cfg), Some(ref client), Some(ref cache)) =
-                (&self.config_store, &self.tmdb_client, &self.watch_provider_cache)
-            {
+            if let (Some(ref cfg), Some(ref client), Some(ref cache)) = (
+                &self.config_store,
+                &self.tmdb_client,
+                &self.watch_provider_cache,
+            ) {
                 let region = cfg.get_region().await.unwrap_or_else(|_| "GB".to_string());
                 if region.eq_ignore_ascii_case("GB") || region.eq_ignore_ascii_case("UK") {
                     if let Ok(watchlist) = self.sqlite_engine.get_watchlist().await {

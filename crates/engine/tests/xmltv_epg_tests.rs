@@ -24,10 +24,12 @@ async fn xmltv_epg_sync_downloads_gz_stores_in_sqlite_and_resolves_sky_one_avail
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('sky_tv', 1)")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('sky_tv', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
 
     // Seed S.W.A.T. Exiles (US / STARZ, no GB providers)
     let detail = RichShowDetail {
@@ -245,10 +247,12 @@ async fn open_epg_show_level_programme_without_episode_num_resolves_swat_exiles(
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('sky_tv', 1)")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('sky_tv', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let detail = RichShowDetail {
         id: "292742".into(),
@@ -362,10 +366,12 @@ async fn murdoch_mysteries_alibi_daytime_repeat_does_not_confirm_s20e1() {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('sky_tv', 1)")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT OR REPLACE INTO user_subscriptions (provider_id, is_enabled) VALUES ('sky_tv', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let detail = RichShowDetail {
         id: "12786".into(),

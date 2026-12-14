@@ -136,7 +136,10 @@ pub fn map_network_to_uk_provider(name: &str) -> Option<(&'static str, &'static 
         || lower.contains("world")
         || lower.contains("select")
         || lower.contains("brit");
-    if (lower == "bbc" || lower.starts_with("bbc ") || lower.contains("cbbc") || lower.contains("cbeebies"))
+    if (lower == "bbc"
+        || lower.starts_with("bbc ")
+        || lower.contains("cbbc")
+        || lower.contains("cbeebies"))
         && !is_international_bbc
     {
         Some(("bbc_iplayer", "BBC iPlayer", true))

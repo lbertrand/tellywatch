@@ -38,8 +38,13 @@ pub fn parse_region_watch_providers(
         .and_then(|w| w.get("results"))
         .or_else(|| json.get("results"))
         .and_then(|r| {
-            r.get(&region_upper)
-                .or_else(|| if region_upper == "UK" { r.get("GB") } else { None })
+            r.get(&region_upper).or_else(|| {
+                if region_upper == "UK" {
+                    r.get("GB")
+                } else {
+                    None
+                }
+            })
         })
     else {
         return ShowWatchProvidersResult {
@@ -135,7 +140,10 @@ impl TmdbRichHydrator {
         };
 
         let resp = req.send().await.map_err(|e| {
-            EngineError::ConnectionFailed(format!("TMDB watch providers request failed: {}", redact(e)))
+            EngineError::ConnectionFailed(format!(
+                "TMDB watch providers request failed: {}",
+                redact(e)
+            ))
         })?;
 
         let st = resp.status();
@@ -238,8 +246,14 @@ impl TmdbRichHydrator {
         }
 
         let res = match season_number {
-            Some(sn) => self.fetch_season_watch_providers(show_id, sn, &region_upper).await?,
-            None => self.fetch_tv_watch_providers(show_id, &region_upper).await?,
+            Some(sn) => {
+                self.fetch_season_watch_providers(show_id, sn, &region_upper)
+                    .await?
+            }
+            None => {
+                self.fetch_tv_watch_providers(show_id, &region_upper)
+                    .await?
+            }
         };
 
         let now_secs = std::time::SystemTime::now()

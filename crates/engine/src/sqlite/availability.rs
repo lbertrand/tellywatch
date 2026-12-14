@@ -93,12 +93,7 @@ impl ShowAvailabilityStore for SqliteEngine {
 
         for chunk in unique_ids.chunks(200) {
             let inputs = self
-                .load_availability_inputs_chunk(
-                    &pool,
-                    chunk,
-                    &enabled_subscriptions,
-                    &epg_min_date,
-                )
+                .load_availability_inputs_chunk(&pool, chunk, &enabled_subscriptions, &epg_min_date)
                 .await?;
             for (id, input) in inputs {
                 let resolved = ShowAvailabilityResolver::resolve(&input, &uk_today);

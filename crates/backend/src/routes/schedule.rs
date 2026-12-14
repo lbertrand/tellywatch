@@ -151,16 +151,23 @@ pub async fn sync_epg_handler(
     State(state): State<ScheduleState>,
     payload: Option<Json<EpgSyncPayload>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let client = state
-        .epg_client
-        .as_ref()
-        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "EPG client unavailable".to_string()))?;
-    let store = state
-        .epg_store
-        .as_ref()
-        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "EPG store unavailable".to_string()))?;
+    let client = state.epg_client.as_ref().ok_or_else(|| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "EPG client unavailable".to_string(),
+        )
+    })?;
+    let store = state.epg_store.as_ref().ok_or_else(|| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "EPG store unavailable".to_string(),
+        )
+    })?;
 
-    let url = match payload.and_then(|p| p.0.url).filter(|u| !u.trim().is_empty()) {
+    let url = match payload
+        .and_then(|p| p.0.url)
+        .filter(|u| !u.trim().is_empty())
+    {
         Some(u) => u,
         None => {
             let override_url = state.config_store.get_xmltv_epg_url().await.map_err(|e| {

@@ -160,10 +160,7 @@ impl XmltvParser {
 
                 if let Some(closing) = tag_inner.strip_prefix('/') {
                     let tag_name = closing.trim().to_ascii_lowercase();
-                    if current_tag
-                        .as_ref()
-                        .is_some_and(|(t, _)| t == &tag_name)
-                    {
+                    if current_tag.as_ref().is_some_and(|(t, _)| t == &tag_name) {
                         current_tag = None;
                         text_buf.clear();
                     }
@@ -228,7 +225,10 @@ impl XmltvParser {
 
         let mut out = Vec::new();
         for raw in raw_programmes {
-            let Some(title) = raw.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+            let Some(title) = raw
+                .title
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
             else {
                 continue;
             };
@@ -241,8 +241,7 @@ impl XmltvParser {
             else {
                 continue;
             };
-            let Some((start_utc, uk_air_date, uk_air_time)) =
-                parse_xmltv_timestamp(&raw.start_raw)
+            let Some((start_utc, uk_air_date, uk_air_time)) = parse_xmltv_timestamp(&raw.start_raw)
             else {
                 continue;
             };
@@ -557,7 +556,12 @@ pub fn parse_xmltv_timestamp(raw: &str) -> Option<(String, String, String)> {
     let hour: u64 = dt[8..10].parse().ok()?;
     let minute: u64 = dt[10..12].parse().ok()?;
     let second: u64 = dt[12..14].parse().ok()?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
         return None;
     }
 
@@ -567,7 +571,11 @@ pub fn parse_xmltv_timestamp(raw: &str) -> Option<(String, String, String)> {
             0
         } else if (rest.starts_with('+') || rest.starts_with('-')) && rest.len() >= 5 {
             let sign: i64 = if rest.starts_with('-') { -1 } else { 1 };
-            let digits: String = rest[1..].chars().filter(|c| c.is_ascii_digit()).take(4).collect();
+            let digits: String = rest[1..]
+                .chars()
+                .filter(|c| c.is_ascii_digit())
+                .take(4)
+                .collect();
             if digits.len() == 4 {
                 let oh: i64 = digits[0..2].parse().ok()?;
                 let om: i64 = digits[2..4].parse().ok()?;
@@ -581,7 +589,8 @@ pub fn parse_xmltv_timestamp(raw: &str) -> Option<(String, String, String)> {
     };
 
     let days = days_from_civil(year, month, day);
-    let local_epoch = days * 86_400 + (hour as i64) * 3_600 + (minute as i64) * 60 + (second as i64);
+    let local_epoch =
+        days * 86_400 + (hour as i64) * 3_600 + (minute as i64) * 60 + (second as i64);
     let utc_epoch = (local_epoch - offset_secs).max(0) as u64;
 
     let start_utc = format_rfc3339(utc_epoch);
@@ -709,7 +718,11 @@ pub fn parse_episode_num(system: &str, raw: &str) -> (Option<u32>, Option<u32>) 
     if let Some(x_idx) = lower.find('x') {
         let before = lower[..x_idx].trim();
         let after = lower[x_idx + 1..].trim();
-        let s_digits: String = before.chars().rev().take_while(|c| c.is_ascii_digit()).collect();
+        let s_digits: String = before
+            .chars()
+            .rev()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
         let s_digits: String = s_digits.chars().rev().collect();
         let e_digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
         if !s_digits.is_empty() && !e_digits.is_empty() {
@@ -966,9 +979,7 @@ fn extract_meaningful_tokens<'a>(
 ) -> std::collections::HashSet<&'a str> {
     norm_text
         .split_whitespace()
-        .filter(|tok| {
-            tok.len() >= 3 && !is_synopsis_stopword(tok) && !title_tokens.contains(*tok)
-        })
+        .filter(|tok| tok.len() >= 3 && !is_synopsis_stopword(tok) && !title_tokens.contains(*tok))
         .collect()
 }
 

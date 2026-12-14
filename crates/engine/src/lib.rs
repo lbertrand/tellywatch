@@ -22,11 +22,11 @@ pub use mock::{
 pub use pure::{
     evaluate_regional_air_date, extract_bbfc_rating, format_drop_subtitle, merge_schedules,
     parse_bbfc_rating, sanitize_fts_query, uk_today_date_string, uk_today_from_epoch_secs,
-    BbfcRating, CanonicalProvider, DailyExportParser, DropDeduplicator, EpgFact, EpisodeFact,
-    FtsQuerySanitizer, GroupedProvider, ProviderNormalizer, RawProviderVariant,
+    BbfcRating, CanonicalProvider, DailyExportParser, DropDeduplicator, EpgFact, EpgSyncMetadata,
+    EpisodeFact, FtsQuerySanitizer, GroupedProvider, ProviderNormalizer, RawProviderVariant,
     RegionalAirDateStatus, RegionalAirDateValidator, ScheduleFact, ScheduleMerger,
     ShowAvailabilityInput, ShowAvailabilityResolver, UpNextEngine, XmltvParser, XmltvProgramme,
-    DEFAULT_LOOKAHEAD_DAYS, EpgSyncMetadata,
+    DEFAULT_LOOKAHEAD_DAYS,
 };
 pub use shell::{MockMetadataProvider, TmdbScheduleAdapter, TmdbWatchProvider};
 pub use sqlite::SqliteEngine;

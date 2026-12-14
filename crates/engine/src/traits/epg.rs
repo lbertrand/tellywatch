@@ -27,10 +27,7 @@ pub trait EpgStore: Send + Sync {
     async fn get_epg_schedule_items(&self) -> Result<Vec<ScheduleItem>, EngineError>;
 
     /// Removes EPG programmes whose `uk_air_date` is strictly before `cutoff_uk_date`.
-    async fn prune_expired_epg_programmes(
-        &self,
-        cutoff_uk_date: &str,
-    ) -> Result<u64, EngineError>;
+    async fn prune_expired_epg_programmes(&self, cutoff_uk_date: &str) -> Result<u64, EngineError>;
 }
 
 /// Persistence interface for 24h-cached TMDB `/tv/{id}/watch/providers`.

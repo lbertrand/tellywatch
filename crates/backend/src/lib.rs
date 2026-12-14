@@ -24,12 +24,12 @@ pub use routes::{
     remove_from_watchlist_handler, reset_watch_handler, restore_db_snapshot_handler,
     restore_user_data_handler, search_handler, search_shows_handler, set_config_handler,
     set_epg_config_handler, sync_catalog_handler, sync_db_snapshot_handler, sync_epg_handler,
-    sync_schedule_handler, sync_uk_epg, sync_uk_schedule, sync_user_data_handler, system_status_handler, toggle_episode_watch_handler,
-    toggle_season_watch_handler, toggle_series_watch_handler, update_backup_config_handler,
-    update_subscriptions_handler, BackupState, CatalogState, CatalogStatusResponse, ConfigState,
-    DashboardRouter, DashboardState, EpisodeWatchPayload, ResetWatchPayload, ScheduleState,
-    SeasonWatchPayload, SeriesWatchPayload, ShowsRouter, ShowsState, SubscriptionState,
-    SyncResponse, WatchlistState,
+    sync_schedule_handler, sync_uk_epg, sync_uk_schedule, sync_user_data_handler,
+    system_status_handler, toggle_episode_watch_handler, toggle_season_watch_handler,
+    toggle_series_watch_handler, update_backup_config_handler, update_subscriptions_handler,
+    BackupState, CatalogState, CatalogStatusResponse, ConfigState, DashboardRouter, DashboardState,
+    EpisodeWatchPayload, ResetWatchPayload, ScheduleState, SeasonWatchPayload, SeriesWatchPayload,
+    ShowsRouter, ShowsState, SubscriptionState, SyncResponse, WatchlistState,
 };
 pub use state::ServerState;
 pub use worker::{

@@ -125,11 +125,9 @@ pub async fn get_show_detail(
                                 let _ = tx.send(has_providers);
                             });
 
-                            if let Ok(Ok(true)) = tokio::time::timeout(
-                                std::time::Duration::from_millis(1500),
-                                rx,
-                            )
-                            .await
+                            if let Ok(Ok(true)) =
+                                tokio::time::timeout(std::time::Duration::from_millis(1500), rx)
+                                    .await
                             {
                                 if let Ok(Some(refreshed)) =
                                     state.show_detail_store.get_show_detail(&canonical_id).await
