@@ -15,11 +15,11 @@ This document contains the absolute mandates for all agents operating within the
 - RE-10 (PROOF): Ubiquitous: Every verification verdict MUST include specific artifacts (logs, test outputs, traces) recorded in the evidence array of Pulse State.
 
 ## 2. WORKSPACE & GIT STANDARDS
-- RE-11 (CONTAINMENT): Ubiquitous: Agents SHALL NOT access or modify files outside assigned ./forge/workspaces/<global_id> directory.
+- RE-11 (CONTAINMENT): Ubiquitous: Agents SHALL NOT access or modify files outside assigned ./forge/_runtime/workspaces/<canonical_id> directory (where <canonical_id> is Sxxxx-Byyy-Tzz).
 - RE-12 (WORKTREE): Ubiquitous: Every task pulse SHALL occur in dedicated, ephemeral Git Worktree.
 - RE-13 (HYGIENE): Ubiquitous: Auditor SHALL verify no untracked files (including transient analysis artifacts) remain in workspace at task conclusion.
 - RE-14 (CADENCE): Ubiquitous: Smith SHALL commit at conclusion of every Green and Refactor phase.
-- RE-15 (CONVENTIONAL): Ubiquitous: Commit messages SHALL follow: type(global_id): description (Imperative mood).
+- RE-15 (CONVENTIONAL): Ubiquitous: Commit messages SHALL follow: type(<canonical_id>): description (Imperative mood, where <canonical_id> is Sxxxx-Byyy-Tzz).
 - RE-16 (ATOMIC): Ubiquitous: Improvements made under Boy Scout Rule (RE-32) SHALL be committed separately from primary feature work.
 - RE-17 (GATE): Ubiquitous: Smith SHALL NOT commit changes if mandated quality gates or tests fail. Ubiquitous: Green state ONLY achieved when ALL active gates and validators in manifest.json (including test, static_analysis, style, modularity, purity) pass.
 

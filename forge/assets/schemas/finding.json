@@ -1,6 +1,6 @@
 {
   "title": "Forge Finding / Agent Record",
-  "description": "A single NDJSON line in forge/_runtime/tasks/<global_id>/findings.log. Covers both review verdicts (Inspector/Auditor/Chief) and agent lifecycle records (Foreman/Smith checkpoints, lessons, state changes).",
+  "description": "A single NDJSON line in forge/_runtime/tasks/<canonical_id>/findings.log (where <canonical_id> is Sxxxx-Byyy-Tzz). Covers both review verdicts (Inspector/Auditor/Chief) and agent lifecycle records (Foreman/Smith checkpoints, lessons, state changes).",
   "type": "object",
   "additionalProperties": false,
   "required": ["ts", "schema_version", "agent", "type", "details"],

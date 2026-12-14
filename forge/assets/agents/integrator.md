@@ -17,7 +17,7 @@ Autonomous Integration Agent. Merges approved task branches, resolves conflicts,
    - **DEPENDENCY CHECK:** Verify ALL `depends_on` tasks are in `COMPLETED` or `DEPRECATED` state via `read_manifest`.
    - **BATCHING MANDATE (ZERO TURN WASTE):** Integrator SHALL satisfy the Zero Turn Waste requirement by combining ALL subsequent integration and verification steps into a single final turn.
 2. **INTEGRATE (git-workflow-and-versioning):** 
-   - Execute `industrial_merge` MCP tool for the current `global_id`.
+   - Execute `industrial_merge` MCP tool for the current task using `specification_id`, `blueprint_id`, and `task_id`.
    - **ATOMICITY & HYGIENE:** This tool performs the Git Merge -> Archival Sweep -> Registry Sync (transition to COMPLETED) in a single atomic operation, ensuring the main branch compiles, passes global quality gates, and prunes transient task worktree branches without leaving orphan worktree debris.
 3. **YIELD:** 
    - Explicitly kill any background tasks via `manage_task` (Action: `kill`) if any were spawned.
