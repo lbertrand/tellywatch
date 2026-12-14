@@ -7,8 +7,16 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/lbertrand/tellywatch/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/lbertrand/tellywatch/ci.yml?branch=main&label=CI&style=flat-square" alt="CI Status" /></a>
+  <a href="https://github.com/lbertrand/tellywatch/releases"><img src="https://img.shields.io/github/v/release/lbertrand/tellywatch?style=flat-square" alt="Latest Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
+  <a href="https://lbertrand.github.io/tellywatch/"><img src="https://img.shields.io/badge/website-GitHub%20Pages-6366F1?style=flat-square" alt="Website" /></a>
+</p>
+
+<p align="center">
   <a href="https://lbertrand.github.io/tellywatch/">Website</a> •
   <a href="https://github.com/lbertrand/tellywatch/releases">Releases</a> •
+  <a href="CHANGELOG.md">Changelog</a> •
   <a href="#key-features">Key Features</a> •
   <a href="#install">Install</a> •
   <a href="#quick-start">Quick Start</a> •
@@ -38,7 +46,7 @@ Combining the visual polish of modern streaming platforms with a high-performanc
   * Priority 10 for automated daily delta updates and catalog backfills.
   * 16-worker async concurrency draining thousands of show and season hydration records in minutes.
 * **Sub-Millisecond Offline Search & Zero-Latency UI:** All UI interactions (search dropdowns, show hubs, watchlists, filters, calendar) read directly from local SQLite with FTS5 (`< 10ms`), completely decoupling UI performance from external API latency.
-* **UK Streaming & Broadcast Localization:** Native availability badges and filter controls tailored specifically to the UK market (Sky TV, BBC iPlayer, ITVX, Channel 4, Netflix UK, Disney+ UK, Apple TV+, Prime Video UK, and NOW).
+* **UK Streaming & Broadcast Localization:** Native availability badges and filter controls tailored specifically to the UK market (Sky TV, BBC iPlayer, ITVX, Channel 4, Netflix UK, Disney+ UK, Apple TV+ UK, Prime Video UK, NOW, and Paramount+).
 * **Custom Subscriptions Filter:** Configure active subscriptions in `/settings` so TellyWatch only surfaces content available on channels and platforms you actually have access to.
 * **14-Day UK Release Calendar & Up Next Queue:** Automatically calculates the next unwatched episode for active series and displays upcoming UK broadcast drops.
 * **Optional BYO Google Drive Backup:** Keep everything strictly local, or optionally connect your own Google OAuth client in Settings for automated dual-tier backups to your own Google Drive.
@@ -79,10 +87,11 @@ Combining the visual polish of modern streaming platforms with a high-performanc
 
 ## Documentation
 
-Detailed documentation is available in the [`docs/`](docs/) directory:
+Detailed documentation is available in [`CHANGELOG.md`](CHANGELOG.md) and the [`docs/`](docs/) directory (original design documents):
 
-* **[Product Requirements Document (PRD)](docs/prd.md)** — Vision, functional requirements, user persona, and scope breakdown.
-* **[Architecture Reference Document (ARD)](docs/ard.md)** — Detailed database schema, REST API specification, Leptos component tree, and implementation roadmap.
+* **[Changelog](CHANGELOG.md)** — Release history and notable changes.
+* **[Product Requirements Document (PRD)](docs/prd.md)** — Original vision, functional requirements, user persona, and scope breakdown.
+* **[Architecture Reference Document (ARD)](docs/ard.md)** — Original database schema, REST API specification, Leptos component tree, and architecture notes.
 
 ---
 
@@ -101,6 +110,7 @@ TellyWatch is built from the ground up for UK viewers. You can select your activ
 | **Apple TV+ UK** | Streaming | Apple TV+ direct link |
 | **Prime Video UK** | Streaming | Amazon Prime Video direct link |
 | **NOW** | Pay TV / Streaming | NOW TV direct show link |
+| **Paramount+** | Streaming | Paramount+ UK direct link |
 
 ---
 
@@ -158,8 +168,19 @@ cargo build --release
 * `TELLYWATCH_DB_PATH` — Override the SQLite database path (default `~/.tellywatch/tellywatch.db`).
 * `TELLYWATCH_XMLTV_URL` — Override the default UK XMLTV EPG feed URL.
 
+### Optional Cloud Backup
+
+TellyWatch ships with **no hardcoded OAuth credentials** and keeps your data strictly local by default. If you want automated backups, you can optionally enter your own Google OAuth 2.0 Client ID and Secret in Settings to enable dual-tier Google Drive snapshots (debounced user-data sync and full SQLite DB recovery).
+
+---
+
+## Acknowledgements & Attribution
+
+* **TMDB:** This product uses the TMDB API but is not endorsed or certified by TMDB.
+* **TVMaze:** UK linear broadcast schedule data powered by [TVMaze](https://www.tvmaze.com/) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 ---
 
 ## License
 
-Distributed under the MIT License. See `LICENSE` for more information.
+Distributed under the MIT License. See [`LICENSE`](LICENSE) for more information.

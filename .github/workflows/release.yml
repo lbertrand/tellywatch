@@ -74,7 +74,7 @@ jobs:
           STAGE="tellywatch-${{ steps.tag.outputs.name }}-${{ matrix.target }}"
           mkdir -p "${STAGE}"
           cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "${STAGE}/"
-          cp README.md LICENSE "${STAGE}/"
+          cp README.md LICENSE CHANGELOG.md "${STAGE}/"
           tar -czf "${STAGE}.tar.gz" "${STAGE}"
           echo "archive=${STAGE}.tar.gz" >> "$GITHUB_OUTPUT"
         id: pkg_unix
@@ -86,7 +86,7 @@ jobs:
           $stage = "tellywatch-${{ steps.tag.outputs.name }}-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target\${{ matrix.target }}\release\${{ matrix.bin }}" "$stage\"
-          Copy-Item "README.md", "LICENSE" "$stage\"
+          Copy-Item "README.md", "LICENSE", "CHANGELOG.md" "$stage\"
           Compress-Archive -Path $stage -DestinationPath "$stage.zip" -Force
           "archive=$stage.zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
         id: pkg_win
