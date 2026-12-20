@@ -1,10 +1,11 @@
 use async_trait::async_trait;
 use serde::Deserialize;
 use shared::models::{EngineError, ProviderInfo, ScheduleItem};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::pure::availability::uk_today_from_epoch_secs;
 use crate::traits::{CatalogStore, ExternalProviderSource, ScheduleProvider, SubscriptionStore};
 
 pub const DEFAULT_TVMAZE_BASE_URL: &str = "https://api.tvmaze.com";
@@ -16,6 +17,9 @@ pub struct TvMazeClient {
     client: reqwest::Client,
     base_url: String,
     catalog_store: Option<Arc<dyn CatalogStore>>,
+    lookahead_days: usize,
+    include_web_schedule: bool,
+    request_delay: Duration,
 }
 
 impl std::fmt::Debug for TvMazeClient {
@@ -24,6 +28,9 @@ impl std::fmt::Debug for TvMazeClient {
             .field("client", &self.client)
             .field("base_url", &self.base_url)
             .field("has_catalog_store", &self.catalog_store.is_some())
+            .field("lookahead_days", &self.lookahead_days)
+            .field("include_web_schedule", &self.include_web_schedule)
+            .field("request_delay", &self.request_delay)
             .finish()
     }
 }
@@ -46,12 +53,33 @@ impl TvMazeClient {
             client,
             base_url: DEFAULT_TVMAZE_BASE_URL.to_string(),
             catalog_store: None,
+            lookahead_days: 1,
+            include_web_schedule: false,
+            request_delay: Duration::ZERO,
         }
     }
 
     /// Sets an optional catalog store for IMDb show deduplication.
     pub fn with_catalog_store(mut self, catalog_store: Arc<dyn CatalogStore>) -> Self {
         self.catalog_store = Some(catalog_store);
+        self
+    }
+
+    /// Configures how many days ahead (`>= 1`) to fetch from TVMaze schedules.
+    pub fn with_lookahead_days(mut self, days: usize) -> Self {
+        self.lookahead_days = days.max(1);
+        self
+    }
+
+    /// Enables or disables fetching `/schedule/web` alongside linear `/schedule`.
+    pub fn with_web_schedule(mut self, enabled: bool) -> Self {
+        self.include_web_schedule = enabled;
+        self
+    }
+
+    /// Sets a pacing delay between consecutive multi-day TVMaze HTTP requests.
+    pub fn with_request_delay(mut self, delay: Duration) -> Self {
+        self.request_delay = delay;
         self
     }
 
@@ -83,6 +111,11 @@ impl TvMazeClient {
 }
 
 #[derive(Debug, Deserialize)]
+struct TvMazeEmbedded {
+    show: Option<TvMazeShow>,
+}
+
+#[derive(Debug, Deserialize)]
 struct TvMazeEpisode {
     id: i64,
     url: Option<String>,
@@ -92,6 +125,16 @@ struct TvMazeEpisode {
     airdate: Option<String>,
     airtime: Option<String>,
     show: Option<TvMazeShow>,
+    #[serde(rename = "_embedded")]
+    embedded: Option<TvMazeEmbedded>,
+}
+
+impl TvMazeEpisode {
+    fn take_show(&mut self) -> Option<TvMazeShow> {
+        self.show
+            .take()
+            .or_else(|| self.embedded.take().and_then(|e| e.show))
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -121,9 +164,38 @@ struct TvMazeImage {
 }
 
 #[derive(Debug, Deserialize)]
+struct TvMazeCountry {
+    code: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct TvMazeNetwork {
     id: Option<i64>,
     name: Option<String>,
+    country: Option<TvMazeCountry>,
+}
+
+fn is_relevant_web_channel(network: &TvMazeNetwork, region: &str) -> bool {
+    let target = if region.eq_ignore_ascii_case("UK") {
+        "GB"
+    } else {
+        region.trim()
+    };
+    if let Some(code) = network
+        .country
+        .as_ref()
+        .and_then(|c| c.code.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return code.eq_ignore_ascii_case(target)
+            || (target.eq_ignore_ascii_case("GB") && code.eq_ignore_ascii_case("UK"));
+    }
+
+    network
+        .name
+        .as_deref()
+        .is_some_and(shared::models::is_global_svod_network)
 }
 
 /// Maps a TV network or web channel name to a canonical UK provider tuple:
@@ -168,19 +240,26 @@ pub fn map_network_to_uk_provider(name: &str) -> Option<(&'static str, &'static 
     {
         Some(("channel5", "Channel 5", true))
     } else if ((lower == "sky" || lower.starts_with("sky ")) && lower != "sky store")
-        || lower == "u&alibi"
-        || lower == "alibi"
-        || lower == "u&gold"
+        || matches!(
+            lower.as_str(),
+            "u&alibi" | "alibi" | "u&gold" | "comedy central" | "crime & investigation"
+        )
     {
         Some(("sky_tv", "Sky TV", false))
     } else if matches!(
         lower.as_str(),
-        "uktv play" | "u&w" | "u&yesterday" | "u&drama" | "u&dave" | "u&eden"
+        "u" | "uktv play" | "u&w" | "u&yesterday" | "u&drama" | "u&dave" | "u&eden"
     ) {
         Some(("uktv_play", "UKTV Play", true))
     } else if lower.contains("netflix") {
         Some(("netflix_uk", "Netflix UK", false))
-    } else if lower.contains("disney") {
+    } else if lower.contains("disney")
+        || lower.contains("hulu")
+        || lower == "fx"
+        || lower == "fxx"
+        || lower == "national geographic"
+        || lower.starts_with("nat geo")
+    {
         Some(("disney_plus_uk", "Disney+ UK", false))
     } else if lower.contains("apple") {
         Some(("apple_tv_plus", "Apple TV+", false))
@@ -190,6 +269,15 @@ pub fn map_network_to_uk_provider(name: &str) -> Option<(&'static str, &'static 
         Some(("now_tv", "NOW", false))
     } else if lower.contains("paramount") {
         Some(("paramount_plus", "Paramount+", false))
+    } else if lower.contains("hbo max") || lower == "max" || lower == "hbo" {
+        Some(("hbo_max", "HBO Max", false))
+    } else if lower.contains("mgm+") || lower.contains("mgm plus") {
+        Some(("mgm_plus", "MGM+", false))
+    } else if matches!(
+        lower.as_str(),
+        "discovery" | "discovery+" | "discovery plus" | "quest" | "tlc"
+    ) {
+        Some(("discovery_plus", "Discovery+", false))
     } else {
         None
     }
@@ -220,6 +308,146 @@ fn external_key(network: &TvMazeNetwork, is_web_channel: bool) -> Option<(String
 }
 
 impl TvMazeClient {
+    async fn fetch_json_episodes(
+        &self,
+        endpoint: &str,
+        query: &[(&str, &str)],
+    ) -> Result<Vec<TvMazeEpisode>, EngineError> {
+        let mut attempts = 0usize;
+        let response = loop {
+            let resp = self
+                .client
+                .get(endpoint)
+                .query(query)
+                .send()
+                .await
+                .map_err(|error| {
+                    EngineError::ConnectionFailed(format!("TVMaze request failed: {error}"))
+                })?;
+
+            if resp.status().as_u16() == 429 && attempts == 0 {
+                attempts += 1;
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                continue;
+            }
+            break resp;
+        };
+
+        if !response.status().is_success() {
+            return Err(EngineError::DatabaseError(format!(
+                "TVMaze API returned status: {}",
+                response.status()
+            )));
+        }
+
+        response.json().await.map_err(|error| {
+            EngineError::DatabaseError(format!("Failed to parse TVMaze response: {error}"))
+        })
+    }
+
+    async fn map_episodes_into_items(
+        &self,
+        episodes: Vec<TvMazeEpisode>,
+        region: &str,
+        providers: &[ProviderInfo],
+        subscription_store: &dyn SubscriptionStore,
+        collector: &mut ScheduleBatchCollector,
+        web_only_filter: bool,
+    ) -> Result<(), EngineError> {
+        for mut ep in episodes {
+            let Some(show) = ep.take_show() else {
+                continue;
+            };
+            let network_ref = if web_only_filter {
+                show.web_channel
+                    .as_ref()
+                    .filter(|wc| is_relevant_web_channel(wc, region))
+                    .map(|w| (w, true))
+            } else {
+                show.network
+                    .as_ref()
+                    .filter(|n| n.id.is_some() || n.name.is_some())
+                    .map(|n| (n, false))
+                    .or_else(|| show.web_channel.as_ref().map(|w| (w, true)))
+            };
+            let Some((network, is_web_channel)) = network_ref else {
+                continue;
+            };
+            let Some((key, _)) = external_key(network, is_web_channel) else {
+                continue;
+            };
+
+            let provider = match collector.resolved_cache.get(&(is_web_channel, key.clone())) {
+                Some(provider) => provider.clone(),
+                None => {
+                    let Some(provider) = Self::resolve_provider(
+                        network,
+                        is_web_channel,
+                        region,
+                        providers,
+                        subscription_store,
+                    )
+                    .await?
+                    else {
+                        continue;
+                    };
+                    collector
+                        .resolved_cache
+                        .insert((is_web_channel, key), provider.clone());
+                    provider
+                }
+            };
+
+            let item_id = format!("tvmaze_{}", ep.id);
+            if !collector.seen_ids.insert(item_id.clone()) {
+                continue;
+            }
+
+            let poster_url = show
+                .image
+                .as_ref()
+                .and_then(|img| img.medium.clone().or_else(|| img.original.clone()));
+
+            let deep_link = show
+                .official_site
+                .clone()
+                .or_else(|| show.url.clone())
+                .or_else(|| ep.url.clone());
+
+            let original_network_name = network.name.clone();
+            let imdb_id_opt = show
+                .externals
+                .as_ref()
+                .and_then(|ext| ext.imdb.as_deref())
+                .filter(|s| !s.trim().is_empty());
+            let matched_show_id =
+                if let (Some(imdb), Some(store)) = (imdb_id_opt, &self.catalog_store) {
+                    store.get_show_id_by_imdb(imdb).await.unwrap_or(None)
+                } else {
+                    None
+                };
+
+            collector.items.push(ScheduleItem {
+                id: item_id,
+                show_title: show.name.unwrap_or_else(|| "Unknown Show".to_string()),
+                episode_title: ep.name.unwrap_or_else(|| "TBA".to_string()),
+                season_number: ep.season.unwrap_or(1),
+                episode_number: ep.number.unwrap_or(1),
+                air_date: ep.airdate.unwrap_or_default(),
+                air_time: ep.airtime.unwrap_or_default(),
+                provider_id: provider.id,
+                provider_name: provider.name,
+                is_free_to_air: provider.is_free_to_air,
+                deep_link,
+                poster_url,
+                description: None,
+                network_name: original_network_name,
+                show_id: matched_show_id,
+            });
+        }
+        Ok(())
+    }
+
     async fn resolve_provider(
         network: &TvMazeNetwork,
         is_web_channel: bool,
@@ -261,6 +489,13 @@ impl TvMazeClient {
     }
 }
 
+#[derive(Default)]
+struct ScheduleBatchCollector {
+    resolved_cache: HashMap<(bool, String), ResolvedProvider>,
+    seen_ids: HashSet<String>,
+    items: Vec<ScheduleItem>,
+}
+
 #[async_trait]
 impl ScheduleProvider for TvMazeClient {
     async fn fetch_schedule(
@@ -269,108 +504,94 @@ impl ScheduleProvider for TvMazeClient {
         providers: &[ProviderInfo],
         subscription_store: &dyn SubscriptionStore,
     ) -> Result<Vec<ScheduleItem>, EngineError> {
-        let endpoint = format!("{}/schedule", self.base_url.trim_end_matches('/'));
-        let response = self
-            .client
-            .get(&endpoint)
-            .query(&[("country", region)])
-            .send()
-            .await
-            .map_err(|error| {
-                EngineError::ConnectionFailed(format!("TVMaze request failed: {error}"))
-            })?;
+        let base = self.base_url.trim_end_matches('/');
+        let linear_endpoint = format!("{base}/schedule");
+        let web_endpoint = format!("{base}/schedule/web");
 
-        if !response.status().is_success() {
-            return Err(EngineError::DatabaseError(format!(
-                "TVMaze API returned status: {}",
-                response.status()
-            )));
-        }
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let dates: Vec<String> = (0..self.lookahead_days)
+            .map(|offset| uk_today_from_epoch_secs(now_secs + (offset as u64) * 86_400))
+            .collect();
 
-        let episodes: Vec<TvMazeEpisode> = response.json().await.map_err(|error| {
-            EngineError::DatabaseError(format!("Failed to parse TVMaze response: {error}"))
-        })?;
+        let mut collector = ScheduleBatchCollector::default();
 
-        let mut resolved_cache: HashMap<(bool, String), ResolvedProvider> = HashMap::new();
-        let mut items = Vec::new();
-        for ep in episodes {
-            let Some(show) = ep.show else { continue };
-            let network_ref = show
-                .network
-                .as_ref()
-                .filter(|n| n.id.is_some() || n.name.is_some())
-                .map(|n| (n, false))
-                .or_else(|| show.web_channel.as_ref().map(|w| (w, true)));
-            let Some((network, is_web_channel)) = network_ref else {
-                continue;
-            };
-            let Some((key, _)) = external_key(network, is_web_channel) else {
-                continue;
-            };
-
-            let provider = match resolved_cache.get(&(is_web_channel, key.clone())) {
-                Some(provider) => provider.clone(),
-                None => {
-                    let Some(provider) = Self::resolve_provider(
-                        network,
-                        is_web_channel,
-                        region,
-                        providers,
-                        subscription_store,
-                    )
-                    .await?
-                    else {
-                        continue;
-                    };
-                    resolved_cache.insert((is_web_channel, key), provider.clone());
-                    provider
+        if self.lookahead_days == 1 {
+            let episodes = self
+                .fetch_json_episodes(&linear_endpoint, &[("country", region)])
+                .await?;
+            self.map_episodes_into_items(
+                episodes,
+                region,
+                providers,
+                subscription_store,
+                &mut collector,
+                false,
+            )
+            .await?;
+        } else {
+            for (idx, date_str) in dates.iter().enumerate() {
+                if idx > 0 && !self.request_delay.is_zero() {
+                    tokio::time::sleep(self.request_delay).await;
                 }
-            };
-
-            let poster_url = show
-                .image
-                .as_ref()
-                .and_then(|img| img.medium.clone().or_else(|| img.original.clone()));
-
-            let deep_link = show
-                .official_site
-                .clone()
-                .or_else(|| show.url.clone())
-                .or_else(|| ep.url.clone());
-
-            let original_network_name = network.name.clone();
-            let imdb_id_opt = show
-                .externals
-                .as_ref()
-                .and_then(|ext| ext.imdb.as_deref())
-                .filter(|s| !s.trim().is_empty());
-            let matched_show_id =
-                if let (Some(imdb), Some(store)) = (imdb_id_opt, &self.catalog_store) {
-                    store.get_show_id_by_imdb(imdb).await.unwrap_or(None)
-                } else {
-                    None
-                };
-
-            items.push(ScheduleItem {
-                id: format!("tvmaze_{}", ep.id),
-                show_title: show.name.unwrap_or_else(|| "Unknown Show".to_string()),
-                episode_title: ep.name.unwrap_or_else(|| "TBA".to_string()),
-                season_number: ep.season.unwrap_or(1),
-                episode_number: ep.number.unwrap_or(1),
-                air_date: ep.airdate.unwrap_or_default(),
-                air_time: ep.airtime.unwrap_or_default(),
-                provider_id: provider.id,
-                provider_name: provider.name,
-                is_free_to_air: provider.is_free_to_air,
-                deep_link,
-                poster_url,
-                description: None,
-                network_name: original_network_name,
-                show_id: matched_show_id,
-            });
+                match self
+                    .fetch_json_episodes(
+                        &linear_endpoint,
+                        &[("country", region), ("date", date_str)],
+                    )
+                    .await
+                {
+                    Ok(episodes) => {
+                        self.map_episodes_into_items(
+                            episodes,
+                            region,
+                            providers,
+                            subscription_store,
+                            &mut collector,
+                            false,
+                        )
+                        .await?;
+                    }
+                    Err(e) if idx == 0 => return Err(e),
+                    Err(e) => {
+                        tracing::warn!(
+                            "TVMaze linear schedule fetch failed for {region} on {date_str}: {e}"
+                        );
+                    }
+                }
+            }
         }
 
-        Ok(items)
+        if self.include_web_schedule {
+            for date_str in &dates {
+                if !self.request_delay.is_zero() {
+                    tokio::time::sleep(self.request_delay).await;
+                }
+                match self
+                    .fetch_json_episodes(&web_endpoint, &[("date", date_str)])
+                    .await
+                {
+                    Ok(episodes) => {
+                        self.map_episodes_into_items(
+                            episodes,
+                            region,
+                            providers,
+                            subscription_store,
+                            &mut collector,
+                            true,
+                        )
+                        .await?;
+                    }
+                    Err(e) => {
+                        tracing::warn!("TVMaze web schedule fetch failed for {date_str}: {e}");
+                    }
+                }
+            }
+        }
+
+        Ok(collector.items)
     }
 }
 
@@ -467,7 +688,15 @@ mod tests {
         );
         assert_eq!(map_network_to_uk_provider("Sundance Now"), None);
         assert_eq!(map_network_to_uk_provider("Eros Now"), None);
-        assert_eq!(map_network_to_uk_provider("HBO Max"), None);
+        assert_eq!(
+            map_network_to_uk_provider("HBO Max"),
+            Some(("hbo_max", "HBO Max", false))
+        );
+        assert_eq!(
+            map_network_to_uk_provider("MGM+"),
+            Some(("mgm_plus", "MGM+", false))
+        );
+        assert_eq!(map_network_to_uk_provider("Unknown Foreign Net"), None);
     }
 
     #[test]

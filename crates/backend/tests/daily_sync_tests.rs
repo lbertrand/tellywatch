@@ -260,3 +260,65 @@ async fn daily_sync_executes_step_0_provider_sync_when_configured() {
     assert_eq!(outcome, SyncOutcome::Success);
     assert_eq!(metadata_provider.calls.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn daily_sync_executes_schedule_sync_when_configured() {
+    let seeder = Arc::new(MockTmdbSeeder::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let detail_store = Arc::new(MockShowDetailStore::new());
+    let changes_provider = Arc::new(MockChangesClient {
+        changed_ids: Vec::new(),
+    });
+    let trending_provider = Arc::new(TrendingProvider::new());
+    let (engine, _temp) = create_test_engine();
+    engine::traits::StorageEngine::initialize(&*engine)
+        .await
+        .unwrap();
+
+    let config_store = Arc::new(engine::config::MockConfigStore::with_key("valid_api_key"));
+    let metadata_provider = Arc::new(MockMetadataProvider {
+        calls: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let schedule_provider = Arc::new(engine::tvmaze::MockScheduleProvider::with_items(vec![
+        shared::models::ScheduleItem {
+            id: "tvmaze_999".into(),
+            show_title: "Daily Sync Show".into(),
+            episode_title: "Pilot".into(),
+            season_number: 1,
+            episode_number: 1,
+            air_date: "2026-12-25".into(),
+            air_time: "21:00".into(),
+            provider_id: "bbc_iplayer".into(),
+            provider_name: "BBC iPlayer".into(),
+            is_free_to_air: true,
+            deep_link: None,
+            poster_url: None,
+            description: None,
+            network_name: Some("BBC One".into()),
+            show_id: None,
+        },
+    ]));
+
+    let (sync_service, _trigger_rx) = DailySyncService::new(
+        seeder,
+        catalog_store,
+        detail_store,
+        changes_provider,
+        trending_provider,
+        engine.clone(),
+    );
+    let sync_service = sync_service
+        .with_provider_sync(config_store, metadata_provider, engine.clone())
+        .with_schedule_sync(schedule_provider, engine.clone());
+
+    let outcome = sync_service.run_sync_pipeline(false).await.unwrap();
+    assert_eq!(outcome, SyncOutcome::Success);
+
+    let stored = engine::traits::ScheduleStore::get_filtered_schedule(&*engine)
+        .await
+        .unwrap();
+    assert!(
+        stored.iter().any(|item| item.id == "tvmaze_999"),
+        "DailySyncService must persist TVMaze schedule items during sync"
+    );
+}

@@ -59,6 +59,8 @@ pub struct DailySyncService {
     subscription_store: Option<Arc<dyn SubscriptionStore>>,
     epg_client: Option<Arc<engine::XmltvEpgClient>>,
     epg_store: Option<Arc<dyn engine::EpgStore>>,
+    schedule_provider: Option<Arc<dyn engine::traits::ScheduleProvider>>,
+    schedule_store: Option<Arc<dyn engine::traits::ScheduleStore>>,
     tmdb_client: Option<Arc<engine::TmdbClient>>,
     watch_provider_cache: Option<Arc<dyn engine::WatchProviderCacheStore>>,
     backup_coordinator: Option<Arc<crate::worker::CloudBackupCoordinator>>,
@@ -91,6 +93,8 @@ impl DailySyncService {
                 subscription_store: None,
                 epg_client: None,
                 epg_store: None,
+                schedule_provider: None,
+                schedule_store: None,
                 tmdb_client: None,
                 watch_provider_cache: None,
                 backup_coordinator: None,
@@ -139,6 +143,16 @@ impl DailySyncService {
     ) -> Self {
         self.epg_client = Some(epg_client);
         self.epg_store = Some(epg_store);
+        self
+    }
+
+    pub fn with_schedule_sync(
+        mut self,
+        schedule_provider: Arc<dyn engine::traits::ScheduleProvider>,
+        schedule_store: Arc<dyn engine::traits::ScheduleStore>,
+    ) -> Self {
+        self.schedule_provider = Some(schedule_provider);
+        self.schedule_store = Some(schedule_store);
         self
     }
 
@@ -372,8 +386,36 @@ impl DailySyncService {
             }
         };
 
-        let (delta_succeeded, (), (), ()) =
-            tokio::join!(delta_task, trending_task, epg_task, season_wp_task);
+        let schedule_task = async {
+            if let (Some(ref cfg), Some(ref provider), Some(ref store), Some(ref sub_store)) = (
+                &self.config_store,
+                &self.schedule_provider,
+                &self.schedule_store,
+                &self.subscription_store,
+            ) {
+                let region = cfg.get_region().await.unwrap_or_else(|_| "GB".to_string());
+                match crate::routes::sync_uk_schedule(&**provider, &**store, &**sub_store, &region)
+                    .await
+                {
+                    Ok(count) => {
+                        tracing::info!(
+                            "Daily sync: TVMaze schedule sync completed: {count} item(s) synced"
+                        );
+                    }
+                    Err(e) => {
+                        tracing::warn!("Daily sync: TVMaze schedule sync error: {e}");
+                    }
+                }
+            }
+        };
+
+        let (delta_succeeded, (), (), (), ()) = tokio::join!(
+            delta_task,
+            trending_task,
+            epg_task,
+            schedule_task,
+            season_wp_task
+        );
 
         // 4. Advance the delta sweep watermark only when Task 2 succeeded
         if delta_succeeded {

@@ -106,20 +106,41 @@ where
     let config_store = Arc::new(resolve_config_store());
     let tmdb_api_key = config_store.get_tmdb_api_key().await.ok().flatten();
     let tmdb_client = Arc::new(TmdbClient::new().with_config_store(config_store.clone()));
-    let tvmaze_client = Arc::new(TvMazeClient::new());
+    let tvmaze_client = Arc::new(
+        TvMazeClient::new()
+            .with_catalog_store(engine.clone())
+            .with_lookahead_days(14)
+            .with_web_schedule(true)
+            .with_request_delay(std::time::Duration::from_millis(150)),
+    );
     let tmdb_adapter = Arc::new(TmdbScheduleAdapter::new());
     let epg_client = Arc::new(engine::XmltvEpgClient::new());
 
-    // Ingest/sync schedule listings from TvMazeClient into SQLite store for the configured region:
+    // Non-blocking startup sync for TVMaze UK linear + web schedule (14-day window):
     let region = config_store
         .get_region()
         .await
         .unwrap_or_else(|_| "GB".to_string());
-    if let Err(error) =
-        backend::sync_uk_schedule(&*tvmaze_client, &*engine, &*engine, &region).await
-    {
-        tracing::warn!("Initial TVMaze schedule ingestion warning: {error}");
-    }
+    let tvmaze_startup = tvmaze_client.clone();
+    let engine_tvmaze_startup = engine.clone();
+    let region_tvmaze_startup = region.clone();
+    tokio::spawn(async move {
+        match backend::sync_uk_schedule(
+            &*tvmaze_startup,
+            &*engine_tvmaze_startup,
+            &*engine_tvmaze_startup,
+            &region_tvmaze_startup,
+        )
+        .await
+        {
+            Ok(count) => {
+                tracing::info!("Initial TVMaze UK schedule sync ready: {count} item(s) synced");
+            }
+            Err(error) => {
+                tracing::warn!("Initial TVMaze schedule ingestion warning: {error}");
+            }
+        }
+    });
 
     // Non-blocking startup sync for UK XMLTV EPG (respects 24h cooldown):
     let epg_client_startup = epg_client.clone();
@@ -206,6 +227,7 @@ where
             .with_queue_store(engine.clone())
             .with_watchlist_store(engine.clone())
             .with_provider_sync(config_store.clone(), tmdb_adapter.clone(), engine.clone())
+            .with_schedule_sync(tvmaze_client.clone(), engine.clone())
             .with_epg_sync(epg_client.clone(), engine.clone())
             .with_season_watch_provider_sync(tmdb_client.clone(), engine.clone())
             .with_backup_coordinator(backup_coordinator.clone()),

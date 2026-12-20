@@ -582,4 +582,227 @@ mod when_linking_imdb_ids_and_preserving_linear_networks {
 
         server.abort();
     }
+
+    #[tokio::test]
+    async fn test_multiday_linear_and_filtered_web_schedule_sync() {
+        use axum::extract::Query;
+        use std::collections::HashMap;
+        use std::sync::Mutex;
+
+        let linear_dates = Arc::new(Mutex::new(Vec::<String>::new()));
+        let web_dates = Arc::new(Mutex::new(Vec::<String>::new()));
+        let linear_dates_h = linear_dates.clone();
+        let web_dates_h = web_dates.clone();
+
+        let app = Router::new()
+            .route(
+                "/schedule",
+                get(move |Query(q): Query<HashMap<String, String>>| {
+                    let dates = linear_dates_h.clone();
+                    async move {
+                        let date = q.get("date").cloned().unwrap_or_default();
+                        let mut guard = dates.lock().unwrap();
+                        let idx = guard.len();
+                        guard.push(date.clone());
+                        if idx == 0 {
+                            Json(serde_json::json!([
+                                {
+                                    "id": 9001,
+                                    "name": "Linear Day 0",
+                                    "season": 1,
+                                    "number": 1,
+                                    "airdate": date,
+                                    "airtime": "21:00",
+                                    "show": {
+                                        "id": 1,
+                                        "name": "BBC Show",
+                                        "network": { "id": 12, "name": "BBC One" },
+                                        "webChannel": null
+                                    }
+                                }
+                            ]))
+                        } else {
+                            // Duplicate 9001 + new 9002 on day 1+
+                            Json(serde_json::json!([
+                                {
+                                    "id": 9001,
+                                    "name": "Linear Day 0",
+                                    "season": 1,
+                                    "number": 1,
+                                    "airdate": date,
+                                    "airtime": "21:00",
+                                    "show": {
+                                        "id": 1,
+                                        "name": "BBC Show",
+                                        "network": { "id": 12, "name": "BBC One" },
+                                        "webChannel": null
+                                    }
+                                },
+                                {
+                                    "id": 9002,
+                                    "name": "Linear Future",
+                                    "season": 2,
+                                    "number": 1,
+                                    "airdate": date,
+                                    "airtime": "20:00",
+                                    "show": {
+                                        "id": 2,
+                                        "name": "ITV Drama",
+                                        "network": { "id": 35, "name": "ITV1" },
+                                        "webChannel": null
+                                    }
+                                }
+                            ]))
+                        }
+                    }
+                }),
+            )
+            .route(
+                "/schedule/web",
+                get(move |Query(q): Query<HashMap<String, String>>| {
+                    let dates = web_dates_h.clone();
+                    async move {
+                        let date = q.get("date").cloned().unwrap_or_default();
+                        let mut guard = dates.lock().unwrap();
+                        let idx = guard.len();
+                        guard.push(date.clone());
+                        if idx == 0 {
+                            Json(serde_json::json!([
+                                {
+                                    "id": 9101,
+                                    "name": "iPlayer Drop",
+                                    "season": 1,
+                                    "number": 1,
+                                    "airdate": date,
+                                    "airtime": "06:00",
+                                    "_embedded": {
+                                        "show": {
+                                            "id": 10,
+                                            "name": "Midwife Prequel",
+                                            "network": null,
+                                            "webChannel": { "id": 26, "name": "BBC iPlayer", "country": { "code": "GB" } },
+                                            "externals": { "imdb": null }
+                                        }
+                                    }
+                                },
+                                {
+                                    "id": 9102,
+                                    "name": "Philosopher's Stone",
+                                    "season": 1,
+                                    "number": 1,
+                                    "airdate": date,
+                                    "airtime": "08:00",
+                                    "_embedded": {
+                                        "show": {
+                                            "id": 11,
+                                            "name": "Harry Potter",
+                                            "network": null,
+                                            "webChannel": { "id": 329, "name": "HBO Max", "country": null },
+                                            "externals": { "imdb": "tt13918446" }
+                                        }
+                                    }
+                                },
+                                {
+                                    "id": 9103,
+                                    "name": "Chinese Drama",
+                                    "season": 1,
+                                    "number": 1,
+                                    "airdate": date,
+                                    "airtime": "12:00",
+                                    "_embedded": {
+                                        "show": {
+                                            "id": 12,
+                                            "name": "Tencent Show",
+                                            "network": null,
+                                            "webChannel": { "id": 104, "name": "Tencent QQ", "country": { "code": "CN" } },
+                                            "externals": { "imdb": null }
+                                        }
+                                    }
+                                },
+                                {
+                                    "id": 9104,
+                                    "name": "Global Non-SVOD",
+                                    "season": 1,
+                                    "number": 1,
+                                    "airdate": date,
+                                    "airtime": "12:00",
+                                    "_embedded": {
+                                        "show": {
+                                            "id": 13,
+                                            "name": "iQIYI Show",
+                                            "network": null,
+                                            "webChannel": { "id": 407, "name": "iQIYI", "country": null },
+                                            "externals": { "imdb": null }
+                                        }
+                                    }
+                                }
+                            ]))
+                        } else {
+                            Json(serde_json::json!([]))
+                        }
+                    }
+                }),
+            );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let catalog_store = Arc::new(MockCatalogStore::new());
+        catalog_store
+            .upsert_shows(&[ShowSearchResult {
+                id: "224377".into(),
+                title: "Harry Potter".into(),
+                release_year: Some(2026),
+                overview: None,
+                poster_url: None,
+                provider_ids: vec![],
+                popularity: Some(100.0),
+                imdb_id: Some("tt13918446".into()),
+                tvdb_id: None,
+            }])
+            .await
+            .unwrap();
+
+        let client = TvMazeClient::new()
+            .with_base_url(format!("http://{addr}"))
+            .with_catalog_store(catalog_store)
+            .with_lookahead_days(3)
+            .with_web_schedule(true);
+
+        let store = MockSubscriptionStore::new();
+        let providers = store.get_all_providers("GB").await.unwrap();
+        let items = client
+            .fetch_schedule("GB", &providers, &store)
+            .await
+            .unwrap();
+        server.abort();
+
+        assert_eq!(linear_dates.lock().unwrap().len(), 3);
+        assert_eq!(web_dates.lock().unwrap().len(), 3);
+
+        // Deduplicated linear (9001 + 9002) + filtered web (9101 BBC iPlayer + 9102 HBO Max)
+        assert_eq!(items.len(), 4);
+        assert!(items.iter().any(|i| i.id == "tvmaze_9001"));
+        assert!(items.iter().any(|i| i.id == "tvmaze_9002"));
+        assert!(items
+            .iter()
+            .any(|i| i.id == "tvmaze_9101" && i.provider_id == "bbc_iplayer"));
+
+        let hp = items
+            .iter()
+            .find(|i| i.id == "tvmaze_9102")
+            .expect("Harry Potter on HBO Max must be included");
+        assert_eq!(hp.show_id.as_deref(), Some("224377"));
+        assert_eq!(hp.provider_id, "hbo_max");
+
+        assert!(!items.iter().any(|i| i.show_title == "Tencent Show"));
+        assert!(!items.iter().any(|i| i.show_title == "iQIYI Show"));
+
+        let all_providers = store.get_all_providers("GB").await.unwrap();
+        assert!(!all_providers.iter().any(|p| p.name == "Tencent QQ"));
+        assert!(!all_providers.iter().any(|p| p.name == "iQIYI"));
+    }
 }
