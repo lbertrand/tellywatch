@@ -508,7 +508,7 @@ impl SqliteEngine {
         let mut sched_qb = sqlx::QueryBuilder::<Sqlite>::new(
             "SELECT show_id, show_title, season_number, episode_number, episode_title, \
              air_date, air_time, provider_id, network_name \
-             FROM schedule_items WHERE season_number > 0 AND (show_id IN (",
+             FROM schedule_items WHERE season_number > 0 AND episode_number > 0 AND (show_id IN (",
         );
         {
             let mut separated = sched_qb.separated(", ");
@@ -548,7 +548,7 @@ impl SqliteEngine {
             network_name,
         ) in sched_rows
         {
-            if season_number <= 0 || episode_number < 0 {
+            if season_number <= 0 || episode_number <= 0 {
                 continue;
             }
             let s_u32 = season_number as u32;

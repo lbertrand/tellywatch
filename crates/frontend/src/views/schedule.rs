@@ -15,10 +15,14 @@ pub fn ScheduleCard(item: ScheduleItem) -> impl IntoView {
     let has_poster = item.poster_url.is_some();
     let poster_url = item.poster_url.clone().unwrap_or_default();
     let show_title = item.show_title.clone();
-    let episode_info = format!(
-        "S{} E{} • {}",
-        item.season_number, item.episode_number, item.episode_title
-    );
+    let episode_info = if item.season_number == 0 || item.episode_number == 0 {
+        format!("Special • {}", item.episode_title)
+    } else {
+        format!(
+            "S{} E{} • {}",
+            item.season_number, item.episode_number, item.episode_title
+        )
+    };
     let deep_link = item.deep_link.clone();
     let provider_name = item.provider_name.clone();
     let provider_id = item.provider_id.clone();

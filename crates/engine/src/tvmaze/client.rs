@@ -122,6 +122,8 @@ struct TvMazeEpisode {
     name: Option<String>,
     season: Option<u32>,
     number: Option<u32>,
+    #[serde(rename = "type")]
+    episode_type: Option<String>,
     airdate: Option<String>,
     airtime: Option<String>,
     show: Option<TvMazeShow>,
@@ -355,6 +357,13 @@ impl TvMazeClient {
         web_only_filter: bool,
     ) -> Result<(), EngineError> {
         for mut ep in episodes {
+            if ep
+                .episode_type
+                .as_deref()
+                .is_some_and(|t| t.eq_ignore_ascii_case("insignificant_special"))
+            {
+                continue;
+            }
             let Some(show) = ep.take_show() else {
                 continue;
             };
@@ -427,12 +436,26 @@ impl TvMazeClient {
                     None
                 };
 
+            let is_special = ep
+                .episode_type
+                .as_deref()
+                .is_some_and(|t| t.eq_ignore_ascii_case("significant_special"))
+                || ep.number.is_none()
+                || ep.number == Some(0)
+                || ep.season.is_none()
+                || ep.season == Some(0);
+            let (season_number, episode_number) = if is_special {
+                (0, 0)
+            } else {
+                (ep.season.unwrap_or(0), ep.number.unwrap_or(0))
+            };
+
             collector.items.push(ScheduleItem {
                 id: item_id,
                 show_title: show.name.unwrap_or_else(|| "Unknown Show".to_string()),
                 episode_title: ep.name.unwrap_or_else(|| "TBA".to_string()),
-                season_number: ep.season.unwrap_or(1),
-                episode_number: ep.number.unwrap_or(1),
+                season_number,
+                episode_number,
                 air_date: ep.airdate.unwrap_or_default(),
                 air_time: ep.airtime.unwrap_or_default(),
                 provider_id: provider.id,

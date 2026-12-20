@@ -951,7 +951,7 @@ fn resolve_next_uk_release(
 
     // Include enabled future schedule_items not yet present in `episodes`.
     for sched in &input.uk_schedule {
-        if sched.season_number == 0 || !sched.is_enabled {
+        if sched.season_number == 0 || sched.episode_number == 0 || !sched.is_enabled {
             continue;
         }
         let key = (sched.season_number, sched.episode_number);

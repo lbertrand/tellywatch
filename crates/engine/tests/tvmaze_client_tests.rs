@@ -805,4 +805,86 @@ mod when_linking_imdb_ids_and_preserving_linear_networks {
         assert!(!all_providers.iter().any(|p| p.name == "Tencent QQ"));
         assert!(!all_providers.iter().any(|p| p.name == "iQIYI"));
     }
+
+    #[tokio::test]
+    async fn test_tvmaze_specials_skipped_or_stored_as_season_zero() {
+        let payload = serde_json::json!([
+            {
+                "id": 3868383,
+                "name": "The Secret Genius of The Traitors",
+                "season": 5,
+                "number": null,
+                "type": "insignificant_special",
+                "airdate": "2026-12-30",
+                "airtime": "20:00",
+                "show": {
+                    "id": 58174,
+                    "name": "The Traitors",
+                    "network": { "id": 12, "name": "BBC One" },
+                    "webChannel": null
+                }
+            },
+            {
+                "id": 3868384,
+                "name": "The Great Festive Bake Off",
+                "season": 17,
+                "number": null,
+                "type": "significant_special",
+                "airdate": "2026-12-25",
+                "airtime": "20:00",
+                "show": {
+                    "id": 1001,
+                    "name": "The Great British Bake Off",
+                    "network": { "id": 45, "name": "Channel 4" },
+                    "webChannel": null
+                }
+            },
+            {
+                "id": 3838770,
+                "name": "Episode 1",
+                "season": 5,
+                "number": 1,
+                "type": "regular",
+                "airdate": "2027-01-01",
+                "airtime": "20:00",
+                "show": {
+                    "id": 58174,
+                    "name": "The Traitors",
+                    "network": { "id": 12, "name": "BBC One" },
+                    "webChannel": null
+                }
+            }
+        ]);
+
+        let (base, server) = spawn_schedule_server(payload).await;
+        let client = TvMazeClient::new().with_base_url(base);
+        let store = MockSubscriptionStore::new();
+        let providers = store.get_all_providers("GB").await.unwrap();
+        let items = client
+            .fetch_schedule("GB", &providers, &store)
+            .await
+            .unwrap();
+        server.abort();
+
+        assert!(
+            !items.iter().any(|i| i.id == "tvmaze_3868383"),
+            "insignificant_special must be skipped"
+        );
+
+        let bake_off = items
+            .iter()
+            .find(|i| i.id == "tvmaze_3868384")
+            .expect("significant_special must be included");
+        assert_eq!(bake_off.season_number, 0);
+        assert_eq!(bake_off.episode_number, 0);
+        assert_eq!(bake_off.air_date, "2026-12-25");
+
+        let traitors = items
+            .iter()
+            .find(|i| i.id == "tvmaze_3838770")
+            .expect("regular episode must be included");
+        assert_eq!(traitors.season_number, 5);
+        assert_eq!(traitors.episode_number, 1);
+        assert_eq!(traitors.air_date, "2027-01-01");
+    }
 }
