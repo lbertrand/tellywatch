@@ -18,12 +18,20 @@ fn format_provider_name_correctly_maps_all_uk_platforms() {
     assert_eq!(format_provider_name("apple_tv_plus"), "Apple TV+");
     assert_eq!(format_provider_name("now_tv"), "NOW");
     assert_eq!(format_provider_name("paramount_plus_uk"), "Paramount+ UK");
+    assert_eq!(format_provider_name("channel5"), "Channel 5");
+    assert_eq!(format_provider_name("uktv_play"), "UKTV Play");
+    assert_eq!(format_provider_name("discovery_plus"), "Discovery+");
+    assert_eq!(format_provider_name("mgm_plus"), "MGM+");
+    assert_eq!(format_provider_name("hbo_max"), "HBO Max");
 }
 
 #[test]
 fn format_provider_name_handles_unknown_slugs() {
     assert_eq!(format_provider_name("channel-5"), "Channel 5");
-    assert_eq!(format_provider_name("uktv_play"), "Uktv Play");
+    assert_eq!(
+        format_provider_name("some_custom_channel"),
+        "Some Custom Channel"
+    );
 }
 
 mod when_rendering_show_detail_poster {

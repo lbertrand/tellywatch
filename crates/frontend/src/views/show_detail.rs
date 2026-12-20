@@ -55,6 +55,8 @@ pub fn format_provider_name(id: &str) -> String {
         "bbc_iplayer" => "BBC iPlayer".to_string(),
         "itvx" => "ITVX".to_string(),
         "channel4" | "channel_4" => "Channel 4".to_string(),
+        "channel5" | "channel_5" | "5" | "my5" => "Channel 5".to_string(),
+        "uktv_play" | "u" => "UKTV Play".to_string(),
         "sky_tv" | "sky" => "Sky TV".to_string(),
         "netflix_uk" | "netflix" => "Netflix UK".to_string(),
         "disney_plus_uk" | "disney_plus" => "Disney+ UK".to_string(),
@@ -62,6 +64,9 @@ pub fn format_provider_name(id: &str) -> String {
         "apple_tv_plus" | "apple_tv" => "Apple TV+".to_string(),
         "now_tv" | "now" => "NOW".to_string(),
         "paramount_plus_uk" | "paramount_plus" => "Paramount+ UK".to_string(),
+        "hbo_max" | "max" => "HBO Max".to_string(),
+        "discovery_plus" | "discovery" => "Discovery+".to_string(),
+        "mgm_plus" | "mgm" => "MGM+".to_string(),
         _ => trimmed
             .replace(['_', '-'], " ")
             .split_whitespace()
@@ -91,6 +96,8 @@ mod tests {
         assert_eq!(format_provider_name("apple_tv_plus"), "Apple TV+");
         assert_eq!(format_provider_name("amazon_prime_uk"), "Prime Video UK");
         assert_eq!(format_provider_name("now_tv"), "NOW");
+        assert_eq!(format_provider_name("hbo_max"), "HBO Max");
+        assert_eq!(format_provider_name("max"), "HBO Max");
     }
 
     #[test]

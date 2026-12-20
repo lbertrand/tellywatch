@@ -1,12 +1,14 @@
 use leptos::prelude::*;
 use shared::models::ProviderInfo;
 
-/// Returns the 10 canonical UK providers with default enabled state and display priority < 50.
+/// Returns the 15 canonical UK providers with default enabled state and display priority < 50.
 pub fn default_uk_providers() -> Vec<ProviderInfo> {
     [
         ("bbc_iplayer", "BBC iPlayer", "free_to_air", true, 1),
         ("itvx", "ITVX", "free_to_air", true, 2),
         ("channel4", "Channel 4", "free_to_air", true, 3),
+        ("channel5", "Channel 5", "free_to_air", true, 11),
+        ("uktv_play", "UKTV Play", "free_to_air", true, 13),
         ("sky_tv", "Sky TV", "subscription", false, 4),
         ("netflix_uk", "Netflix UK", "subscription", false, 5),
         ("disney_plus_uk", "Disney+ UK", "subscription", false, 6),
@@ -14,6 +16,9 @@ pub fn default_uk_providers() -> Vec<ProviderInfo> {
         ("prime_video_uk", "Prime Video UK", "subscription", false, 8),
         ("now_tv", "NOW", "subscription", false, 9),
         ("paramount_plus", "Paramount+", "subscription", false, 10),
+        ("hbo_max", "HBO Max", "subscription", false, 12),
+        ("discovery_plus", "Discovery+", "subscription", false, 14),
+        ("mgm_plus", "MGM+", "subscription", false, 15),
     ]
     .into_iter()
     .map(|(id, name, ptype, enabled, prio)| ProviderInfo {
@@ -134,55 +139,112 @@ pub fn ProviderGrid(
                 } else {
                     let is_primary = |p: &ProviderInfo| p.is_curated_uk();
 
-                    let mut primary: Vec<ProviderInfo> = grouped
+                    let mut fta: Vec<ProviderInfo> = grouped
                         .iter()
-                        .filter(|p| is_primary(p))
+                        .filter(|p| {
+                            is_primary(p) && shared::models::is_uk_free_to_air_provider(&p.id)
+                        })
                         .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
                         .cloned()
                         .collect();
-                    primary.sort_by_key(|a| a.name.to_lowercase());
+                    fta.sort_by_key(|a| a.name.to_lowercase());
+
+                    let mut streaming: Vec<ProviderInfo> = grouped
+                        .iter()
+                        .filter(|p| {
+                            is_primary(p) && !shared::models::is_uk_free_to_air_provider(&p.id)
+                        })
+                        .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
+                        .cloned()
+                        .collect();
+                    streaming.sort_by_key(|a| a.name.to_lowercase());
+
+                    let mut enabled_niche: Vec<ProviderInfo> = grouped
+                        .iter()
+                        .filter(|p| !is_primary(p) && p.is_enabled)
+                        .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
+                        .cloned()
+                        .collect();
+                    enabled_niche.sort_by_key(|a| a.name.to_lowercase());
 
                     let mut niche: Vec<ProviderInfo> = grouped
                         .iter()
-                        .filter(|p| !is_primary(p))
+                        .filter(|p| !is_primary(p) && !p.is_enabled)
                         .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
                         .cloned()
                         .collect();
                     niche.sort_by_key(|a| a.name.to_lowercase());
 
+                    let render_card = |provider: ProviderInfo, extra_class: &'static str| {
+                        let id = provider.id.clone();
+                        let name = provider.name.clone();
+                        let is_enabled = provider.is_enabled;
+                        let toggle_id = id.clone();
+
+                        view! {
+                            <div class=format!("provider-card {extra_class}").trim().to_string() class:enabled=is_enabled>
+                                <div class="provider-info-wrap">
+                                    <span class="provider-name">{name.clone()}</span>
+                                </div>
+                                <div class="provider-toggle-wrap">
+                                    <button
+                                        type="button"
+                                        role="switch"
+                                        aria-checked=is_enabled.to_string()
+                                        aria-label=format!("Toggle {}", name)
+                                        class="provider-switch"
+                                        class:active=is_enabled
+                                        on:click=move |_| on_toggle.run(toggle_id.clone())
+                                    >
+                                        <span class="switch-handle" />
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    };
+
                     view! {
                         <div class="provider-grid-sections">
-                            <div class="provider-toggle-grid primary-provider-grid" aria-label="Primary UK Provider Subscriptions">
-                                {primary.into_iter().map(|provider| {
-                                    let id = provider.id.clone();
-                                    let name = provider.name.clone();
-                                    let is_enabled = provider.is_enabled;
-                                    let toggle_id = id.clone();
+                            {if !fta.is_empty() {
+                                view! {
+                                    <div class="niche-section-heading">
+                                        <span class="niche-title">"UK Free-to-Air"</span>
+                                    </div>
+                                    <div class="provider-toggle-grid primary-provider-grid fta-provider-grid" aria-label="UK Free-to-Air Providers">
+                                        {fta.into_iter().map(|p| render_card(p, "")).collect::<Vec<_>>()}
+                                    </div>
+                                }.into_any()
+                            } else {
+                                view! { <span class="fta-empty" /> }.into_any()
+                            }}
 
-                                    view! {
-                                        <div class="provider-card" class:enabled=is_enabled>
-                                            <div class="provider-info-wrap">
-                                                <span class="provider-name">{name.clone()}</span>
-                                            </div>
-                                            <div class="provider-toggle-wrap">
-                                                <button
-                                                    type="button"
-                                                    role="switch"
-                                                    aria-checked=is_enabled.to_string()
-                                                    aria-label=format!("Toggle {}", name)
-                                                    class="provider-switch"
-                                                    class:active=is_enabled
-                                                    on:click=move |_| on_toggle.run(toggle_id.clone())
-                                                >
-                                                    <span class="switch-handle" />
-                                                </button>
-                                            </div>
-                                        </div>
-                                    }
-                                }).collect::<Vec<_>>()}
-                            </div>
+                            {if !streaming.is_empty() {
+                                view! {
+                                    <div class="niche-section-heading">
+                                        <span class="niche-title">"UK Streaming & Pay TV"</span>
+                                    </div>
+                                    <div class="provider-toggle-grid primary-provider-grid streaming-provider-grid" aria-label="Primary UK Provider Subscriptions">
+                                        {streaming.into_iter().map(|p| render_card(p, "")).collect::<Vec<_>>()}
+                                    </div>
+                                }.into_any()
+                            } else {
+                                view! { <span class="streaming-empty" /> }.into_any()
+                            }}
 
                             <div class="niche-providers-container">
+                                {if !enabled_niche.is_empty() {
+                                    view! {
+                                        <div class="niche-section-heading">
+                                            <span class="niche-title">"Enabled Additional Services"</span>
+                                        </div>
+                                        <div class="provider-toggle-grid enabled-niche-provider-grid" aria-label="Enabled Niche Provider Subscriptions">
+                                            {enabled_niche.into_iter().map(|p| render_card(p, "niche-card")).collect::<Vec<_>>()}
+                                        </div>
+                                    }.into_any()
+                                } else {
+                                    view! { <span class="enabled-niche-empty" /> }.into_any()
+                                }}
+
                                 <div
                                     class="niche-providers-section"
                                     class:hidden=move || !is_niche_expanded.get() && search_query.get().trim().is_empty()
@@ -193,33 +255,7 @@ pub fn ProviderGrid(
                                                 <span class="niche-title">"Additional / Niche Services"</span>
                                             </div>
                                             <div class="provider-toggle-grid niche-provider-grid" aria-label="Niche Provider Subscriptions">
-                                                {niche.into_iter().map(|provider| {
-                                                    let id = provider.id.clone();
-                                                    let name = provider.name.clone();
-                                                    let is_enabled = provider.is_enabled;
-                                                    let toggle_id = id.clone();
-
-                                                    view! {
-                                                        <div class="provider-card niche-card" class:enabled=is_enabled>
-                                                            <div class="provider-info-wrap">
-                                                                <span class="provider-name">{name.clone()}</span>
-                                                            </div>
-                                                            <div class="provider-toggle-wrap">
-                                                                <button
-                                                                    type="button"
-                                                                    role="switch"
-                                                                    aria-checked=is_enabled.to_string()
-                                                                    aria-label=format!("Toggle {}", name)
-                                                                    class="provider-switch"
-                                                                    class:active=is_enabled
-                                                                    on:click=move |_| on_toggle.run(toggle_id.clone())
-                                                                >
-                                                                    <span class="switch-handle" />
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    }
-                                                }).collect::<Vec<_>>()}
+                                                {niche.into_iter().map(|p| render_card(p, "niche-card")).collect::<Vec<_>>()}
                                             </div>
                                         }.into_any()
                                     } else {

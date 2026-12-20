@@ -129,6 +129,12 @@ impl WatchlistStore for SqliteEngine {
                 }
             }
             let availability = availability_map.remove(&show_id);
+            if provider_ids.is_empty() {
+                if let Some(avail) = availability.as_ref() {
+                    provider_ids =
+                        crate::sqlite::availability::provider_ids_from_watch_on(&avail.watch_on);
+                }
+            }
             let progress = availability
                 .as_ref()
                 .map(|a| a.progress.clone())

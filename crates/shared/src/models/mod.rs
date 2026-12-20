@@ -40,9 +40,17 @@ pub fn is_global_svod_network(name: &str) -> bool {
         || lower.contains("prime video")
         || lower.contains("amazon")
         || lower.contains("disney")
+        || lower.contains("hulu")
+        || lower == "fx"
+        || lower == "fxx"
+        || lower == "national geographic"
+        || lower.starts_with("nat geo")
         || lower.contains("paramount+")
         || lower.contains("paramount plus")
+        || lower.contains("mgm+")
+        || lower.contains("mgm plus")
         || lower.contains("hbo max")
+        || lower == "hbo"
         || lower == "max"
 }
 
@@ -66,6 +74,8 @@ pub fn is_global_svod_provider(id: &str) -> bool {
             | "paramount"
             | "hbo_max"
             | "max"
+            | "mgm_plus"
+            | "mgm"
     )
 }
 
@@ -105,6 +115,7 @@ pub fn is_uk_domestic_network(name: &str) -> bool {
         || lower == "u&drama"
         || lower == "u&eden"
         || lower == "uktv play"
+        || lower == "u"
         || lower == "now"
         || lower == "now tv"
         || lower == "now entertainment"
@@ -132,13 +143,22 @@ pub fn infer_uk_provider_from_network(
     if lower.contains("prime video") || lower.contains("amazon") {
         return Some("prime_video_uk");
     }
-    if lower.contains("disney") {
+    if lower.contains("disney")
+        || lower.contains("hulu")
+        || lower == "fx"
+        || lower == "fxx"
+        || lower == "national geographic"
+        || lower.starts_with("nat geo")
+    {
         return Some("disney_plus_uk");
     }
     if lower.contains("paramount+") || lower.contains("paramount plus") {
         return Some("paramount_plus");
     }
-    if lower.contains("hbo max") || lower == "max" {
+    if lower.contains("mgm+") || lower.contains("mgm plus") {
+        return Some("mgm_plus");
+    }
+    if lower.contains("hbo max") || lower == "max" || lower == "hbo" {
         return Some("hbo_max");
     }
 
@@ -179,6 +199,7 @@ pub fn infer_uk_provider_from_network(
             return Some("sky_tv");
         }
         if lower == "uktv play"
+            || lower == "u"
             || lower == "u&w"
             || lower == "u&yesterday"
             || lower == "u&drama"
@@ -214,6 +235,10 @@ pub fn canonical_display_priority(id: &str) -> u32 {
         "now_tv" => 9,
         "paramount_plus" => 10,
         "channel5" | "channel_5" => 11,
+        "hbo_max" | "max" => 12,
+        "uktv_play" => 13,
+        "discovery_plus" => 14,
+        "mgm_plus" => 15,
         _ => 100,
     }
 }
@@ -235,9 +260,10 @@ pub fn canonical_provider_display_name(id: &str) -> Option<&'static str> {
         }
         "now_tv" | "now" => Some("NOW"),
         "paramount_plus" | "paramount_plus_uk" | "paramount" => Some("Paramount+"),
-        "hbo_max" | "max" => Some("Max"),
-        "discovery_plus" => Some("discovery+"),
-        "uktv_play" => Some("UKTV Play"),
+        "hbo_max" | "max" => Some("HBO Max"),
+        "discovery_plus" | "discovery" => Some("Discovery+"),
+        "uktv_play" | "u" => Some("UKTV Play"),
+        "mgm_plus" | "mgm" => Some("MGM+"),
         _ => None,
     }
 }
@@ -266,6 +292,32 @@ pub fn is_curated_uk_provider_id(id: &str) -> bool {
             | "now"
             | "paramount_plus"
             | "paramount"
+            | "uktv_play"
+            | "hbo_max"
+            | "max"
+            | "discovery_plus"
+            | "mgm_plus"
+    )
+}
+
+/// Returns true if the given provider ID represents a UK free-to-air broadcaster or catch-up service.
+pub fn is_uk_free_to_air_provider(id: &str) -> bool {
+    let clean = id.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+    matches!(
+        clean.as_str(),
+        "bbc_iplayer"
+            | "bbc"
+            | "itvx"
+            | "itv"
+            | "stv"
+            | "channel4"
+            | "channel_4"
+            | "channel5"
+            | "channel_5"
+            | "5"
+            | "my5"
+            | "uktv_play"
+            | "u"
     )
 }
 
@@ -289,6 +341,9 @@ pub fn provider_id_aliases(clean: &str) -> &'static [&'static str] {
         "channel5" | "channel_5" | "5" | "my5" => &["channel5", "channel_5", "5", "my5"],
         "sky" | "sky_tv" => &["sky", "sky_tv"],
         "hbo_max" | "max" => &["hbo_max", "max"],
+        "mgm_plus" | "mgm" => &["mgm_plus", "mgm"],
+        "uktv_play" | "u" => &["uktv_play", "u"],
+        "discovery_plus" | "discovery" => &["discovery_plus", "discovery"],
         _ => &[],
     }
 }
@@ -376,6 +431,10 @@ pub fn is_curated_uk_title(title: &str) -> bool {
             | "Prime Video UK"
             | "NOW"
             | "Paramount+"
+            | "UKTV Play"
+            | "HBO Max"
+            | "Discovery+"
+            | "MGM+"
     )
 }
 
@@ -430,6 +489,10 @@ impl ProviderInfo {
             "amazon prime video" | "prime video" | "prime video uk" | "amazon prime" => {
                 return "Prime Video UK".to_string();
             }
+            "mgm plus" | "mgm+" => return "MGM+".to_string(),
+            "hbo max" | "max" => return "HBO Max".to_string(),
+            "discovery+" | "discovery plus" => return "Discovery+".to_string(),
+            "uktv play" | "u" => return "UKTV Play".to_string(),
             _ => {}
         }
 
@@ -445,6 +508,10 @@ impl ProviderInfo {
             "disney_plus_uk" | "disney_plus" => return "Disney+ UK".to_string(),
             "apple_tv_plus" | "apple_tv" => return "Apple TV+".to_string(),
             "prime_video_uk" | "prime_video" => return "Prime Video UK".to_string(),
+            "mgm_plus" | "mgm" => return "MGM+".to_string(),
+            "hbo_max" | "max" => return "HBO Max".to_string(),
+            "discovery_plus" | "discovery" => return "Discovery+".to_string(),
+            "uktv_play" | "u" => return "UKTV Play".to_string(),
             _ => {}
         }
 
@@ -702,6 +769,15 @@ mod tests {
             infer_uk_provider_from_network("CBC Television", Some("CA")),
             None
         );
+        assert_eq!(
+            infer_uk_provider_from_network("HBO", Some("US")),
+            Some("hbo_max")
+        );
+        assert_eq!(
+            infer_uk_provider_from_network("Hulu", Some("US")),
+            Some("disney_plus_uk")
+        );
+        assert_eq!(canonical_provider_display_name("hbo_max"), Some("HBO Max"));
         assert_eq!(infer_uk_provider_from_network("NBC", Some("US")), None);
     }
 
@@ -711,10 +787,11 @@ mod tests {
         assert!(is_global_svod_network("Prime Video"));
         assert!(is_global_svod_network("Apple TV+"));
         assert!(is_global_svod_network("Disney+"));
+        assert!(is_global_svod_network("Hulu"));
         assert!(is_global_svod_network("Paramount+"));
         assert!(is_global_svod_network("Paramount Plus"));
         assert!(is_global_svod_network("HBO Max"));
-        assert!(!is_global_svod_network("HBO"));
+        assert!(is_global_svod_network("HBO"));
         assert!(!is_global_svod_network("CBC Television"));
         assert!(!is_global_svod_network("NBC"));
         assert!(!is_global_svod_network("BBC One"));
@@ -750,5 +827,46 @@ mod tests {
         assert!(matches_subscription("paramount", &subs));
         assert!(matches_subscription("sky", &subs));
         assert!(!matches_subscription("netflix_uk", &subs));
+    }
+
+    #[test]
+    fn test_mgm_plus_uktv_u_and_fta_helpers() {
+        assert!(is_global_svod_network("MGM+"));
+        assert!(is_global_svod_provider("mgm_plus"));
+        assert_eq!(
+            infer_uk_provider_from_network("MGM+", Some("US")),
+            Some("mgm_plus")
+        );
+        assert_eq!(
+            infer_uk_provider_from_network("U", Some("GB")),
+            Some("uktv_play")
+        );
+        assert_eq!(
+            infer_uk_provider_from_network("FX", Some("US")),
+            Some("disney_plus_uk")
+        );
+        assert_eq!(
+            infer_uk_provider_from_network("FXX", Some("US")),
+            Some("disney_plus_uk")
+        );
+        assert_eq!(
+            infer_uk_provider_from_network("National Geographic", Some("US")),
+            Some("disney_plus_uk")
+        );
+        assert_eq!(
+            infer_uk_provider_from_network("Nat Geo", Some("US")),
+            Some("disney_plus_uk")
+        );
+        assert!(is_global_svod_network("FX"));
+        assert!(is_global_svod_network("National Geographic"));
+        assert!(is_uk_domestic_network("U"));
+        assert!(is_curated_uk_provider_id("uktv_play"));
+        assert!(is_curated_uk_provider_id("hbo_max"));
+        assert!(is_curated_uk_provider_id("discovery_plus"));
+        assert!(is_curated_uk_provider_id("mgm_plus"));
+        assert!(is_uk_free_to_air_provider("bbc_iplayer"));
+        assert!(is_uk_free_to_air_provider("uktv_play"));
+        assert!(!is_uk_free_to_air_provider("mgm_plus"));
+        assert!(!is_uk_free_to_air_provider("sky_tv"));
     }
 }

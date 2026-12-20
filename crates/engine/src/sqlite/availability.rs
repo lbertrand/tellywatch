@@ -11,7 +11,27 @@ use crate::pure::availability::{
     uk_today_date_string, EpgFact, EpisodeFact, ScheduleFact, ShowAvailabilityInput,
     ShowAvailabilityResolver,
 };
+use crate::pure::provider_normalizer::ProviderNormalizer;
 use crate::pure::xmltv::epg_lookup_keys;
+
+/// Normalizes display labels from `ShowAvailability.watch_on` into deduplicated canonical provider IDs.
+pub(crate) fn provider_ids_from_watch_on(watch_on: &[String]) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut seen = HashSet::new();
+    for label in watch_on {
+        let trimmed = label.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let slug = ProviderNormalizer::normalize(trimmed)
+            .map(|c| c.slug)
+            .unwrap_or_else(|| trimmed.to_string());
+        if seen.insert(slug.to_ascii_lowercase()) {
+            result.push(slug);
+        }
+    }
+    result
+}
 use crate::sqlite::details_mapping::parse_next_episode;
 use crate::sqlite::SqliteEngine;
 use crate::traits::ShowAvailabilityStore;

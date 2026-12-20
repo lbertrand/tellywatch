@@ -268,13 +268,17 @@ impl ProviderNormalizer {
 
         if lower == "sky"
             || lower.starts_with("sky ")
-            || matches!(lower.as_str(), "u&alibi" | "alibi" | "u&gold")
+            || matches!(
+                lower.as_str(),
+                "u&alibi" | "alibi" | "u&gold" | "comedy central" | "crime & investigation"
+            )
         {
             return c("sky_tv", "Sky TV");
         }
 
         match lower.as_str() {
             "paramount+" | "paramount plus" | "paramount" => c("paramount_plus", "Paramount+"),
+            "hbo max" | "max" => c("hbo_max", "HBO Max"),
             "itvx" | "itv hub" | "itv" | "itv1" | "itv2" | "itv3" | "itv4" | "itvbe" | "citv"
             | "stv" | "stv player" => c("itvx", "ITVX"),
             "channel 4" | "channel4" | "all 4" | "all4" | "e4" | "e4 extra" | "more4" | "film4"
@@ -283,7 +287,7 @@ impl ProviderNormalizer {
             | "5 usa" | "5action" | "5 action" | "5drama" | "5 drama" | "5select" | "5 select" => {
                 c("channel5", "Channel 5")
             }
-            "uktv play" | "u&w" | "u&yesterday" | "u&drama" | "u&dave" | "u&eden" => {
+            "u" | "uktv play" | "u&w" | "u&yesterday" | "u&drama" | "u&dave" | "u&eden" => {
                 c("uktv_play", "UKTV Play")
             }
             "now"
@@ -294,14 +298,28 @@ impl ProviderNormalizer {
             | "now sky"
             | "now tv sky" => c("now_tv", "NOW"),
             "netflix" | "netflix uk" | "netflix kids" => c("netflix_uk", "Netflix UK"),
-            "disney+" | "disney plus" | "disney+ uk" => c("disney_plus_uk", "Disney+ UK"),
+            "disney+"
+            | "disney plus"
+            | "disney+ uk"
+            | "national geographic"
+            | "nat geo"
+            | "nat geo wild" => c("disney_plus_uk", "Disney+ UK"),
             "apple tv+" | "apple tv plus" | "apple tv" => c("apple_tv_plus", "Apple TV+"),
             "amazon prime video" | "prime video" | "prime video uk" | "amazon prime" => {
                 c("prime_video_uk", "Prime Video UK")
             }
             "acorn tv" | "acorntv" => c("acorn_tv", "Acorn TV"),
             "curiosity stream" | "curiositystream" => c("curiosity_stream", "Curiosity Stream"),
-            "discovery" | "discovery+" | "discovery plus" => c("discovery_plus", "Discovery+"),
+            "discovery" | "discovery+" | "discovery plus" | "quest" | "tlc" => {
+                c("discovery_plus", "Discovery+")
+            }
+            "mgm+" | "mgm plus" => c("mgm_plus", "MGM+"),
+            "justwatch tv" | "justwatch tv free" | "justwatch tv plus" => {
+                c("justwatch_tv", "JustWatch TV")
+            }
+            "filmbox now" | "filmbox+ now" => c("filmbox_now", "FilmBox Now"),
+            "arrow" | "arrow video" | "arrow tv" => c("arrow", "ARROW"),
+            "true crime" => c("true_crime", "True Crime"),
             _ => None,
         }
     }
@@ -540,6 +558,63 @@ mod tests {
                     .unwrap();
                 assert_eq!(all_none.display_priority, 999);
                 assert_eq!(all_none.raw_variants.len(), 1);
+            }
+        }
+
+        mod given_mgm_u_and_deduplicated_niche_families {
+            use super::*;
+
+            #[test]
+            fn then_groups_mgm_uktv_discovery_and_niche_duplicates_cleanly() {
+                let mgm = ProviderNormalizer::normalize("MGM Plus Amazon Channel").unwrap();
+                assert_eq!(mgm.slug, "mgm_plus");
+                assert_eq!(mgm.name, "MGM+");
+
+                let u = ProviderNormalizer::normalize("U").unwrap();
+                assert_eq!(u.slug, "uktv_play");
+                assert_eq!(u.name, "UKTV Play");
+
+                for disc in ["Quest", "TLC"] {
+                    let p = ProviderNormalizer::normalize(disc).unwrap();
+                    assert_eq!(p.slug, "discovery_plus");
+                    assert_eq!(p.name, "Discovery+");
+                }
+
+                for jw in ["JustWatch TV", "JustWatch TV Free", "JustWatch TV Plus"] {
+                    let p = ProviderNormalizer::normalize(jw).unwrap();
+                    assert_eq!(p.slug, "justwatch_tv");
+                    assert_eq!(p.name, "JustWatch TV");
+                }
+
+                for fb in ["FilmBox Now", "FILMBOX+ Now Amazon Channel"] {
+                    let p = ProviderNormalizer::normalize(fb).unwrap();
+                    assert_eq!(p.slug, "filmbox_now");
+                    assert_eq!(p.name, "FilmBox Now");
+                }
+
+                for ar in [
+                    "ARROW",
+                    "Arrow Video Amazon Channel",
+                    "Arrow tv Amazon Channel",
+                ] {
+                    let p = ProviderNormalizer::normalize(ar).unwrap();
+                    assert_eq!(p.slug, "arrow");
+                    assert_eq!(p.name, "ARROW");
+                }
+
+                for sky_ch in ["Comedy Central", "Crime & Investigation"] {
+                    let p = ProviderNormalizer::normalize(sky_ch).unwrap();
+                    assert_eq!(p.slug, "sky_tv");
+                    assert_eq!(p.name, "Sky TV");
+                }
+
+                let tc = ProviderNormalizer::normalize("TRUE CRIME").unwrap();
+                assert_eq!(tc.slug, "true_crime");
+                assert_eq!(tc.name, "True Crime");
+
+                let ng = ProviderNormalizer::normalize("National Geographic").unwrap();
+                assert_eq!(ng.slug, "disney_plus_uk");
+                assert_eq!(ng.name, "Disney+ UK");
             }
         }
     }

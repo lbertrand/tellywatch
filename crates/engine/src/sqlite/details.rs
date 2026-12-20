@@ -387,6 +387,9 @@ impl ShowDetailStore for SqliteEngine {
         );
 
         let avail = self.get_show_availability(&resolved_id).await?;
+        if provider_ids.is_empty() && !avail.watch_on.is_empty() {
+            provider_ids = crate::sqlite::availability::provider_ids_from_watch_on(&avail.watch_on);
+        }
         let is_uk_origin_or_domestic = row
             .origin_country
             .as_deref()

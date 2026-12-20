@@ -7,7 +7,7 @@ mod when_loading_default_providers {
     #[tokio::test]
     async fn test_default_uk_providers_contains_canonical_providers() {
         let providers = default_uk_providers();
-        assert_eq!(providers.len(), 10);
+        assert_eq!(providers.len(), 15);
 
         let ids: Vec<&str> = providers.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(
@@ -16,13 +16,18 @@ mod when_loading_default_providers {
                 "bbc_iplayer",
                 "itvx",
                 "channel4",
+                "channel5",
+                "uktv_play",
                 "sky_tv",
                 "netflix_uk",
                 "disney_plus_uk",
                 "apple_tv_plus",
                 "prime_video_uk",
                 "now_tv",
-                "paramount_plus"
+                "paramount_plus",
+                "hbo_max",
+                "discovery_plus",
+                "mgm_plus",
             ]
         );
 
@@ -1197,9 +1202,12 @@ mod when_sorting_and_partitioning_provider_grid {
                 let pos_ch4 = primary_html.find("Channel 4").expect("Channel 4 missing");
                 let pos_sky = primary_html.find("Sky TV").expect("Sky TV missing");
 
-                assert!(pos_apple < pos_bbc, "Apple TV+ must precede BBC iPlayer");
                 assert!(pos_bbc < pos_ch4, "BBC iPlayer must precede Channel 4");
-                assert!(pos_ch4 < pos_sky, "Channel 4 must precede Sky TV");
+                assert!(
+                    pos_ch4 < pos_apple,
+                    "UK Free-to-Air must precede UK Streaming & Pay TV"
+                );
+                assert!(pos_apple < pos_sky, "Apple TV+ must precede Sky TV");
             })
             .await;
     }

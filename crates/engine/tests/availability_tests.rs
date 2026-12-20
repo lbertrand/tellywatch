@@ -734,3 +734,58 @@ async fn audit_live_tellywatch_db_when_present() {
         );
     }
 }
+
+#[tokio::test]
+async fn dig_290826_epg_sky_comedy_populates_provider_ids_on_watchlist_and_detail() {
+    let (_dir, engine) = setup_engine().await;
+    seed_enabled_providers(&engine, &["sky_tv"], &[]).await;
+
+    let (past_date,): (String,) = sqlx::query_as("SELECT DATE('now', '-10 days')")
+        .fetch_one(&engine.pool().await.unwrap())
+        .await
+        .unwrap();
+    let (epg_date,): (String,) = sqlx::query_as("SELECT DATE('now')")
+        .fetch_one(&engine.pool().await.unwrap())
+        .await
+        .unwrap();
+
+    seed_show(
+        &engine,
+        "290826",
+        "DIG",
+        Some("US"),
+        Some("Peacock"),
+        "Returning Series",
+        &[],
+        None,
+        &[],
+        &[ep("290826", 1, 1, "Pilot", Some(&past_date))],
+    )
+    .await;
+
+    let pool = engine.pool().await.unwrap();
+    sqlx::query(
+        "INSERT INTO epg_programmes (channel_id, channel_name, provider_id, title, normalized_title, season_number, episode_number, start_utc, stop_utc, uk_air_date, uk_air_time) \
+         VALUES ('skycomedy.uk', 'Sky Comedy', 'sky_tv', 'Dig', 'dig', 1, 1, ?, ?, ?, '03:10')",
+    )
+    .bind(format!("{epg_date}T03:10:00Z"))
+    .bind(format!("{epg_date}T03:50:00Z"))
+    .bind(&epg_date)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let watchlist = engine.get_watchlist().await.expect("load watchlist");
+    let dig_entry = watchlist
+        .into_iter()
+        .find(|e| e.show_id == "290826")
+        .expect("DIG must be in watchlist");
+    assert_eq!(dig_entry.provider_ids, vec!["sky_tv".to_string()]);
+
+    let detail = engine
+        .get_show_detail("290826")
+        .await
+        .expect("load detail")
+        .expect("DIG detail must exist");
+    assert_eq!(detail.provider_ids, vec!["sky_tv".to_string()]);
+}

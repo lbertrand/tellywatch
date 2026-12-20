@@ -1983,4 +1983,60 @@ mod tests {
         assert_eq!(next_uk.episode_number, 5);
         assert_eq!(next_uk.network_name.as_deref(), Some("Sky One"));
     }
+
+    #[test]
+    fn harry_potter_224377_hbo_resolves_day_and_date_on_hbo_max_when_subscribed() {
+        let avail = ShowAvailabilityResolver::resolve(
+            &ShowAvailabilityInput {
+                show_id: "224377".into(),
+                show_title: Some("Harry Potter".into()),
+                origin_country: Some("US".into()),
+                original_network: Some("HBO".into()),
+                status: Some("Returning Series".into()),
+                gb_providers: vec![],
+                enabled_subscriptions: subs(&["hbo_max"]),
+                episodes: vec![ep(1, 1, "Episode 1", Some("2026-12-25"), false)],
+                ..Default::default()
+            },
+            "2026-12-20",
+        );
+
+        assert_eq!(
+            avail.category,
+            WatchCategory::AiringSoon {
+                date: "2026-12-25".into()
+            }
+        );
+        assert_eq!(avail.badge, AvailabilityBadge::Drops("2026-12-25".into()));
+        assert_eq!(avail.watch_on, vec!["HBO Max".to_string()]);
+        assert!(!avail.lacks_confirmed_uk_schedule);
+    }
+
+    #[test]
+    fn hulu_originals_resolve_day_and_date_on_disney_plus_uk_when_subscribed() {
+        let avail = ShowAvailabilityResolver::resolve(
+            &ShowAvailabilityInput {
+                show_id: "262788".into(),
+                show_title: Some("The Spot".into()),
+                origin_country: Some("US".into()),
+                original_network: Some("Hulu".into()),
+                status: Some("Returning Series".into()),
+                gb_providers: vec![],
+                enabled_subscriptions: subs(&["disney_plus_uk"]),
+                episodes: vec![ep(1, 1, "Episode 1", Some("2027-01-13"), false)],
+                ..Default::default()
+            },
+            "2026-12-20",
+        );
+
+        assert_eq!(
+            avail.category,
+            WatchCategory::AiringSoon {
+                date: "2027-01-13".into()
+            }
+        );
+        assert_eq!(avail.badge, AvailabilityBadge::Drops("2027-01-13".into()));
+        assert_eq!(avail.watch_on, vec!["Disney+ UK".to_string()]);
+        assert!(!avail.lacks_confirmed_uk_schedule);
+    }
 }
