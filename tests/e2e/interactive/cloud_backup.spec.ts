@@ -331,7 +331,8 @@ async function startMockGoogleServer(): Promise<MockGoogleServerHandle> {
 }
 
 function executeSql(dbPath: string, sql: string): string {
-  return execFileSync('sqlite3', ['-cmd', '.timeout 5000', dbPath, sql], {
+  return execFileSync('sqlite3', ['-cmd', '.timeout 5000', dbPath], {
+    input: sql,
     encoding: 'utf8',
     stdio: ['pipe', 'pipe', 'pipe'],
   });

@@ -562,7 +562,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       INSERT INTO show_details (show_id, tagline, backdrop_url, bbfc_rating, genres, episode_run_time, status, next_episode_to_air)
       VALUES
       ('slow-horses', 'Misfit spies saving Britain.', 'https://image.tmdb.org/t/p/w1280/backdrop.jpg', '15', '["Drama", "Thriller"]', 45, 'Returning Series',
-       '{"season_number": 2, "episode_number": 3, "name": "Penny for Your Thoughts", "air_date": "2026-11-20"}');
+       '{"season_number": 2, "episode_number": 3, "name": "Penny for Your Thoughts", "air_date": "2099-11-20"}');
 
       INSERT INTO seasons (show_id, season_number, episode_count, name)
       VALUES
@@ -592,7 +592,7 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
       const countdown = detailContainer.locator('.next-episode-countdown');
       await expect(countdown).toBeVisible();
       await expect(countdown).toContainText('Penny for Your Thoughts');
-      await expect(countdown).toContainText('Airs Fri, 20 Nov (2026-11-20)');
+      await expect(countdown).toContainText('Airs Fri, 20 Nov (2099-11-20)');
       await expect(countdown).toHaveCSS('display', 'flex');
       await expect(countdown.locator('.next-episode-tag')).toHaveCSS('text-transform', 'uppercase');
       await expect(countdown.locator('.next-episode-badge')).toBeVisible();
@@ -696,8 +696,8 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
         ('114461', 'Returning Series', 2, 1, 'Episode 1', '2027-01-20'),
         ('113962', 'Returning Series', NULL, NULL, NULL, NULL),
         ('114922', 'Returning Series', NULL, NULL, NULL, NULL),
-        ('12786', 'Returning Series', 20, 5, 'Upcoming CA Episode', '2026-11-23'),
-        ('81723', 'Returning Series', 4, 3, 'Future HBO Episode', '2026-11-23'),
+        ('12786', 'Returning Series', 20, 5, 'Upcoming CA Episode', '2099-11-23'),
+        ('81723', 'Returning Series', 4, 3, 'Future HBO Episode', '2099-11-23'),
         ('244978', 'Returning Series', NULL, NULL, NULL, NULL),
         ('84773', 'Returning Series', NULL, NULL, NULL, NULL),
         ('245703', 'Returning Series', NULL, NULL, NULL, NULL),
@@ -878,11 +878,11 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
 
       const murdochCard = caughtUpSection.locator('.watchlist-card-wrapper[data-show-id="12786"]');
       await expect(murdochCard.locator('.card-subtitle')).toContainText('S20:E1 • The Maltese Falconer');
-      await expect(murdochCard.locator('.card-unconfirmed-badge')).toContainText('UK Date Unconfirmed');
+      await expect(murdochCard.locator('.card-origin-date-badge')).toContainText('CA Aired: 2026-10-05 • UK Date TBA');
 
       const gildedCard = caughtUpSection.locator('.watchlist-card-wrapper[data-show-id="81723"]');
       await expect(gildedCard.locator('.card-subtitle')).toContainText('S4:E1 • Ring the Bells');
-      await expect(gildedCard.locator('.card-unconfirmed-badge')).toContainText('UK Date Unconfirmed');
+      await expect(gildedCard.locator('.card-origin-date-badge')).toContainText('US Aired: 2026-09-01 • UK Date TBA');
 
       const deptQCard = caughtUpSection.locator('.watchlist-card-wrapper[data-show-id="245703"]');
       await expect(deptQCard.locator('.card-up-next-badge')).toHaveCount(0);
