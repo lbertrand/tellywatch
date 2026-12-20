@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-14
+## [1.0.0] - 2026-12-20
 
 Initial public release of **TellyWatch** — a local-first, privacy-focused TV series tracker and UK release schedule engine.
 
@@ -15,9 +15,9 @@ Initial public release of **TellyWatch** — a local-first, privacy-focused TV s
 
 - **Single-Binary Architecture & Local Storage:** Standalone `tellywatch` executable bundling an Axum HTTP backend, SQLite WAL + FTS5 local database (`~/.tellywatch/tellywatch.db`), and embedded Leptos WebAssembly (WASM) UI with the Midnight dark theme.
 - **First-Run Onboarding & Configuration:** Local TOML configuration (`~/.tellywatch/tellywatch.toml`), first-run onboarding modal with live TMDB API key validation, and a Settings modal for managing subscriptions, API keys, EPG feed, and cloud backups.
-- **Unified UK Availability & Schedule Engine:** Tiered UK availability resolver combining UK XMLTV linear EPG feeds (`open-epg.com`, overridable via `TELLYWATCH_XMLTV_URL`), TVMaze UK schedules (`country=GB`), and TMDB GB watch providers across BBC iPlayer, ITVX, Channel 4, Sky TV, NOW, Netflix UK, Disney+ UK, Apple TV+ UK, Prime Video UK, and Paramount+.
+- **Unified UK Availability & Schedule Engine:** Tiered UK availability resolver combining UK XMLTV linear EPG feeds (`open-epg.com`, overridable via `TELLYWATCH_XMLTV_URL`), 14-day TVMaze UK linear and web schedules (`country=GB`) with IMDb show linking, and grouped UK TMDB watch providers across BBC iPlayer, ITVX, Channel 4, Sky TV, NOW, Netflix UK, Disney+ UK, Apple TV+ UK, Prime Video UK, Paramount+, HBO Max, MGM+, UKTV Play, and Discovery+.
 - **Watchlist, Home Dashboard & Show Detail Hub:** Sub-10ms offline FTS5 predictive search, Up Next progress calculation, collapsible Caught Up section, 14-day UK release calendar strips, episode/season/series watch toggles, BBFC ratings, cast & trailers, and UK broadcaster deep links.
-- **Background Sync & Priority Worker Pool:** Automated 24-hour daily sync pipeline (provider sync, TMDB daily export seeder, delta sweeper, trending UK refresher, EPG & season watch-provider sweeps) backed by a 16-worker SQLite priority queue (`tmdb_jobs`).
+- **Background Sync & Priority Worker Pool:** Automated 24-hour daily sync pipeline (provider sync, TMDB daily export seeder, delta sweeper, trending UK refresher, TVMaze schedule sync, EPG & season watch-provider sweeps) backed by a 16-worker SQLite priority queue (`tmdb_jobs`).
 - **Optional Dual-Tier Google Drive Cloud Backup:** Bring-your-own Google OAuth 2.0 loopback flow in Settings supporting debounced user-data sync and full SQLite snapshot (`VACUUM INTO`) backup and recovery.
 - **CLI & GitHub Distribution:** `--port`/`-p`, `--no-browser`/`--headless`, `--parent-pid`, `--help`/`-h`, and `--version`/`-V` CLI flags; cross-platform GitHub Releases (macOS Apple Silicon & Intel, Linux x86_64, Windows x86_64) with SHA-256 checksums, POSIX `install.sh`, and GitHub Pages site.
 
