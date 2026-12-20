@@ -116,57 +116,6 @@ where
     let tmdb_adapter = Arc::new(TmdbScheduleAdapter::new());
     let epg_client = Arc::new(engine::XmltvEpgClient::new());
 
-    // Non-blocking startup sync for TVMaze UK linear + web schedule (14-day window):
-    let region = config_store
-        .get_region()
-        .await
-        .unwrap_or_else(|_| "GB".to_string());
-    let tvmaze_startup = tvmaze_client.clone();
-    let engine_tvmaze_startup = engine.clone();
-    let region_tvmaze_startup = region.clone();
-    tokio::spawn(async move {
-        match backend::sync_uk_schedule(
-            &*tvmaze_startup,
-            &*engine_tvmaze_startup,
-            &*engine_tvmaze_startup,
-            &region_tvmaze_startup,
-        )
-        .await
-        {
-            Ok(count) => {
-                tracing::info!("Initial TVMaze UK schedule sync ready: {count} item(s) synced");
-            }
-            Err(error) => {
-                tracing::warn!("Initial TVMaze schedule ingestion warning: {error}");
-            }
-        }
-    });
-
-    // Non-blocking startup sync for UK XMLTV EPG (respects 24h cooldown):
-    let epg_client_startup = epg_client.clone();
-    let engine_startup = engine.clone();
-    let config_store_startup = config_store.clone();
-    let region_startup = region.clone();
-    tokio::spawn(async move {
-        match backend::sync_uk_epg(
-            &epg_client_startup,
-            &*engine_startup,
-            &*config_store_startup,
-            &region_startup,
-            false,
-        )
-        .await
-        {
-            Ok(count) if count > 0 => {
-                tracing::info!("Initial UK XMLTV EPG sync ready: {count} programmes cached");
-            }
-            Ok(_) => {}
-            Err(error) => {
-                tracing::warn!("Initial UK XMLTV EPG sync warning: {error}");
-            }
-        }
-    });
-
     // Spawn background TMDB cumulative snapshot seeder worker followed by WorkerCoordinator:
     let seeder = Arc::new(TmdbExportSeeder::new());
     let prefetch_concurrency = config_store
@@ -222,6 +171,8 @@ where
         trending_provider.clone(),
         engine.clone(),
     );
+    // DailySyncService owns the initial startup + 24h sync for XMLTV EPG and TVMaze schedules,
+    // preventing duplicate boot traffic and SQLite write contention.
     let sync_service = Arc::new(
         sync_service
             .with_queue_store(engine.clone())

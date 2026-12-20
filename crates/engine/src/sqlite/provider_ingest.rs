@@ -13,7 +13,7 @@ pub async fn upsert_provider_with_external_id_impl(
     let source_str = source.as_str();
 
     let mut tx = pool
-        .begin()
+        .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
@@ -435,7 +435,7 @@ pub async fn upsert_grouped_providers_impl(
     region: &str,
 ) -> Result<usize, EngineError> {
     let mut tx = pool
-        .begin()
+        .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 

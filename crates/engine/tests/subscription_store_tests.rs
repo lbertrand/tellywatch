@@ -1430,3 +1430,36 @@ async fn test_migration_0038_rehomes_legacy_providers_and_purges_orphaned_uuids(
         ]
     );
 }
+
+#[tokio::test]
+async fn test_concurrent_upsert_provider_with_external_id_no_db_locked() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("concurrent_upsert.db");
+    let engine = std::sync::Arc::new(SqliteEngine::new(&db_path));
+    engine.initialize().await.unwrap();
+
+    let mut handles = Vec::new();
+    for worker_idx in 0..8usize {
+        let engine = std::sync::Arc::clone(&engine);
+        handles.push(tokio::spawn(async move {
+            for iter in 0..5usize {
+                let ext_id = format!("tvmaze-{}", (worker_idx + iter) % 6);
+                let name = format!("Concurrent Channel {}", (worker_idx + iter) % 6);
+                engine
+                    .upsert_provider_with_external_id(
+                        engine::traits::ExternalProviderSource::TvMaze,
+                        &ext_id,
+                        &name,
+                        None,
+                        "GB",
+                    )
+                    .await
+                    .expect("concurrent upsert should not fail with database is locked");
+            }
+        }));
+    }
+
+    for handle in handles {
+        handle.await.unwrap();
+    }
+}
