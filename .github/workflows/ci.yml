@@ -51,6 +51,9 @@ jobs:
     name: Test Workspace
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -73,6 +76,8 @@ jobs:
     name: Playwright E2E
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -99,6 +104,9 @@ jobs:
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
+
+      - name: Build tellywatch binary
+        run: cargo build -p backend --bin tellywatch
 
       - name: Run interactive E2E tests
         run: npx playwright test tests/e2e/harness.spec.ts tests/e2e/server-lifecycle.spec.ts tests/e2e/interactive/

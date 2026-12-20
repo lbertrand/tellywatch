@@ -59,7 +59,7 @@ export default defineConfig({
   webServer: {
     // Fresh ephemeral database and isolated config per run; `exec` keeps the server in the managed process tree
     // (built first, then exec'd directly: no cargo wrapper to orphan the binary) so Playwright terminates it when the suite concludes.
-    command: `cargo build -p backend --bin tellywatch && rm -rf "${E2E_DB_DIR}" && mkdir -p "${E2E_DB_DIR}/.tellywatch" && printf 'tmdb_api_key = "e2e_dummy_key"\\n' > "${E2E_DB_DIR}/.tellywatch/tellywatch.toml" && exec target/debug/tellywatch --no-browser --parent-pid $PPID`,
+    command: `cargo build -p backend --bin tellywatch && rm -rf "${E2E_DB_DIR}" && mkdir -p "${E2E_DB_DIR}/.tellywatch" && printf 'tmdb_api_key = "e2e_dummy_key"\\n' > "${E2E_DB_DIR}/.tellywatch/tellywatch.toml" && exec env HTTP_PROXY=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1 NO_PROXY=127.0.0.1,localhost target/debug/tellywatch --no-browser --parent-pid $PPID`,
     url: `${BASE_URL}/api/v1/health`,
     env: {
       PORT: String(PORT),
@@ -67,9 +67,6 @@ export default defineConfig({
       HOME: E2E_DB_DIR,
       RUSTUP_HOME: process.env.RUSTUP_HOME ?? path.join(os.homedir(), '.rustup'),
       CARGO_HOME: process.env.CARGO_HOME ?? path.join(os.homedir(), '.cargo'),
-      HTTP_PROXY: 'http://127.0.0.1:1',
-      HTTPS_PROXY: 'http://127.0.0.1:1',
-      NO_PROXY: '127.0.0.1,localhost',
     },
     reuseExistingServer: false,
     timeout: 600_000,
