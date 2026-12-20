@@ -40,14 +40,14 @@ Combining the visual polish of modern streaming platforms with a high-performanc
 * **Unified Background Sync Pipeline:** Automated 24-hour daily synchronization that runs completely in the background without blocking the UI:
   * **Step 0**: Watch Provider synchronization (UK streaming tiers, linear networks, and deep links).
   * **Step 1**: TMDB Daily Cumulative Export Snapshot seeder (bypassed with instant sync on manual trigger).
-  * **Steps 2 & 3 (Concurrent)**: TMDB Delta Sweeper (`/3/tv/changes`) & Trending UK Refresher (`/3/trending/tv/week` filtered against user subscriptions).
+  * **Steps 2 & 3 (Concurrent)**: TMDB Delta Sweeper (`/3/tv/changes`), Trending UK Refresher (`/3/trending/tv/week` filtered against user subscriptions), 14-day TVMaze UK linear + web schedule sync, UK XMLTV EPG sync, and watchlist season watch-provider sweeps.
 * **High-Throughput Priority Worker Pool:** Single persistent prioritized job queue (`tmdb_jobs`):
   * Priority 100 for user-initiated clicks and detail views.
   * Priority 10 for automated daily delta updates and catalog backfills.
   * 16-worker async concurrency draining thousands of show and season hydration records in minutes.
 * **Sub-Millisecond Offline Search & Zero-Latency UI:** All UI interactions (search dropdowns, show hubs, watchlists, filters, calendar) read directly from local SQLite with FTS5 (`< 10ms`), completely decoupling UI performance from external API latency.
-* **UK Streaming & Broadcast Localization:** Native availability badges and filter controls tailored specifically to the UK market (Sky TV, BBC iPlayer, ITVX, Channel 4, Netflix UK, Disney+ UK, Apple TV+ UK, Prime Video UK, NOW, and Paramount+).
-* **Custom Subscriptions Filter:** Configure active subscriptions in `/settings` so TellyWatch only surfaces content available on channels and platforms you actually have access to.
+* **UK Streaming & Broadcast Localization:** Native availability badges and filter controls tailored specifically to the UK market (BBC iPlayer, ITVX, Channel 4, Channel 5, UKTV Play / U, Sky TV, NOW, Netflix UK, Disney+ UK, Apple TV+ UK, Prime Video UK, Paramount+, HBO Max, Discovery+, and MGM+).
+* **Custom Subscriptions Filter:** Configure active subscriptions in Settings — organized into UK Free-to-Air, UK Streaming & Pay TV, and a collapsible Niche tier — so TellyWatch only surfaces content available on channels and platforms you actually have access to.
 * **14-Day UK Release Calendar & Up Next Queue:** Automatically calculates the next unwatched episode for active series and displays upcoming UK broadcast drops.
 * **Optional BYO Google Drive Backup:** Keep everything strictly local, or optionally connect your own Google OAuth client in Settings for automated dual-tier backups to your own Google Drive.
 
@@ -80,7 +80,7 @@ Combining the visual polish of modern streaming platforms with a high-performanc
 * **Database**: SQLite with FTS5 Full-Text Search
 * **Metadata Adapters**:
   * **TMDB API**: Primary catalog, posters, backdrops, and JustWatch UK provider data.
-  * **TVMaze API**: Secondary zero-cost provider for accurate UK broadcast schedule verification (`country=GB`).
+  * **TVMaze API**: Zero-cost 14-day UK linear broadcast & web schedule sync (`country=GB`) with IMDb show linking.
   * **UK XMLTV EPG**: Linear UK broadcast programme enrichment (overridable via `TELLYWATCH_XMLTV_URL`).
 
 ---
@@ -105,12 +105,17 @@ TellyWatch is built from the ground up for UK viewers. You can select your activ
 | **BBC iPlayer** | Free-to-Air Broadcast | BBC iPlayer direct playback |
 | **ITVX** | Free-to-Air Broadcast | ITVX show link |
 | **Channel 4** | Free-to-Air Broadcast | All4 / Channel 4 direct link |
+| **Channel 5** | Free-to-Air Broadcast | My5 / Channel 5 direct link |
+| **UKTV Play (U)** | Free-to-Air Broadcast | U / UKTV Play direct link |
 | **Netflix UK** | Streaming | Netflix direct title launch |
 | **Disney+ UK** | Streaming | Disney+ direct playback link |
 | **Apple TV+ UK** | Streaming | Apple TV+ direct link |
 | **Prime Video UK** | Streaming | Amazon Prime Video direct link |
 | **NOW** | Pay TV / Streaming | NOW TV direct show link |
 | **Paramount+** | Streaming | Paramount+ UK direct link |
+| **HBO Max** | Streaming | HBO Max direct / search link |
+| **Discovery+** | Streaming | Discovery+ UK direct link |
+| **MGM+** | Streaming | MGM+ direct / search link |
 
 ---
 
@@ -158,6 +163,9 @@ On first launch, if no TMDB API key is configured in `~/.tellywatch/tellywatch.t
 ```bash
 cargo build --release
 # Standalone binary produced at: target/release/tellywatch
+
+# Or install directly onto your $PATH (~/.cargo/bin/tellywatch):
+cargo install --path crates/backend
 ```
 
 ### CLI Options & Environment Variables
