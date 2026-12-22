@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-22
+
+### Fixed
+- **Homonym Schedule Isolation:** Restricted `schedule_items` title fallback in availability and dashboard queries to unlinked rows (`show_id IS NULL`) so homonym shows do not cross-match schedules from a different show.
+- **Disambiguated Schedule Title Linking:** Ordered title-fallback subqueries in schedule insertion and filtered schedule queries by matching `provider_id`, `watchlist`, `release_year`, and `popularity`, and purged mislinked `tvmaze_%` homonym rows in migration `0041`.
+- **National Geographic Wild Mapping:** Mapped `National Geographic Wild` to `disney_plus_uk` across the provider normalizer, TVMaze client, and migration `0041`.
+
 ## [1.0.1] - 2026-12-22
 
 ### Changed
@@ -33,6 +40,7 @@ Initial public release of **TellyWatch** — a local-first, privacy-focused TV s
 - **Optional Dual-Tier Google Drive Cloud Backup:** Bring-your-own Google OAuth 2.0 loopback flow in Settings supporting debounced user-data sync and full SQLite snapshot (`VACUUM INTO`) backup and recovery.
 - **CLI & GitHub Distribution:** `--port`/`-p`, `--no-browser`/`--headless`, `--parent-pid`, `--help`/`-h`, and `--version`/`-V` CLI flags; cross-platform GitHub Releases (macOS Apple Silicon & Intel, Linux x86_64, Windows x86_64) with SHA-256 checksums, POSIX `install.sh`, and GitHub Pages site.
 
-[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/lbertrand/tellywatch/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/lbertrand/tellywatch/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/lbertrand/tellywatch/releases/tag/v1.0.0
