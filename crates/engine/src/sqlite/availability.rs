@@ -518,12 +518,12 @@ impl SqliteEngine {
         }
         sched_qb.push(")");
         if !title_keys.is_empty() {
-            sched_qb.push(" OR LOWER(TRIM(show_title)) IN (");
+            sched_qb.push(" OR (show_id IS NULL AND LOWER(TRIM(show_title)) IN (");
             let mut separated = sched_qb.separated(", ");
             for t in &title_keys {
                 separated.push_bind(t);
             }
-            sched_qb.push(")");
+            sched_qb.push("))");
         }
         sched_qb.push(") ORDER BY air_date ASC, air_time ASC");
 
@@ -560,8 +560,7 @@ impl SqliteEngine {
                 if chunk_id_set.contains(sid.as_str()) {
                     target_ids.push(sid.clone());
                 }
-            }
-            if target_ids.is_empty() {
+            } else {
                 let norm_title = row_show_title.trim().to_ascii_lowercase();
                 if let Some(matched) = title_to_ids.get(&norm_title) {
                     target_ids.extend(matched.iter().cloned());

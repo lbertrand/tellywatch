@@ -230,6 +230,14 @@ mod when_mapping_networks_to_uk_providers {
             Some(("channel4", "Channel 4", true))
         );
         assert_eq!(
+            map_network_to_uk_provider("National Geographic Wild"),
+            Some(("disney_plus_uk", "Disney+ UK", false))
+        );
+        assert_eq!(
+            engine::pure::ProviderNormalizer::normalize("National Geographic Wild").map(|c| c.slug),
+            Some("disney_plus_uk".to_string())
+        );
+        assert_eq!(
             map_network_to_uk_provider("4seven"),
             Some(("channel4", "Channel 4", true))
         );

@@ -789,3 +789,78 @@ async fn dig_290826_epg_sky_comedy_populates_provider_ids_on_watchlist_and_detai
         .expect("DIG detail must exist");
     assert_eq!(detail.provider_ids, vec!["sky_tv".to_string()]);
 }
+
+#[tokio::test]
+async fn homonym_schedule_linked_to_uk_traitors_does_not_contaminate_us_traitors() {
+    let (_dir, engine) = setup_engine().await;
+    seed_enabled_providers(&engine, &["bbc_iplayer"], &[]).await;
+
+    let (future_date,): (String,) = sqlx::query_as("SELECT DATE('now', '+5 days')")
+        .fetch_one(&engine.pool().await.unwrap())
+        .await
+        .unwrap();
+
+    seed_show(
+        &engine,
+        "215307",
+        "The Traitors",
+        Some("GB"),
+        Some("BBC One"),
+        "Returning Series",
+        &["bbc_iplayer"],
+        None,
+        &[],
+        &[ep("215307", 5, 1, "Episode 1", Some(&future_date))],
+    )
+    .await;
+
+    seed_show(
+        &engine,
+        "215943",
+        "The Traitors",
+        Some("US"),
+        Some("NBC"),
+        "Returning Series",
+        &[],
+        None,
+        &[],
+        &[ep("215943", 5, 1, "US Episode 1", None)],
+    )
+    .await;
+
+    let pool = engine.pool().await.unwrap();
+    sqlx::query(
+        "INSERT INTO schedule_items (id, show_title, episode_title, season_number, episode_number, air_date, air_time, provider_id, is_free_to_air, network_name, show_id) \
+         VALUES ('tvmaze_uk_traitors', 'The Traitors', 'Episode 1', 5, 1, ?, '20:00', 'bbc_iplayer', 1, 'BBC One', '215307')",
+    )
+    .bind(&future_date)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let us_avail = engine
+        .get_show_availability("215943")
+        .await
+        .expect("load US Traitors availability");
+    assert_eq!(
+        us_avail.next_uk_release, None,
+        "UK Traitors schedule (215307) must not leak into US Traitors (215943)"
+    );
+    assert!(
+        us_avail.watch_on.is_empty(),
+        "US Traitors must not inherit BBC iPlayer from UK Traitors schedule: {:?}",
+        us_avail.watch_on
+    );
+
+    let uk_avail = engine
+        .get_show_availability("215307")
+        .await
+        .expect("load UK Traitors availability");
+    assert_eq!(
+        uk_avail
+            .next_uk_release
+            .as_ref()
+            .map(|r| r.air_date.as_str()),
+        Some(future_date.as_str())
+    );
+}
