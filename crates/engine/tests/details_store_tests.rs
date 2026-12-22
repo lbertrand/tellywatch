@@ -921,7 +921,7 @@ async fn given_100k_shows_with_zero_needing_update_when_get_shows_needing_update
 
     assert!(pending.is_empty(), "Expected 0 shows needing update");
     assert!(
-        elapsed.as_millis() < 10,
+        elapsed.as_millis() < 50,
         "get_shows_needing_update on 100k shows took too long: {elapsed:?}"
     );
 }

@@ -93,7 +93,10 @@ where
         .unwrap_or(9090);
     let db_path = resolve_db_path();
 
-    info!("Starting tellywatch single-binary server");
+    info!(
+        "Starting tellywatch single-binary server (v{})",
+        env!("CARGO_PKG_VERSION")
+    );
     info!("{}", format_startup_status(&db_path));
     info!("tellywatch: Axum server bound successfully to {bind_addr}");
 
