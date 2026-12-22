@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-22
+
+### Fixed
+- **Completed Show Season Sweep:** `ShowAvailability::seasons_needing_uk_provider_check()` now skips `Completed` shows and shows with no `next_to_watch` episode, avoiding unnecessary daily TMDB season watch-provider requests on finished shows.
+
 ## [1.0.3] - 2026-12-22
 
 ### Fixed
@@ -50,7 +55,8 @@ Initial public release of **TellyWatch** — a local-first, privacy-focused TV s
 - **Optional Dual-Tier Google Drive Cloud Backup:** Bring-your-own Google OAuth 2.0 loopback flow in Settings supporting debounced user-data sync and full SQLite snapshot (`VACUUM INTO`) backup and recovery.
 - **CLI & GitHub Distribution:** `--port`/`-p`, `--no-browser`/`--headless`, `--parent-pid`, `--help`/`-h`, and `--version`/`-V` CLI flags; cross-platform GitHub Releases (macOS Apple Silicon & Intel, Linux x86_64, Windows x86_64) with SHA-256 checksums, POSIX `install.sh`, and GitHub Pages site.
 
-[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.0.3...HEAD
+[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.0.4...HEAD
+[1.0.4]: https://github.com/lbertrand/tellywatch/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/lbertrand/tellywatch/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/lbertrand/tellywatch/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/lbertrand/tellywatch/compare/v1.0.0...v1.0.1

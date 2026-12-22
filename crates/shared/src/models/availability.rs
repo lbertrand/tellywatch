@@ -255,15 +255,21 @@ impl ShowAvailability {
     }
 
     /// Returns sorted, distinct regular season numbers (`> 0`) from `next_to_watch`
-    /// (or season 1 if unset) up to the latest regular season that contain at least
-    /// one unconfirmed episode (`OriginDateOnly` or `Unconfirmed`).
+    /// up to the latest regular season that contain at least one unconfirmed episode
+    /// (`OriginDateOnly` or `Unconfirmed`). Returns empty when the show is `Completed`
+    /// or has no `next_to_watch` episode.
     pub fn seasons_needing_uk_provider_check(&self) -> Vec<u32> {
-        let start_season = self
+        if matches!(self.category, WatchCategory::Completed) {
+            return Vec::new();
+        }
+        let Some(start_season) = self
             .next_to_watch
             .as_ref()
             .map(|n| n.season_number)
             .filter(|&s| s > 0)
-            .unwrap_or(1);
+        else {
+            return Vec::new();
+        };
         let Some(&max_season) = self
             .episode_status
             .keys()
@@ -477,5 +483,26 @@ mod tests {
             ..Default::default()
         };
         assert!(none_needed.seasons_needing_uk_provider_check().is_empty());
+
+        let mut completed_status = BTreeMap::new();
+        for s in 1..=4 {
+            completed_status.insert(
+                (s, 1),
+                RegionalDate::OriginDateOnly {
+                    origin_country: "US".into(),
+                    date: format!("201{s}-01-01"),
+                },
+            );
+        }
+        let completed_avail = ShowAvailability {
+            show_id: "60802".into(),
+            category: WatchCategory::Completed,
+            next_to_watch: None,
+            episode_status: completed_status,
+            ..Default::default()
+        };
+        assert!(completed_avail
+            .seasons_needing_uk_provider_check()
+            .is_empty());
     }
 }
