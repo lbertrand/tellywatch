@@ -334,7 +334,7 @@ impl ShowDetailStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
-        let provider_links: Vec<ProviderDeepLink> = provider_rows
+        let mut provider_links: Vec<ProviderDeepLink> = provider_rows
             .into_iter()
             .map(
                 |(provider_id, provider_name, icon_slug, url)| ProviderDeepLink {
@@ -354,13 +354,29 @@ impl ShowDetailStore for SqliteEngine {
                 .map(|l| l.provider_id.clone())
                 .collect();
         }
-        if provider_ids.is_empty() {
-            if let Some(net) = row.original_network.as_deref() {
+        if let Some(net) = row.original_network.as_deref() {
+            for seg in net.split(',').map(str::trim).filter(|s| !s.is_empty()) {
                 if let Some(inferred) = shared::models::infer_uk_provider_from_network(
-                    net,
+                    seg,
                     row.origin_country.as_deref(),
                 ) {
-                    provider_ids.push(inferred.to_string());
+                    if !provider_ids.iter().any(|p| p == inferred) {
+                        provider_ids.push(inferred.to_string());
+                    }
+                    if !provider_links.iter().any(|l| l.provider_id == inferred) {
+                        let display_name =
+                            shared::models::canonical_provider_display_name(inferred)
+                                .unwrap_or(inferred)
+                                .to_string();
+                        provider_links.push(ProviderDeepLink {
+                            provider_id: inferred.to_string(),
+                            provider_name: display_name,
+                            icon_slug: Some(inferred.to_string()),
+                            url: format!(
+                                "https://www.themoviedb.org/tv/{resolved_id}/watch?locale=GB"
+                            ),
+                        });
+                    }
                 }
             }
         }

@@ -3,10 +3,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use shared::models::{
     canonical_display_priority, canonical_provider_display_name, format_uk_streaming_label,
-    infer_uk_provider_from_network, is_global_svod_network, is_global_svod_provider,
-    is_uk_domestic_network, is_uk_ott_sky_provider, matches_sky_linear_subscription,
-    matches_subscription, AvailabilityBadge, DateSource, EpisodeAvailability, NextEpisodeAirInfo,
-    RegionalDate, ShowAvailability, ShowProgress, UpNextEpisode, WatchCategory,
+    infer_uk_provider_from_network, is_global_svod_network, is_uk_domestic_network,
+    is_uk_ott_sky_provider, matches_sky_linear_subscription, matches_subscription,
+    AvailabilityBadge, DateSource, EpisodeAvailability, NextEpisodeAirInfo, RegionalDate,
+    ShowAvailability, ShowProgress, UpNextEpisode, WatchCategory,
 };
 
 /// Minimal regular-episode metadata needed to resolve regional UK availability.
@@ -287,8 +287,14 @@ impl ResolutionContext {
         let watch_on: Vec<String> = enabled_pairs.iter().map(|p| p.2.clone()).collect();
         let has_enabled_uk_provider = !enabled_pairs.is_empty();
 
-        // Check if original_network maps to an enabled global day-and-date SVOD,
-        // or if any enabled gb_provider is a global day-and-date SVOD.
+        // Check if original_network maps to an enabled global day-and-date SVOD.
+        // Only fall back to series-level gb_providers for Disney-owned ABC originals
+        // so US cable/broadcast shows with back-catalogue SVOD deals (e.g. FROM on
+        // Netflix UK, Memory of a Killer on Prime Video UK) don't falsely claim
+        // day-and-date release for future seasons.
+        let has_global_svod_network = network_segments
+            .iter()
+            .any(|seg| is_global_svod_network(seg));
         let network_svod_label = network_segments.iter().find_map(|seg| {
             if is_global_svod_network(seg) {
                 if let Some(inferred) =
@@ -303,13 +309,21 @@ impl ResolutionContext {
             }
             None
         });
-        let provider_svod_label = enabled_pairs.iter().find_map(|(_, canonical, display)| {
-            if is_global_svod_provider(canonical) {
-                Some(display.clone())
-            } else {
-                None
-            }
-        });
+        let provider_svod_label = if !has_global_svod_network
+            && network_segments
+                .iter()
+                .any(|seg| seg.eq_ignore_ascii_case("abc"))
+        {
+            enabled_pairs.iter().find_map(|(_, canonical, display)| {
+                if canonical == "disney_plus_uk" {
+                    Some(display.clone())
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
         let day_and_date_provider_label = network_svod_label.or(provider_svod_label);
 
         let is_uk_domestic = is_uk_origin_country(input.origin_country.as_deref())
@@ -2211,5 +2225,68 @@ mod tests {
                 source: DateSource::UkEpg,
             })
         );
+    }
+
+    #[test]
+    fn from_124364_mgm_plus_with_netflix_back_catalogue_does_not_claim_day_and_date() {
+        let avail = ShowAvailabilityResolver::resolve(
+            &ShowAvailabilityInput {
+                show_id: "124364".into(),
+                show_title: Some("FROM".into()),
+                origin_country: Some("US".into()),
+                original_network: Some("MGM+".into()),
+                status: Some("Returning Series".into()),
+                gb_providers: vec!["netflix_uk".into(), "sky_tv".into()],
+                enabled_subscriptions: subs(&["netflix_uk", "sky_tv"]),
+                episodes: vec![
+                    ep(
+                        1,
+                        1,
+                        "Long Day's Journey Into Night",
+                        Some("2022-02-20"),
+                        true,
+                    ),
+                    ep(4, 1, "Season 4 Premiere", Some("2027-03-01"), false),
+                ],
+                ..Default::default()
+            },
+            "2026-12-22",
+        );
+
+        assert_eq!(
+            avail.episode_status.get(&(4, 1)),
+            Some(&RegionalDate::OriginDateOnly {
+                origin_country: "US".into(),
+                date: "2027-03-01".into(),
+            })
+        );
+        assert!(avail.lacks_confirmed_uk_schedule);
+    }
+
+    #[test]
+    fn memory_of_a_killer_291339_fox_with_prime_video_does_not_claim_day_and_date() {
+        let avail = ShowAvailabilityResolver::resolve(
+            &ShowAvailabilityInput {
+                show_id: "291339".into(),
+                show_title: Some("Memory of a Killer".into()),
+                origin_country: Some("US".into()),
+                original_network: Some("FOX".into()),
+                status: Some("Returning Series".into()),
+                gb_providers: vec!["prime_video_uk".into()],
+                enabled_subscriptions: subs(&["prime_video_uk"]),
+                episodes: vec![ep(1, 1, "Pilot", Some("2027-02-01"), false)],
+                ..Default::default()
+            },
+            "2026-12-22",
+        );
+
+        assert_eq!(
+            avail.episode_status.get(&(1, 1)),
+            Some(&RegionalDate::OriginDateOnly {
+                origin_country: "US".into(),
+                date: "2027-02-01".into(),
+            })
+        );
+        assert!(avail.lacks_confirmed_uk_schedule);
     }
 }
