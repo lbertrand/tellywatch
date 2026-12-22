@@ -74,38 +74,29 @@ pub async fn get_show_detail(
                     .filter(|c| !c.is_empty())
                     .map(|c| !c.eq_ignore_ascii_case("GB") && !c.eq_ignore_ascii_case("UK"))
                     .unwrap_or(false);
-                let lacks_uk = detail
+                let seasons_to_check = detail
                     .availability
                     .as_ref()
-                    .map(|a| a.lacks_confirmed_uk_schedule)
-                    .unwrap_or(false);
+                    .map(|a| a.seasons_needing_uk_provider_check())
+                    .unwrap_or_default();
 
-                if is_non_uk && lacks_uk {
+                if is_non_uk && !seasons_to_check.is_empty() {
                     if let (Some(ref tmdb_client), Some(ref wp_cache)) =
                         (&state.tmdb_client, &state.watch_provider_cache)
                     {
-                        let latest_season = detail
-                            .availability
-                            .as_ref()
-                            .and_then(|a| {
-                                a.next_to_watch
-                                    .as_ref()
-                                    .map(|n| n.season_number)
-                                    .or_else(|| a.episode_status.keys().map(|(s, _)| *s).max())
-                            })
-                            .filter(|&s| s > 0);
-                        if let Some(season_num) = latest_season {
-                            let client = tmdb_client.clone();
-                            let cache = wp_cache.clone();
-                            let region = state
-                                .config_store
-                                .get_region()
-                                .await
-                                .unwrap_or_else(|_| "GB".to_string());
-                            let show_id_bg = canonical_id.clone();
-                            let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
-                            tokio::spawn(async move {
-                                let has_providers = match client
+                        let client = tmdb_client.clone();
+                        let cache = wp_cache.clone();
+                        let region = state
+                            .config_store
+                            .get_region()
+                            .await
+                            .unwrap_or_else(|_| "GB".to_string());
+                        let show_id_bg = canonical_id.clone();
+                        let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
+                        tokio::spawn(async move {
+                            let mut any_found = false;
+                            for season_num in seasons_to_check {
+                                match client
                                     .fetch_tv_watch_providers_cached(
                                         &show_id_bg,
                                         Some(season_num),
@@ -114,26 +105,27 @@ pub async fn get_show_detail(
                                     )
                                     .await
                                 {
-                                    Ok(res) => !res.provider_ids.is_empty(),
+                                    Ok(res) if !res.provider_ids.is_empty() => {
+                                        any_found = true;
+                                    }
+                                    Ok(_) => {}
                                     Err(e) => {
                                         tracing::debug!(
                                             "Background season watch/providers check failed for {show_id_bg} S{season_num}: {e}"
                                         );
-                                        false
                                     }
-                                };
-                                let _ = tx.send(has_providers);
-                            });
-
-                            if let Ok(Ok(true)) =
-                                tokio::time::timeout(std::time::Duration::from_millis(1500), rx)
-                                    .await
-                            {
-                                if let Ok(Some(refreshed)) =
-                                    state.show_detail_store.get_show_detail(&canonical_id).await
-                                {
-                                    detail = refreshed;
                                 }
+                            }
+                            let _ = tx.send(any_found);
+                        });
+
+                        if let Ok(Ok(true)) =
+                            tokio::time::timeout(std::time::Duration::from_millis(1500), rx).await
+                        {
+                            if let Ok(Some(refreshed)) =
+                                state.show_detail_store.get_show_detail(&canonical_id).await
+                            {
+                                detail = refreshed;
                             }
                         }
                     }

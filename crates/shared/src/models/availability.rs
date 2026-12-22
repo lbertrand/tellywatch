@@ -253,6 +253,43 @@ impl ShowAvailability {
             WatchCategory::AvailableNow { in_progress: true }
         )
     }
+
+    /// Returns sorted, distinct regular season numbers (`> 0`) from `next_to_watch`
+    /// (or season 1 if unset) up to the latest regular season that contain at least
+    /// one unconfirmed episode (`OriginDateOnly` or `Unconfirmed`).
+    pub fn seasons_needing_uk_provider_check(&self) -> Vec<u32> {
+        let start_season = self
+            .next_to_watch
+            .as_ref()
+            .map(|n| n.season_number)
+            .filter(|&s| s > 0)
+            .unwrap_or(1);
+        let Some(&max_season) = self
+            .episode_status
+            .keys()
+            .map(|(s, _)| s)
+            .filter(|&&s| s > 0)
+            .max()
+        else {
+            return Vec::new();
+        };
+        if start_season > max_season {
+            return Vec::new();
+        }
+        let mut seasons = std::collections::BTreeSet::new();
+        for (&(season, _), status) in &self.episode_status {
+            if season >= start_season
+                && season <= max_season
+                && matches!(
+                    status,
+                    RegionalDate::OriginDateOnly { .. } | RegionalDate::Unconfirmed
+                )
+            {
+                seasons.insert(season);
+            }
+        }
+        seasons.into_iter().collect()
+    }
 }
 
 #[cfg(test)]
@@ -363,5 +400,82 @@ mod tests {
             let b: DateSource = serde_json::from_str(&s).unwrap();
             assert_eq!(b, src);
         }
+    }
+
+    #[test]
+    fn seasons_needing_uk_provider_check_covers_next_to_watch_through_current() {
+        let mut episode_status = BTreeMap::new();
+        episode_status.insert(
+            (1, 1),
+            RegionalDate::Confirmed {
+                date: "2025-10-05".into(),
+                air_time: None,
+                network_or_provider: Some("UKTV Play".into()),
+                source: DateSource::BackCatalogue,
+            },
+        );
+        episode_status.insert(
+            (2, 1),
+            RegionalDate::OriginDateOnly {
+                origin_country: "US".into(),
+                date: "2026-10-18".into(),
+            },
+        );
+        let maigret_avail = ShowAvailability {
+            show_id: "271051".into(),
+            next_to_watch: Some(EpisodeAvailability {
+                season_number: 1,
+                episode_number: 1,
+                title: "Ep 1".into(),
+                regional_date: episode_status.get(&(1, 1)).cloned().unwrap(),
+            }),
+            episode_status,
+            ..Default::default()
+        };
+        assert_eq!(maigret_avail.seasons_needing_uk_provider_check(), vec![2]);
+
+        let mut multi_status = BTreeMap::new();
+        for s in 1..=4 {
+            multi_status.insert(
+                (s, 1),
+                RegionalDate::OriginDateOnly {
+                    origin_country: "US".into(),
+                    date: format!("202{s}-01-01"),
+                },
+            );
+        }
+        let multi_avail = ShowAvailability {
+            show_id: "999".into(),
+            next_to_watch: Some(EpisodeAvailability {
+                season_number: 2,
+                episode_number: 1,
+                title: "S2E1".into(),
+                regional_date: multi_status.get(&(2, 1)).cloned().unwrap(),
+            }),
+            episode_status: multi_status,
+            ..Default::default()
+        };
+        assert_eq!(
+            multi_avail.seasons_needing_uk_provider_check(),
+            vec![2, 3, 4]
+        );
+
+        let mut confirmed_or_tba = BTreeMap::new();
+        confirmed_or_tba.insert(
+            (1, 1),
+            RegionalDate::Confirmed {
+                date: "2026-01-01".into(),
+                air_time: None,
+                network_or_provider: Some("BBC iPlayer".into()),
+                source: DateSource::UkDomestic,
+            },
+        );
+        confirmed_or_tba.insert((2, 1), RegionalDate::Tba);
+        let none_needed = ShowAvailability {
+            show_id: "1000".into(),
+            episode_status: confirmed_or_tba,
+            ..Default::default()
+        };
+        assert!(none_needed.seasons_needing_uk_provider_check().is_empty());
     }
 }

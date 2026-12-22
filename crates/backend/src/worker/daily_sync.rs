@@ -338,47 +338,49 @@ impl DailySyncService {
                 let region = cfg.get_region().await.unwrap_or_else(|_| "GB".to_string());
                 if region.eq_ignore_ascii_case("GB") || region.eq_ignore_ascii_case("UK") {
                     if let Ok(watchlist) = self.sqlite_engine.get_watchlist().await {
-                        let mut checked = 0usize;
+                        let mut checked_shows = 0usize;
+                        let mut checked_seasons = 0usize;
                         let mut confirmed = 0usize;
                         for entry in watchlist {
                             let Some(ref avail) = entry.availability else {
                                 continue;
                             };
-                            if !avail.lacks_confirmed_uk_schedule {
+                            let seasons_to_check = avail.seasons_needing_uk_provider_check();
+                            if seasons_to_check.is_empty() {
                                 continue;
                             }
-                            let Some(season_num) = avail
-                                .next_to_watch
-                                .as_ref()
-                                .map(|n| n.season_number)
-                                .or_else(|| avail.episode_status.keys().map(|(s, _)| *s).max())
-                                .filter(|&s| s > 0)
-                            else {
-                                continue;
-                            };
-                            checked += 1;
-                            match client
-                                .fetch_tv_watch_providers_cached(
-                                    &entry.show_id,
-                                    Some(season_num),
-                                    &region,
-                                    &**cache,
-                                )
-                                .await
-                            {
-                                Ok(res) if !res.provider_ids.is_empty() => confirmed += 1,
-                                Ok(_) => {}
-                                Err(e) => {
-                                    tracing::debug!(
-                                        "Daily sync: Season watch/providers check failed for {} S{season_num}: {e}",
-                                        entry.show_id
-                                    );
+                            checked_shows += 1;
+                            let mut show_confirmed = false;
+                            for season_num in seasons_to_check {
+                                checked_seasons += 1;
+                                match client
+                                    .fetch_tv_watch_providers_cached(
+                                        &entry.show_id,
+                                        Some(season_num),
+                                        &region,
+                                        &**cache,
+                                    )
+                                    .await
+                                {
+                                    Ok(res) if !res.provider_ids.is_empty() => {
+                                        show_confirmed = true;
+                                    }
+                                    Ok(_) => {}
+                                    Err(e) => {
+                                        tracing::debug!(
+                                            "Daily sync: Season watch/providers check failed for {} S{season_num}: {e}",
+                                            entry.show_id
+                                        );
+                                    }
                                 }
                             }
+                            if show_confirmed {
+                                confirmed += 1;
+                            }
                         }
-                        if checked > 0 {
+                        if checked_shows > 0 {
                             tracing::info!(
-                                "Daily sync: Season watch-provider sweep checked {checked} unconfirmed watchlist show(s) ({confirmed} with UK providers)"
+                                "Daily sync: Season watch-provider sweep checked {checked_seasons} season(s) across {checked_shows} watchlist show(s) ({confirmed} with UK providers)"
                             );
                         }
                     }

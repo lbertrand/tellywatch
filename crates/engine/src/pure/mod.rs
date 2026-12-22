@@ -31,7 +31,7 @@ pub use shared::models::{DashboardData, RawScheduleDrop, TrendingShowCard, Upcom
 pub use up_next::UpNextEngine;
 pub use xmltv::{
     canonicalize_uk_epg_channel, epg_lookup_keys, epg_titles_match,
-    match_epg_description_to_episode, normalize_epg_title, parse_episode_num,
-    parse_xmltv_timestamp, strip_epg_title_prefixes, strip_leading_article, EpgSyncMetadata,
-    XmltvChannel, XmltvParser, XmltvProgramme,
+    match_epg_description_title_to_episode, match_epg_description_to_episode, normalize_epg_title,
+    parse_episode_num, parse_xmltv_timestamp, strip_epg_title_prefixes, strip_leading_article,
+    EpgSyncMetadata, XmltvChannel, XmltvParser, XmltvProgramme,
 };

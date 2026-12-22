@@ -360,6 +360,11 @@ impl ResolutionContext {
         let mut max_enabled_epg_ep_by_season: HashMap<u32, (u32, String, String)> = HashMap::new();
 
         if !skip_epg_matching {
+            let episode_titles: Vec<(u32, u32, &str)> = regular_episodes
+                .iter()
+                .map(|e| (e.season_number, e.episode_number, e.name.as_str()))
+                .collect();
+
             let episode_overviews: Vec<(u32, u32, &str)> = regular_episodes
                 .iter()
                 .filter_map(|e| {
@@ -398,15 +403,24 @@ impl ResolutionContext {
                                 }
                             });
 
-                        by_sub.or_else(|| {
-                            epg.description.as_deref().and_then(|desc| {
-                                crate::pure::xmltv::match_epg_description_to_episode(
-                                    desc,
-                                    input.show_title.as_deref(),
-                                    &episode_overviews,
-                                )
+                        by_sub
+                            .or_else(|| {
+                                epg.description.as_deref().and_then(|desc| {
+                                    crate::pure::xmltv::match_epg_description_title_to_episode(
+                                        desc,
+                                        &episode_titles,
+                                    )
+                                })
                             })
-                        })
+                            .or_else(|| {
+                                epg.description.as_deref().and_then(|desc| {
+                                    crate::pure::xmltv::match_epg_description_to_episode(
+                                        desc,
+                                        input.show_title.as_deref(),
+                                        &episode_overviews,
+                                    )
+                                })
+                            })
                     }
                 };
 
@@ -607,12 +621,12 @@ impl ResolutionContext {
             }
         }
 
-        // Tier 3: UK Streaming / Simulcast Check via TMDB watch/providers (NOW / Sky Go / Sky).
+        // Tier 3: UK Streaming / Simulcast Check via TMDB watch/providers across all enabled UK providers.
         // Only applies when the episode has already aired/dropped (tmdb_date <= uk_today), AND:
         // - explicit season-level TMDB `/season/{n}/watch/providers` is present for `season_number`, OR
         // - this is a single-season (Season 1) show where series-level providers unambiguously describe S1.
         // This prevents multi-season shows (e.g. Murdoch Mysteries S20, The Gilded Age S4) from falsely
-        // flipping to AvailableNow just because prior seasons are on Sky/NOW.
+        // flipping to AvailableNow just because prior seasons are on Sky/NOW/UKTV Play.
         if tmdb_date.as_str() <= uk_today {
             let candidate_providers: Option<&[String]> =
                 if let Some(season_providers) = self.season_gb_providers.get(&season_number) {
@@ -624,19 +638,35 @@ impl ResolutionContext {
                 };
 
             if let Some(providers) = candidate_providers {
-                let matched_sky_ott: Vec<String> = providers
-                    .iter()
-                    .filter(|p| {
-                        is_uk_ott_sky_provider(p)
-                            && matches_subscription(p, &self.enabled_subscriptions)
-                    })
-                    .cloned()
-                    .collect();
-                if !matched_sky_ott.is_empty() {
+                let mut seen_matched: HashSet<String> = HashSet::new();
+                let mut matched_sorted: Vec<(u32, String, String)> = Vec::new();
+                for p in providers {
+                    if matches_subscription(p, &self.enabled_subscriptions) {
+                        let canonical = canonicalize_provider_key(p);
+                        if seen_matched.insert(canonical.clone()) {
+                            let prio = canonical_display_priority(&canonical);
+                            matched_sorted.push((prio, canonical, p.clone()));
+                        }
+                    }
+                }
+                matched_sorted.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+
+                if !matched_sorted.is_empty() {
+                    let matched_raw: Vec<String> = matched_sorted
+                        .iter()
+                        .map(|(_, _, raw)| raw.clone())
+                        .collect();
+                    let label = if matched_raw.iter().all(|p| is_uk_ott_sky_provider(p)) {
+                        format_uk_streaming_label(&matched_raw)
+                    } else {
+                        canonical_provider_display_name(&matched_sorted[0].1)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| matched_sorted[0].2.clone())
+                    };
                     return RegionalDate::Confirmed {
                         date: tmdb_date,
                         air_time: None,
-                        network_or_provider: Some(format_uk_streaming_label(&matched_sky_ott)),
+                        network_or_provider: Some(label),
                         source: DateSource::UkStreamingProvider,
                     };
                 }
@@ -2038,5 +2068,148 @@ mod tests {
         assert_eq!(avail.badge, AvailabilityBadge::Drops("2027-01-13".into()));
         assert_eq!(avail.watch_on, vec!["Disney+ UK".to_string()]);
         assert!(!avail.lacks_confirmed_uk_schedule);
+    }
+
+    #[test]
+    fn maigret_s2_resolves_tier_3_on_uktv_play_only_when_season_confirmed_and_enabled() {
+        let mut season_gb_providers = HashMap::new();
+        season_gb_providers.insert(2, vec!["uktv_play".into()]);
+
+        let base_input = ShowAvailabilityInput {
+            show_id: "271051".into(),
+            show_title: Some("Maigret".into()),
+            origin_country: Some("US".into()),
+            original_network: Some("PBS".into()),
+            status: Some("Returning Series".into()),
+            gb_providers: vec!["uktv_play".into()],
+            season_gb_providers,
+            enabled_subscriptions: subs(&["uktv_play"]),
+            episodes: vec![
+                ep(1, 1, "S1E1", Some("2025-10-05"), true),
+                ep(2, 1, "\"The Hanged Man\" (1)", Some("2026-10-18"), false),
+                ep(2, 2, "\"The Hanged Man\" (2)", Some("2026-10-25"), false),
+            ],
+            ..Default::default()
+        };
+
+        let avail = ShowAvailabilityResolver::resolve(&base_input, "2026-12-22");
+        assert_eq!(
+            avail.episode_status.get(&(2, 1)),
+            Some(&RegionalDate::Confirmed {
+                date: "2026-10-18".into(),
+                air_time: None,
+                network_or_provider: Some("UKTV Play".into()),
+                source: DateSource::UkStreamingProvider,
+            })
+        );
+        assert_eq!(
+            avail.category,
+            WatchCategory::AvailableNow { in_progress: true }
+        );
+        assert!(!avail.lacks_confirmed_uk_schedule);
+
+        // If uktv_play is not enabled, S2 resolves to NotOnYourServices
+        let mut disabled_input = base_input.clone();
+        disabled_input.enabled_subscriptions = subs(&["sky_tv"]);
+        let disabled_avail = ShowAvailabilityResolver::resolve(&disabled_input, "2026-12-22");
+        assert_eq!(
+            disabled_avail.episode_status.get(&(2, 1)),
+            Some(&RegionalDate::NotOnYourServices)
+        );
+
+        // If S2 episode has not aired yet (tmdb_date > uk_today), it stays OriginDateOnly
+        let future_avail = ShowAvailabilityResolver::resolve(&base_input, "2026-10-01");
+        assert_eq!(
+            future_avail.episode_status.get(&(2, 1)),
+            Some(&RegionalDate::OriginDateOnly {
+                origin_country: "US".into(),
+                date: "2026-10-18".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn traitors_us_s5_resolves_tier_3_on_bbc_iplayer_when_season_confirmed() {
+        let mut season_gb_providers = HashMap::new();
+        season_gb_providers.insert(5, vec!["bbc_iplayer".into()]);
+
+        let avail = ShowAvailabilityResolver::resolve(
+            &ShowAvailabilityInput {
+                show_id: "215943".into(),
+                show_title: Some("The Traitors".into()),
+                origin_country: Some("US".into()),
+                original_network: Some("NBC".into()),
+                status: Some("Returning Series".into()),
+                gb_providers: vec!["bbc_iplayer".into()],
+                season_gb_providers,
+                enabled_subscriptions: subs(&["bbc_iplayer"]),
+                episodes: vec![
+                    ep(4, 1, "S4E1", Some("2025-12-01"), true),
+                    ep(5, 1, "S5E1", Some("2026-09-17"), false),
+                ],
+                ..Default::default()
+            },
+            "2026-12-22",
+        );
+
+        assert_eq!(
+            avail.episode_status.get(&(5, 1)),
+            Some(&RegionalDate::Confirmed {
+                date: "2026-09-17".into(),
+                air_time: None,
+                network_or_provider: Some("BBC iPlayer".into()),
+                source: DateSource::UkStreamingProvider,
+            })
+        );
+        assert_eq!(
+            avail.category,
+            WatchCategory::AvailableNow { in_progress: true }
+        );
+    }
+
+    #[test]
+    fn open_epg_description_title_prefix_matches_episode_without_overview_overlap() {
+        let avail = ShowAvailabilityResolver::resolve(
+            &ShowAvailabilityInput {
+                show_id: "271051".into(),
+                show_title: Some("Maigret".into()),
+                origin_country: Some("US".into()),
+                original_network: Some("PBS".into()),
+                status: Some("Returning Series".into()),
+                gb_providers: vec!["uktv_play".into()],
+                enabled_subscriptions: subs(&["uktv_play"]),
+                episodes: vec![
+                    ep(1, 5, "Maigret Comes Home (1)", Some("2025-11-02"), false),
+                    ep(1, 6, "Maigret Comes Home (2)", Some("2025-11-09"), false),
+                    ep(2, 1, "\"The Hanged Man\" (1)", Some("2026-10-18"), false),
+                ],
+                uk_epg: vec![EpgFact {
+                    channel_name: "U&Drama".into(),
+                    provider_id: "uktv_play".into(),
+                    season_number: None,
+                    episode_number: None,
+                    sub_title: None,
+                    description: Some(
+                        "The Hanged Man: Part 1: Completely rewritten synopsis for UK TV listings."
+                            .into(),
+                    ),
+                    uk_air_date: "2026-12-22".into(),
+                    uk_air_time: "20:00".into(),
+                    is_enabled: true,
+                }],
+                ..Default::default()
+            },
+            "2026-12-22",
+        );
+
+        assert_eq!(
+            avail.episode_status.get(&(2, 1)),
+            Some(&RegionalDate::Confirmed {
+                date: "2026-12-22".into(),
+                air_time: Some("20:00".into()),
+                network_or_provider: Some("U&Drama".into()),
+                source: DateSource::UkEpg,
+            })
+        );
     }
 }
