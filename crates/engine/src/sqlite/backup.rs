@@ -116,7 +116,6 @@ impl SqliteEngine {
             r#"
             SELECT show_id, season_number, episode_number, watched_at
             FROM user_watch_history
-            WHERE season_number > 0
             ORDER BY show_id ASC, season_number ASC, episode_number ASC
             "#,
         )
@@ -129,9 +128,6 @@ impl SqliteEngine {
             .filter_map(|(show_id, season_number, episode_number, watched_at)| {
                 let s = u32::try_from(season_number).ok()?;
                 let e = u32::try_from(episode_number).ok()?;
-                if s == 0 {
-                    return None;
-                }
                 Some(BackupWatchedEpisode {
                     show_id,
                     season_number: s,
@@ -337,7 +333,7 @@ async fn import_watch_history_tx(
 
     for ep in watched_episodes {
         let show_id = ep.show_id.trim();
-        if show_id.is_empty() || ep.season_number == 0 {
+        if show_id.is_empty() {
             continue;
         }
         if !watchlist_ids.contains(show_id) {
@@ -358,6 +354,11 @@ async fn import_watch_history_tx(
     }
 
     for (show_id, season_num) in seasons {
+        let season_name = if season_num == 0 {
+            "Specials".to_string()
+        } else {
+            format!("Season {season_num}")
+        };
         sqlx::query(
             r#"
             INSERT OR IGNORE INTO seasons (show_id, season_number, episode_count, name)
@@ -366,13 +367,13 @@ async fn import_watch_history_tx(
         )
         .bind(show_id)
         .bind(season_num as i64)
-        .bind(format!("Season {season_num}"))
+        .bind(season_name)
         .execute(&mut *conn)
         .await
         .map_err(|e| EngineError::DatabaseError(format!("Failed to ensure season stub: {e}")))?;
     }
 
-    sqlx::query("DELETE FROM user_watch_history WHERE season_number > 0")
+    sqlx::query("DELETE FROM user_watch_history")
         .execute(&mut *conn)
         .await
         .map_err(|e| EngineError::DatabaseError(format!("Failed to clear watch history: {e}")))?;
@@ -380,7 +381,7 @@ async fn import_watch_history_tx(
     let mut count = 0u64;
     for ep in watched_episodes {
         let show_id = ep.show_id.trim();
-        if show_id.is_empty() || ep.season_number == 0 {
+        if show_id.is_empty() {
             continue;
         }
         sqlx::query(

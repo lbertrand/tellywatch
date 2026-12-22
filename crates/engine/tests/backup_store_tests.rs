@@ -170,10 +170,12 @@ async fn tier1_export_and_blank_db_import_preserve_fks_exclude_specials_and_queu
     assert_eq!(exported.watchlist.len(), 1);
     assert_eq!(exported.watchlist[0].show_id, "1399");
     assert_eq!(exported.watchlist[0].title, "Game of Thrones");
-    // Season 0 special excluded
-    assert_eq!(exported.watched_episodes.len(), 1);
-    assert_eq!(exported.watched_episodes[0].season_number, 1);
+    // Season 0 special included alongside regular seasons
+    assert_eq!(exported.watched_episodes.len(), 2);
+    assert_eq!(exported.watched_episodes[0].season_number, 0);
     assert_eq!(exported.watched_episodes[0].episode_number, 1);
+    assert_eq!(exported.watched_episodes[1].season_number, 1);
+    assert_eq!(exported.watched_episodes[1].episode_number, 1);
     assert!(exported
         .subscriptions
         .iter()
@@ -212,7 +214,7 @@ async fn tier1_export_and_blank_db_import_preserve_fks_exclude_specials_and_queu
         .await
         .unwrap();
     assert_eq!(summary.restored_watchlist_shows, 1);
-    assert_eq!(summary.restored_watched_episodes, 2);
+    assert_eq!(summary.restored_watched_episodes, 3);
     assert_eq!(summary.queued_hydration_shows, 1);
 
     let blank_pool = blank_engine.pool().await.unwrap();
@@ -231,6 +233,21 @@ async fn tier1_export_and_blank_db_import_preserve_fks_exclude_specials_and_queu
         .unwrap());
     let blank_watchlist = blank_engine.get_watchlist().await.unwrap();
     assert_eq!(blank_watchlist[0].title, "Game of Thrones");
+
+    let restored_special_season: (String,) =
+        sqlx::query_as("SELECT name FROM seasons WHERE show_id = '1399' AND season_number = 0")
+            .fetch_one(&blank_pool)
+            .await
+            .unwrap();
+    assert_eq!(restored_special_season.0, "Specials");
+
+    let restored_special_watched: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM user_watch_history WHERE show_id = '1399' AND season_number = 0 AND episode_number = 1",
+    )
+    .fetch_one(&blank_pool)
+    .await
+    .unwrap();
+    assert_eq!(restored_special_watched.0, 1);
 }
 
 #[tokio::test]
