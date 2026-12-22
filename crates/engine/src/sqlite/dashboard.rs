@@ -123,7 +123,7 @@ impl DashboardStore for SqliteEngine {
                     SELECT 1 FROM schedule_items si
                     WHERE si.season_number = e.season_number
                       AND si.episode_number = e.episode_number
-                      AND (si.show_id = e.show_id OR LOWER(TRIM(si.show_title)) = LOWER(TRIM(sh.title)))
+                      AND (si.show_id = e.show_id OR (si.show_id IS NULL AND LOWER(TRIM(si.show_title)) = LOWER(TRIM(sh.title))))
                 ) as has_uk_schedule
             FROM episodes e
             JOIN shows sh ON e.show_id = sh.id
@@ -257,7 +257,7 @@ impl DashboardStore for SqliteEngine {
                     SELECT 1 FROM schedule_items si
                     WHERE si.season_number = 1
                       AND si.episode_number = 1
-                      AND (si.show_id = e.show_id OR LOWER(TRIM(si.show_title)) = LOWER(TRIM(sh.title)))
+                      AND (si.show_id = e.show_id OR (si.show_id IS NULL AND LOWER(TRIM(si.show_title)) = LOWER(TRIM(sh.title))))
                 ) as has_uk_schedule
             FROM episodes e
             JOIN shows sh ON e.show_id = sh.id

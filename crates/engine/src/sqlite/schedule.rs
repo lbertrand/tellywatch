@@ -45,8 +45,20 @@ impl ScheduleStore for SqliteEngine {
                 s.network_name,
                 COALESCE(
                     s.show_id,
-                    (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title)) LIMIT 1),
-                    (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.original_title)) = LOWER(TRIM(s.show_title)) LIMIT 1)
+                    (SELECT sh.id FROM shows sh
+                     WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(s.show_title))
+                     ORDER BY
+                       (CASE WHEN EXISTS (SELECT 1 FROM watchlist w WHERE w.show_id = sh.id) THEN 1 ELSE 0 END) DESC,
+                       COALESCE(sh.release_year, 0) DESC,
+                       COALESCE(sh.popularity, 0.0) DESC
+                     LIMIT 1),
+                    (SELECT sh.id FROM shows sh
+                     WHERE LOWER(TRIM(sh.original_title)) = LOWER(TRIM(s.show_title))
+                     ORDER BY
+                       (CASE WHEN EXISTS (SELECT 1 FROM watchlist w WHERE w.show_id = sh.id) THEN 1 ELSE 0 END) DESC,
+                       COALESCE(sh.release_year, 0) DESC,
+                       COALESCE(sh.popularity, 0.0) DESC
+                     LIMIT 1)
                 ) as show_id
             FROM schedule_items s
             JOIN all_providers p ON s.provider_id = p.id
@@ -146,8 +158,26 @@ impl ScheduleStore for SqliteEngine {
                         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                         COALESCE(
                             ?,
-                            (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(?)) LIMIT 1),
-                            (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.original_title)) = LOWER(TRIM(?)) LIMIT 1)
+                            (SELECT sh.id FROM shows sh
+                             WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(?))
+                             ORDER BY
+                               (CASE WHEN sh.provider_ids LIKE '%' || ? || '%'
+                                       OR EXISTS (SELECT 1 FROM show_providers sp WHERE sp.show_id = sh.id AND sp.provider_id = ?)
+                                     THEN 1 ELSE 0 END) DESC,
+                               (CASE WHEN EXISTS (SELECT 1 FROM watchlist w WHERE w.show_id = sh.id) THEN 1 ELSE 0 END) DESC,
+                               COALESCE(sh.release_year, 0) DESC,
+                               COALESCE(sh.popularity, 0.0) DESC
+                             LIMIT 1),
+                            (SELECT sh.id FROM shows sh
+                             WHERE LOWER(TRIM(sh.original_title)) = LOWER(TRIM(?))
+                             ORDER BY
+                               (CASE WHEN sh.provider_ids LIKE '%' || ? || '%'
+                                       OR EXISTS (SELECT 1 FROM show_providers sp WHERE sp.show_id = sh.id AND sp.provider_id = ?)
+                                     THEN 1 ELSE 0 END) DESC,
+                               (CASE WHEN EXISTS (SELECT 1 FROM watchlist w WHERE w.show_id = sh.id) THEN 1 ELSE 0 END) DESC,
+                               COALESCE(sh.release_year, 0) DESC,
+                               COALESCE(sh.popularity, 0.0) DESC
+                             LIMIT 1)
                         )
                     )
                     ON CONFLICT(id) DO UPDATE SET
@@ -162,12 +192,7 @@ impl ScheduleStore for SqliteEngine {
                         deep_link = excluded.deep_link,
                         poster_url = excluded.poster_url,
                         network_name = excluded.network_name,
-                        show_id = COALESCE(
-                            excluded.show_id,
-                            schedule_items.show_id,
-                            (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.title)) = LOWER(TRIM(excluded.show_title)) LIMIT 1),
-                            (SELECT sh.id FROM shows sh WHERE LOWER(TRIM(sh.original_title)) = LOWER(TRIM(excluded.show_title)) LIMIT 1)
-                        )
+                        show_id = COALESCE(excluded.show_id, schedule_items.show_id)
                     "#,
                 )
                 .bind(&item.id)
@@ -184,7 +209,11 @@ impl ScheduleStore for SqliteEngine {
                 .bind(&item.network_name)
                 .bind(&item.show_id)
                 .bind(&item.show_title)
+                .bind(&item.provider_id)
+                .bind(&item.provider_id)
                 .bind(&item.show_title)
+                .bind(&item.provider_id)
+                .bind(&item.provider_id)
                 .execute(&mut *conn)
                 .await
                 .map_err(|error| EngineError::DatabaseError(error.to_string()))?;

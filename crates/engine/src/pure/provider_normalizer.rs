@@ -302,6 +302,7 @@ impl ProviderNormalizer {
             | "disney plus"
             | "disney+ uk"
             | "national geographic"
+            | "national geographic wild"
             | "nat geo"
             | "nat geo wild" => c("disney_plus_uk", "Disney+ UK"),
             "apple tv+" | "apple tv plus" | "apple tv" => c("apple_tv_plus", "Apple TV+"),

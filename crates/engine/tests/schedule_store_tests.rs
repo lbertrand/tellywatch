@@ -222,3 +222,53 @@ async fn test_schedule_store_database_error_when_tables_dropped() {
         other => panic!("Expected DatabaseError, got {:?}", other),
     }
 }
+
+#[tokio::test]
+async fn test_insert_schedule_items_disambiguates_homonym_by_provider_watchlist_and_year() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let db_path = temp_dir.path().join("homonym_sched.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.unwrap();
+
+    let pool = engine.pool().await.unwrap();
+    sqlx::query(
+        "INSERT INTO shows (id, title, original_title, release_year, provider_ids, popularity) VALUES \
+         ('81791', 'The Day', 'De Dag', 2018, '[\"channel4\"]', 25.0), \
+         ('339650', 'The Day', 'The Day', 2026, '[\"paramount_plus\"]', 40.0)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO watchlist (show_id) VALUES ('339650')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    engine
+        .insert_schedule_items(&[ScheduleItem {
+            id: "tvmaze_3824358".into(),
+            show_title: "The Day".into(),
+            episode_title: "Episode 1".into(),
+            season_number: 1,
+            episode_number: 1,
+            air_date: "2026-12-31".into(),
+            air_time: "00:01".into(),
+            provider_id: "paramount_plus".into(),
+            provider_name: "Paramount+".into(),
+            is_free_to_air: false,
+            deep_link: None,
+            poster_url: None,
+            description: None,
+            network_name: Some("Paramount+".into()),
+            show_id: None,
+        }])
+        .await
+        .expect("insert schedule item");
+
+    let (linked_id,): (Option<String>,) =
+        sqlx::query_as("SELECT show_id FROM schedule_items WHERE id = 'tvmaze_3824358'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(linked_id.as_deref(), Some("339650"));
+}

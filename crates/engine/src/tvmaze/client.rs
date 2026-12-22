@@ -259,7 +259,7 @@ pub fn map_network_to_uk_provider(name: &str) -> Option<(&'static str, &'static 
         || lower.contains("hulu")
         || lower == "fx"
         || lower == "fxx"
-        || lower == "national geographic"
+        || lower.starts_with("national geographic")
         || lower.starts_with("nat geo")
     {
         Some(("disney_plus_uk", "Disney+ UK", false))
