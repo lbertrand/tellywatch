@@ -380,6 +380,27 @@ impl EpgStore for SqliteEngine {
 
                     if matched_ep.is_none() {
                         if let Some(ref desc) = p.description {
+                            let titles: Vec<(u32, u32, &str)> = ep_rows
+                                .iter()
+                                .map(|(s, e, name, _)| (*s, *e, name.as_str()))
+                                .collect();
+                            if let Some((ms, me)) =
+                                crate::pure::xmltv::match_epg_description_title_to_episode(
+                                    desc, &titles,
+                                )
+                            {
+                                let mname = ep_rows
+                                    .iter()
+                                    .find(|(s, e, _, _)| *s == ms && *e == me)
+                                    .map(|(_, _, n, _)| n.clone())
+                                    .unwrap_or_else(|| format!("Episode {me}"));
+                                matched_ep = Some((ms, me, mname));
+                            }
+                        }
+                    }
+
+                    if matched_ep.is_none() {
+                        if let Some(ref desc) = p.description {
                             let overviews: Vec<(u32, u32, &str)> = ep_rows
                                 .iter()
                                 .filter_map(|(s, e, _, ov)| {

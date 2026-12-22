@@ -11,26 +11,28 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.target }})
+    name: Build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            target: aarch64-apple-darwin
+          - name: macos
+            os: macos-latest
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            rust_targets: wasm32-unknown-unknown,aarch64-apple-darwin,x86_64-apple-darwin
             archive: tar.gz
             bin: tellywatch
-          - os: macos-latest
-            target: x86_64-apple-darwin
+          - name: linux-x86_64
+            os: ubuntu-latest
+            targets: x86_64-unknown-linux-gnu
+            rust_targets: wasm32-unknown-unknown,x86_64-unknown-linux-gnu
             archive: tar.gz
             bin: tellywatch
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            archive: tar.gz
-            bin: tellywatch
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
+          - name: windows-x86_64
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
+            rust_targets: wasm32-unknown-unknown,x86_64-pc-windows-msvc
             archive: zip
             bin: tellywatch.exe
 
@@ -41,7 +43,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown,${{ matrix.target }}
+          targets: ${{ matrix.rust_targets }}
 
       - name: Install Trunk
         uses: taiki-e/install-action@trunk
@@ -49,7 +51,7 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: release-${{ matrix.target }}
+          key: release-${{ matrix.name }}
 
       - name: Determine release tag
         id: tag
@@ -62,40 +64,44 @@ jobs:
             echo "name=v${PKG_VER:-manual}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build release binary
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "11.0"
-        run: cargo build --release --bin tellywatch --target ${{ matrix.target }}
-
-      - name: Package archive (Unix)
+      - name: Build and package archives (Unix)
         if: matrix.archive == 'tar.gz'
         shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
-          STAGE="tellywatch-${{ steps.tag.outputs.name }}-${{ matrix.target }}"
-          mkdir -p "${STAGE}"
-          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "${STAGE}/"
-          cp README.md LICENSE CHANGELOG.md "${STAGE}/"
-          tar -czf "${STAGE}.tar.gz" "${STAGE}"
-          echo "archive=${STAGE}.tar.gz" >> "$GITHUB_OUTPUT"
-        id: pkg_unix
+          set -euo pipefail
+          mkdir -p dist
+          for TARGET in ${{ matrix.targets }}; do
+            cargo build --release --bin tellywatch --target "${TARGET}"
+            STAGE="tellywatch-${{ steps.tag.outputs.name }}-${TARGET}"
+            rm -rf "${STAGE}"
+            mkdir -p "${STAGE}"
+            cp "target/${TARGET}/release/${{ matrix.bin }}" "${STAGE}/"
+            cp README.md LICENSE CHANGELOG.md "${STAGE}/"
+            tar -czf "dist/${STAGE}.tar.gz" "${STAGE}"
+          done
 
-      - name: Package archive (Windows)
+      - name: Build and package archive (Windows)
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
-          $stage = "tellywatch-${{ steps.tag.outputs.name }}-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $target = "${{ matrix.targets }}"
+          cargo build --release --bin tellywatch --target $target
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $stage = "tellywatch-${{ steps.tag.outputs.name }}-$target"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "target\${{ matrix.target }}\release\${{ matrix.bin }}" "$stage\"
+          Copy-Item "target\$target\release\${{ matrix.bin }}" "$stage\"
           Copy-Item "README.md", "LICENSE", "CHANGELOG.md" "$stage\"
-          Compress-Archive -Path $stage -DestinationPath "$stage.zip" -Force
-          "archive=$stage.zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-        id: pkg_win
+          Compress-Archive -Path $stage -DestinationPath "dist\$stage.zip" -Force
 
       - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:
-          name: release-${{ matrix.target }}
-          path: ${{ steps.pkg_unix.outputs.archive || steps.pkg_win.outputs.archive }}
+          name: release-${{ matrix.name }}
+          path: dist/*
 
   publish:
     name: Publish GitHub Release

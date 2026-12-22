@@ -764,18 +764,27 @@ pub fn parse_episode_num(system: &str, raw: &str) -> (Option<u32>, Option<u32>) 
     (None, None)
 }
 
-/// Strips EPG prefixes (`"New: "`, `"NEW: "`, `"All New: "`, `"Premiere: "`) and trailing `(YYYY)`
-/// while preserving punctuation so `LOWER(TRIM(...))` can hit SQLite title indexes.
+/// Strips EPG prefixes (`"New: "`, `"NEW: "`, `"All New: "`, `"Brand New: "`,
+/// `"Premiere: "`, `"**Visually Signed**"`, `"Visually Signed:"`) and trailing
+/// `(YYYY)` or accessibility tags (`(BSL)`, `(AD)`, `(S)`, `(SL)`, `(R)`, `(T)`)
+/// while preserving punctuation and country tags like `(US)` so `LOWER(TRIM(...))`
+/// can hit SQLite title indexes.
 pub fn strip_epg_title_prefixes(raw: &str) -> String {
     let mut s = raw.trim().to_string();
     loop {
         let lower = s.to_ascii_lowercase();
         let stripped = if lower.starts_with("all new:") {
             Some(s["all new:".len()..].trim().to_string())
+        } else if lower.starts_with("brand new:") {
+            Some(s["brand new:".len()..].trim().to_string())
         } else if lower.starts_with("new:") {
             Some(s["new:".len()..].trim().to_string())
         } else if lower.starts_with("premiere:") {
             Some(s["premiere:".len()..].trim().to_string())
+        } else if lower.starts_with("**visually signed**") {
+            Some(s["**visually signed**".len()..].trim().to_string())
+        } else if lower.starts_with("visually signed:") {
+            Some(s["visually signed:".len()..].trim().to_string())
         } else {
             None
         };
@@ -785,14 +794,25 @@ pub fn strip_epg_title_prefixes(raw: &str) -> String {
         }
     }
 
-    // Strip trailing (YYYY)
-    let trimmed = s.trim();
-    if trimmed.ends_with(')') {
-        if let Some(open) = trimmed.rfind('(') {
-            let inside = trimmed[open + 1..trimmed.len() - 1].trim();
-            if inside.len() == 4 && inside.bytes().all(|b| b.is_ascii_digit()) {
-                s = trimmed[..open].trim().to_string();
-            }
+    // Strip trailing (YYYY) and accessibility/broadcast tags like (BSL), (AD), (S)
+    loop {
+        let trimmed = s.trim();
+        let Some(open) = trimmed.rfind('(') else {
+            break;
+        };
+        if !trimmed.ends_with(')') {
+            break;
+        }
+        let inside = trimmed[open + 1..trimmed.len() - 1].trim();
+        let is_year = inside.len() == 4 && inside.bytes().all(|b| b.is_ascii_digit());
+        let is_tag = matches!(
+            inside.to_ascii_lowercase().as_str(),
+            "bsl" | "ad" | "s" | "sl" | "r" | "t"
+        );
+        if is_year || is_tag {
+            s = trimmed[..open].trim().to_string();
+        } else {
+            break;
         }
     }
 
@@ -1059,6 +1079,115 @@ pub fn match_epg_description_to_episode(
     }
 }
 
+fn normalize_episode_title_for_match(raw: &str) -> String {
+    let mut s = raw.to_ascii_lowercase();
+    for (pat, repl) in [
+        ("(1)", " part 1 "),
+        ("(2)", " part 2 "),
+        ("(3)", " part 3 "),
+        ("(4)", " part 4 "),
+    ] {
+        s = s.replace(pat, repl);
+    }
+
+    let mut cleaned = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if matches!(ch, '\'' | '’' | '"') {
+            continue;
+        } else if ch.is_ascii_alphanumeric() {
+            cleaned.push(ch);
+        } else {
+            cleaned.push(' ');
+        }
+    }
+
+    let raw_tokens: Vec<&str> = cleaned.split_whitespace().collect();
+    let mut normalized_tokens: Vec<&str> = Vec::with_capacity(raw_tokens.len());
+    let mut i = 0;
+    while i < raw_tokens.len() {
+        if raw_tokens[i] == "part" && i + 1 < raw_tokens.len() {
+            let mapped = match raw_tokens[i + 1] {
+                "one" => Some("1"),
+                "two" => Some("2"),
+                "three" => Some("3"),
+                "four" => Some("4"),
+                _ => None,
+            };
+            if let Some(num) = mapped {
+                normalized_tokens.push("part");
+                normalized_tokens.push(num);
+                i += 2;
+                continue;
+            }
+        }
+        normalized_tokens.push(raw_tokens[i]);
+        i += 1;
+    }
+
+    normalized_tokens.join(" ")
+}
+
+/// Extracts leading `"<Episode Title>: <Synopsis>"` prefixes from an EPG programme
+/// description (`<desc>`) and matches against candidate `(season_number, episode_number, name)`
+/// tuples when the normalized episode title matches a single episode uniquely.
+pub fn match_epg_description_title_to_episode(
+    epg_desc: &str,
+    episodes: &[(u32, u32, &str)],
+) -> Option<(u32, u32)> {
+    let trimmed = epg_desc.trim();
+    if trimmed.is_empty() || episodes.is_empty() {
+        return None;
+    }
+
+    let mut prefixes: Vec<&str> = Vec::new();
+    let mut search_from = 0usize;
+    while prefixes.len() < 3 {
+        let Some(rel_idx) = trimmed[search_from..].find(": ") else {
+            break;
+        };
+        let split_at = search_from + rel_idx;
+        if split_at > 100 {
+            break;
+        }
+        let candidate = trimmed[..split_at].trim();
+        if !candidate.is_empty() {
+            prefixes.push(candidate);
+        }
+        search_from = split_at + 2;
+    }
+
+    if prefixes.is_empty() {
+        return None;
+    }
+
+    // Try longest prefix first (e.g. "Maigret Comes Home: Part 1" before "Maigret Comes Home").
+    prefixes.reverse();
+
+    for prefix in prefixes {
+        let norm_prefix = normalize_episode_title_for_match(prefix);
+        if norm_prefix.len() < 4
+            || norm_prefix.starts_with("episode ")
+            || matches!(
+                norm_prefix.as_str(),
+                "tba" | "pilot" | "new" | "new and exclusive" | "repeat"
+            )
+        {
+            continue;
+        }
+
+        let matches: Vec<(u32, u32)> = episodes
+            .iter()
+            .filter(|(_, _, name)| normalize_episode_title_for_match(name) == norm_prefix)
+            .map(|(s, e, _)| (*s, *e))
+            .collect();
+        if matches.len() == 1 {
+            return Some(matches[0]);
+        }
+    }
+
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1277,6 +1406,76 @@ mod tests {
                 "Colin Murray, Rachel Riley and Susie Dent host, with Jo Good in Dictionary Corner, as contestants race against the clock to pit their wits against vowels, consonants and numbers. [S]",
                 Some("Countdown"),
                 &countdown_drama,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn strip_epg_title_prefixes_handles_accessibility_and_brand_new_tags() {
+        assert_eq!(strip_epg_title_prefixes("Maigret (BSL)"), "Maigret");
+        assert_eq!(
+            strip_epg_title_prefixes("Brand New: Foo (2026) (AD)"),
+            "Foo"
+        );
+        assert_eq!(
+            strip_epg_title_prefixes("**Visually Signed** Yorkshire with Jane McDonald"),
+            "Yorkshire with Jane McDonald"
+        );
+        assert_eq!(
+            strip_epg_title_prefixes("Visually Signed: Some Show (S)"),
+            "Some Show"
+        );
+        assert_eq!(
+            strip_epg_title_prefixes("The Office (US)"),
+            "The Office (US)"
+        );
+        assert_eq!(normalize_epg_title("Maigret (BSL)"), "maigret");
+        assert_eq!(normalize_epg_title("The Office (US)"), "the office us");
+    }
+
+    #[test]
+    fn match_epg_description_title_to_episode_matches_open_epg_prefixes() {
+        let maigret_episodes = [
+            (1, 5, "Maigret Comes Home (1)"),
+            (1, 6, "Maigret Comes Home (2)"),
+            (2, 1, "\"The Hanged Man\" (1)"),
+            (2, 2, "\"The Hanged Man\" (2)"),
+            (2, 3, "Episode 3"),
+        ];
+
+        assert_eq!(
+            match_epg_description_title_to_episode(
+                "Maigret Comes Home: Part 1: When a student is stabbed to death, Maigret digs into the killer's psychology.",
+                &maigret_episodes,
+            ),
+            Some((1, 5))
+        );
+        assert_eq!(
+            match_epg_description_title_to_episode(
+                "Maigret Comes Home - Part One: When a student is stabbed to death.",
+                &maigret_episodes,
+            ),
+            Some((1, 5))
+        );
+        assert_eq!(
+            match_epg_description_title_to_episode(
+                "The Hanged Man: Part 1: Maigret investigates a young woman's death.",
+                &maigret_episodes,
+            ),
+            Some((2, 1))
+        );
+        assert_eq!(
+            match_epg_description_title_to_episode(
+                "Episode 3: Something happens in this episode.",
+                &maigret_episodes,
+            ),
+            None
+        );
+        assert_eq!(
+            match_epg_description_title_to_episode(
+                "Pilot: Something happens in this episode.",
+                &maigret_episodes,
             ),
             None
         );

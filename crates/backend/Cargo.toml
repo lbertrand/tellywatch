@@ -1,6 +1,6 @@
 [package]
 name = "backend"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 description = "Local-first, privacy-focused TV series tracker and UK release schedule engine"
 license = "MIT"
