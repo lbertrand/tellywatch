@@ -306,7 +306,8 @@ impl ProviderNormalizer {
             | "nat geo"
             | "nat geo wild" => c("disney_plus_uk", "Disney+ UK"),
             "apple tv+" | "apple tv plus" | "apple tv" => c("apple_tv_plus", "Apple TV+"),
-            "amazon prime video" | "prime video" | "prime video uk" | "amazon prime" => {
+            "amazon prime video" | "prime video" | "prime video uk" | "amazon prime"
+            | "amazon mx player" | "amazon freevee" | "freevee" => {
                 c("prime_video_uk", "Prime Video UK")
             }
             "acorn tv" | "acorntv" => c("acorn_tv", "Acorn TV"),
@@ -395,6 +396,9 @@ mod tests {
                     ("NOW", "now_tv", "NOW"),
                     ("NOW Entertainment", "now_tv", "NOW"),
                     ("Amazon Prime Video", "prime_video_uk", "Prime Video UK"),
+                    ("Amazon MX Player", "prime_video_uk", "Prime Video UK"),
+                    ("Amazon Freevee", "prime_video_uk", "Prime Video UK"),
+                    ("Freevee", "prime_video_uk", "Prime Video UK"),
                     ("Apple TV+", "apple_tv_plus", "Apple TV+"),
                     ("5", "channel5", "Channel 5"),
                     ("Channel 5", "channel5", "Channel 5"),

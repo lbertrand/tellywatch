@@ -3131,6 +3131,17 @@ body {
   border-color: var(--accent-primary);
 }
 
+.provider-direct-link.provider-badge-unsubscribed {
+  opacity: 0.55;
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
+.provider-direct-link.provider-badge-unsubscribed:hover {
+  opacity: 0.9;
+  color: var(--text-primary);
+}
+
 .hero-synopsis-section {
   display: flex;
   flex-direction: column;

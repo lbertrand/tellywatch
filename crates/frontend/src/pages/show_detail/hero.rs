@@ -150,28 +150,48 @@ pub fn ProviderLauncher(
         <div class="provider-launcher" aria-label="Available UK Streaming Providers">
             <h3 class="provider-launcher-heading">"UK Streaming & Broadcast"</h3>
             <div class="provider-launcher-list">
-                {move || sorted_links().into_iter().map(|link| {
-                    let launcher_clone = active_launcher.clone();
-                    let url = link.url.clone();
-                    let name = link.provider_name.clone();
-                    let provider_id = link.provider_id.clone();
-                    let class_name = format!("provider-direct-link provider-badge badge-{provider_id}");
+                {move || {
+                    let subs_opt = user_subs_ctx.as_ref().map(|ctx| ctx.0.get());
+                    sorted_links().into_iter().map(|link| {
+                        let launcher_clone = active_launcher.clone();
+                        let url = link.url.clone();
+                        let name = link.provider_name.clone();
+                        let provider_id = link.provider_id.clone();
+                        let is_subscribed = subs_opt
+                            .as_ref()
+                            .filter(|subs| !subs.is_empty())
+                            .map(|subs| shared::models::matches_subscription(&provider_id, subs))
+                            .unwrap_or(true);
+                        let class_name = if is_subscribed {
+                            format!("provider-direct-link provider-badge badge-{provider_id}")
+                        } else {
+                            format!("provider-direct-link provider-badge badge-{provider_id} provider-badge-unsubscribed")
+                        };
+                        let subscribed_attr = if is_subscribed { "true" } else { "false" };
+                        let link_title = if is_subscribed {
+                            format!("Watch on {name}")
+                        } else {
+                            format!("{name} (not in your enabled services)")
+                        };
 
-                    view! {
-                        <a
-                            href=url.clone()
-                            class=class_name
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            on:click=move |ev: leptos::web_sys::MouseEvent| {
-                                ev.prevent_default();
-                                let _ = handle_provider_click(launcher_clone.as_ref(), &url);
-                            }
-                        >
-                            <span class="provider-name">{name}</span>
-                        </a>
-                    }
-                }).collect_view()}
+                        view! {
+                            <a
+                                href=url.clone()
+                                class=class_name
+                                data-subscribed=subscribed_attr
+                                title=link_title
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                on:click=move |ev: leptos::web_sys::MouseEvent| {
+                                    ev.prevent_default();
+                                    let _ = handle_provider_click(launcher_clone.as_ref(), &url);
+                                }
+                            >
+                                <span class="provider-name">{name}</span>
+                            </a>
+                        }
+                    }).collect_view()
+                }}
             </div>
         </div>
     }

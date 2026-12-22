@@ -265,7 +265,7 @@ pub fn map_network_to_uk_provider(name: &str) -> Option<(&'static str, &'static 
         Some(("disney_plus_uk", "Disney+ UK", false))
     } else if lower.contains("apple") {
         Some(("apple_tv_plus", "Apple TV+", false))
-    } else if lower.contains("prime") || lower.contains("amazon") {
+    } else if lower.contains("prime") || lower.contains("amazon") || lower.contains("freevee") {
         Some(("prime_video_uk", "Prime Video UK", false))
     } else if lower == "now" || lower == "now tv" || lower.starts_with("now ") {
         Some(("now_tv", "NOW", false))

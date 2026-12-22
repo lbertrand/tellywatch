@@ -1105,3 +1105,52 @@ async fn given_periodic_catalog_status_polling_when_get_catalog_stats_runs_then_
         "get_catalog_stats took too long on 100k shows: {elapsed:?}"
     );
 }
+
+#[tokio::test]
+async fn hbo_show_with_sky_providers_synthesizes_hbo_max_link() {
+    let temp_dir = tempfile::tempdir().expect("tempdir");
+    let db_path = temp_dir.path().join("hbo_links.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.expect("initialize db");
+
+    let detail = RichShowDetail {
+        id: "81723".to_string(),
+        title: "The Gilded Age".to_string(),
+        origin_country: Some("US".to_string()),
+        original_network: Some("HBO".to_string()),
+        status: Some("Returning Series".to_string()),
+        provider_ids: vec!["sky_tv".to_string(), "now_tv".to_string()],
+        provider_links: vec![
+            ProviderDeepLink {
+                provider_id: "sky_tv".to_string(),
+                provider_name: "Sky TV".to_string(),
+                icon_slug: Some("sky_tv".to_string()),
+                url: "https://www.themoviedb.org/tv/81723/watch?locale=GB".to_string(),
+            },
+            ProviderDeepLink {
+                provider_id: "now_tv".to_string(),
+                provider_name: "NOW".to_string(),
+                icon_slug: Some("now_tv".to_string()),
+                url: "https://www.themoviedb.org/tv/81723/watch?locale=GB".to_string(),
+            },
+        ],
+        ..Default::default()
+    };
+
+    engine
+        .upsert_rich_show_detail(&detail, &[], &[])
+        .await
+        .expect("upsert detail");
+
+    let loaded = engine
+        .get_show_detail("81723")
+        .await
+        .expect("get_show_detail")
+        .expect("detail exists");
+
+    assert!(loaded.provider_ids.iter().any(|p| p == "hbo_max"));
+    assert!(loaded
+        .provider_links
+        .iter()
+        .any(|l| l.provider_id == "hbo_max" && l.provider_name == "HBO Max"));
+}

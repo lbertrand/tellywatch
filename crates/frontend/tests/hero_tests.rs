@@ -419,3 +419,55 @@ fn show_detail_page_synchronizes_initial_in_watchlist_state() {
         html
     );
 }
+
+#[test]
+fn provider_launcher_sorts_and_marks_unsubscribed_providers() {
+    let _ = Executor::init_tokio();
+    let _owner = Owner::new();
+    _owner.set();
+
+    let mut subs = std::collections::HashSet::new();
+    subs.insert("sky_tv".to_string());
+    provide_context(frontend::components::UserSubscriptionsContext(
+        RwSignal::new(subs),
+    ));
+
+    let html = ProviderLauncher(ProviderLauncherProps {
+        links: vec![
+            ProviderDeepLink {
+                provider_id: "now_tv".into(),
+                provider_name: "NOW".into(),
+                icon_slug: Some("now_tv".into()),
+                url: "https://www.nowtv.com".into(),
+            },
+            ProviderDeepLink {
+                provider_id: "sky_tv".into(),
+                provider_name: "Sky TV".into(),
+                icon_slug: Some("sky_tv".into()),
+                url: "https://www.sky.com".into(),
+            },
+        ],
+        launcher: None,
+    })
+    .into_view()
+    .to_html();
+
+    let sky_pos = html.find("badge-sky_tv").expect("sky_tv badge present");
+    let now_pos = html.find("badge-now_tv").expect("now_tv badge present");
+    assert!(
+        sky_pos < now_pos,
+        "Subscribed Sky TV should render before unsubscribed NOW: {html}"
+    );
+    assert!(
+        html.contains("badge-now_tv provider-badge-unsubscribed"),
+        "Unsubscribed provider should carry provider-badge-unsubscribed: {html}"
+    );
+    assert!(
+        html.contains("data-subscribed=\"false\""),
+        "Unsubscribed provider should have data-subscribed=false: {html}"
+    );
+    assert!(
+        html.contains("data-subscribed=\"true\""),
+        "Subscribed provider should have data-subscribed=true: {html}"
+    );
+}
