@@ -174,6 +174,21 @@ pub fn EpisodeCardGrid(
 }
 
 /// Horizontal Season Tabs selector component.
+fn format_season_tab_name(season_number: u32, raw_name: &str) -> String {
+    let trimmed = raw_name.trim();
+    if season_number == 0 {
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("season 0") {
+            "Specials".to_string()
+        } else {
+            trimmed.to_string()
+        }
+    } else if trimmed.is_empty() {
+        format!("Season {season_number}")
+    } else {
+        trimmed.to_string()
+    }
+}
+
 #[component]
 pub fn SeasonTabsSelector(
     seasons: Vec<SeasonDetail>,
@@ -210,7 +225,7 @@ pub fn SeasonTabsSelector(
                 <div class="season-tabs-bar" role="tablist" aria-label="Seasons">
                     {sorted_seasons.into_iter().map(|season| {
                         let season_number = season.season_number;
-                        let season_name = season.name.clone();
+                        let season_name = format_season_tab_name(season_number, &season.name);
                         let episode_count = season.episode_count;
                         let next_ep_for_tab = next_episode.clone();
                         let status = compute_season_watch_status(&season, next_ep_for_tab.as_ref());
@@ -262,12 +277,24 @@ pub fn SeasonTabsSelector(
                                             } else {
                                                 "season-tab-tick-btn season-mark-watched-btn btn-mark-season-watched"
                                             }
-                                            title=if is_completed {
+                                            title=if season_number == 0 {
+                                                if is_completed {
+                                                    "Specials Watched (click to unmark)".to_string()
+                                                } else {
+                                                    "Mark Specials Watched".to_string()
+                                                }
+                                            } else if is_completed {
                                                 format!("Season {season_number} Watched (click to unmark)")
                                             } else {
                                                 format!("Mark Season {season_number} Watched")
                                             }
-                                            aria-label=if is_completed {
+                                            aria-label=if season_number == 0 {
+                                                if is_completed {
+                                                    "Specials Watched".to_string()
+                                                } else {
+                                                    "Mark Specials Watched".to_string()
+                                                }
+                                            } else if is_completed {
                                                 format!("Season {season_number} Watched")
                                             } else {
                                                 format!("Mark Season {season_number} Watched")
@@ -344,7 +371,11 @@ pub fn SeasonTabsSection(
                         .unwrap_or_else(|| SeasonDetail {
                             season_number: active,
                             episode_count: 0,
-                            name: format!("Season {active}"),
+                            name: if active == 0 {
+                                "Specials".to_string()
+                            } else {
+                                format!("Season {active}")
+                            },
                             episodes: Vec::new(),
                         });
                     EpisodeCardGrid(EpisodeCardGridProps {

@@ -335,8 +335,11 @@ mod when_hydrating_unified_show_detail {
                 })
             );
 
-            assert_eq!(payload.seasons.len(), 1);
-            assert_eq!(payload.seasons[0].season_number, 1);
+            assert_eq!(payload.seasons.len(), 2);
+            assert_eq!(payload.seasons[0].season_number, 0);
+            assert_eq!(payload.seasons[0].episode_count, 2);
+            assert_eq!(payload.seasons[0].name, "Specials");
+            assert_eq!(payload.seasons[1].season_number, 1);
             assert_eq!(payload.episodes.len(), 2);
             assert_eq!(payload.episodes[0].name, "Failure's Contagious");
         }
