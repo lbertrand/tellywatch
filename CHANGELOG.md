@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-22
+
+### Changed
+
+- **Startup Logging:** Include the application version (`vX.Y.Z`) in the initial server startup log line.
+
+### Fixed
+
+- **Season 0 (`Specials`) Hydration:** Included Season 0 (`episode_count > 0`) during TMDB show hydration so specials (such as Christmas specials) are fetched and kept up to date, preserving TMDB's season name and falling back to `Specials` when omitted.
+- **Show Detail Specials Tab:** Normalized empty or `Season 0` tab labels to `Specials` and updated Season 0 watch-toggle accessibility labels (`Mark Specials Watched` / `Specials Watched`), while continuing to exclude Season 0 from completion progress, `Caught Up`, and `Up Next`.
+- **Tier 1 Backup Watch History:** Included Season 0 (`Specials`) episodes in Tier 1 user backup export and restore.
+
 ## [1.0.0] - 2026-12-20
 
 Initial public release of **TellyWatch** — a local-first, privacy-focused TV series tracker and UK release schedule engine.
@@ -21,5 +33,6 @@ Initial public release of **TellyWatch** — a local-first, privacy-focused TV s
 - **Optional Dual-Tier Google Drive Cloud Backup:** Bring-your-own Google OAuth 2.0 loopback flow in Settings supporting debounced user-data sync and full SQLite snapshot (`VACUUM INTO`) backup and recovery.
 - **CLI & GitHub Distribution:** `--port`/`-p`, `--no-browser`/`--headless`, `--parent-pid`, `--help`/`-h`, and `--version`/`-V` CLI flags; cross-platform GitHub Releases (macOS Apple Silicon & Intel, Linux x86_64, Windows x86_64) with SHA-256 checksums, POSIX `install.sh`, and GitHub Pages site.
 
-[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/lbertrand/tellywatch/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/lbertrand/tellywatch/releases/tag/v1.0.0

@@ -248,10 +248,16 @@ pub(crate) fn parse_seasons_and_episodes(
         .flatten()
         .filter_map(|s| {
             let (sn, ec) = (u32_field(s, "season_number"), u32_field(s, "episode_count"));
-            let name = str_field(s, "name").unwrap_or_else(|| format!("Season {sn}"));
+            let name = str_field(s, "name").unwrap_or_else(|| {
+                if sn == 0 {
+                    "Specials".to_string()
+                } else {
+                    format!("Season {sn}")
+                }
+            });
             let poster_url = format_media_url(s, "poster_path", DEFAULT_TMDB_POSTER_BASE_URL);
             let overview = str_field(s, "overview");
-            (sn > 0).then(|| mk_season(sn, ec, name, poster_url, overview))
+            (sn > 0 || ec > 0).then(|| mk_season(sn, ec, name, poster_url, overview))
         })
         .collect();
 
@@ -286,7 +292,13 @@ pub(crate) fn parse_seasons_and_episodes(
                             seasons.push(mk_season(
                                 sn,
                                 ec,
-                                str_field(so, "name").unwrap_or_else(|| format!("Season {sn}")),
+                                str_field(so, "name").unwrap_or_else(|| {
+                                    if sn == 0 {
+                                        "Specials".to_string()
+                                    } else {
+                                        format!("Season {sn}")
+                                    }
+                                }),
                                 poster_url,
                                 overview,
                             ));

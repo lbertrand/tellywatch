@@ -286,6 +286,55 @@ mod when_rendering_season_tabs_selector {
             html
         );
     }
+
+    #[test]
+    fn renders_specials_tab_for_season_zero_at_end_with_specials_label() {
+        let _ = Executor::init_tokio();
+        let _owner = Owner::new();
+        _owner.set();
+
+        let mut s0 = create_test_season(0, 2);
+        s0.name = "Season 0".to_string();
+        let s1 = create_test_season(1, 3);
+        let s2 = create_test_season(2, 4);
+
+        let active_season = RwSignal::new(2u32);
+        let on_select = Callback::new(move |s: u32| active_season.set(s));
+        let on_watched = Callback::new(move |_: u32| {});
+
+        let html = SeasonTabsSelector(SeasonTabsSelectorProps {
+            seasons: vec![s0, s1, s2],
+            active_season: active_season.read_only().into(),
+            on_select_season: on_select,
+            next_episode_to_air: None,
+            on_season_watched: Some(on_watched),
+        })
+        .into_view()
+        .to_html();
+
+        assert!(
+            html.contains(r#"data-season="0""#),
+            "Must render data-season=0 tab: {html}"
+        );
+        assert!(
+            html.contains("Specials"),
+            "Must render 'Specials' label for Season 0: {html}"
+        );
+        assert!(
+            !html.contains(">Season 0<"),
+            "Must normalize 'Season 0' tab label to 'Specials': {html}"
+        );
+        assert!(
+            html.contains(r#"aria-label="Mark Specials Watched""#),
+            "Must label Season 0 tick button for Specials: {html}"
+        );
+        let s1_pos = html.find(r#"data-season="1""#).unwrap();
+        let s0_pos = html.find(r#"data-season="0""#).unwrap();
+        assert!(
+            s0_pos > s1_pos,
+            "Specials tab (season 0) should appear after Season 1: {html}"
+        );
+    }
 }
 
 mod when_rendering_episode_card_grid {

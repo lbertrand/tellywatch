@@ -265,8 +265,14 @@ impl TmdbRichHydrator {
         let season_name = json
             .get("name")
             .and_then(|v| v.as_str())
-            .unwrap_or(&format!("Season {season_number}"))
-            .to_string();
+            .map(ToString::to_string)
+            .unwrap_or_else(|| {
+                if season_number == 0 {
+                    "Specials".to_string()
+                } else {
+                    format!("Season {season_number}")
+                }
+            });
         let overview = json
             .get("overview")
             .and_then(|v| v.as_str())
