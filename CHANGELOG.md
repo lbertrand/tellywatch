@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-27
+
+### Changed
+- **Release Build WASM Reuse:** Added `TELLYWATCH_PREBUILT_DIST_DIR` support in `crates/backend/build.rs` and updated `.github/workflows/release.yml` to compile Trunk WASM once per Unix release runner instead of rebuilding it for each macOS target architecture.
+- **SQLite WAL Truncation:** Added `SqliteEngine::wal_checkpoint_truncate()` (`PRAGMA wal_checkpoint(TRUNCATE)`) invoked at the end of daily sync and during clean server shutdown to reclaim WAL disk space.
+
+### Fixed
+- **TVMaze News Filtering & Stale Row Pruning:** Filtered TVMaze `type == "News"` bulletins (such as daily news broadcasts) during schedule ingestion and atomically replaced current/future `tvmaze_%` schedule rows while pruning expired TVMaze rows older than 2 days.
+
 ## [1.1.1] - 2026-12-27
 
 ### Changed
@@ -86,7 +95,8 @@ Initial public release of **TellyWatch** — a local-first, privacy-focused TV s
 - **Optional Dual-Tier Google Drive Cloud Backup:** Bring-your-own Google OAuth 2.0 loopback flow in Settings supporting debounced user-data sync and full SQLite snapshot (`VACUUM INTO`) backup and recovery.
 - **CLI & GitHub Distribution:** `--port`/`-p`, `--no-browser`/`--headless`, `--parent-pid`, `--help`/`-h`, and `--version`/`-V` CLI flags; cross-platform GitHub Releases (macOS Apple Silicon & Intel, Linux x86_64, Windows x86_64) with SHA-256 checksums, POSIX `install.sh`, and GitHub Pages site.
 
-[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/lbertrand/tellywatch/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/lbertrand/tellywatch/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/lbertrand/tellywatch/compare/v1.0.5...v1.1.0
 [1.0.5]: https://github.com/lbertrand/tellywatch/compare/v1.0.4...v1.0.5

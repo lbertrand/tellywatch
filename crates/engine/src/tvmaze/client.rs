@@ -150,6 +150,8 @@ struct TvMazeShow {
     id: i64,
     url: Option<String>,
     name: Option<String>,
+    #[serde(rename = "type")]
+    show_type: Option<String>,
     image: Option<TvMazeImage>,
     network: Option<TvMazeNetwork>,
     #[serde(rename = "webChannel")]
@@ -367,6 +369,13 @@ impl TvMazeClient {
             let Some(show) = ep.take_show() else {
                 continue;
             };
+            if show
+                .show_type
+                .as_deref()
+                .is_some_and(|t| t.eq_ignore_ascii_case("news"))
+            {
+                continue;
+            }
             let network_ref = if web_only_filter {
                 show.web_channel
                     .as_ref()
@@ -763,6 +772,65 @@ mod tests {
         let bad_json_client = TvMazeClient::new().with_base_url(format!("http://{addr}/bad_json"));
         let bad_json_res = bad_json_client.fetch_schedule("GB", &[], &store).await;
         assert!(bad_json_res.is_err());
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn test_skips_news_bulletins_and_keeps_scripted_shows() {
+        use axum::{routing::get, Json, Router};
+
+        let payload = serde_json::json!([
+            {
+                "id": 1001,
+                "name": "Lunchtime Bulletin",
+                "season": 2026,
+                "number": 256,
+                "type": "regular",
+                "airdate": "2026-12-28",
+                "airtime": "13:40",
+                "show": {
+                    "id": 5001,
+                    "name": "5 News at Lunchtime",
+                    "type": "News",
+                    "network": { "id": 135, "name": "5", "country": { "code": "GB" } }
+                }
+            },
+            {
+                "id": 1002,
+                "name": "Premiere",
+                "season": 2,
+                "number": 1,
+                "type": "regular",
+                "airdate": "2026-12-28",
+                "airtime": "21:00",
+                "show": {
+                    "id": 5002,
+                    "name": "The Drama",
+                    "type": "Scripted",
+                    "network": { "id": 135, "name": "5", "country": { "code": "GB" } }
+                }
+            }
+        ]);
+
+        let app = Router::new().route(
+            "/schedule",
+            get(move || async move { Json(payload.clone()) }),
+        );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let store = crate::mock::MockSubscriptionStore::new();
+        let client = TvMazeClient::new()
+            .with_base_url(format!("http://{addr}"))
+            .with_lookahead_days(1);
+        let items = client.fetch_schedule("GB", &[], &store).await.unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].show_title, "The Drama");
 
         handle.abort();
     }

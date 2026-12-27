@@ -72,6 +72,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
+          (cd crates/frontend && CARGO_TARGET_DIR="$PWD/../../target/wasm" trunk build --release)
+          export TELLYWATCH_PREBUILT_DIST_DIR="$PWD/crates/frontend/dist"
           for TARGET in ${{ matrix.targets }}; do
             cargo build --release --bin tellywatch --target "${TARGET}"
             STAGE="tellywatch-${{ steps.tag.outputs.name }}-${TARGET}"
