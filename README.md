@@ -40,14 +40,15 @@ Combining the visual polish of modern streaming platforms with a high-performanc
 * **Unified Background Sync Pipeline:** Automated 24-hour daily synchronization that runs completely in the background without blocking the UI:
   * **Step 0**: Watch Provider synchronization (UK streaming tiers, linear networks, and deep links).
   * **Step 1**: TMDB Daily Cumulative Export Snapshot seeder (bypassed with instant sync on manual trigger).
-  * **Steps 2 & 3 (Concurrent)**: TMDB Delta Sweeper (`/3/tv/changes`), Trending UK Refresher (`/3/trending/tv/week` filtered against user subscriptions), 14-day TVMaze UK linear + web schedule sync, UK XMLTV EPG sync, and watchlist season watch-provider sweeps.
+  * **Steps 2 & 3 (Concurrent)**: TMDB Delta Sweeper (`/3/tv/changes`), Trending UK Refresher (`/3/trending/tv/week` filtered against user subscriptions), 14-day TVMaze UK linear + web schedule sync (with news bulletin filtering & stale-row pruning), UK XMLTV EPG sync, optional Movie of the Night Streaming Availability API sync, and watchlist season watch-provider sweeps, followed by a post-sync SQLite WAL truncation checkpoint.
 * **High-Throughput Priority Worker Pool:** Single persistent prioritized job queue (`tmdb_jobs`):
   * Priority 100 for user-initiated clicks and detail views.
   * Priority 10 for automated daily delta updates and catalog backfills.
   * 16-worker async concurrency draining thousands of show and season hydration records in minutes.
 * **Sub-Millisecond Offline Search & Zero-Latency UI:** All UI interactions (search dropdowns, show hubs, watchlists, filters, calendar) read directly from local SQLite with FTS5 (`< 10ms`), completely decoupling UI performance from external API latency.
 * **UK Streaming & Broadcast Localization:** Native availability badges and filter controls tailored specifically to the UK market (BBC iPlayer, ITVX, Channel 4, Channel 5, UKTV Play / U, Sky TV, NOW, Netflix UK, Disney+ UK, Apple TV+ UK, Prime Video UK, Paramount+, HBO Max, Discovery+, and MGM+).
-* **Custom Subscriptions Filter:** Configure active subscriptions in Settings — organized into UK Free-to-Air, UK Streaming & Pay TV, and a collapsible Niche tier — so TellyWatch only surfaces content available on channels and platforms you actually have access to.
+* **Tabbed Settings & Custom Subscriptions:** Settings are organized into **Subscriptions**, **APIs & Feeds**, **Catalog**, and **Backup** tabs — configure active UK providers (Free-to-Air, Streaming & Pay TV, and a collapsible Niche tier), optional Movie of the Night (direct or RapidAPI) and custom XMLTV EPG feeds, catalog sync, and backups.
+* **Ignored Shows (`#ignored`):** Hide unwanted or recurring shows in one click from Home, Schedule, or Show Detail pages, manage and unignore them in the dedicated **Ignored** tab, and include them automatically in Tier 1 Google Drive backups.
 * **14-Day UK Release Calendar & Up Next Queue:** Automatically calculates the next unwatched episode for active series and displays upcoming UK broadcast drops.
 * **Optional BYO Google Drive Backup:** Keep everything strictly local, or optionally connect your own Google OAuth client in Settings for automated dual-tier backups to your own Google Drive.
 
@@ -175,7 +176,7 @@ cargo install --path crates/backend
 * `tellywatch --no-browser` (`--headless`) — Start the server without launching the system browser.
 * `tellywatch --help` / `tellywatch --version` — Print usage or version information.
 * `TELLYWATCH_DB_PATH` — Override the SQLite database path (default `~/.tellywatch/tellywatch.db`).
-* `TELLYWATCH_XMLTV_URL` — Override the default UK XMLTV EPG feed URL.
+* `TELLYWATCH_XMLTV_URL` — Override the default UK XMLTV EPG feed URLs (supports comma-separated URLs).
 
 ### Optional Cloud Backup
 
