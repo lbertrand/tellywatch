@@ -235,157 +235,186 @@ pub fn CloudBackupSection(
 
     view! {
         <section class="cloud-backup-section" aria-label="Cloud Backup and Sync (Google Drive)">
-            <div class="cloud-backup-header">
-                <div class="settings-section-header">
-                    <h3 class="settings-section-title">"Cloud Backup & Sync (Google Drive)"</h3>
-                    <p class="settings-section-subtitle">
-                        "Protect your watchlist, watch history, and full SQLite database in Google Drive (My Drive / TellyWatch)."
-                    </p>
-                </div>
-                <div class="cloud-backup-status-row">
-                    <span class="catalog-status-indicator-label">"Status:"</span>
+            <div class="settings-api-card">
+                <div class="settings-card-header-row">
+                    <div class="settings-section-header">
+                        <h3 class="settings-section-title">"Cloud Backup & Sync (Google Drive)"</h3>
+                        <div class="cloud-backup-status-row">
+                            <span class="catalog-status-indicator-label">"Status:"</span>
+                            {move || {
+                                let current = status.get();
+                                let (badge_cls, label) = format_backup_state_badge(
+                                    current.state,
+                                    current.config.account_email.as_deref(),
+                                    current.reconnect_required,
+                                );
+                                view! {
+                                    <span class=format!("catalog-sync-badge cloud-backup-badge {badge_cls}") role="status">
+                                        {label}
+                                    </span>
+                                }
+                            }}
+                            <span class="cloud-backup-folder-hint">
+                                {move || format!("• Folder: My Drive / {}", status.get().config.folder_name)}
+                            </span>
+                        </div>
+                    </div>
                     {move || {
-                        let current = status.get();
-                        let (badge_cls, label) = format_backup_state_badge(
+                        let s = status.get();
+                        (s.config.is_connected && !s.reconnect_required).then(|| {
+                            let busy = is_backup_operation_active(s.state);
+                            view! {
+                                <button
+                                    type="button"
+                                    class="cloud-backup-btn cloud-backup-btn-danger cloud-backup-disconnect-btn"
+                                    disabled=busy
+                                    on:click=on_disconnect
+                                >
+                                    "Disconnect"
+                                </button>
+                            }
+                        })
+                    }}
+                </div>
+
+                {move || {
+                    let current = status.get();
+                    if is_backup_operation_active(current.state) {
+                        let (_, label) = format_backup_state_badge(
                             current.state,
                             current.config.account_email.as_deref(),
                             current.reconnect_required,
                         );
                         view! {
-                            <span class=format!("catalog-sync-badge cloud-backup-badge {badge_cls}") role="status">
-                                {label}
-                            </span>
-                        }
-                    }}
-                    <span class="cloud-backup-folder-hint">
-                        {move || format!("• Folder: My Drive / {}", status.get().config.folder_name)}
-                    </span>
-                </div>
-            </div>
-
-            {move || {
-                let current = status.get();
-                if is_backup_operation_active(current.state) {
-                    let (_, label) = format_backup_state_badge(
-                        current.state,
-                        current.config.account_email.as_deref(),
-                        current.reconnect_required,
-                    );
-                    view! {
-                        <div class="cloud-backup-progress" role="status">
-                            <span class="spinner" />
-                            <span>{label}</span>
-                        </div>
-                    }.into_any()
-                } else {
-                    view! { <span class="cloud-backup-progress-idle" /> }.into_any()
-                }
-            }}
-
-            <div class="cloud-backup-credentials">
-                <div class="cloud-backup-field">
-                    <label for="gdrive-client-id-input" class="form-label">"Google OAuth Client ID"</label>
-                    <input
-                        id="gdrive-client-id-input"
-                        type="text"
-                        class="form-input cloud-backup-input"
-                        placeholder="123456-abc.apps.googleusercontent.com"
-                        autocomplete="off"
-                        disabled=move || is_busy.get()
-                        prop:value=move || client_id_input.get()
-                        on:input=move |ev| {
-                            client_id_dirty.set(true);
-                            client_id_input.set(event_target_value(&ev));
-                        }
-                    />
-                </div>
-                <div class="cloud-backup-field">
-                    <label for="gdrive-client-secret-input" class="form-label">"Google OAuth Client Secret"</label>
-                    <input
-                        id="gdrive-client-secret-input"
-                        type="password"
-                        class="form-input cloud-backup-input"
-                        placeholder=move || {
-                            if status.get().config.has_client_secret {
-                                "•••••••••••••••• (saved — enter new to replace)"
-                            } else {
-                                "Enter Google OAuth Client Secret..."
-                            }
-                        }
-                        autocomplete="off"
-                        disabled=move || is_busy.get()
-                        prop:value=move || client_secret_input.get()
-                        on:input=move |ev| {
-                            client_secret_input.set(event_target_value(&ev));
-                        }
-                    />
-                </div>
-            </div>
-
-            <div class="cloud-backup-tiers">
-                <div class="cloud-backup-tier-row">
-                    <label class="cloud-backup-checkbox-label">
-                        <input
-                            type="checkbox"
-                            class="cloud-backup-checkbox-auto-sync"
-                            disabled=move || is_busy.get()
-                            prop:checked=move || status.get().config.auto_sync_enabled
-                            on:change=on_toggle_auto_sync
-                        />
-                        <span>"Tier 1: Auto-sync watchlist & watch history (tellywatch-backup.json, 3s)"</span>
-                    </label>
-                    <div class="cloud-backup-tier-meta cloud-backup-user-meta">
-                        {move || format_user_sync_meta(&status.get())}
-                    </div>
-                </div>
-                <div class="cloud-backup-tier-row">
-                    <label class="cloud-backup-checkbox-label">
-                        <input
-                            type="checkbox"
-                            class="cloud-backup-checkbox-daily-db"
-                            disabled=move || is_busy.get()
-                            prop:checked=move || status.get().config.daily_db_snapshot_enabled
-                            on:change=on_toggle_daily_db
-                        />
-                        <span>"Tier 2: Daily full SQLite DB snapshot (tellywatch.db.gz)"</span>
-                    </label>
-                    <div class="cloud-backup-tier-meta cloud-backup-db-meta">
-                        {move || format_db_sync_meta(&status.get())}
-                    </div>
-                </div>
-            </div>
-
-            <div class="cloud-backup-actions">
-                <button
-                    type="button"
-                    class="cloud-backup-btn cloud-backup-btn-secondary cloud-backup-save-btn"
-                    disabled=move || is_busy.get()
-                    on:click=on_save_credentials
-                >
-                    "Save Credentials"
-                </button>
-                {move || {
-                    let s = status.get();
-                    let busy = is_backup_operation_active(s.state);
-                    if !s.config.is_connected || s.reconnect_required {
-                        let btn_label = if s.reconnect_required {
-                            "Reconnect Google Drive"
-                        } else {
-                            "Connect Google Drive"
-                        };
-                        view! {
-                            <button
-                                type="button"
-                                class="cloud-backup-btn cloud-backup-btn-primary cloud-backup-connect-btn"
-                                disabled=busy
-                                on:click=on_connect_drive
-                            >
-                                {btn_label}
-                            </button>
+                            <div class="cloud-backup-progress" role="status">
+                                <span class="spinner" />
+                                <span>{label}</span>
+                            </div>
                         }.into_any()
                     } else {
-                        view! {
-                            <div class="cloud-backup-connected-actions">
+                        view! { <span class="cloud-backup-progress-idle" /> }.into_any()
+                    }
+                }}
+
+                <details
+                    class="settings-disclosure"
+                    open=move || {
+                        let s = status.get();
+                        !s.config.is_connected || s.reconnect_required
+                    }
+                >
+                    <summary class="settings-disclosure-summary">
+                        <span>"Google OAuth Credentials"</span>
+                        <span class="settings-disclosure-pill">
+                            {move || {
+                                let s = status.get();
+                                if s.config.is_connected && !s.reconnect_required {
+                                    "Configured"
+                                } else {
+                                    "Setup required"
+                                }
+                            }}
+                        </span>
+                    </summary>
+                    <div class="settings-disclosure-body">
+                        <div class="cloud-backup-credentials">
+                            <div class="cloud-backup-field">
+                                <label for="gdrive-client-id-input" class="form-label">"Google OAuth Client ID"</label>
+                                <input
+                                    id="gdrive-client-id-input"
+                                    type="text"
+                                    class="form-input cloud-backup-input"
+                                    placeholder="123456-abc.apps.googleusercontent.com"
+                                    autocomplete="off"
+                                    disabled=move || is_busy.get()
+                                    prop:value=move || client_id_input.get()
+                                    on:input=move |ev| {
+                                        client_id_dirty.set(true);
+                                        client_id_input.set(event_target_value(&ev));
+                                    }
+                                />
+                            </div>
+                            <div class="cloud-backup-field">
+                                <label for="gdrive-client-secret-input" class="form-label">"Google OAuth Client Secret"</label>
+                                <input
+                                    id="gdrive-client-secret-input"
+                                    type="password"
+                                    class="form-input cloud-backup-input"
+                                    placeholder=move || {
+                                        if status.get().config.has_client_secret {
+                                            "•••••••••••••••• (saved — enter new to replace)"
+                                        } else {
+                                            "Enter Google OAuth Client Secret..."
+                                        }
+                                    }
+                                    autocomplete="off"
+                                    disabled=move || is_busy.get()
+                                    prop:value=move || client_secret_input.get()
+                                    on:input=move |ev| {
+                                        client_secret_input.set(event_target_value(&ev));
+                                    }
+                                />
+                            </div>
+                        </div>
+
+                        <div class="cloud-backup-actions">
+                            <button
+                                type="button"
+                                class="cloud-backup-btn cloud-backup-btn-secondary cloud-backup-save-btn"
+                                disabled=move || is_busy.get()
+                                on:click=on_save_credentials
+                            >
+                                "Save Credentials"
+                            </button>
+                            {move || {
+                                let s = status.get();
+                                let busy = is_backup_operation_active(s.state);
+                                (!s.config.is_connected || s.reconnect_required).then(|| {
+                                    let btn_label = if s.reconnect_required {
+                                        "Reconnect Google Drive"
+                                    } else {
+                                        "Connect Google Drive"
+                                    };
+                                    view! {
+                                        <button
+                                            type="button"
+                                            class="cloud-backup-btn cloud-backup-btn-primary cloud-backup-connect-btn"
+                                            disabled=busy
+                                            on:click=on_connect_drive
+                                        >
+                                            {btn_label}
+                                        </button>
+                                    }
+                                })
+                            }}
+                        </div>
+                    </div>
+                </details>
+            </div>
+
+            <div class="settings-api-card">
+                <h4 class="settings-card-subheading">"Automatic & Manual Sync"</h4>
+                <div class="cloud-backup-tiers">
+                    <div class="cloud-backup-tier-row cloud-backup-tier-row--split">
+                        <div class="cloud-backup-tier-info">
+                            <label class="cloud-backup-checkbox-label">
+                                <input
+                                    type="checkbox"
+                                    class="cloud-backup-checkbox-auto-sync"
+                                    disabled=move || is_busy.get()
+                                    prop:checked=move || status.get().config.auto_sync_enabled
+                                    on:change=on_toggle_auto_sync
+                                />
+                                <span>"Tier 1: Auto-sync watchlist & watch history (tellywatch-backup.json, 3s)"</span>
+                            </label>
+                            <div class="cloud-backup-tier-meta cloud-backup-user-meta">
+                                {move || format_user_sync_meta(&status.get())}
+                            </div>
+                        </div>
+                        {move || {
+                            let s = status.get();
+                            let busy = is_backup_operation_active(s.state);
+                            (s.config.is_connected && !s.reconnect_required).then(|| view! {
                                 <button
                                     type="button"
                                     class="cloud-backup-btn cloud-backup-btn-primary cloud-backup-sync-user-btn"
@@ -394,6 +423,30 @@ pub fn CloudBackupSection(
                                 >
                                     "Sync User Data Now"
                                 </button>
+                            })
+                        }}
+                    </div>
+
+                    <div class="cloud-backup-tier-row cloud-backup-tier-row--split">
+                        <div class="cloud-backup-tier-info">
+                            <label class="cloud-backup-checkbox-label">
+                                <input
+                                    type="checkbox"
+                                    class="cloud-backup-checkbox-daily-db"
+                                    disabled=move || is_busy.get()
+                                    prop:checked=move || status.get().config.daily_db_snapshot_enabled
+                                    on:change=on_toggle_daily_db
+                                />
+                                <span>"Tier 2: Daily full SQLite DB snapshot (tellywatch.db.gz)"</span>
+                            </label>
+                            <div class="cloud-backup-tier-meta cloud-backup-db-meta">
+                                {move || format_db_sync_meta(&status.get())}
+                            </div>
+                        </div>
+                        {move || {
+                            let s = status.get();
+                            let busy = is_backup_operation_active(s.state);
+                            (s.config.is_connected && !s.reconnect_required).then(|| view! {
                                 <button
                                     type="button"
                                     class="cloud-backup-btn cloud-backup-btn-primary cloud-backup-backup-db-btn"
@@ -402,6 +455,25 @@ pub fn CloudBackupSection(
                                 >
                                     "Backup Full DB Now"
                                 </button>
+                            })
+                        }}
+                    </div>
+                </div>
+            </div>
+
+            {move || {
+                let s = status.get();
+                let busy = is_backup_operation_active(s.state);
+                (s.config.is_connected && !s.reconnect_required).then(|| view! {
+                    <div class="settings-api-card cloud-backup-recovery-card">
+                        <div class="settings-card-header-row">
+                            <div class="settings-section-header">
+                                <h4 class="settings-card-subheading">"Restore from Google Drive"</h4>
+                                <p class="settings-section-subtitle">
+                                    "Replace local data with your latest Google Drive backup."
+                                </p>
+                            </div>
+                            <div class="cloud-backup-connected-actions">
                                 <button
                                     type="button"
                                     class="cloud-backup-btn cloud-backup-btn-secondary cloud-backup-restore-user-btn"
@@ -424,45 +496,37 @@ pub fn CloudBackupSection(
                                 >
                                     "Restore Full DB..."
                                 </button>
-                                <button
-                                    type="button"
-                                    class="cloud-backup-btn cloud-backup-btn-danger cloud-backup-disconnect-btn"
-                                    disabled=busy
-                                    on:click=on_disconnect
-                                >
-                                    "Disconnect"
-                                </button>
-                            </div>
-                        }.into_any()
-                    }
-                }}
-            </div>
-
-            {move || {
-                confirm_restore.get().map(|kind| {
-                    let (msg, confirm_label) = restore_confirm_copy(kind);
-                    view! {
-                        <div class="cloud-backup-confirm-banner" role="alertdialog">
-                            <p class="cloud-backup-confirm-text">{msg}</p>
-                            <div class="cloud-backup-confirm-actions">
-                                <button
-                                    type="button"
-                                    class="cloud-backup-btn cloud-backup-btn-danger cloud-backup-confirm-btn"
-                                    disabled=move || is_busy.get()
-                                    on:click=on_confirm_restore_exec
-                                >
-                                    {confirm_label}
-                                </button>
-                                <button
-                                    type="button"
-                                    class="cloud-backup-btn cloud-backup-btn-secondary cloud-backup-cancel-confirm-btn"
-                                    on:click=move |_| confirm_restore.set(None)
-                                >
-                                    "Cancel"
-                                </button>
                             </div>
                         </div>
-                    }
+
+                        {move || {
+                            confirm_restore.get().map(|kind| {
+                                let (msg, confirm_label) = restore_confirm_copy(kind);
+                                view! {
+                                    <div class="cloud-backup-confirm-banner" role="alertdialog">
+                                        <p class="cloud-backup-confirm-text">{msg}</p>
+                                        <div class="cloud-backup-confirm-actions">
+                                            <button
+                                                type="button"
+                                                class="cloud-backup-btn cloud-backup-btn-danger cloud-backup-confirm-btn"
+                                                disabled=move || is_busy.get()
+                                                on:click=on_confirm_restore_exec
+                                            >
+                                                {confirm_label}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="cloud-backup-btn cloud-backup-btn-secondary cloud-backup-cancel-confirm-btn"
+                                                on:click=move |_| confirm_restore.set(None)
+                                            >
+                                                "Cancel"
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            })
+                        }}
+                    </div>
                 })
             }}
 

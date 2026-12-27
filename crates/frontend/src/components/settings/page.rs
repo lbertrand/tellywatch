@@ -4,6 +4,7 @@ use shared::models::ProviderInfo;
 #[allow(unused_imports)]
 use super::grid::handle_provider_toggle_rollback;
 use super::grid::{default_uk_providers, handle_provider_toggle_optimistic, ProviderToggleGrid};
+use super::tabs::{SettingsTab, SettingsTabsNav};
 
 /// Settings view container displaying UK subscription grid and settings management.
 #[component]
@@ -20,6 +21,11 @@ pub fn SettingsView(
         Some(sig) => sig,
         None => internal_configured.into(),
     };
+    let active_tab = RwSignal::new(
+        crate::components::get_current_url_hash()
+            .map(|h| SettingsTab::from_hash(&h))
+            .unwrap_or_default(),
+    );
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -140,11 +146,21 @@ pub fn SettingsView(
         <main class="midnight-main settings-container">
             <section class="settings-hero">
                 <div class="settings-hero-content">
-                    <h1 class="hero-title">"UK Provider Subscriptions & Settings"</h1>
+                    <h1 class="hero-title">"Settings"</h1>
                     <p class="hero-subtitle">
-                        "Configure your UK broadcast and streaming subscriptions to filter your schedule drops and releases."
+                        "Manage your UK subscriptions, API keys, schedule feeds, catalog sync, and cloud backups."
                     </p>
-                    <div class="settings-actions">
+                </div>
+
+                <SettingsTabsNav active_tab=active_tab />
+
+                <div
+                    class="settings-tab-panel"
+                    class:hidden=move || active_tab.get() != SettingsTab::Subscriptions
+                    role="tabpanel"
+                    data-tab-panel="subscriptions"
+                >
+                    <div class="settings-subscriptions-toolbar">
                         <button
                             type="button"
                             class="btn-reset-defaults"
@@ -153,65 +169,84 @@ pub fn SettingsView(
                             "Reset to Defaults"
                         </button>
                     </div>
+                    <ProviderToggleGrid
+                        providers=providers
+                        on_toggle=on_toggle
+                        error_message=error_message
+                    />
                 </div>
 
-                <super::catalog_status::CatalogStatusCard />
-
-                <section class="settings-integration-section" aria-label="TMDB API Integration">
-
-                    <div class="integration-header">
-                        <div class="integration-info">
-                            <h2 class="integration-title">"TMDB API Integration"</h2>
-                            <p class="integration-subtitle">
-                                "Manage your TMDB API credentials for metadata fetching and broadcast schedule matching."
-                            </p>
-                        </div>
-                        <div class="integration-controls">
-                            <div class="integration-status-wrap">
-                                <span class="status-label">"Status:"</span>
-                                {move || {
-                                    let connected = tmdb_configured.get();
-                                    let badge_class = if connected {
-                                        "integration-status-badge status-connected"
-                                    } else {
-                                        "integration-status-badge status-missing"
-                                    };
-                                    let status_text = if connected {
-                                        "Status: Connected"
-                                    } else {
-                                        "Status: Missing"
-                                    };
-                                    view! {
-                                        <span class=badge_class role="status">
-                                            {status_text}
-                                        </span>
-                                    }
-                                }}
+                <div
+                    class="settings-tab-panel"
+                    class:hidden=move || active_tab.get() != SettingsTab::Apis
+                    role="tabpanel"
+                    data-tab-panel="apis"
+                >
+                    <section class="settings-integration-section" aria-label="TMDB API Integration">
+                        <div class="integration-header">
+                            <div class="integration-info">
+                                <h2 class="integration-title">"TMDB API Integration"</h2>
+                                <p class="integration-subtitle">
+                                    "Manage your TMDB API credentials for metadata fetching and broadcast schedule matching."
+                                </p>
                             </div>
-                            <button
-                                type="button"
-                                class="btn-update-tmdb-key"
-                                on:click=move |_| {
-                                    if let Some(cb) = on_update_tmdb_key {
-                                        cb.run(());
+                            <div class="integration-controls">
+                                <div class="integration-status-wrap">
+                                    <span class="status-label">"Status:"</span>
+                                    {move || {
+                                        let connected = tmdb_configured.get();
+                                        let badge_class = if connected {
+                                            "integration-status-badge status-connected"
+                                        } else {
+                                            "integration-status-badge status-missing"
+                                        };
+                                        let status_text = if connected {
+                                            "Status: Connected"
+                                        } else {
+                                            "Status: Missing"
+                                        };
+                                        view! {
+                                            <span class=badge_class role="status">
+                                                {status_text}
+                                            </span>
+                                        }
+                                    }}
+                                </div>
+                                <button
+                                    type="button"
+                                    class="btn-update-tmdb-key"
+                                    on:click=move |_| {
+                                        if let Some(cb) = on_update_tmdb_key {
+                                            cb.run(());
+                                        }
                                     }
-                                }
-                            >
-                                "Update TMDB Key"
-                            </button>
+                                >
+                                    "Update TMDB Key"
+                                </button>
+                            </div>
                         </div>
-                    </div>
-                </section>
+                    </section>
 
-                <ProviderToggleGrid
-                    providers=providers
-                    on_toggle=on_toggle
-                    error_message=error_message
-                />
+                    <super::uk_schedule_feeds::UkScheduleFeedsSection />
+                </div>
 
-                <super::uk_schedule_feeds::UkScheduleFeedsSection />
+                <div
+                    class="settings-tab-panel"
+                    class:hidden=move || active_tab.get() != SettingsTab::Catalog
+                    role="tabpanel"
+                    data-tab-panel="catalog"
+                >
+                    <super::catalog_status::CatalogStatusCard />
+                </div>
 
-                <super::cloud_backup::CloudBackupSection />
+                <div
+                    class="settings-tab-panel"
+                    class:hidden=move || active_tab.get() != SettingsTab::Backup
+                    role="tabpanel"
+                    data-tab-panel="backup"
+                >
+                    <super::cloud_backup::CloudBackupSection />
+                </div>
 
                 <super::grid::AttributionFooter />
             </section>

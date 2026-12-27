@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-27
+
+### Changed
+- **4-Tab Settings Layout:** Reorganized Settings (modal and standalone page) into **Subscriptions**, **APIs & Feeds**, **Catalog**, and **Backup** tabs with `#settings/{subscriptions,apis,catalog,backup}` deep-linking, updated Google OAuth callback redirect (`/#settings/backup`), and pinned legal attribution footer.
+- **Compact APIs & Feeds and Backup Cards:** Split UK Schedule Feeds into uniform compact cards (**Streaming Availability API** and **UK TV Guide (XMLTV EPG)** with collapsible custom feed URLs), tightened the **TMDB Configuration** card with inline actions, and reorganized **Cloud Backup & Sync (Google Drive)** into dedicated Connection (collapsible OAuth credentials when connected), Sync & Backup (per-tier action buttons), and Recovery cards.
+
+### Fixed
+- **Settings Tab Dividers:** Removed duplicate top border dividers and excess vertical spacing when sections appear first inside `.settings-tab-panel`.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added
@@ -77,7 +86,8 @@ Initial public release of **TellyWatch** — a local-first, privacy-focused TV s
 - **Optional Dual-Tier Google Drive Cloud Backup:** Bring-your-own Google OAuth 2.0 loopback flow in Settings supporting debounced user-data sync and full SQLite snapshot (`VACUUM INTO`) backup and recovery.
 - **CLI & GitHub Distribution:** `--port`/`-p`, `--no-browser`/`--headless`, `--parent-pid`, `--help`/`-h`, and `--version`/`-V` CLI flags; cross-platform GitHub Releases (macOS Apple Silicon & Intel, Linux x86_64, Windows x86_64) with SHA-256 checksums, POSIX `install.sh`, and GitHub Pages site.
 
-[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/lbertrand/tellywatch/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/lbertrand/tellywatch/compare/v1.0.5...v1.1.0
 [1.0.5]: https://github.com/lbertrand/tellywatch/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/lbertrand/tellywatch/compare/v1.0.3...v1.0.4

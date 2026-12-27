@@ -454,6 +454,7 @@ test.describe('dual-tier google drive cloud backup & disaster recovery e2e', () 
 
       const modal = page.locator('.settings-card');
       await expect(modal).toBeVisible();
+      await modal.locator('[data-settings-tab="backup"]').click();
       await modal.locator('#gdrive-client-id-input').fill('e2e-oauth-client-id');
       await modal.locator('#gdrive-client-secret-input').fill('e2e-oauth-secret');
       await modal.locator('.cloud-backup-connect-btn').click();
@@ -486,6 +487,7 @@ test.describe('dual-tier google drive cloud backup & disaster recovery e2e', () 
 
       // 3. Open Settings modal -> trigger "Backup Full DB Now" -> verify multi-chunk resumable PUT (>= 2)
       await page.locator('.settings-gear-btn').click();
+      await modal.locator('[data-settings-tab="backup"]').click();
       await expect(modal.locator('.cloud-backup-backup-db-btn')).toBeVisible();
       await modal.locator('.cloud-backup-backup-db-btn').click();
       await expect(modal.locator('.cloud-backup-feedback')).toContainText(
@@ -515,6 +517,7 @@ test.describe('dual-tier google drive cloud backup & disaster recovery e2e', () 
 
       // 6. Restore Full DB from Google Drive -> confirms dialog -> restores hydrated catalog + T1 S1E2 overlay without server restart
       await page.locator('.settings-gear-btn').click();
+      await modal.locator('[data-settings-tab="backup"]').click();
       await modal.locator('.cloud-backup-restore-db-btn').click();
       await expect(modal.locator('.cloud-backup-confirm-banner')).toContainText('tellywatch.db.gz');
       await modal.locator('.cloud-backup-confirm-btn').click();
@@ -539,6 +542,7 @@ test.describe('dual-tier google drive cloud backup & disaster recovery e2e', () 
       // 7. Wipe local database again -> verify "Restore User Data..." creates stubs and queues Priority 100 in tmdb_jobs
       wipeAllShowAndUserTables(dbPath);
       await page.locator('.settings-gear-btn').click();
+      await modal.locator('[data-settings-tab="backup"]').click();
       await modal.locator('.cloud-backup-restore-user-btn').click();
       await expect(modal.locator('.cloud-backup-confirm-banner')).toContainText(
         'tellywatch-backup.json',

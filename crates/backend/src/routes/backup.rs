@@ -201,14 +201,14 @@ pub async fn google_oauth_callback_handler(
 <html>
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="refresh" content="0;url=/#settings" />
+  <meta http-equiv="refresh" content="0;url=/#settings/backup" />
   <title>TellyWatch — Google Drive Connected</title>
 </head>
 <body style="background:#0B0F19;color:#F8FAFC;font-family:system-ui,sans-serif;padding:2rem;">
   <h1>Google Drive Connected</h1>
   <p>Connected as <strong>{escaped}</strong>. Redirecting back to TellyWatch Settings…</p>
-  <p><a href="/#settings" style="color:#818CF8;">Click here if not redirected automatically</a></p>
-  <script>window.location.replace('/#settings');</script>
+  <p><a href="/#settings/backup" style="color:#818CF8;">Click here if not redirected automatically</a></p>
+  <script>window.location.replace('/#settings/backup');</script>
 </body>
 </html>"#
             );
