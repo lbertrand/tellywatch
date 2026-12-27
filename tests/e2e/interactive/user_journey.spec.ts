@@ -100,10 +100,9 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
   });
 
   test('GIVEN the settings modal is open WHEN dismissing via close button or backdrop THEN modal closes cleanly', async ({ appPage }) => {
-    // Open settings modal and switch to APIs & Feeds tab
+    // Open settings modal
     await appPage.locator('.settings-gear-btn').click();
     await expect(appPage.locator('.settings-overlay')).toBeVisible();
-    await appPage.locator('.settings-card [data-settings-tab="apis"]').click();
 
     // Click close button (.settings-close-btn)
     await appPage.locator('.settings-close-btn').click();
@@ -165,10 +164,9 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     await appPage.reload();
     await expect(appPage.locator('.settings-gear-btn')).toBeVisible();
 
-    // Open settings modal and switch to APIs & Feeds tab
+    // Open settings modal
     await appPage.locator('.settings-gear-btn').click();
     await expect(appPage.locator('.settings-overlay')).toBeVisible();
-    await appPage.locator('.settings-card [data-settings-tab="apis"]').click();
 
     // Target a provider switch within the settings modal (e.g. Netflix UK which is not free-to-air, initially inactive)
     const netflixSwitch = appPage.locator('.settings-card button.provider-switch[aria-label="Toggle Netflix UK"]');
