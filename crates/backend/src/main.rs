@@ -189,6 +189,7 @@ where
             .with_backup_coordinator(backup_coordinator.clone()),
     );
 
+    let engine_shutdown = engine.clone();
     let mut state = ServerState::with_catalog(
         engine.clone(),
         engine.clone(),
@@ -236,11 +237,17 @@ where
     let app = TellywatchApp::new(state);
     info!("TellywatchApp assembled successfully with state and routes");
 
-    backend::run_server_with_shutdown(app.state, listener, launcher, async move {
+    let result = backend::run_server_with_shutdown(app.state, listener, launcher, async move {
         signal.await;
         coordinator_shutdown.shutdown();
     })
-    .await
+    .await;
+
+    if let Err(e) = engine_shutdown.wal_checkpoint_truncate().await {
+        tracing::debug!("Shutdown WAL truncate checkpoint skipped: {e}");
+    }
+
+    result
 }
 
 pub async fn run_app_with_launcher<L: BrowserLauncher>(

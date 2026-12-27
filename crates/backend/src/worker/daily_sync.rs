@@ -493,6 +493,10 @@ impl DailySyncService {
             let _ = self.detail_store.set_last_delta_sweep_at(&now_iso).await;
         }
 
+        if let Err(e) = self.sqlite_engine.wal_checkpoint_truncate().await {
+            tracing::debug!("Daily sync: WAL truncate checkpoint skipped: {e}");
+        }
+
         // 5. Post-daily-sync Tier 2 Google Drive DB snapshot (when connected & enabled)
         if let Some(ref backup) = self.backup_coordinator {
             backup.trigger_daily_db_snapshot_if_enabled().await;

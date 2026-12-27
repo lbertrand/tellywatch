@@ -46,6 +46,25 @@ fn main() {
         "cargo:rerun-if-changed={}",
         workspace.join("docs/assets").display()
     );
+    println!("cargo:rerun-if-env-changed=TELLYWATCH_PREBUILT_DIST_DIR");
+
+    if let Ok(prebuilt) = std::env::var("TELLYWATCH_PREBUILT_DIST_DIR") {
+        let trimmed = prebuilt.trim();
+        if !trimmed.is_empty() {
+            let prebuilt_path = PathBuf::from(trimmed);
+            if !prebuilt_path.is_dir() {
+                panic!(
+                    "TELLYWATCH_PREBUILT_DIST_DIR is set to `{}`, which is not a directory",
+                    prebuilt_path.display()
+                );
+            }
+            println!(
+                "cargo:rustc-env=TELLYWATCH_DIST_DIR={}",
+                prebuilt_path.display()
+            );
+            return;
+        }
+    }
 
     // Locate the `trunk` binary. Override via TRUNK env variable (useful in CI).
     let trunk = std::env::var("TRUNK").unwrap_or_else(|_| "trunk".to_string());

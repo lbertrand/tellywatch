@@ -78,6 +78,19 @@ impl SqliteEngine {
             .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
         Ok(())
     }
+
+    /// Performs a truncating SQLite WAL checkpoint to reclaim WAL disk space when idle or shutting down.
+    pub async fn wal_checkpoint_truncate(&self) -> Result<(), EngineError> {
+        let pool = self
+            .pool()
+            .await
+            .ok_or_else(|| EngineError::DatabaseError("Database pool uninitialized".to_string()))?;
+        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(&pool)
+            .await
+            .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
+        Ok(())
+    }
 }
 
 /// Embedded SQLite migration runner for the engine schema.
@@ -183,5 +196,29 @@ impl StorageEngine for SqliteEngine {
             Ok(_) => Ok(DbStatus::Connected),
             Err(error) => Ok(DbStatus::Error(error.to_string())),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn wal_checkpoint_truncate_succeeds_after_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = SqliteEngine::new(dir.path().join("wal_truncate_test.db"));
+        engine.initialize().await.unwrap();
+
+        let pool = engine.pool().await.unwrap();
+        sqlx::query("CREATE TABLE IF NOT EXISTS wal_probe (id INTEGER PRIMARY KEY)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO wal_probe (id) VALUES (1)")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        engine.wal_checkpoint_truncate().await.unwrap();
     }
 }

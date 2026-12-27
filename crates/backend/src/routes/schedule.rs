@@ -27,7 +27,7 @@ pub async fn sync_uk_schedule(
         .fetch_schedule(region, &providers, subscription_store)
         .await?;
     if !items.is_empty() {
-        schedule_store.insert_schedule_items(&items).await?;
+        schedule_store.replace_tvmaze_schedule_items(&items).await?;
     }
     Ok(items.len())
 }

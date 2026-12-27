@@ -167,6 +167,14 @@ pub trait ScheduleStore: Send + Sync {
         &self,
         items: &[shared::models::ScheduleItem],
     ) -> Result<(), EngineError>;
+
+    /// Atomically replaces current/future TVMaze schedule items and prunes expired TVMaze rows.
+    async fn replace_tvmaze_schedule_items(
+        &self,
+        items: &[shared::models::ScheduleItem],
+    ) -> Result<(), EngineError> {
+        self.insert_schedule_items(items).await
+    }
 }
 
 /// Schedule aggregation provider interface for fetching external schedule data.
