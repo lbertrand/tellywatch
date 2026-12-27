@@ -112,12 +112,13 @@ where
     let tvmaze_client = Arc::new(
         TvMazeClient::new()
             .with_catalog_store(engine.clone())
-            .with_lookahead_days(14)
+            .with_lookahead_days(15)
             .with_web_schedule(true)
             .with_request_delay(std::time::Duration::from_millis(150)),
     );
     let tmdb_adapter = Arc::new(TmdbScheduleAdapter::new());
     let epg_client = Arc::new(engine::XmltvEpgClient::new());
+    let streaming_availability_client = Arc::new(engine::StreamingAvailabilityClient::new());
 
     // Spawn background TMDB cumulative snapshot seeder worker followed by WorkerCoordinator:
     let seeder = Arc::new(TmdbExportSeeder::new());
@@ -183,6 +184,7 @@ where
             .with_provider_sync(config_store.clone(), tmdb_adapter.clone(), engine.clone())
             .with_schedule_sync(tvmaze_client.clone(), engine.clone())
             .with_epg_sync(epg_client.clone(), engine.clone())
+            .with_streaming_availability_sync(streaming_availability_client.clone(), engine.clone())
             .with_season_watch_provider_sync(tmdb_client.clone(), engine.clone())
             .with_backup_coordinator(backup_coordinator.clone()),
     );
@@ -199,6 +201,7 @@ where
         sync_service.clone(),
     )
     .with_watchlist_store(engine.clone())
+    .with_ignored_show_store(engine.clone())
     .with_show_detail_store(engine.clone())
     .with_dashboard_store(engine.clone())
     .with_queue_store(engine.clone())
@@ -208,6 +211,8 @@ where
     .with_backup_coordinator(backup_coordinator.clone())
     .with_epg_store(engine.clone())
     .with_epg_client(epg_client)
+    .with_streaming_availability_store(engine.clone())
+    .with_streaming_availability_client(streaming_availability_client)
     .with_watch_provider_cache(engine.clone())
     .with_tmdb_client(tmdb_client)
     .with_bound_port(bound_port);

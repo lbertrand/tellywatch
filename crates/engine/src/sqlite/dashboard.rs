@@ -124,6 +124,11 @@ impl DashboardStore for SqliteEngine {
                     WHERE si.season_number = e.season_number
                       AND si.episode_number = e.episode_number
                       AND (si.show_id = e.show_id OR (si.show_id IS NULL AND LOWER(TRIM(si.show_title)) = LOWER(TRIM(sh.title))))
+                ) OR EXISTS (
+                    SELECT 1 FROM streaming_upcoming_drops sd
+                    WHERE sd.season_number = e.season_number
+                      AND sd.episode_number = e.episode_number
+                      AND (sd.show_id = e.show_id OR (sd.show_id IS NULL AND LOWER(TRIM(sd.show_title)) = LOWER(TRIM(sh.title))))
                 ) as has_uk_schedule
             FROM episodes e
             JOIN shows sh ON e.show_id = sh.id
@@ -144,6 +149,33 @@ impl DashboardStore for SqliteEngine {
             .filter_map(|r| map_candidate_episode_row(r, &enabled_providers))
             .collect();
         raw_drops.extend(candidate_drops);
+        if let Ok(epg_drops) = self
+            .get_verified_epg_dashboard_drops(start_date, 14, false, &enabled_providers)
+            .await
+        {
+            raw_drops.extend(epg_drops);
+        }
+        if let Ok(streaming_drops) = self
+            .get_streaming_upcoming_dashboard_drops(start_date, 14, false, &enabled_providers)
+            .await
+        {
+            raw_drops.extend(streaming_drops);
+        }
+
+        if !raw_drops.is_empty() {
+            let watched = self.load_watched_episodes_set().await;
+            let ignored = self.load_ignored_filter().await;
+            if !watched.is_empty() || !ignored.is_empty() {
+                raw_drops.retain(|d| {
+                    let is_watched = d.season_number > 0
+                        && d.episode_number > 0
+                        && d.show_id.as_deref().is_some_and(|sid| {
+                            watched.contains(&(sid.to_string(), d.season_number, d.episode_number))
+                        });
+                    !is_watched && !ignored.is_ignored(d.show_id.as_deref(), &d.show_title)
+                });
+            }
+        }
 
         // 4. Deduplicate across the 14-day window via pure DropDeduplicator
         let mut cards =
@@ -258,6 +290,11 @@ impl DashboardStore for SqliteEngine {
                     WHERE si.season_number = 1
                       AND si.episode_number = 1
                       AND (si.show_id = e.show_id OR (si.show_id IS NULL AND LOWER(TRIM(si.show_title)) = LOWER(TRIM(sh.title))))
+                ) OR EXISTS (
+                    SELECT 1 FROM streaming_upcoming_drops sd
+                    WHERE sd.season_number = 1
+                      AND sd.episode_number = 1
+                      AND (sd.show_id = e.show_id OR (sd.show_id IS NULL AND LOWER(TRIM(sd.show_title)) = LOWER(TRIM(sh.title))))
                 ) as has_uk_schedule
             FROM episodes e
             JOIN shows sh ON e.show_id = sh.id
@@ -280,6 +317,33 @@ impl DashboardStore for SqliteEngine {
             .filter_map(|r| map_candidate_episode_row(r, &enabled_providers))
             .collect();
         raw_drops.extend(candidate_drops);
+        if let Ok(epg_drops) = self
+            .get_verified_epg_dashboard_drops(start_date, 30, true, &enabled_providers)
+            .await
+        {
+            raw_drops.extend(epg_drops);
+        }
+        if let Ok(streaming_drops) = self
+            .get_streaming_upcoming_dashboard_drops(start_date, 30, true, &enabled_providers)
+            .await
+        {
+            raw_drops.extend(streaming_drops);
+        }
+
+        if !raw_drops.is_empty() {
+            let watched = self.load_watched_episodes_set().await;
+            let ignored = self.load_ignored_filter().await;
+            if !watched.is_empty() || !ignored.is_empty() {
+                raw_drops.retain(|d| {
+                    let is_watched = d.season_number > 0
+                        && d.episode_number > 0
+                        && d.show_id.as_deref().is_some_and(|sid| {
+                            watched.contains(&(sid.to_string(), d.season_number, d.episode_number))
+                        });
+                    !is_watched && !ignored.is_ignored(d.show_id.as_deref(), &d.show_title)
+                });
+            }
+        }
 
         // 4. Deduplicate across the 30-day window via pure DropDeduplicator
         let mut cards = DropDeduplicator::deduplicate_drops_in_window(
@@ -340,11 +404,16 @@ impl DashboardStore for SqliteEngine {
         .await
         .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
+        let ignored = self.load_ignored_filter().await;
+
         if !cached_rows.is_empty() {
             let mut cards = Vec::new();
             for (id, title, poster_url, backdrop_url, provider_ids_json, popularity, overview) in
                 cached_rows
             {
+                if ignored.is_ignored(Some(&id), &title) {
+                    continue;
+                }
                 let provider_ids: Vec<String> =
                     serde_json::from_str(&provider_ids_json).unwrap_or_default();
                 if provider_ids
@@ -401,6 +470,9 @@ impl DashboardStore for SqliteEngine {
         for (id, title, poster_url, backdrop_url, provider_ids_json, popularity, overview) in
             show_rows
         {
+            if ignored.is_ignored(Some(&id), &title) {
+                continue;
+            }
             let provider_ids: Vec<String> =
                 serde_json::from_str(&provider_ids_json).unwrap_or_default();
             if provider_ids

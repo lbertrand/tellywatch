@@ -3,6 +3,7 @@ pub mod backup;
 pub mod common;
 pub mod dashboard;
 pub mod details;
+pub mod ignored;
 pub mod watchlist;
 
 pub use availability::*;
@@ -10,6 +11,7 @@ pub use backup::*;
 pub use common::*;
 pub use dashboard::*;
 pub use details::*;
+pub use ignored::*;
 pub use watchlist::*;
 
 use serde::{Deserialize, Serialize};
@@ -390,6 +392,20 @@ pub fn matches_sky_linear_subscription(
         .replace(['-', ' '], "_");
     matches!(clean.as_str(), "sky_tv" | "sky" | "sky_go")
         && matches_subscription("now_tv", subscriptions)
+}
+
+/// Checks whether a Sky/NOW UK provider matches the user's subscriptions in either direction:
+/// a `sky_tv` subscriber also matches `now_tv` drops, and a `now_tv` subscriber also matches `sky_tv`.
+pub fn matches_sky_or_now_subscription(
+    provider_id: &str,
+    subscriptions: &std::collections::HashSet<String>,
+) -> bool {
+    if matches_subscription(provider_id, subscriptions) {
+        return true;
+    }
+    is_uk_ott_sky_provider(provider_id)
+        && (matches_subscription("sky_tv", subscriptions)
+            || matches_subscription("now_tv", subscriptions))
 }
 
 /// Formats a concise UK streaming label from a list of matched Sky/NOW provider IDs.
@@ -827,6 +843,28 @@ mod tests {
         assert!(matches_subscription("paramount", &subs));
         assert!(matches_subscription("sky", &subs));
         assert!(!matches_subscription("netflix_uk", &subs));
+    }
+
+    #[test]
+    fn test_matches_sky_or_now_subscription() {
+        let sky_only: std::collections::HashSet<String> = ["sky_tv".into()].into_iter().collect();
+        assert!(matches_sky_or_now_subscription("now_tv", &sky_only));
+        assert!(matches_sky_or_now_subscription("now", &sky_only));
+        assert!(matches_sky_or_now_subscription("sky_tv", &sky_only));
+        assert!(!matches_sky_or_now_subscription(
+            "disney_plus_uk",
+            &sky_only
+        ));
+
+        let now_only: std::collections::HashSet<String> = ["now_tv".into()].into_iter().collect();
+        assert!(matches_sky_or_now_subscription("sky_tv", &now_only));
+        assert!(matches_sky_or_now_subscription("sky", &now_only));
+        assert!(matches_sky_or_now_subscription("now_tv", &now_only));
+
+        let netflix_only: std::collections::HashSet<String> =
+            ["netflix_uk".into()].into_iter().collect();
+        assert!(!matches_sky_or_now_subscription("now_tv", &netflix_only));
+        assert!(!matches_sky_or_now_subscription("sky_tv", &netflix_only));
     }
 
     #[test]

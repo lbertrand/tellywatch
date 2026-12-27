@@ -185,6 +185,8 @@ pub fn SettingsModalView(
                     />
                 </div>
 
+                <super::uk_schedule_feeds::UkScheduleFeedsSection />
+
                 <super::cloud_backup::CloudBackupSection />
 
                 <super::grid::AttributionFooter />

@@ -81,7 +81,8 @@ Combining the visual polish of modern streaming platforms with a high-performanc
 * **Metadata Adapters**:
   * **TMDB API**: Primary catalog, posters, backdrops, and JustWatch UK provider data.
   * **TVMaze API**: Zero-cost 14-day UK linear broadcast & web schedule sync (`country=GB`) with IMDb show linking.
-  * **UK XMLTV EPG**: Linear UK broadcast programme enrichment (overridable via `TELLYWATCH_XMLTV_URL`).
+  * **UK XMLTV EPG**: Linear UK broadcast programme enrichment combining Open-EPG and 7-day Freeview XMLTV feeds (overridable via `TELLYWATCH_XMLTV_URL` or Settings).
+  * **Movie of the Night Streaming Availability API**: Optional BYO free-tier key for upcoming UK SVOD and NOW streaming drops.
 
 ---
 
@@ -186,6 +187,7 @@ TellyWatch ships with **no hardcoded OAuth credentials** and keeps your data str
 
 * **TMDB:** This product uses the TMDB API but is not endorsed or certified by TMDB.
 * **TVMaze:** UK linear broadcast schedule data powered by [TVMaze](https://www.tvmaze.com/) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+* **Movie of the Night:** Upcoming UK streaming release data provided by the [Movie of the Night Streaming Availability API](https://www.movieofthenight.com/about/api).
 
 ---
 

@@ -6,6 +6,7 @@ use leptos::prelude::*;
 use shared::models::UpcomingDropCard;
 
 use crate::components::card::{PureShowCard, PureShowCardProps, WatchlistAction};
+use crate::pages::home::state::{IgnoreAction, IgnoreShowCallbackContext};
 use crate::utils::date::{calendar_date_badge, CalendarDateBadge};
 
 /// A single calendar day's grouped drops and formatted date tile metadata.
@@ -111,9 +112,35 @@ fn render_drop_card(
         on_click: Some(click_cb),
     });
 
+    let ignore_ctx = use_context::<IgnoreShowCallbackContext>();
+    let ignore_show_id = drop.show_id.clone();
+    let ignore_title = drop.show_title.clone();
+    let ignore_poster = drop.poster_url.clone();
+
     view! {
         <div class="calendar-card-wrapper" data-show-id=show_id>
             {card_view}
+            {ignore_ctx.map(|ctx| {
+                let aria = format!("Ignore {}", ignore_title);
+                view! {
+                    <button
+                        type="button"
+                        class="ignore-show-btn"
+                        aria-label=aria
+                        title="Ignore show (hide from Home & Schedule)"
+                        on:click=move |ev: leptos::web_sys::MouseEvent| {
+                            ev.stop_propagation();
+                            ctx.0.run(IgnoreAction {
+                                show_id: ignore_show_id.clone(),
+                                title: ignore_title.clone(),
+                                poster_url: ignore_poster.clone(),
+                            });
+                        }
+                    >
+                        "⊘"
+                    </button>
+                }
+            })}
         </div>
     }
 }

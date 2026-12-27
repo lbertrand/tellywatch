@@ -101,6 +101,7 @@ impl AppInteractiveDriver {
         let tab = match tab_name.to_lowercase().as_str() {
             "schedule" | "a[href=\"#schedule\"]" | "#schedule" => "schedule",
             "watchlist" | "a[href=\"#watchlist\"]" | "#watchlist" => "watchlist",
+            "ignored" | "a[href=\"#ignored\"]" | "#ignored" => "ignored",
             "settings" | "a[href=\"#settings\"]" | "#settings" => "settings",
             _ => "home",
         };

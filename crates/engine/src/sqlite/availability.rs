@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use shared::models::{
-    matches_sky_linear_subscription, matches_subscription, EngineError, NextEpisodeAirInfo,
-    ShowAvailability,
+    matches_sky_linear_subscription, matches_sky_or_now_subscription, matches_subscription,
+    EngineError, NextEpisodeAirInfo, ShowAvailability,
 };
 use sqlx::{Pool, Sqlite};
 
@@ -575,6 +575,110 @@ impl SqliteEngine {
                 air_time,
                 provider_id,
                 network_name,
+                is_enabled,
+            };
+
+            for tid in target_ids {
+                let dedup_key = (
+                    tid.clone(),
+                    s_u32,
+                    e_u32,
+                    fact.provider_id.clone(),
+                    fact.air_date.clone(),
+                );
+                if seen_sched_keys.insert(dedup_key) {
+                    if let Some(entry) = inputs.get_mut(&tid) {
+                        entry.uk_schedule.push(fact.clone());
+                    }
+                }
+            }
+        }
+
+        // 5b. Merge independent streaming_upcoming_drops (Movie of the Night) into uk_schedule
+        let mut motn_qb = sqlx::QueryBuilder::<Sqlite>::new(
+            "SELECT show_id, show_title, season_number, episode_number, episode_title, \
+             air_date, provider_id, service_name \
+             FROM streaming_upcoming_drops WHERE season_number > 0 AND episode_number > 0 AND (show_id IN (",
+        );
+        {
+            let mut separated = motn_qb.separated(", ");
+            for id in ids {
+                separated.push_bind(id);
+            }
+        }
+        motn_qb.push(")");
+        if !title_keys.is_empty() {
+            motn_qb.push(" OR (show_id IS NULL AND LOWER(TRIM(show_title)) IN (");
+            let mut separated = motn_qb.separated(", ");
+            for t in &title_keys {
+                separated.push_bind(t);
+            }
+            motn_qb.push("))");
+        }
+        motn_qb.push(") ORDER BY air_date ASC");
+
+        type MotnRow = (
+            Option<String>,
+            String,
+            i64,
+            i64,
+            String,
+            String,
+            String,
+            String,
+        );
+        let motn_rows: Vec<MotnRow> = motn_qb
+            .build_query_as()
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default();
+
+        for (
+            row_show_id,
+            row_show_title,
+            season_number,
+            episode_number,
+            episode_title,
+            air_date,
+            provider_id,
+            service_name,
+        ) in motn_rows
+        {
+            if season_number <= 0 || episode_number <= 0 {
+                continue;
+            }
+            let s_u32 = season_number as u32;
+            let e_u32 = episode_number as u32;
+            let is_enabled = matches_sky_or_now_subscription(&provider_id, enabled_subscriptions);
+            let (resolved_provider_id, resolved_network_name) = if provider_id == "now_tv"
+                && !matches_subscription("now_tv", enabled_subscriptions)
+                && matches_subscription("sky_tv", enabled_subscriptions)
+            {
+                ("sky_tv".to_string(), Some("NOW / Sky".to_string()))
+            } else {
+                (provider_id, Some(service_name))
+            };
+
+            let mut target_ids: Vec<String> = Vec::new();
+            if let Some(ref sid) = row_show_id {
+                if chunk_id_set.contains(sid.as_str()) {
+                    target_ids.push(sid.clone());
+                }
+            } else {
+                let norm_title = row_show_title.trim().to_ascii_lowercase();
+                if let Some(matched) = title_to_ids.get(&norm_title) {
+                    target_ids.extend(matched.iter().cloned());
+                }
+            }
+
+            let fact = ScheduleFact {
+                season_number: s_u32,
+                episode_number: e_u32,
+                episode_title,
+                air_date,
+                air_time: None,
+                provider_id: resolved_provider_id,
+                network_name: resolved_network_name,
                 is_enabled,
             };
 

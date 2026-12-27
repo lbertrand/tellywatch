@@ -17,6 +17,8 @@ fn setup_test_app(
         tmdb_validator,
         subscription_store: Arc::new(engine::MockSubscriptionStore::new()),
         tmdb_provider: Arc::new(engine::MockMetadataProvider::new()),
+        epg_store: None,
+        streaming_availability_store: None,
     };
 
     Router::new()
@@ -291,6 +293,8 @@ mod when_setting_config {
             tmdb_validator: validator,
             subscription_store: Arc::new(engine::MockSubscriptionStore::new()),
             tmdb_provider: Arc::new(engine::MockMetadataProvider::new()),
+            epg_store: None,
+            streaming_availability_store: None,
         };
 
         let app = Router::new()
@@ -375,6 +379,8 @@ mod when_setting_config {
             tmdb_validator: Arc::new(FailingValidator),
             subscription_store: Arc::new(engine::MockSubscriptionStore::new()),
             tmdb_provider: Arc::new(engine::MockMetadataProvider::new()),
+            epg_store: None,
+            streaming_availability_store: None,
         };
 
         let app = Router::new()

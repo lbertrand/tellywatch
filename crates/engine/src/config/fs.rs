@@ -23,6 +23,10 @@ pub struct TellywatchConfig {
     pub google_drive: Option<GoogleDriveConfig>,
     #[serde(default)]
     pub xmltv_epg_url: Option<String>,
+    #[serde(default)]
+    pub streaming_availability_api_key: Option<String>,
+    #[serde(default)]
+    pub streaming_availability_use_rapidapi: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -215,6 +219,47 @@ impl ConfigStore for FsConfigStore {
         let _guard = self.write_lock.lock().await;
         let mut config = self.read_config().await.unwrap_or_default();
         config.xmltv_epg_url = url.map(|u| u.trim().to_string()).filter(|u| !u.is_empty());
+        self.write_config(&config).await
+    }
+
+    async fn get_streaming_availability_api_key(&self) -> Result<Option<String>, ConfigError> {
+        let config = self.read_config().await?;
+        let from_file = config
+            .streaming_availability_api_key
+            .map(|k| k.trim().to_string())
+            .filter(|k| !k.is_empty());
+        if from_file.is_some() {
+            return Ok(from_file);
+        }
+        Ok(std::env::var("TELLYWATCH_STREAMING_AVAILABILITY_API_KEY")
+            .ok()
+            .map(|k| k.trim().to_string())
+            .filter(|k| !k.is_empty()))
+    }
+
+    async fn set_streaming_availability_api_key(
+        &self,
+        key: Option<&str>,
+    ) -> Result<(), ConfigError> {
+        let _guard = self.write_lock.lock().await;
+        let mut config = self.read_config().await.unwrap_or_default();
+        config.streaming_availability_api_key =
+            key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+        self.write_config(&config).await
+    }
+
+    async fn get_streaming_availability_use_rapidapi(&self) -> Result<bool, ConfigError> {
+        let config = self.read_config().await?;
+        Ok(config.streaming_availability_use_rapidapi.unwrap_or(false))
+    }
+
+    async fn set_streaming_availability_use_rapidapi(
+        &self,
+        use_rapidapi: bool,
+    ) -> Result<(), ConfigError> {
+        let _guard = self.write_lock.lock().await;
+        let mut config = self.read_config().await.unwrap_or_default();
+        config.streaming_availability_use_rapidapi = Some(use_rapidapi);
         self.write_config(&config).await
     }
 }

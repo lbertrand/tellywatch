@@ -473,16 +473,19 @@ pub fn canonicalize_uk_epg_channel(
         if normalized == "u&w" {
             return Some(("U&W".to_string(), "uktv_play".to_string()));
         }
-        if normalized == "u&yesterday" {
+        if normalized == "u&yesterday" || normalized == "yesterday" {
             return Some(("U&Yesterday".to_string(), "uktv_play".to_string()));
         }
-        if normalized == "u&drama" {
+        if normalized == "u&drama" || normalized == "drama" {
             return Some(("U&Drama".to_string(), "uktv_play".to_string()));
         }
-        if normalized == "bbc one" || normalized == "bbc1" {
+        if normalized == "u&eden" || normalized == "eden" {
+            return Some(("U&Eden".to_string(), "uktv_play".to_string()));
+        }
+        if normalized == "bbc one" || normalized == "bbc1" || normalized.starts_with("bbc one ") {
             return Some(("BBC One".to_string(), "bbc_iplayer".to_string()));
         }
-        if normalized == "bbc two" || normalized == "bbc2" {
+        if normalized == "bbc two" || normalized == "bbc2" || normalized.starts_with("bbc two ") {
             return Some(("BBC Two".to_string(), "bbc_iplayer".to_string()));
         }
         if normalized == "bbc three" || normalized == "bbc3" {

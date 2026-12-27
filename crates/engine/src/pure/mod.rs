@@ -6,6 +6,7 @@ pub mod fts_query;
 pub mod provider_normalizer;
 pub mod regional_air_date;
 pub mod schedule_merger;
+pub mod streaming_availability;
 pub mod up_next;
 pub mod xmltv;
 
@@ -28,6 +29,11 @@ pub use regional_air_date::{
 };
 pub use schedule_merger::{merge_schedules, ScheduleMerger};
 pub use shared::models::{DashboardData, RawScheduleDrop, TrendingShowCard, UpcomingDropCard};
+pub use streaming_availability::{
+    extract_tv_tmdb_id, map_motn_service_to_uk_provider, uk_catalogs_for_enabled_providers,
+    ParsedChangesPage, StreamingAvailabilityParser, StreamingAvailabilitySyncMetadata,
+    StreamingUpcomingDrop,
+};
 pub use up_next::UpNextEngine;
 pub use xmltv::{
     canonicalize_uk_epg_channel, epg_lookup_keys, epg_titles_match,

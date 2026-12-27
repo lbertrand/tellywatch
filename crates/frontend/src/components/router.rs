@@ -17,6 +17,7 @@ pub fn parse_tab_from_hash(hash: &str) -> String {
     match clean.as_str() {
         "schedule" => "schedule".to_string(),
         "watchlist" => "watchlist".to_string(),
+        "ignored" => "ignored".to_string(),
         "settings" => "settings".to_string(),
         "home" | "discover" | "" => "home".to_string(),
         _ => "home".to_string(),

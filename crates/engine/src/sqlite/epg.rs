@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use shared::models::{matches_sky_linear_subscription, EngineError, ScheduleItem};
+use shared::models::{matches_sky_linear_subscription, EngineError, RawScheduleDrop, ScheduleItem};
 use std::collections::{HashMap, HashSet};
 
 use crate::pure::daily_export::{format_rfc3339, parse_rfc3339_to_timestamp};
@@ -458,6 +458,24 @@ impl EpgStore for SqliteEngine {
                 show_id,
             });
         }
+        if !items.is_empty() {
+            let watched = self.load_watched_episodes_set().await;
+            let ignored = self.load_ignored_filter().await;
+            if !watched.is_empty() || !ignored.is_empty() {
+                items.retain(|item| {
+                    let is_watched = item.season_number > 0
+                        && item.episode_number > 0
+                        && item.show_id.as_deref().is_some_and(|sid| {
+                            watched.contains(&(
+                                sid.to_string(),
+                                item.season_number,
+                                item.episode_number,
+                            ))
+                        });
+                    !is_watched && !ignored.is_ignored(item.show_id.as_deref(), &item.show_title)
+                });
+            }
+        }
         Ok(items)
     }
 
@@ -469,6 +487,384 @@ impl EpgStore for SqliteEngine {
             .await
             .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
         Ok(res.rows_affected())
+    }
+}
+
+impl SqliteEngine {
+    /// Queries `epg_programmes` in `[start_date, start_date + window_days]` for verified
+    /// `(show_id, season_number > 0, episode_number > 0)` episodes, excluding old syndication reruns.
+    pub(crate) async fn get_verified_epg_dashboard_drops(
+        &self,
+        start_date: &str,
+        window_days: u32,
+        premieres_only: bool,
+        enabled_providers: &HashSet<String>,
+    ) -> Result<Vec<RawScheduleDrop>, EngineError> {
+        if enabled_providers.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let pool = self.acquire_watchlist_pool().await?;
+        let window_mod = format!("+{window_days} days");
+
+        let rows: Vec<EpgProgrammeRow> = sqlx::query_as(
+            "SELECT id, channel_id, channel_name, provider_id, title, normalized_title, sub_title, \
+             season_number, episode_number, start_utc, stop_utc, uk_air_date, uk_air_time, description \
+             FROM epg_programmes \
+             WHERE uk_air_date >= ? AND uk_air_date <= DATE(?, ?) \
+             ORDER BY uk_air_date ASC, uk_air_time ASC",
+        )
+        .bind(start_date)
+        .bind(start_date)
+        .bind(&window_mod)
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        let enabled_progs: Vec<XmltvProgramme> = rows
+            .into_iter()
+            .filter(|row| matches_sky_linear_subscription(&row.3, enabled_providers))
+            .map(
+                |(
+                    id,
+                    channel_id,
+                    channel_name,
+                    provider_id,
+                    title,
+                    normalized_title,
+                    sub_title,
+                    season_number,
+                    episode_number,
+                    start_utc,
+                    stop_utc,
+                    uk_air_date,
+                    uk_air_time,
+                    description,
+                )| XmltvProgramme {
+                    id,
+                    channel_id,
+                    channel_name,
+                    provider_id,
+                    title,
+                    normalized_title,
+                    sub_title,
+                    season_number: season_number.and_then(|n| u32::try_from(n).ok()),
+                    episode_number: episode_number.and_then(|n| u32::try_from(n).ok()),
+                    start_utc,
+                    stop_utc,
+                    uk_air_date,
+                    uk_air_time,
+                    description,
+                },
+            )
+            .collect();
+
+        if enabled_progs.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let (rerun_cutoff,): (String,) = sqlx::query_as("SELECT DATE(?, '-540 days')")
+            .bind(start_date)
+            .fetch_one(&pool)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        type CandidateShow = (String, String, Option<String>);
+        let mut candidates_by_norm: HashMap<String, Vec<CandidateShow>> = HashMap::new();
+        let insert_candidate = |map: &mut HashMap<String, Vec<CandidateShow>>,
+                                id: String,
+                                title: String,
+                                orig_title: Option<String>,
+                                poster: Option<String>| {
+            for raw in std::iter::once(title.as_str()).chain(orig_title.as_deref()) {
+                let norm = crate::pure::xmltv::normalize_epg_title(raw);
+                if norm.is_empty() {
+                    continue;
+                }
+                let list = map.entry(norm).or_default();
+                if !list.iter().any(|(cid, _, _)| cid == &id) {
+                    list.push((id.clone(), title.clone(), poster.clone()));
+                }
+            }
+        };
+
+        let watchlist_rows: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT s.id, s.title, s.original_title, s.poster_url \
+             FROM watchlist w JOIN shows s ON s.id = w.show_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap_or_default();
+        for (id, title, orig, poster) in watchlist_rows {
+            insert_candidate(&mut candidates_by_norm, id, title, orig, poster);
+        }
+
+        let mut missing_raw_keys: Vec<String> = Vec::new();
+        let mut seen_raw_keys: HashSet<String> = HashSet::new();
+        for p in &enabled_progs {
+            if candidates_by_norm.contains_key(&p.normalized_title) {
+                continue;
+            }
+            let stripped_lower =
+                crate::pure::xmltv::strip_epg_title_prefixes(&p.title).to_ascii_lowercase();
+            if !stripped_lower.is_empty() && seen_raw_keys.insert(stripped_lower.clone()) {
+                missing_raw_keys.push(stripped_lower);
+            }
+        }
+
+        for key_chunk in missing_raw_keys.chunks(400) {
+            let mut title_qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+                "SELECT id, title, original_title, poster_url FROM shows WHERE LOWER(TRIM(title)) IN (",
+            );
+            {
+                let mut separated = title_qb.separated(", ");
+                for k in key_chunk {
+                    separated.push_bind(k);
+                }
+            }
+            title_qb.push(")");
+            let rows: Vec<(String, String, Option<String>, Option<String>)> = title_qb
+                .build_query_as()
+                .fetch_all(&pool)
+                .await
+                .unwrap_or_default();
+            for (id, title, orig, poster) in rows {
+                insert_candidate(&mut candidates_by_norm, id, title, orig, poster);
+            }
+
+            let mut orig_qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+                "SELECT id, title, original_title, poster_url FROM shows WHERE LOWER(TRIM(original_title)) IN (",
+            );
+            {
+                let mut separated = orig_qb.separated(", ");
+                for k in key_chunk {
+                    separated.push_bind(k);
+                }
+            }
+            orig_qb.push(")");
+            let orig_rows: Vec<(String, String, Option<String>, Option<String>)> = orig_qb
+                .build_query_as()
+                .fetch_all(&pool)
+                .await
+                .unwrap_or_default();
+            for (id, title, orig, poster) in orig_rows {
+                insert_candidate(&mut candidates_by_norm, id, title, orig, poster);
+            }
+        }
+
+        let mut matched_show_ids: Vec<String> = Vec::new();
+        let mut seen_show_ids: HashSet<String> = HashSet::new();
+        for p in &enabled_progs {
+            if let Some(cands) = candidates_by_norm.get(&p.normalized_title) {
+                for (cid, _, _) in cands {
+                    if seen_show_ids.insert(cid.clone()) {
+                        matched_show_ids.push(cid.clone());
+                    }
+                }
+            }
+        }
+
+        if matched_show_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        type EpQueryRow = (String, i64, i64, String, Option<String>, Option<String>);
+        type EpDetailRow = (u32, u32, String, Option<String>, Option<String>);
+        let mut episodes_by_show: HashMap<String, Vec<EpDetailRow>> = HashMap::new();
+        for id_chunk in matched_show_ids.chunks(200) {
+            let mut ep_qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+                "SELECT show_id, season_number, episode_number, name, overview, air_date \
+                 FROM episodes WHERE season_number > 0 AND episode_number > 0 AND show_id IN (",
+            );
+            {
+                let mut separated = ep_qb.separated(", ");
+                for id in id_chunk {
+                    separated.push_bind(id);
+                }
+            }
+            ep_qb.push(")");
+            let ep_rows: Vec<EpQueryRow> = ep_qb
+                .build_query_as()
+                .fetch_all(&pool)
+                .await
+                .unwrap_or_default();
+            for (sid, s, e, name, ov, air_date) in ep_rows {
+                if s > 0 && e > 0 {
+                    episodes_by_show
+                        .entry(sid)
+                        .or_default()
+                        .push((s as u32, e as u32, name, ov, air_date));
+                }
+            }
+        }
+
+        let mut drops = Vec::new();
+        for p in enabled_progs {
+            let Some(cands) = candidates_by_norm.get(&p.normalized_title) else {
+                continue;
+            };
+
+            let mut resolved: Option<(String, String, Option<String>, u32, u32, String)> = None;
+
+            if let (Some(s), Some(e)) = (p.season_number, p.episode_number) {
+                if s > 0 && e > 0 {
+                    for (cid, ctitle, cposter) in cands {
+                        if let Some(ep) = episodes_by_show.get(cid).and_then(|eps| {
+                            eps.iter().find(|(es, ee, _, _, _)| *es == s && *ee == e)
+                        }) {
+                            let is_recent =
+                                ep.4.as_deref().is_none_or(|ad| ad >= rerun_cutoff.as_str());
+                            if is_recent {
+                                resolved = Some((
+                                    cid.clone(),
+                                    ctitle.clone(),
+                                    cposter.clone(),
+                                    s,
+                                    e,
+                                    ep.2.clone(),
+                                ));
+                                break;
+                            }
+                        }
+                    }
+                }
+            } else {
+                let norm_sub = p
+                    .sub_title
+                    .as_deref()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| {
+                        !s.is_empty() && !s.starts_with("episode ") && s != "tba" && s != "pilot"
+                    });
+
+                for (cid, ctitle, cposter) in cands {
+                    let ep_rows = episodes_by_show.get(cid).map(Vec::as_slice).unwrap_or(&[]);
+                    let mut matched_ep: Option<&EpDetailRow> = None;
+
+                    if let Some(ref sub) = norm_sub {
+                        let sub_matches: Vec<&EpDetailRow> = ep_rows
+                            .iter()
+                            .filter(|(_, _, name, _, _)| name.trim().to_ascii_lowercase() == *sub)
+                            .collect();
+                        if sub_matches.len() == 1 {
+                            matched_ep = Some(sub_matches[0]);
+                        }
+                    }
+
+                    if matched_ep.is_none() {
+                        if let Some(ref desc) = p.description {
+                            let titles: Vec<(u32, u32, &str)> = ep_rows
+                                .iter()
+                                .map(|(s, e, name, _, _)| (*s, *e, name.as_str()))
+                                .collect();
+                            if let Some((ms, me)) =
+                                crate::pure::xmltv::match_epg_description_title_to_episode(
+                                    desc, &titles,
+                                )
+                            {
+                                matched_ep =
+                                    ep_rows.iter().find(|(s, e, _, _, _)| *s == ms && *e == me);
+                            }
+                        }
+                    }
+
+                    if matched_ep.is_none() {
+                        if let Some(ref desc) = p.description {
+                            let overviews: Vec<(u32, u32, &str)> = ep_rows
+                                .iter()
+                                .filter_map(|(s, e, _, ov, _)| {
+                                    ov.as_deref()
+                                        .map(str::trim)
+                                        .filter(|t| !t.is_empty())
+                                        .map(|t| (*s, *e, t))
+                                })
+                                .collect();
+                            if let Some((ms, me)) =
+                                crate::pure::xmltv::match_epg_description_to_episode(
+                                    desc,
+                                    Some(ctitle.as_str()),
+                                    &overviews,
+                                )
+                            {
+                                matched_ep =
+                                    ep_rows.iter().find(|(s, e, _, _, _)| *s == ms && *e == me);
+                            }
+                        }
+                    }
+
+                    if let Some((ms, me, mname, _, mair)) = matched_ep {
+                        let is_recent =
+                            mair.as_deref().is_none_or(|ad| ad >= rerun_cutoff.as_str());
+                        if is_recent {
+                            resolved = Some((
+                                cid.clone(),
+                                ctitle.clone(),
+                                cposter.clone(),
+                                *ms,
+                                *me,
+                                mname.clone(),
+                            ));
+                            break;
+                        }
+                    }
+                }
+            }
+
+            let Some((show_id, show_title, poster_url, season_number, episode_number, ep_name)) =
+                resolved
+            else {
+                continue;
+            };
+
+            if premieres_only && (season_number != 1 || episode_number != 1) {
+                continue;
+            }
+
+            let effective_provider_id = if p.provider_id == "sky_tv"
+                && !enabled_providers.contains("sky_tv")
+                && enabled_providers.contains("now_tv")
+            {
+                "now_tv".to_string()
+            } else {
+                p.provider_id.clone()
+            };
+
+            let provider_name =
+                shared::models::canonical_provider_display_name(&effective_provider_id)
+                    .unwrap_or(&p.channel_name)
+                    .to_string();
+
+            let is_free_to_air = matches!(
+                effective_provider_id.as_str(),
+                "bbc_iplayer" | "itvx" | "channel4" | "channel5" | "uktv_play"
+            );
+
+            drops.push(RawScheduleDrop {
+                id: p.id,
+                show_id: Some(show_id),
+                show_title,
+                episode_title: if ep_name.trim().is_empty() {
+                    p.sub_title.unwrap_or_else(|| "TBA".to_string())
+                } else {
+                    ep_name
+                },
+                season_number,
+                episode_number,
+                air_date: p.uk_air_date,
+                air_time: if p.uk_air_time.trim().is_empty() {
+                    None
+                } else {
+                    Some(p.uk_air_time)
+                },
+                provider_id: effective_provider_id,
+                provider_name,
+                network_name: Some(p.channel_name),
+                poster_url,
+                is_free_to_air,
+            });
+        }
+
+        Ok(drops)
     }
 }
 

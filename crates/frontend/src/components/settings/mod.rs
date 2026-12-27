@@ -7,6 +7,7 @@ pub mod cloud_backup_ops;
 pub mod grid;
 pub mod handlers;
 pub mod page;
+pub mod uk_schedule_feeds;
 pub mod view;
 
 pub use attribution::*;
@@ -16,6 +17,7 @@ pub use cloud_backup_ops::*;
 pub use grid::*;
 pub use handlers::*;
 pub use page::*;
+pub use uk_schedule_feeds::*;
 pub use view::*;
 
 use leptos::prelude::*;

@@ -14,6 +14,8 @@ pub struct MockConfigStore {
     concurrency: Arc<RwLock<Option<usize>>>,
     google_drive: Arc<RwLock<GoogleDriveConfig>>,
     xmltv_epg_url: Arc<RwLock<Option<String>>>,
+    streaming_availability_api_key: Arc<RwLock<Option<String>>>,
+    streaming_availability_use_rapidapi: Arc<AtomicBool>,
     fail_get: Arc<AtomicBool>,
     fail_set: Arc<AtomicBool>,
 }
@@ -32,6 +34,8 @@ impl MockConfigStore {
             concurrency: Arc::new(RwLock::new(None)),
             google_drive: Arc::new(RwLock::new(GoogleDriveConfig::default())),
             xmltv_epg_url: Arc::new(RwLock::new(None)),
+            streaming_availability_api_key: Arc::new(RwLock::new(None)),
+            streaming_availability_use_rapidapi: Arc::new(AtomicBool::new(false)),
             fail_get: Arc::new(AtomicBool::new(false)),
             fail_set: Arc::new(AtomicBool::new(false)),
         }
@@ -70,6 +74,19 @@ impl MockConfigStore {
     /// Pre-configures an XMLTV EPG feed URL.
     pub fn with_xmltv_epg_url<S: Into<String>>(mut self, url: S) -> Self {
         self.xmltv_epg_url = Arc::new(RwLock::new(Some(url.into())));
+        self
+    }
+
+    /// Pre-configures a Streaming Availability API key.
+    pub fn with_streaming_availability_api_key<S: Into<String>>(mut self, key: S) -> Self {
+        self.streaming_availability_api_key = Arc::new(RwLock::new(Some(key.into())));
+        self
+    }
+
+    /// Pre-configures whether RapidAPI headers/host should be used for Streaming Availability.
+    pub fn with_streaming_availability_use_rapidapi(self, use_rapidapi: bool) -> Self {
+        self.streaming_availability_use_rapidapi
+            .store(use_rapidapi, Ordering::SeqCst);
         self
     }
 }
@@ -156,6 +173,46 @@ impl ConfigStore for MockConfigStore {
             return Err(ConfigError::IoError("Mock set failure".to_string()));
         }
         *self.xmltv_epg_url.write().await = url.map(str::to_string);
+        Ok(())
+    }
+
+    async fn get_streaming_availability_api_key(&self) -> Result<Option<String>, ConfigError> {
+        if self.fail_get.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock get failure".to_string()));
+        }
+        Ok(self.streaming_availability_api_key.read().await.clone())
+    }
+
+    async fn set_streaming_availability_api_key(
+        &self,
+        key: Option<&str>,
+    ) -> Result<(), ConfigError> {
+        if self.fail_set.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock set failure".to_string()));
+        }
+        *self.streaming_availability_api_key.write().await =
+            key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+        Ok(())
+    }
+
+    async fn get_streaming_availability_use_rapidapi(&self) -> Result<bool, ConfigError> {
+        if self.fail_get.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock get failure".to_string()));
+        }
+        Ok(self
+            .streaming_availability_use_rapidapi
+            .load(Ordering::SeqCst))
+    }
+
+    async fn set_streaming_availability_use_rapidapi(
+        &self,
+        use_rapidapi: bool,
+    ) -> Result<(), ConfigError> {
+        if self.fail_set.load(Ordering::SeqCst) {
+            return Err(ConfigError::IoError("Mock set failure".to_string()));
+        }
+        self.streaming_availability_use_rapidapi
+            .store(use_rapidapi, Ordering::SeqCst);
         Ok(())
     }
 }

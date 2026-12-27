@@ -12,10 +12,14 @@ pub mod backup;
 pub mod catalog;
 pub mod dashboard;
 pub mod epg;
+pub mod ignored;
+pub mod streaming_availability;
 pub use backup::{MockCloudDriveProvider, MockUserBackupStore};
 pub use catalog::MockCatalogStore;
 pub use dashboard::MockDashboardStore;
 pub use epg::MockEpgStore;
+pub use ignored::MockIgnoredShowStore;
+pub use streaming_availability::MockStreamingAvailabilityStore;
 
 /// In-memory mock implementation of `StorageEngine` for testing.
 #[derive(Debug, Clone)]

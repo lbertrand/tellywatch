@@ -75,7 +75,7 @@ impl ScheduleStore for SqliteEngine {
         .await
         .map_err(|error| EngineError::DatabaseError(error.to_string()))?;
 
-        Ok(rows
+        let items: Vec<ScheduleItem> = rows
             .into_iter()
             .map(
                 |(
@@ -113,7 +113,65 @@ impl ScheduleStore for SqliteEngine {
                     }
                 },
             )
-            .collect())
+            .collect();
+
+        // Merge independent streaming_upcoming_drops at read time, suppressing duplicates
+        // when a primary schedule_items row already covers the same show and episode.
+        let streaming_items = self
+            .get_streaming_upcoming_schedule_items()
+            .await
+            .unwrap_or_default();
+
+        let primary_keys: Vec<(Option<String>, String, u32, u32, String)> = items
+            .iter()
+            .map(|i| {
+                (
+                    i.show_id.clone(),
+                    i.show_title.trim().to_ascii_lowercase(),
+                    i.season_number,
+                    i.episode_number,
+                    i.air_date.clone(),
+                )
+            })
+            .collect();
+
+        let mut merged = items;
+        for s_item in streaming_items {
+            if !primary_keys
+                .iter()
+                .any(|p| same_schedule_episode_key(p, &s_item))
+            {
+                merged.push(s_item);
+            }
+        }
+        if !merged.is_empty() {
+            let watched = self.load_watched_episodes_set().await;
+            let ignored = self.load_ignored_filter().await;
+            if !watched.is_empty() || !ignored.is_empty() {
+                merged.retain(|item| {
+                    let is_watched = item.season_number > 0
+                        && item.episode_number > 0
+                        && item.show_id.as_deref().is_some_and(|sid| {
+                            watched.contains(&(
+                                sid.to_string(),
+                                item.season_number,
+                                item.episode_number,
+                            ))
+                        });
+                    !is_watched && !ignored.is_ignored(item.show_id.as_deref(), &item.show_title)
+                });
+            }
+        }
+
+        merged.sort_by(|a, b| {
+            b.is_free_to_air
+                .cmp(&a.is_free_to_air)
+                .then_with(|| a.air_date.cmp(&b.air_date))
+                .then_with(|| a.air_time.cmp(&b.air_time))
+                .then_with(|| a.show_title.cmp(&b.show_title))
+        });
+
+        Ok(merged)
     }
 
     async fn insert_schedule_items(&self, items: &[ScheduleItem]) -> Result<(), EngineError> {
@@ -233,5 +291,29 @@ impl ScheduleStore for SqliteEngine {
         }
 
         res
+    }
+}
+
+fn same_schedule_episode_key(
+    primary: &(Option<String>, String, u32, u32, String),
+    item: &ScheduleItem,
+) -> bool {
+    let (p_show_id, p_title, p_season, p_ep, p_air_date) = primary;
+    let same_show = match (p_show_id, &item.show_id) {
+        (Some(id1), Some(id2)) if !id1.is_empty() && id1 == id2 => true,
+        _ => {
+            let t2 = item.show_title.trim().to_ascii_lowercase();
+            !p_title.is_empty() && p_title == &t2
+        }
+    };
+    if !same_show {
+        return false;
+    }
+    if *p_season > 0 && *p_ep > 0 {
+        *p_season == item.season_number && *p_ep == item.episode_number
+    } else {
+        *p_season == item.season_number
+            && *p_ep == item.episode_number
+            && p_air_date == &item.air_date
     }
 }
