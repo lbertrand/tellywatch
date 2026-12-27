@@ -11,7 +11,7 @@ std::thread_local! {
 /// Defaults to "home" if absent, empty, or unknown, and normalizes legacy "discover" to "home".
 pub fn parse_tab_from_hash(hash: &str) -> String {
     let clean = hash.trim_start_matches(['#', '/']).trim().to_lowercase();
-    if clean.starts_with("show/") || clean.starts_with("shows/") {
+    if clean.starts_with("show/") || clean.starts_with("shows/") || clean.starts_with("settings/") {
         return clean;
     }
     match clean.as_str() {

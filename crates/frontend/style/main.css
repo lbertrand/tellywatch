@@ -4727,3 +4727,202 @@ body {
   color: #4ade80;
   border-color: rgba(74, 222, 128, 0.55);
 }
+
+/* === Settings Section Tabs === */
+.settings-tabs-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-bottom: 1px solid var(--surface-border);
+  padding-bottom: 0.65rem;
+  margin: 0.25rem 0 1.25rem;
+  overflow-x: auto;
+}
+
+.settings-tab-btn {
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.settings-tab-btn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.settings-tab-btn.active {
+  color: #ffffff;
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+.settings-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.settings-tab-panel.hidden {
+  display: none;
+}
+
+.settings-api-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: 8px;
+  padding: 1.1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.settings-subscriptions-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.settings-tab-panel > .settings-subscriptions-section,
+.settings-tab-panel > .cloud-backup-section:first-child {
+  border-top: none;
+  padding-top: 0;
+  margin-top: 0;
+}
+
+.uk-schedule-feeds-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.settings-card-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+}
+
+.settings-card-subheading {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.settings-inline-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.settings-inline-input-row > input,
+.settings-inline-input-row > .form-input {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.settings-inline-input-row > .form-actions.settings-actions {
+  margin-top: 0;
+}
+
+.settings-card-inline-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.settings-disclosure {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding-top: 0.7rem;
+}
+
+.settings-disclosure-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.settings-disclosure-summary:hover {
+  color: var(--text-primary);
+}
+
+.settings-disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-disclosure-summary > span:first-child::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 0.45rem;
+  transition: transform 0.15s ease;
+}
+
+.settings-disclosure[open] > .settings-disclosure-summary > span:first-child::before {
+  transform: rotate(90deg);
+}
+
+.settings-disclosure-pill {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+}
+
+.settings-disclosure-body {
+  margin-top: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.settings-api-card .cloud-backup-tiers {
+  background: transparent;
+  border: none;
+  padding: 0;
+  gap: 0.85rem;
+}
+
+.cloud-backup-tier-row--split {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  flex-wrap: wrap;
+}
+
+.cloud-backup-tier-row--split + .cloud-backup-tier-row--split {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding-top: 0.85rem;
+}
+
+.cloud-backup-tier-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.cloud-backup-recovery-card {
+  border-color: rgba(245, 158, 11, 0.22);
+}

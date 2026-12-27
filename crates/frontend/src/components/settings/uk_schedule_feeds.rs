@@ -290,63 +290,78 @@ pub fn UkScheduleFeedsSection(
         }
     };
 
+    let has_custom_epg = epg_init
+        .xmltv_epg_url
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty());
+
     view! {
-        <section class="cloud-backup-section uk-schedule-feeds-section" aria-label="UK Schedule Feeds">
-            <div class="cloud-backup-header">
-                <h3 class="settings-section-title">"UK Streaming & EPG Feeds"</h3>
-                <p class="settings-section-subtitle">
-                    "Optional Streaming Availability API key (for acquired US/international shows on Disney+ UK, NOW, Netflix, etc.) and 7-day UK XMLTV EPG feeds."
-                </p>
-            </div>
+        <div class="uk-schedule-feeds-section" aria-label="UK Schedule Feeds">
+            <section class="settings-api-card" aria-label="Streaming Availability API">
+                <div class="settings-card-header-row">
+                    <div class="settings-section-header">
+                        <h3 class="settings-section-title">"Streaming Availability API"</h3>
+                        <p class="settings-section-subtitle">
+                            "Optional Movie of the Night key for upcoming Disney+ UK, NOW & Netflix drops (free: 1,000 req/mo, 24h cached)."
+                        </p>
+                    </div>
+                    {move || {
+                        let st = sa_state.get();
+                        if st.is_configured {
+                            let meta = match st.last_synced_at {
+                                Some(ts) => format!("Connected ({} items • {})", st.item_count, ts),
+                                None => format!("Connected ({} items)", st.item_count),
+                            };
+                            view! { <span class="integration-status-badge status-connected">{meta}</span> }.into_any()
+                        } else {
+                            view! { <span class="integration-status-badge status-missing">"Optional — Not configured"</span> }.into_any()
+                        }
+                    }}
+                </div>
 
-            <div class="cloud-backup-status-row">
-                <span class="status-label">"Streaming Availability API:"</span>
-                {move || {
-                    let st = sa_state.get();
-                    if st.is_configured {
-                        let meta = match st.last_synced_at {
-                            Some(ts) => format!("Connected ({} items • {})", st.item_count, ts),
-                            None => format!("Connected ({} items)", st.item_count),
-                        };
-                        view! { <span class="integration-status-badge status-connected">{meta}</span> }.into_any()
-                    } else {
-                        view! { <span class="integration-status-badge status-missing">"Optional — Not configured"</span> }.into_any()
-                    }
-                }}
-            </div>
-
-            <div class="cloud-backup-credentials">
-                <div class="cloud-backup-field">
-                    <label for="motn-api-key-input" class="form-label">
-                        "Movie of the Night API Key (Free tier: 1,000 req/mo)"
-                    </label>
+                <div class="settings-inline-input-row">
                     <input
                         id="motn-api-key-input"
                         type="password"
                         class="form-input cloud-backup-input"
+                        aria-label="Movie of the Night API Key"
                         placeholder="Enter Streaming Availability API Key (leave blank to keep existing)..."
                         autocomplete="off"
                         disabled=move || sa_busy.get()
                         prop:value=move || sa_key_input.get()
                         on:input=move |ev| sa_key_input.set(event_target_value(&ev))
                     />
-                    <span class="form-hint">
-                        "Get a free key (no credit card) at "
-                        <a
-                            href="https://www.movieofthenight.com/about/api"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="form-link"
-                        >
-                            "movieofthenight.com/about/api"
-                        </a>
-                        " (24h cached)."
-                    </span>
+                    <button
+                        type="button"
+                        class="cloud-backup-btn cloud-backup-btn-secondary"
+                        disabled=move || sa_busy.get()
+                        on:click=on_save_sa
+                    >
+                        "Save Key"
+                    </button>
+                    {move || sa_state.get().is_configured.then(|| view! {
+                        <>
+                            <button
+                                type="button"
+                                class="cloud-backup-btn cloud-backup-btn-primary"
+                                disabled=move || sa_busy.get()
+                                on:click=on_sync_sa
+                            >
+                                "Sync Now"
+                            </button>
+                            <button
+                                type="button"
+                                class="cloud-backup-btn cloud-backup-btn-danger"
+                                disabled=move || sa_busy.get()
+                                on:click=on_clear_sa
+                            >
+                                "Clear Key"
+                            </button>
+                        </>
+                    })}
                 </div>
-            </div>
 
-            <div class="cloud-backup-tiers">
-                <div class="cloud-backup-tier-row">
+                <div class="settings-card-inline-meta">
                     <label class="cloud-backup-checkbox-label">
                         <input
                             type="checkbox"
@@ -356,84 +371,72 @@ pub fn UkScheduleFeedsSection(
                         />
                         <span>"Use RapidAPI endpoint"</span>
                     </label>
-                </div>
-            </div>
-
-            <div class="cloud-backup-actions">
-                <button
-                    type="button"
-                    class="cloud-backup-btn cloud-backup-btn-secondary"
-                    disabled=move || sa_busy.get()
-                    on:click=on_save_sa
-                >
-                    "Save Key"
-                </button>
-                {move || sa_state.get().is_configured.then(|| view! {
-                    <>
-                        <button
-                            type="button"
-                            class="cloud-backup-btn cloud-backup-btn-danger"
-                            disabled=move || sa_busy.get()
-                            on:click=on_clear_sa
-                        >
-                            "Clear Key"
-                        </button>
-                        <button
-                            type="button"
-                            class="cloud-backup-btn cloud-backup-btn-primary"
-                            disabled=move || sa_busy.get()
-                            on:click=on_sync_sa
-                        >
-                            "Sync Now"
-                        </button>
-                    </>
-                })}
-            </div>
-
-            <div class="cloud-backup-credentials">
-                <div class="cloud-backup-field">
-                    <label for="xmltv-epg-url-input" class="form-label">
-                        "UK Linear XMLTV EPG Feeds (comma-separated, optional)"
-                    </label>
-                    <input
-                        id="xmltv-epg-url-input"
-                        type="text"
-                        class="form-input cloud-backup-input"
-                        placeholder=move || epg_default_hint.get()
-                        disabled=move || epg_busy.get()
-                        prop:value=move || epg_url_input.get()
-                        on:input=move |ev| epg_url_input.set(event_target_value(&ev))
-                    />
                     <span class="form-hint">
-                        {move || {
-                            let cnt = epg_count.get();
-                            match epg_last_synced.get() {
-                                Some(ts) if !ts.is_empty() => format!("Default: Open-EPG + 7-day Freeview EPG • {cnt} programmes • Last synced: {ts}"),
-                                _ => format!("Default: Open-EPG + 7-day Freeview EPG • {cnt} programmes cached"),
-                            }
-                        }}
+                        "Free key (no card) at "
+                        <a
+                            href="https://www.movieofthenight.com/about/api"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="form-link"
+                        >
+                            "movieofthenight.com/about/api"
+                        </a>
                     </span>
                 </div>
-            </div>
+            </section>
 
-            <div class="cloud-backup-actions">
-                <button
-                    type="button"
-                    class="cloud-backup-btn cloud-backup-btn-secondary"
-                    disabled=move || epg_busy.get()
-                    on:click=on_save_epg
-                >
-                    "Save EPG URLs"
-                </button>
-                <button
-                    type="button"
-                    class="cloud-backup-btn cloud-backup-btn-primary"
-                    disabled=move || epg_busy.get()
-                    on:click=on_sync_epg
-                >
-                    "Sync EPG Now"
-                </button>
-            </div>
+            <section class="settings-api-card" aria-label="UK TV Guide (XMLTV EPG)">
+                <div class="settings-card-header-row">
+                    <div class="settings-section-header">
+                        <h3 class="settings-section-title">"UK TV Guide (XMLTV EPG)"</h3>
+                        <p class="settings-section-subtitle">
+                            {move || {
+                                let cnt = epg_count.get();
+                                match epg_last_synced.get() {
+                                    Some(ts) if !ts.is_empty() => format!("Open-EPG + 7-day Freeview EPG • {cnt} programmes cached • Last synced: {ts}"),
+                                    _ => format!("Open-EPG + 7-day Freeview EPG • {cnt} programmes cached"),
+                                }
+                            }}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        class="cloud-backup-btn cloud-backup-btn-primary"
+                        disabled=move || epg_busy.get()
+                        on:click=on_sync_epg
+                    >
+                        "Sync EPG Now"
+                    </button>
+                </div>
+
+                <details class="settings-disclosure" open=has_custom_epg>
+                    <summary class="settings-disclosure-summary">
+                        <span>"Custom feed URLs (optional)"</span>
+                    </summary>
+                    <div class="settings-disclosure-body">
+                        <div class="settings-inline-input-row">
+                            <input
+                                id="xmltv-epg-url-input"
+                                type="text"
+                                class="form-input cloud-backup-input"
+                                aria-label="UK Linear XMLTV EPG Feeds"
+                                placeholder=move || epg_default_hint.get()
+                                disabled=move || epg_busy.get()
+                                prop:value=move || epg_url_input.get()
+                                on:input=move |ev| epg_url_input.set(event_target_value(&ev))
+                            />
+                            <button
+                                type="button"
+                                class="cloud-backup-btn cloud-backup-btn-secondary"
+                                disabled=move || epg_busy.get()
+                                on:click=on_save_epg
+                            >
+                                "Save EPG URLs"
+                            </button>
+                        </div>
+                    </div>
+                </details>
+            </section>
 
             {move || feedback.get().map(|msg| view! {
                 <div class="cloud-backup-feedback" role="status">{msg}</div>
@@ -442,7 +445,7 @@ pub fn UkScheduleFeedsSection(
             {move || error_msg.get().map(|err| view! {
                 <div class="cloud-backup-error" role="alert">{err}</div>
             })}
-        </section>
+        </div>
     }
 }
 
@@ -483,7 +486,8 @@ mod tests {
                 .into_view()
                 .to_html();
 
-                assert!(html_connected.contains("UK Streaming &amp; EPG Feeds"));
+                assert!(html_connected.contains("Streaming Availability API"));
+                assert!(html_connected.contains("UK TV Guide (XMLTV EPG)"));
                 assert!(html_connected.contains("Connected (18 items • 2026-12-27T12:00:00Z)"));
                 assert!(html_connected.contains("4500 programmes"));
                 assert!(html_connected.contains("Synced 18 upcoming UK streaming releases."));

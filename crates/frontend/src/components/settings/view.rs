@@ -1,4 +1,5 @@
 use super::handlers::{handle_backdrop_click_target, handle_close_click};
+use super::tabs::{SettingsTab, SettingsTabsNav};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use shared::models::ProviderInfo;
@@ -31,6 +32,7 @@ pub fn SettingsModalView(
     let sync_error = sync_error.unwrap_or_else(|| RwSignal::new(None::<String>));
     let providers_signal =
         providers.unwrap_or_else(|| RwSignal::new(super::grid::default_uk_providers()));
+    let active_tab = RwSignal::new(SettingsTab::Subscriptions);
     let _ = (
         detailed_shows,
         cached_images,
@@ -75,119 +77,158 @@ pub fn SettingsModalView(
                             "✕"
                         </button>
                     </div>
-                    <h2 id="settings-title" class="settings-title">"TMDB Configuration"</h2>
+                    <h2 id="settings-title" class="settings-title">"Settings"</h2>
                     <p class="settings-subtitle">
-                        "Update your TMDB API Key used for metadata search, cast info, and UK TV schedule tracking."
+                        "Manage your UK subscriptions, API keys, schedule feeds, catalog sync, and cloud backups."
                     </p>
                 </div>
 
-                {super::catalog_status::CatalogStatusCard(super::catalog_status::CatalogStatusCardProps {
-                    initial_total_shows: None,
-                    initial_last_synced_at: None,
-                    initial_outcome: None,
-                    is_syncing: Some(is_syncing_signal),
-                    total_shows: Some(total_shows),
-                    last_synced_at: Some(last_synced_at),
-                    sync_outcome: Some(sync_outcome),
-                    sync_error: Some(sync_error),
-                    on_sync_now,
-                })}
+                <SettingsTabsNav active_tab=active_tab />
 
-
-                <form
-                    class="settings-form"
-                    on:submit=move |event| {
-                        if let Some(handler) = on_submit {
-                            handler.run(event);
-                        }
-                    }
+                <div
+                    class="settings-tab-panel"
+                    class:hidden=move || active_tab.get() != SettingsTab::Subscriptions
+                    role="tabpanel"
+                    data-tab-panel="subscriptions"
                 >
-                    <div class="form-group">
-                        <label for="tmdb-settings-key-input" class="form-label">
-                            "TMDB API Key"
-                        </label>
-                        <input
-                            id="tmdb-settings-key-input"
-                            type="text"
-                            class="form-input settings-input"
-                            placeholder="Enter your new TMDB API Key (v3 auth)..."
-                            autocomplete="off"
-                            disabled=move || is_submitting.get()
-                            prop:value=move || api_key.get()
-                            on:input=move |event| api_key.set(event_target_value(&event))
+                    <div class="settings-subscriptions-section" data-tab="subscriptions" role="region" aria-label="Subscriptions">
+                        <div class="settings-section-header">
+                            <h3 class="settings-section-title">"UK Provider Subscriptions"</h3>
+                            <p class="settings-section-subtitle">
+                                "Manage enabled broadcast and streaming providers."
+                            </p>
+                        </div>
+                        <super::grid::ProviderGrid
+                            providers=providers_signal
+                            on_toggle=Callback::new(move |id: String| {
+                                if let Some(cb) = on_provider_toggle {
+                                    cb.run(id);
+                                } else {
+                                    super::grid::handle_provider_toggle_optimistic(&id, providers_signal);
+                                }
+                            })
                         />
-                        <span class="form-hint">
-                            "Need to generate or find your key? "
-                            <a
-                                href="https://www.themoviedb.org/settings/api"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="form-link"
-                            >
-                                "TMDB API Settings"
-                            </a>
-                            " (persisted to ~/.tellywatch/tellywatch.toml)."
-                        </span>
                     </div>
-
-                    <div
-                        class="settings-error"
-                        class:hidden=move || error_message.get().is_none()
-                        role="alert"
-                    >
-                        <span class="error-icon">"⚠️"</span>
-                        <span class="error-text">
-                            {move || error_message.get().unwrap_or_default()}
-                        </span>
-                    </div>
-
-                    <div class="form-actions settings-actions">
-                        <button
-                            type="button"
-                            class="settings-btn settings-btn-secondary"
-                            disabled=move || is_submitting.get()
-                            on:click=move |_| handle_close_click(on_close)
-                        >
-                            "Cancel"
-                        </button>
-                        <button
-                            type="submit"
-                            class="settings-btn settings-btn-primary"
-                            disabled=move || is_submitting.get()
-                        >
-                            <span class="btn-text" class:hidden=move || is_submitting.get()>
-                                "Save Changes"
-                            </span>
-                            <span class="btn-loading-content" class:hidden=move || !is_submitting.get()>
-                                <span class="spinner"></span>
-                                "Validating & Saving..."
-                            </span>
-                        </button>
-                    </div>
-                </form>
-
-                <div class="settings-subscriptions-section" data-tab="subscriptions" role="region" aria-label="Subscriptions">
-                    <div class="settings-section-header">
-                        <h3 class="settings-section-title">"UK Provider Subscriptions"</h3>
-                        <p class="settings-section-subtitle">
-                            "Manage enabled broadcast and streaming providers."
-                        </p>
-                    </div>
-                    <super::grid::ProviderGrid
-                        providers=providers_signal
-                        on_toggle=Callback::new(move |id: String| {
-                            if let Some(cb) = on_provider_toggle {
-                                cb.run(id);
-                            } else {
-                                super::grid::handle_provider_toggle_optimistic(&id, providers_signal);
-                            }
-                        })
-                    />
                 </div>
 
-                <super::uk_schedule_feeds::UkScheduleFeedsSection />
+                <div
+                    class="settings-tab-panel"
+                    class:hidden=move || active_tab.get() != SettingsTab::Apis
+                    role="tabpanel"
+                    data-tab-panel="apis"
+                >
+                    <section class="settings-api-card" aria-label="TMDB Configuration">
+                        <div class="settings-section-header">
+                            <h3 class="settings-section-title">"TMDB Configuration"</h3>
+                            <p class="settings-section-subtitle">
+                                "TMDB v3 API key for show metadata, search, and UK provider schedules."
+                            </p>
+                        </div>
 
-                <super::cloud_backup::CloudBackupSection />
+                        <form
+                            class="settings-form"
+                            on:submit=move |event| {
+                                if let Some(handler) = on_submit {
+                                    handler.run(event);
+                                }
+                            }
+                        >
+                            <div class="form-group">
+                                <label for="tmdb-settings-key-input" class="form-label">
+                                    "TMDB API Key"
+                                </label>
+                                <div class="settings-inline-input-row">
+                                    <input
+                                        id="tmdb-settings-key-input"
+                                        type="text"
+                                        class="form-input settings-input"
+                                        placeholder="Enter your new TMDB API Key (v3 auth)..."
+                                        autocomplete="off"
+                                        disabled=move || is_submitting.get()
+                                        prop:value=move || api_key.get()
+                                        on:input=move |event| api_key.set(event_target_value(&event))
+                                    />
+                                    <div class="form-actions settings-actions">
+                                        <button
+                                            type="button"
+                                            class="settings-btn settings-btn-secondary"
+                                            disabled=move || is_submitting.get()
+                                            on:click=move |_| handle_close_click(on_close)
+                                        >
+                                            "Cancel"
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            class="settings-btn settings-btn-primary"
+                                            disabled=move || is_submitting.get()
+                                        >
+                                            <span class="btn-text" class:hidden=move || is_submitting.get()>
+                                                "Save Changes"
+                                            </span>
+                                            <span class="btn-loading-content" class:hidden=move || !is_submitting.get()>
+                                                <span class="spinner"></span>
+                                                "Validating & Saving..."
+                                            </span>
+                                        </button>
+                                    </div>
+                                </div>
+                                <span class="form-hint">
+                                    "Need to generate or find your key? "
+                                    <a
+                                        href="https://www.themoviedb.org/settings/api"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="form-link"
+                                    >
+                                        "TMDB API Settings"
+                                    </a>
+                                    " (persisted to ~/.tellywatch/tellywatch.toml)."
+                                </span>
+                            </div>
+
+                            <div
+                                class="settings-error"
+                                class:hidden=move || error_message.get().is_none()
+                                role="alert"
+                            >
+                                <span class="error-icon">"⚠️"</span>
+                                <span class="error-text">
+                                    {move || error_message.get().unwrap_or_default()}
+                                </span>
+                            </div>
+                        </form>
+                    </section>
+
+                    <super::uk_schedule_feeds::UkScheduleFeedsSection />
+                </div>
+
+                <div
+                    class="settings-tab-panel"
+                    class:hidden=move || active_tab.get() != SettingsTab::Catalog
+                    role="tabpanel"
+                    data-tab-panel="catalog"
+                >
+                    {super::catalog_status::CatalogStatusCard(super::catalog_status::CatalogStatusCardProps {
+                        initial_total_shows: None,
+                        initial_last_synced_at: None,
+                        initial_outcome: None,
+                        is_syncing: Some(is_syncing_signal),
+                        total_shows: Some(total_shows),
+                        last_synced_at: Some(last_synced_at),
+                        sync_outcome: Some(sync_outcome),
+                        sync_error: Some(sync_error),
+                        on_sync_now,
+                    })}
+                </div>
+
+                <div
+                    class="settings-tab-panel"
+                    class:hidden=move || active_tab.get() != SettingsTab::Backup
+                    role="tabpanel"
+                    data-tab-panel="backup"
+                >
+                    <super::cloud_backup::CloudBackupSection />
+                </div>
 
                 <super::grid::AttributionFooter />
             </div>

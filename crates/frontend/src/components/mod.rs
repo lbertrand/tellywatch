@@ -92,7 +92,11 @@ pub fn render_app_tab_content_with_nav(
             <ignored::IgnoredView />
         }
         .into_any(),
-        "settings" => settings::SettingsView(settings::SettingsViewProps {
+        "settings"
+        | "settings/subscriptions"
+        | "settings/apis"
+        | "settings/catalog"
+        | "settings/backup" => settings::SettingsView(settings::SettingsViewProps {
             initial_providers: None,
             initial_tmdb_configured: None,
             is_configured,

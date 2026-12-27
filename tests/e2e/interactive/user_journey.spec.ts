@@ -93,14 +93,17 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     // THEN the modal dialog opens and displays subscription provider cards and configuration surfaces
     await expect(appPage.locator('.settings-overlay')).toBeVisible();
     await expect(appPage.locator('.settings-card')).toBeVisible();
+    await expect(appPage.locator('.settings-tabs-nav')).toBeVisible();
     await expect(appPage.locator('.provider-toggle-grid').first()).toBeVisible();
+    await appPage.locator('.settings-card [data-settings-tab="apis"]').click();
     await expect(appPage.locator('#tmdb-settings-key-input, .settings-input')).toBeVisible();
   });
 
   test('GIVEN the settings modal is open WHEN dismissing via close button or backdrop THEN modal closes cleanly', async ({ appPage }) => {
-    // Open settings modal
+    // Open settings modal and switch to APIs & Feeds tab
     await appPage.locator('.settings-gear-btn').click();
     await expect(appPage.locator('.settings-overlay')).toBeVisible();
+    await appPage.locator('.settings-card [data-settings-tab="apis"]').click();
 
     // Click close button (.settings-close-btn)
     await appPage.locator('.settings-close-btn').click();
@@ -118,9 +121,10 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
   });
 
   test('GIVEN the settings modal is open WHEN simulating text input and submitting invalid key THEN error state is displayed', async ({ appPage }) => {
-    // Open settings modal
+    // Open settings modal and switch to APIs & Feeds tab
     await appPage.locator('.settings-gear-btn').click();
     await expect(appPage.locator('.settings-overlay')).toBeVisible();
+    await appPage.locator('.settings-card [data-settings-tab="apis"]').click();
 
     // Target the TMDB API key input field
     const apiKeyInput = appPage.locator('#tmdb-settings-key-input, .settings-input');
@@ -161,9 +165,10 @@ test.describe('interactive user journeys & closed-loop assembly', () => {
     await appPage.reload();
     await expect(appPage.locator('.settings-gear-btn')).toBeVisible();
 
-    // Open settings modal
+    // Open settings modal and switch to APIs & Feeds tab
     await appPage.locator('.settings-gear-btn').click();
     await expect(appPage.locator('.settings-overlay')).toBeVisible();
+    await appPage.locator('.settings-card [data-settings-tab="apis"]').click();
 
     // Target a provider switch within the settings modal (e.g. Netflix UK which is not free-to-air, initially inactive)
     const netflixSwitch = appPage.locator('.settings-card button.provider-switch[aria-label="Toggle Netflix UK"]');
