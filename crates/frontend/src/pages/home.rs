@@ -18,9 +18,10 @@ pub use row::{
     HorizontalRowDriver, HorizontalRowProps, ScrollDirection, DEFAULT_SCROLL_STEP, DRAG_THRESHOLD,
 };
 pub use state::{
-    apply_episode_watched_optimistic, dispatch_card_navigation, dispatch_watchlist_action,
-    fetch_dashboard_data, handle_home_retry, make_card_click_handler,
+    apply_episode_watched_optimistic, dispatch_card_navigation, dispatch_ignore_action,
+    dispatch_watchlist_action, fetch_dashboard_data, handle_home_retry, make_card_click_handler,
     make_watchlist_toggle_handler, resolve_active_tab, DashboardState, HomeInteractiveDriver,
+    IgnoreAction, IgnoreShowCallbackContext,
 };
 
 use crate::components::card::{PureShowCard, PureShowCardProps, WatchlistAction};
@@ -78,6 +79,11 @@ pub fn HomeView(
             state_signal,
         )
     };
+
+    let ignore_callback = Callback::new(move |action: IgnoreAction| {
+        dispatch_ignore_action(action, Some(state_signal));
+    });
+    provide_context(IgnoreShowCallbackContext(ignore_callback));
 
     view! {
         <main class="midnight-main home-view" aria-label="UK TV Dashboard">
@@ -200,6 +206,10 @@ pub fn HomeView(
                                         >
                                             {data.trending_shows.into_iter().map(|trend| {
                                                 let id_clone = trend.id.clone();
+                                                let trend_id_ignore = trend.id.clone();
+                                                let trend_title_ignore = trend.title.clone();
+                                                let trend_poster_ignore = trend.poster_url.clone();
+                                                let trend_aria = format!("Ignore {}", trend.title);
                                                 let card_view = PureShowCard(PureShowCardProps {
                                                     id: trend.id.clone(),
                                                     title: trend.title.clone(),
@@ -220,6 +230,28 @@ pub fn HomeView(
                                                 view! {
                                                     <div class="scroll-card-wrapper" data-show-id=trend.id.clone()>
                                                         {card_view}
+                                                        <button
+                                                            type="button"
+                                                            class="ignore-show-btn"
+                                                            aria-label=trend_aria
+                                                            title="Ignore show (hide from Home & Schedule)"
+                                                            on:click=move |ev: leptos::web_sys::MouseEvent| {
+                                                                ev.stop_propagation();
+                                                                if row::consume_drag_click_suppression(trending_suppress) {
+                                                                    return;
+                                                                }
+                                                                dispatch_ignore_action(
+                                                                    IgnoreAction {
+                                                                        show_id: Some(trend_id_ignore.clone()),
+                                                                        title: trend_title_ignore.clone(),
+                                                                        poster_url: trend_poster_ignore.clone(),
+                                                                    },
+                                                                    Some(state_signal),
+                                                                );
+                                                            }
+                                                        >
+                                                            "⊘"
+                                                        </button>
                                                     </div>
                                                 }
                                             }).collect_view()}

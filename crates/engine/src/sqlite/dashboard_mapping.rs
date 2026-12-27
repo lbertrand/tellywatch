@@ -2,7 +2,9 @@ use shared::models::{EngineError, RawScheduleDrop, UpcomingDropCard};
 use sqlx::{Pool, Sqlite};
 use std::collections::HashSet;
 
-use crate::pure::regional_air_date::{evaluate_regional_air_date, RegionalAirDateValidator};
+use crate::pure::regional_air_date::{
+    evaluate_regional_air_date, is_abc_disney_plus_uk_candidate, RegionalAirDateValidator,
+};
 
 pub(crate) type ScheduleDropRow = (
     String,
@@ -109,16 +111,27 @@ pub(crate) fn map_candidate_episode_row(
 
     let has_schedule = has_uk_schedule == 1;
 
+    let provider_ids: Vec<String> = provider_ids_json
+        .as_deref()
+        .and_then(|json| serde_json::from_str(json).ok())
+        .unwrap_or_default();
+
+    let abc_disney_verified = is_abc_disney_plus_uk_candidate(
+        original_network.as_deref(),
+        &provider_ids,
+        enabled_providers,
+    );
+
     let _status = evaluate_regional_air_date(
         origin_country.as_deref(),
         original_network.as_deref(),
-        has_schedule,
+        has_schedule || abc_disney_verified,
     );
 
     if !RegionalAirDateValidator::is_included_in_drops(
         origin_country.as_deref(),
         original_network.as_deref(),
-        has_schedule,
+        has_schedule || abc_disney_verified,
     ) {
         return None;
     }
@@ -127,14 +140,17 @@ pub(crate) fn map_candidate_episode_row(
         return None;
     }
 
-    let provider_ids: Vec<String> = provider_ids_json
-        .as_deref()
-        .and_then(|json| serde_json::from_str(json).ok())
-        .unwrap_or_default();
-
-    let matched_provider = provider_ids
-        .into_iter()
-        .find(|p| shared::models::matches_subscription(p, enabled_providers));
+    let matched_provider = if abc_disney_verified {
+        provider_ids.into_iter().find(|p| {
+            let clean = p.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+            (clean == "disney_plus_uk" || clean == "disney_plus")
+                && shared::models::matches_subscription(p, enabled_providers)
+        })
+    } else {
+        provider_ids
+            .into_iter()
+            .find(|p| shared::models::matches_subscription(p, enabled_providers))
+    };
 
     let provider_id = matched_provider?;
     let provider_name = match provider_id.to_ascii_lowercase().as_str() {

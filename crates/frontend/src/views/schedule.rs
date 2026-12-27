@@ -165,6 +165,80 @@ pub fn ScheduleToast(
     }
 }
 
+/// Renders a schedule card wrapped with a compact hover Ignore button.
+fn render_schedule_card_with_ignore(
+    item: ScheduleItem,
+    ignored_keys: RwSignal<std::collections::HashSet<String>>,
+) -> impl IntoView {
+    let show_id = item.show_id.clone();
+    let title = item.show_title.clone();
+    let poster_url = item.poster_url.clone();
+    let norm = shared::models::normalize_ignored_title(&title);
+    let aria = format!("Ignore {}", title);
+
+    view! {
+        <div class="schedule-card-wrapper">
+            <ScheduleCard item=item />
+            <button
+                type="button"
+                class="schedule-ignore-btn"
+                aria-label=aria
+                title="Ignore show (hide from Home & Schedule)"
+                on:click=move |ev: leptos::web_sys::MouseEvent| {
+                    ev.stop_propagation();
+                    let sid = show_id.clone();
+                    let t = title.clone();
+                    let p = poster_url.clone();
+                    let n = norm.clone();
+                    ignored_keys.update(|set| {
+                        if let Some(ref s) = sid {
+                            if !s.trim().is_empty() {
+                                set.insert(s.trim().to_string());
+                            }
+                        }
+                        if !n.is_empty() {
+                            set.insert(n);
+                        }
+                    });
+                    #[cfg(target_arch = "wasm32")]
+                    leptos::task::spawn_local(async move {
+                        let req_payload = shared::models::IgnoreShowRequest {
+                            show_id: sid,
+                            title: t,
+                            poster_url: p,
+                        };
+                        if let Ok(req) = Request::post("/api/v1/ignored").json(&req_payload) {
+                            let _ = req.send().await;
+                        }
+                    });
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        let _ = (t, p);
+                    }
+                }
+            >
+                "⊘"
+            </button>
+        </div>
+    }
+}
+
+fn is_schedule_item_ignored(
+    item: &ScheduleItem,
+    ignored_keys: &std::collections::HashSet<String>,
+) -> bool {
+    if ignored_keys.is_empty() {
+        return false;
+    }
+    if let Some(ref sid) = item.show_id {
+        if !sid.trim().is_empty() && ignored_keys.contains(sid.trim()) {
+            return true;
+        }
+    }
+    let norm = shared::models::normalize_ignored_title(&item.show_title);
+    !norm.is_empty() && ignored_keys.contains(&norm)
+}
+
 /// Electronic Programme Guide schedule view for UK broadcast & streaming releases.
 #[component]
 pub fn ScheduleView(
@@ -174,8 +248,10 @@ pub fn ScheduleView(
 ) -> impl IntoView {
     let initial_partial = is_partial.unwrap_or(false);
     let show_toast_signal = show_toast.unwrap_or_else(|| RwSignal::new(initial_partial));
+    let ignored_keys = RwSignal::new(std::collections::HashSet::<String>::new());
 
     if let Some(items) = initial_items {
+        let stored_items = StoredValue::new(items);
         return view! {
             <main class="midnight-main schedule-container">
                 <section class="schedule-hero">
@@ -187,23 +263,31 @@ pub fn ScheduleView(
                     </div>
                     <ScheduleToast is_visible=show_toast_signal />
                     <div class="schedule-content">
-                        {if items.is_empty() {
-                            view! {
-                                <div class="schedule-empty-state">
-                                    <p class="empty-title">"No Scheduled Drops Found"</p>
-                                    <p class="empty-desc">
-                                        "No upcoming releases match your current UK provider subscriptions. Check Settings to enable more channels."
-                                    </p>
-                                </div>
-                            }.into_any()
-                        } else {
-                            view! {
-                                <div class="schedule-grid" aria-label="UK TV Schedule Grid">
-                                    {items.into_iter().map(|item| {
-                                        view! { <ScheduleCard item=item /> }
-                                    }).collect_view()}
-                                </div>
-                            }.into_any()
+                        {move || {
+                            let keys = ignored_keys.get();
+                            let visible: Vec<ScheduleItem> = stored_items
+                                .get_value()
+                                .into_iter()
+                                .filter(|item| !is_schedule_item_ignored(item, &keys))
+                                .collect();
+                            if visible.is_empty() {
+                                view! {
+                                    <div class="schedule-empty-state">
+                                        <p class="empty-title">"No Scheduled Drops Found"</p>
+                                        <p class="empty-desc">
+                                            "No upcoming releases match your current UK provider subscriptions. Check Settings to enable more channels."
+                                        </p>
+                                    </div>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <div class="schedule-grid" aria-label="UK TV Schedule Grid">
+                                        {visible.into_iter().map(|item| {
+                                            render_schedule_card_with_ignore(item, ignored_keys)
+                                        }).collect_view()}
+                                    </div>
+                                }.into_any()
+                            }
                         }}
                     </div>
                 </section>
@@ -249,25 +333,35 @@ pub fn ScheduleView(
                         <ScheduleSkeletonGrid count=6 />
                     }>
                         {move || {
+                            let keys = ignored_keys.get();
                             match schedule_resource.get().flatten() {
                                 None => view! {
                                     <ScheduleSkeletonGrid count=6 />
                                 }.into_any(),
-                                Some(items) if items.is_empty() => view! {
-                                    <div class="schedule-empty-state">
-                                        <p class="empty-title">"No Scheduled Drops Found"</p>
-                                        <p class="empty-desc">
-                                            "No upcoming releases match your current UK provider subscriptions. Check Settings to enable more channels."
-                                        </p>
-                                    </div>
-                                }.into_any(),
-                                Some(items) => view! {
-                                    <div class="schedule-grid" aria-label="UK TV Schedule Grid">
-                                        {items.into_iter().map(|item| {
-                                            view! { <ScheduleCard item=item /> }
-                                        }).collect_view()}
-                                    </div>
-                                }.into_any(),
+                                Some(items) => {
+                                    let visible: Vec<ScheduleItem> = items
+                                        .into_iter()
+                                        .filter(|item| !is_schedule_item_ignored(item, &keys))
+                                        .collect();
+                                    if visible.is_empty() {
+                                        view! {
+                                            <div class="schedule-empty-state">
+                                                <p class="empty-title">"No Scheduled Drops Found"</p>
+                                                <p class="empty-desc">
+                                                    "No upcoming releases match your current UK provider subscriptions. Check Settings to enable more channels."
+                                                </p>
+                                            </div>
+                                        }.into_any()
+                                    } else {
+                                        view! {
+                                            <div class="schedule-grid" aria-label="UK TV Schedule Grid">
+                                                {visible.into_iter().map(|item| {
+                                                    render_schedule_card_with_ignore(item, ignored_keys)
+                                                }).collect_view()}
+                                            </div>
+                                        }.into_any()
+                                    }
+                                }
                             }
                         }}
                     </Suspense>

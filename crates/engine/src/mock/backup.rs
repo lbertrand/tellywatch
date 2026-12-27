@@ -59,6 +59,7 @@ impl UserBackupStore for MockUserBackupStore {
             restored_watched_episodes: payload.watched_episodes.len() as u64,
             restored_subscriptions: payload.subscriptions.len() as u64,
             queued_hydration_shows: payload.watchlist.len() as u64,
+            restored_ignored_shows: payload.ignored_shows.len() as u64,
         })
     }
 

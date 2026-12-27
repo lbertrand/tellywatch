@@ -1,6 +1,7 @@
 pub mod card;
 pub mod driver;
 pub mod header;
+pub mod ignored;
 pub mod onboarding;
 pub mod router;
 pub mod schedule;
@@ -10,6 +11,7 @@ pub mod watchlist;
 
 pub use card::*;
 pub use driver::*;
+pub use ignored::*;
 pub use router::*;
 pub use watchlist::*;
 
@@ -84,6 +86,10 @@ pub fn render_app_tab_content_with_nav(
         }
         "watchlist" => view! {
             <watchlist::WatchlistView />
+        }
+        .into_any(),
+        "ignored" => view! {
+            <ignored::IgnoredView />
         }
         .into_any(),
         "settings" => settings::SettingsView(settings::SettingsViewProps {

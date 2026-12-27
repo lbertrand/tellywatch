@@ -71,13 +71,38 @@ impl DropDeduplicator {
                     .then_with(|| a.episode_number.cmp(&b.episode_number))
             });
 
-            let earliest = group[0];
-            let total_episodes = group.len();
+            // Deduplicate identical episodes within the series group (e.g. TVMaze + Streaming Availability + EPG),
+            // preferring primary broadcast rows with air_time and poster_url.
+            let mut deduped: Vec<&RawScheduleDrop> = Vec::with_capacity(group.len());
+            let mut seen_ep_keys: HashMap<(u32, u32, String), usize> = HashMap::new();
+            for item in group {
+                let key = if item.season_number > 0 && item.episode_number > 0 {
+                    (item.season_number, item.episode_number, String::new())
+                } else {
+                    (
+                        item.season_number,
+                        item.episode_number,
+                        item.air_date.clone(),
+                    )
+                };
+                if let Some(&existing_idx) = seen_ep_keys.get(&key) {
+                    let existing = deduped[existing_idx];
+                    if drop_source_rank(item) > drop_source_rank(existing) {
+                        deduped[existing_idx] = item;
+                    }
+                } else {
+                    seen_ep_keys.insert(key, deduped.len());
+                    deduped.push(item);
+                }
+            }
+
+            let earliest = deduped[0];
+            let total_episodes = deduped.len();
 
             // Extract best available metadata, falling back to any drop in group if missing on earliest
-            let poster_url = group.iter().find_map(|d| d.poster_url.clone());
-            let show_id = group.iter().find_map(|d| d.show_id.clone());
-            let network_name = group.iter().find_map(|d| d.network_name.clone());
+            let poster_url = deduped.iter().find_map(|d| d.poster_url.clone());
+            let show_id = deduped.iter().find_map(|d| d.show_id.clone());
+            let network_name = deduped.iter().find_map(|d| d.network_name.clone());
 
             let drop_subtitle = format_drop_subtitle(&earliest.air_date);
 
@@ -115,6 +140,24 @@ impl DropDeduplicator {
 
         cards
     }
+}
+
+/// Ranks duplicate drop sources so richer/primary broadcast rows win over fallback entries.
+fn drop_source_rank(drop: &RawScheduleDrop) -> (u8, u8, u8) {
+    let source_prio = if drop.id.starts_with("motn:") {
+        1
+    } else if drop.id.starts_with("epg:") || drop.id.starts_with("ep-") {
+        0
+    } else {
+        2
+    };
+    let has_time = u8::from(
+        drop.air_time
+            .as_deref()
+            .is_some_and(|t| !t.trim().is_empty()),
+    );
+    let has_poster = u8::from(drop.poster_url.is_some());
+    (source_prio, has_time, has_poster)
 }
 
 /// Normalizes a series title for strict deduplication (trims whitespace, converts to lowercase).

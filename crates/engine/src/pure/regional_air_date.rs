@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
 /// Regional air date classification status.
@@ -93,4 +95,28 @@ pub fn evaluate_regional_air_date(
             }
         }
     }
+}
+
+/// Returns true when a US/foreign ABC original show has `disney_plus_uk` in `provider_ids`
+/// and `disney_plus_uk` is enabled in user subscriptions, matching `ShowAvailabilityResolver`'s
+/// day-and-date ABC -> Disney+ UK rule.
+pub fn is_abc_disney_plus_uk_candidate(
+    original_network: Option<&str>,
+    provider_ids: &[String],
+    enabled_providers: &HashSet<String>,
+) -> bool {
+    let is_abc = original_network
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .any(|seg| seg.eq_ignore_ascii_case("abc"));
+    if !is_abc {
+        return false;
+    }
+
+    provider_ids.iter().any(|p| {
+        let clean = p.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+        (clean == "disney_plus_uk" || clean == "disney_plus")
+            && shared::models::matches_subscription(p, enabled_providers)
+    })
 }

@@ -59,6 +59,8 @@ pub struct DailySyncService {
     subscription_store: Option<Arc<dyn SubscriptionStore>>,
     epg_client: Option<Arc<engine::XmltvEpgClient>>,
     epg_store: Option<Arc<dyn engine::EpgStore>>,
+    streaming_availability_client: Option<Arc<engine::StreamingAvailabilityClient>>,
+    streaming_availability_store: Option<Arc<dyn engine::StreamingAvailabilityStore>>,
     schedule_provider: Option<Arc<dyn engine::traits::ScheduleProvider>>,
     schedule_store: Option<Arc<dyn engine::traits::ScheduleStore>>,
     tmdb_client: Option<Arc<engine::TmdbClient>>,
@@ -93,6 +95,8 @@ impl DailySyncService {
                 subscription_store: None,
                 epg_client: None,
                 epg_store: None,
+                streaming_availability_client: None,
+                streaming_availability_store: None,
                 schedule_provider: None,
                 schedule_store: None,
                 tmdb_client: None,
@@ -143,6 +147,16 @@ impl DailySyncService {
     ) -> Self {
         self.epg_client = Some(epg_client);
         self.epg_store = Some(epg_store);
+        self
+    }
+
+    pub fn with_streaming_availability_sync(
+        mut self,
+        streaming_availability_client: Arc<engine::StreamingAvailabilityClient>,
+        streaming_availability_store: Arc<dyn engine::StreamingAvailabilityStore>,
+    ) -> Self {
+        self.streaming_availability_client = Some(streaming_availability_client);
+        self.streaming_availability_store = Some(streaming_availability_store);
         self
     }
 
@@ -314,8 +328,9 @@ impl DailySyncService {
             {
                 let region = cfg.get_region().await.unwrap_or_else(|_| "GB".to_string());
                 let override_url = cfg.get_xmltv_epg_url().await.ok().flatten();
-                if let Some(url) = client.resolve_epg_url(override_url.as_deref(), &region) {
-                    match client.sync_epg_feed(&url, &**store, force).await {
+                let urls = client.resolve_epg_urls(override_url.as_deref(), &region);
+                if !urls.is_empty() {
+                    match client.sync_epg_feeds(&urls, &**store, force).await {
                         Ok(count) => {
                             tracing::info!(
                                 "Daily sync: UK XMLTV EPG sync completed: {count} programmes cached"
@@ -411,10 +426,64 @@ impl DailySyncService {
             }
         };
 
-        let (delta_succeeded, (), (), (), ()) = tokio::join!(
+        let streaming_availability_task = async {
+            if let (Some(ref cfg), Some(ref client), Some(ref store)) = (
+                &self.config_store,
+                &self.streaming_availability_client,
+                &self.streaming_availability_store,
+            ) {
+                if let Some(api_key) = cfg
+                    .get_streaming_availability_api_key()
+                    .await
+                    .ok()
+                    .flatten()
+                {
+                    let region = cfg.get_region().await.unwrap_or_else(|_| "GB".to_string());
+                    let use_rapidapi = cfg
+                        .get_streaming_availability_use_rapidapi()
+                        .await
+                        .unwrap_or(false);
+                    let enabled_ids: Vec<String> = match &self.subscription_store {
+                        Some(sub_store) => sub_store
+                            .get_all_providers(&region)
+                            .await
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|p| p.is_enabled)
+                            .map(|p| p.id)
+                            .collect(),
+                        None => Vec::new(),
+                    };
+                    let catalogs = engine::uk_catalogs_for_enabled_providers(&enabled_ids);
+                    match client
+                        .sync_upcoming_changes(
+                            &api_key,
+                            use_rapidapi,
+                            &region,
+                            &catalogs,
+                            &**store,
+                            force,
+                        )
+                        .await
+                    {
+                        Ok(count) => {
+                            tracing::info!(
+                                "Daily sync: Streaming Availability sync completed: {count} item(s) synced"
+                            );
+                        }
+                        Err(e) => {
+                            tracing::warn!("Daily sync: Streaming Availability sync error: {e}");
+                        }
+                    }
+                }
+            }
+        };
+
+        let (delta_succeeded, (), (), (), (), ()) = tokio::join!(
             delta_task,
             trending_task,
             epg_task,
+            streaming_availability_task,
             schedule_task,
             season_wp_task
         );

@@ -7,6 +7,7 @@ pub enum NavTab {
     #[default]
     Home,
     Watchlist,
+    Ignored,
     Schedule,
     Settings,
     Discover,
@@ -18,6 +19,7 @@ impl NavTab {
         match self {
             NavTab::Home => "home",
             NavTab::Watchlist => "watchlist",
+            NavTab::Ignored => "ignored",
             NavTab::Schedule => "schedule",
             NavTab::Settings => "settings",
             NavTab::Discover => "discover",
@@ -29,6 +31,7 @@ impl NavTab {
         match self {
             NavTab::Home => "Home",
             NavTab::Watchlist => "Watchlist",
+            NavTab::Ignored => "Ignored",
             NavTab::Schedule => "Schedule",
             NavTab::Settings => "Settings",
             NavTab::Discover => "Discover",
@@ -40,6 +43,7 @@ impl NavTab {
     pub fn from_str(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "watchlist" => NavTab::Watchlist,
+            "ignored" => NavTab::Ignored,
             "schedule" => NavTab::Schedule,
             "settings" => NavTab::Settings,
             "discover" => NavTab::Discover,
@@ -71,6 +75,7 @@ pub fn handle_tab_navigation(
 ) {
     let sanitized = match tab_name.to_lowercase().as_str() {
         "watchlist" => "watchlist",
+        "ignored" => "ignored",
         "schedule" => "schedule",
         "settings" => "settings",
         "discover" => "discover",
@@ -103,11 +108,13 @@ pub fn HeaderNav(
     };
 
     let is_watchlist_active = move || current_tab() == "watchlist";
+    let is_ignored_active = move || current_tab() == "ignored";
 
     view! {
         <nav class="nav-tabs" aria-label="Main Navigation">
             {render_nav_tab_link("home", "Home", is_home_active, make_tab_click_handler("home", active_tab, on_tab_select))}
             {render_nav_tab_link("watchlist", "Watchlist", is_watchlist_active, make_tab_click_handler("watchlist", active_tab, on_tab_select))}
+            {render_nav_tab_link("ignored", "Ignored", is_ignored_active, make_tab_click_handler("ignored", active_tab, on_tab_select))}
         </nav>
     }
 }
@@ -212,12 +219,14 @@ mod tests {
         assert_eq!(NavTab::default(), NavTab::Home);
         assert_eq!(NavTab::Home.as_str(), "home");
         assert_eq!(NavTab::Watchlist.as_str(), "watchlist");
+        assert_eq!(NavTab::Ignored.as_str(), "ignored");
         assert_eq!(NavTab::Schedule.as_str(), "schedule");
         assert_eq!(NavTab::Settings.as_str(), "settings");
         assert_eq!(NavTab::Discover.as_str(), "discover");
 
         assert_eq!(NavTab::Home.display_name(), "Home");
         assert_eq!(NavTab::Watchlist.display_name(), "Watchlist");
+        assert_eq!(NavTab::Ignored.display_name(), "Ignored");
         assert_eq!(NavTab::Schedule.display_name(), "Schedule");
         assert_eq!(NavTab::Settings.display_name(), "Settings");
         assert_eq!(NavTab::Discover.display_name(), "Discover");
@@ -226,6 +235,7 @@ mod tests {
         assert_eq!(NavTab::from_str("DISCOVER"), NavTab::Discover);
         assert_eq!(NavTab::from_str("Schedule"), NavTab::Schedule);
         assert_eq!(NavTab::from_str("watchlist"), NavTab::Watchlist);
+        assert_eq!(NavTab::from_str("ignored"), NavTab::Ignored);
         assert_eq!(NavTab::from_str("SETTINGS"), NavTab::Settings);
         assert_eq!(NavTab::from_str("unknown"), NavTab::Home);
 

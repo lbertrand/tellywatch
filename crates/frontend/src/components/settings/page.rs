@@ -209,7 +209,11 @@ pub fn SettingsView(
                     error_message=error_message
                 />
 
+                <super::uk_schedule_feeds::UkScheduleFeedsSection />
+
                 <super::cloud_backup::CloudBackupSection />
+
+                <super::grid::AttributionFooter />
             </section>
         </main>
     }

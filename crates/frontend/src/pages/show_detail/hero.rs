@@ -285,6 +285,104 @@ pub fn WatchlistToggle(
     }
 }
 
+/// Interactive Ignore/Unignore toggle button for Show Detail.
+#[component]
+pub fn IgnoreShowToggle(
+    #[prop(into)] show_id: String,
+    #[prop(into)] show_title: String,
+    #[prop(optional)] poster_url: Option<String>,
+) -> impl IntoView {
+    let is_ignored = RwSignal::new(false);
+    let sid = show_id.clone();
+    let title_check = show_title.clone();
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let sid_fetch = sid.clone();
+        let title_fetch = title_check.clone();
+        leptos::task::spawn_local(async move {
+            if let Ok(resp) = Request::get("/api/v1/ignored").send().await {
+                if resp.ok() {
+                    if let Ok(items) = resp.json::<Vec<shared::models::IgnoredShowEntry>>().await {
+                        let norm = shared::models::normalize_ignored_title(&title_fetch);
+                        let matched = items.iter().any(|e| {
+                            e.show_id.as_deref() == Some(sid_fetch.as_str())
+                                || (!norm.is_empty() && e.normalized_title == norm)
+                        });
+                        is_ignored.set(matched);
+                    }
+                }
+            }
+        });
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = title_check;
+
+    let sid_click = sid;
+    let title_click = show_title;
+    let poster_click = poster_url;
+
+    view! {
+        <button
+            type="button"
+            class=move || {
+                if is_ignored.get() {
+                    "hero-ignore-btn is-ignored"
+                } else {
+                    "hero-ignore-btn"
+                }
+            }
+            aria-label=move || {
+                if is_ignored.get() {
+                    "Ignored (click to unignore)"
+                } else {
+                    "Ignore Show"
+                }
+            }
+            title=move || {
+                if is_ignored.get() {
+                    "Show is hidden from Home & Schedule (click to unignore)"
+                } else {
+                    "Hide show from Home & Schedule"
+                }
+            }
+            on:click=move |ev: leptos::web_sys::MouseEvent| {
+                ev.stop_propagation();
+                let next = !is_ignored.get_untracked();
+                is_ignored.set(next);
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let req_payload = shared::models::IgnoreShowRequest {
+                        show_id: Some(sid_click.clone()),
+                        title: title_click.clone(),
+                        poster_url: poster_click.clone(),
+                    };
+                    leptos::task::spawn_local(async move {
+                        let url = if next {
+                            "/api/v1/ignored"
+                        } else {
+                            "/api/v1/ignored/remove"
+                        };
+                        if let Ok(req) = Request::post(url).json(&req_payload) {
+                            let _ = req.send().await;
+                        }
+                    });
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let _ = (&sid_click, &title_click, &poster_click);
+                }
+            }
+        >
+            <span class="ignore-icon" aria-hidden="true">"⊘"</span>
+            " "
+            <span class="ignore-btn-text">
+                {move || if is_ignored.get() { "Ignored" } else { "Ignore" }}
+            </span>
+        </button>
+    }
+}
+
 /// Updates the internal watchlist state signal and forwards to optional parent callback.
 pub fn handle_internal_watchlist_toggle(
     internal_watchlist: RwSignal<bool>,
@@ -432,6 +530,7 @@ pub fn HeroBanner(
     let on_close_trailer = Callback::new(move |()| show_trailer_modal.set(false));
     let trailer_opt = detail.trailer.clone();
     let poster_url_val = detail.poster_url.clone();
+    let poster_url_ignore = poster_url_val.clone();
 
     view! {
         <section class="hero-banner" data-show-id=show_id.clone()>
@@ -628,6 +727,11 @@ pub fn HeroBanner(
                                 show_id: show_id.clone(),
                                 is_in_watchlist: resolved_watchlist,
                                 on_toggle: Some(internal_toggle_cb),
+                            })}
+                            {IgnoreShowToggle(IgnoreShowToggleProps {
+                                show_id: show_id.clone(),
+                                show_title: title.clone(),
+                                poster_url: poster_url_ignore,
                             })}
                             {if let Some(mark_series_cb) = on_mark_series_watched {
                                 let show_id_for_series = show_id.clone();

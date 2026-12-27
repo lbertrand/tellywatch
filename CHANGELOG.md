@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-27
+
+### Added
+- **Streaming Availability API v4 Integration (BYO Free Key):** Added optional Movie of the Night Streaming Availability API v4 (`/changes`) sync for `country=gb` (`show`/`season`/`episode`), supporting both direct (`X-API-Key`) and RapidAPI (`X-RapidAPI-Key`) modes, 24-hour cooldown caching, an isolated 10-page `now` episode pass with UTC-day boxset flood skipping, bidirectional `sky_tv` ↔ `now_tv` subscription matching at read time, and an independent `streaming_upcoming_drops` table (migration `0043`) merged at read/resolution time across Home Dashboard, Schedule, and Watchlist/Show Detail availability.
+- **Multi-Feed 7-Day UK XMLTV EPG:** Expanded default UK EPG sync to combine `open-epg.com` and `dp247/Freeview-EPG` (7-day Freeview), supporting comma/newline-separated custom URLs and per-feed fault isolation so one failing feed never breaks healthy feeds or wipes cached programmes.
+- **Dedicated Ignored Shows Tab (`#ignored`) & Persistence:** Added an independent `ignored_shows` table (migration `0044`), REST endpoints (`/api/v1/ignored`, `/api/v1/ignored/{id}`, `/api/v1/ignored/remove`), read-time filtering across Home (`Upcoming Drops`, `New Series Premieres`, `Trending in UK`) and Schedule (TVMaze, Streaming Availability, EPG), hover/hero ignore triggers, a Watchlist-styled `#ignored` card grid with search and one-click Unignore, and Tier 1 backup/restore inclusion.
+- **Settings UI & Legal Attribution:** Added a `UK Streaming & EPG Feeds` card in Settings (`GET/POST /api/v1/config/streaming-availability`, `POST /api/v1/schedule/streaming-availability/sync`, and extended `GET /api/v1/config/epg`) plus Movie of the Night Streaming Availability API attribution in `AttributionFooter` (Settings modal and Settings page).
+
+### Fixed
+- **TVMaze 14-Day Inclusive Lookahead:** Changed TVMaze lookahead from 14 to 15 days (`0..=14`) so day +14 is fetched and matches the Dashboard's inclusive 14-day window.
+- **Verified EPG Drops in Home Dashboard:** Surfaced positively matched, non-rerun `epg_programmes` entries in `Upcoming Drops` and `New Series Premieres` while excluding unnumbered repeats and >18-month-old syndication reruns.
+- **ABC → Disney+ UK Dashboard Alignment:** Aligned `DashboardStore` candidate episode filtering with `ShowAvailabilityResolver`'s day-and-date ABC → Disney+ UK rule.
+- **Cross-Source Episode Deduplication:** Deduplicated overlapping `(season, episode)` entries in `DropDeduplicator` and `ScheduleStore` so `total_episodes_in_window` never double-counts across TVMaze, Streaming Availability, and EPG.
+- **Watched Episode Filtering & Watchlist Boxset Surfacing:** Excluded regular episodes already marked watched in `user_watch_history` from Home (`Upcoming Drops`, `New Series Premieres`) and Schedule (TVMaze, Streaming Availability, EPG), while surfacing unwatched back-catalogue boxset arrivals for shows on the user's watchlist.
+
 ## [1.0.5] - 2026-12-22
 
 ### Fixed
@@ -62,7 +77,8 @@ Initial public release of **TellyWatch** — a local-first, privacy-focused TV s
 - **Optional Dual-Tier Google Drive Cloud Backup:** Bring-your-own Google OAuth 2.0 loopback flow in Settings supporting debounced user-data sync and full SQLite snapshot (`VACUUM INTO`) backup and recovery.
 - **CLI & GitHub Distribution:** `--port`/`-p`, `--no-browser`/`--headless`, `--parent-pid`, `--help`/`-h`, and `--version`/`-V` CLI flags; cross-platform GitHub Releases (macOS Apple Silicon & Intel, Linux x86_64, Windows x86_64) with SHA-256 checksums, POSIX `install.sh`, and GitHub Pages site.
 
-[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.0.5...HEAD
+[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/lbertrand/tellywatch/compare/v1.0.5...v1.1.0
 [1.0.5]: https://github.com/lbertrand/tellywatch/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/lbertrand/tellywatch/compare/v1.0.3...v1.0.4
 [1.0.3]: https://github.com/lbertrand/tellywatch/compare/v1.0.2...v1.0.3

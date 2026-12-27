@@ -283,6 +283,68 @@ impl HomeInteractiveDriver {
     }
 }
 
+/// Action dispatched when ignoring a show from Home or Schedule cards.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoreAction {
+    pub show_id: Option<String>,
+    pub title: String,
+    pub poster_url: Option<String>,
+}
+
+/// Optional ambient callback context so calendar sections can dispatch Ignore actions
+/// without changing `CalendarAgendaSectionProps`.
+#[derive(Clone, Copy)]
+pub struct IgnoreShowCallbackContext(pub Callback<IgnoreAction>);
+
+/// Optimistically removes an ignored show from Home `upcoming_drops`, `premieres`,
+/// and `trending_shows`, and persists to `POST /api/v1/ignored` on `wasm32`.
+pub fn dispatch_ignore_action(
+    action: IgnoreAction,
+    state_signal: Option<RwSignal<DashboardState>>,
+) {
+    let norm_title = shared::models::normalize_ignored_title(&action.title);
+    let clean_sid = action
+        .show_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if let Some(signal) = state_signal {
+        signal.update(|state| {
+            if let DashboardState::Populated(data) = state {
+                let matches_drop = |d: &shared::models::UpcomingDropCard| -> bool {
+                    let sid_match = clean_sid.is_some_and(|sid| d.show_id.as_deref() == Some(sid));
+                    let title_match = !norm_title.is_empty()
+                        && shared::models::normalize_ignored_title(&d.show_title) == norm_title;
+                    sid_match || title_match
+                };
+                data.upcoming_drops.retain(|d| !matches_drop(d));
+                data.premieres.retain(|d| !matches_drop(d));
+                data.trending_shows.retain(|t| {
+                    let sid_match = clean_sid.is_some_and(|sid| t.id == sid);
+                    let title_match = !norm_title.is_empty()
+                        && shared::models::normalize_ignored_title(&t.title) == norm_title;
+                    !(sid_match || title_match)
+                });
+            }
+        });
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let req_payload = shared::models::IgnoreShowRequest {
+            show_id: action.show_id,
+            title: action.title,
+            poster_url: action.poster_url,
+        };
+        leptos::task::spawn_local(async move {
+            if let Ok(req) = gloo_net::http::Request::post("/api/v1/ignored").json(&req_payload) {
+                let _ = req.send().await;
+            }
+        });
+    }
+}
+
 /// Resolves the active tab signal from the explicit prop or the ambient ActiveTabContext.
 pub fn resolve_active_tab(prop_active_tab: Option<RwSignal<String>>) -> Option<RwSignal<String>> {
     prop_active_tab.or_else(|| use_context::<crate::components::ActiveTabContext>().map(|c| c.0))

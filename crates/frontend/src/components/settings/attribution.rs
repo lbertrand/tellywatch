@@ -49,6 +49,18 @@ pub fn AttributionFooter() -> impl IntoView {
                 <span class="attribution-justwatch">
                     "Streaming availability data powered by JustWatch."
                 </span>
+                <span class="attribution-motn">
+                    "Upcoming streaming releases provided by "
+                    <a
+                        href="https://www.movieofthenight.com/about/api"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="attribution-link motn-attribution"
+                    >
+                        "Movie of the Night Streaming Availability API"
+                    </a>
+                    "."
+                </span>
             </div>
         </footer>
     }

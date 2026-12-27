@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use shared::models::{
-    canonical_provider_display_name, BackupRestoreSummary, BackupSubscriptionEntry,
-    BackupWatchedEpisode, BackupWatchlistShow, EngineError, UserBackupPayload,
-    USER_BACKUP_SCHEMA_VERSION,
+    canonical_provider_display_name, normalize_ignored_title, BackupIgnoredShow,
+    BackupRestoreSummary, BackupSubscriptionEntry, BackupWatchedEpisode, BackupWatchlistShow,
+    EngineError, UserBackupPayload, USER_BACKUP_SCHEMA_VERSION,
 };
 use sqlx::{Pool, Sqlite, SqliteConnection};
 use std::collections::{BTreeSet, HashSet};
@@ -23,6 +23,8 @@ type WatchlistExportRow = (
     Option<String>,
     Option<String>,
 );
+
+type IgnoredExportRow = (Option<String>, String, String, Option<String>, String);
 
 impl SqliteEngine {
     async fn acquire_backup_pool(&self) -> Result<Pool<Sqlite>, EngineError> {
@@ -137,6 +139,30 @@ impl SqliteEngine {
             })
             .collect();
 
+        let ignored_rows: Vec<IgnoredExportRow> = sqlx::query_as(
+            r#"
+                SELECT show_id, title, normalized_title, poster_url, created_at
+                FROM ignored_shows
+                ORDER BY created_at ASC, id ASC
+                "#,
+        )
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(format!("Failed to export ignored shows: {e}")))?;
+
+        let ignored_shows = ignored_rows
+            .into_iter()
+            .map(
+                |(show_id, title, normalized_title, poster_url, created_at)| BackupIgnoredShow {
+                    show_id,
+                    title,
+                    normalized_title: Some(normalized_title),
+                    poster_url,
+                    created_at: Some(created_at),
+                },
+            )
+            .collect();
+
         let now_secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -149,6 +175,7 @@ impl SqliteEngine {
             subscriptions,
             watchlist,
             watched_episodes,
+            ignored_shows,
         })
     }
 
@@ -174,6 +201,8 @@ impl SqliteEngine {
         let restored_watchlist_shows = import_watchlist_tx(&mut tx, &payload.watchlist).await?;
         let restored_watched_episodes =
             import_watch_history_tx(&mut tx, &payload.watchlist, &payload.watched_episodes).await?;
+        let restored_ignored_shows =
+            import_ignored_shows_tx(&mut tx, &payload.ignored_shows).await?;
         let queued_hydration_shows = enqueue_unhydrated_watchlist_tx(&mut tx).await?;
 
         tx.commit().await.map_err(|e| {
@@ -185,6 +214,7 @@ impl SqliteEngine {
             restored_watched_episodes,
             restored_subscriptions,
             queued_hydration_shows,
+            restored_ignored_shows,
         })
     }
 }
@@ -417,6 +447,61 @@ async fn import_watch_history_tx(
         count += res.rows_affected();
     }
 
+    Ok(count)
+}
+
+async fn import_ignored_shows_tx(
+    conn: &mut SqliteConnection,
+    ignored_shows: &[BackupIgnoredShow],
+) -> Result<u64, EngineError> {
+    sqlx::query("DELETE FROM ignored_shows")
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| EngineError::DatabaseError(format!("Failed to clear ignored shows: {e}")))?;
+
+    let mut count = 0u64;
+    for item in ignored_shows {
+        let title = item.title.trim();
+        let show_id = item
+            .show_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let resolved_title = if !title.is_empty() {
+            title
+        } else if let Some(sid) = show_id {
+            sid
+        } else {
+            continue;
+        };
+        let norm = item
+            .normalized_title
+            .as_deref()
+            .map(normalize_ignored_title)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| normalize_ignored_title(resolved_title));
+        if norm.is_empty() {
+            continue;
+        }
+        let res = sqlx::query(
+            r#"
+            INSERT INTO ignored_shows (show_id, normalized_title, title, poster_url, created_at)
+            VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
+            ON CONFLICT(normalized_title) DO NOTHING
+            "#,
+        )
+        .bind(show_id)
+        .bind(norm)
+        .bind(resolved_title)
+        .bind(&item.poster_url)
+        .bind(&item.created_at)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| {
+            EngineError::DatabaseError(format!("Failed to restore ignored show row: {e}"))
+        })?;
+        count += res.rows_affected();
+    }
     Ok(count)
 }
 

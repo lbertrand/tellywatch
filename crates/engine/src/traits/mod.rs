@@ -67,6 +67,32 @@ pub trait ConfigStore: Send + Sync {
     async fn set_xmltv_epg_url(&self, _url: Option<&str>) -> Result<(), ConfigError> {
         Ok(())
     }
+
+    /// Retrieves the configured Streaming Availability (Movie of the Night) API key, if set.
+    async fn get_streaming_availability_api_key(&self) -> Result<Option<String>, ConfigError> {
+        Ok(None)
+    }
+
+    /// Sets the Streaming Availability (Movie of the Night) API key in the configuration store.
+    async fn set_streaming_availability_api_key(
+        &self,
+        _key: Option<&str>,
+    ) -> Result<(), ConfigError> {
+        Ok(())
+    }
+
+    /// Retrieves whether Streaming Availability API requests should use RapidAPI headers/host.
+    async fn get_streaming_availability_use_rapidapi(&self) -> Result<bool, ConfigError> {
+        Ok(false)
+    }
+
+    /// Sets whether Streaming Availability API requests should use RapidAPI headers/host.
+    async fn set_streaming_availability_use_rapidapi(
+        &self,
+        _use_rapidapi: bool,
+    ) -> Result<(), ConfigError> {
+        Ok(())
+    }
 }
 
 /// TMDB API key validation interface.
@@ -224,6 +250,10 @@ pub mod availability;
 pub use availability::ShowAvailabilityStore;
 pub mod epg;
 pub use epg::{EpgStore, WatchProviderCacheStore};
+pub mod ignored;
+pub use ignored::IgnoredShowStore;
+pub mod streaming_availability;
+pub use streaming_availability::StreamingAvailabilityStore;
 pub mod backup;
 pub use backup::*;
 pub mod details;

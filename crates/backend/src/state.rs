@@ -2,9 +2,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use engine::{
-    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, EpgStore, MetadataProvider,
-    QueueStore, ScheduleProvider, ScheduleStore, ShowDetailStore, StorageEngine, SubscriptionStore,
-    TmdbClient, TmdbSeeder, TmdbValidator, WatchProviderCacheStore, WatchlistStore, XmltvEpgClient,
+    CatalogEnricher, CatalogStore, ConfigStore, DashboardStore, EpgStore, IgnoredShowStore,
+    MetadataProvider, QueueStore, ScheduleProvider, ScheduleStore, ShowDetailStore, StorageEngine,
+    StreamingAvailabilityClient, StreamingAvailabilityStore, SubscriptionStore, TmdbClient,
+    TmdbSeeder, TmdbValidator, WatchProviderCacheStore, WatchlistStore, XmltvEpgClient,
 };
 
 /// Application state shared across Axum routes.
@@ -15,6 +16,7 @@ pub struct ServerState {
     pub schedule_store: Arc<dyn ScheduleStore>,
     pub catalog_store: Arc<dyn CatalogStore>,
     pub watchlist_store: Arc<dyn WatchlistStore>,
+    pub ignored_show_store: Arc<dyn IgnoredShowStore>,
     pub show_detail_store: Arc<dyn ShowDetailStore>,
     pub dashboard_store: Arc<dyn DashboardStore>,
     pub config_store: Arc<dyn ConfigStore>,
@@ -29,6 +31,8 @@ pub struct ServerState {
     pub backup_coordinator: Option<Arc<crate::worker::CloudBackupCoordinator>>,
     pub epg_store: Option<Arc<dyn EpgStore>>,
     pub epg_client: Option<Arc<XmltvEpgClient>>,
+    pub streaming_availability_store: Option<Arc<dyn StreamingAvailabilityStore>>,
+    pub streaming_availability_client: Option<Arc<StreamingAvailabilityClient>>,
     pub watch_provider_cache: Option<Arc<dyn WatchProviderCacheStore>>,
     pub tmdb_client: Option<Arc<TmdbClient>>,
     pub bound_port: u16,
@@ -52,6 +56,7 @@ impl ServerState {
             schedule_store,
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
             watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
+            ignored_show_store: Arc::new(engine::MockIgnoredShowStore::new()),
             show_detail_store: Arc::new(engine::MockShowDetailStore::new()),
             dashboard_store: Arc::new(engine::MockDashboardStore::new()),
             config_store,
@@ -66,6 +71,8 @@ impl ServerState {
             backup_coordinator: None,
             epg_store: None,
             epg_client: None,
+            streaming_availability_store: None,
+            streaming_availability_client: None,
             watch_provider_cache: None,
             tmdb_client: None,
             bound_port: 9090,
@@ -92,6 +99,7 @@ impl ServerState {
             schedule_store,
             catalog_store,
             watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
+            ignored_show_store: Arc::new(engine::MockIgnoredShowStore::new()),
             show_detail_store: Arc::new(engine::MockShowDetailStore::new()),
             dashboard_store: Arc::new(engine::MockDashboardStore::new()),
             config_store,
@@ -106,6 +114,8 @@ impl ServerState {
             backup_coordinator: None,
             epg_store: None,
             epg_client: None,
+            streaming_availability_store: None,
+            streaming_availability_client: None,
             watch_provider_cache: None,
             tmdb_client: None,
             bound_port: 9090,
@@ -121,6 +131,7 @@ impl ServerState {
             schedule_store: Arc::new(engine::MockScheduleStore::new()),
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
             watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
+            ignored_show_store: Arc::new(engine::MockIgnoredShowStore::new()),
             show_detail_store: Arc::new(engine::MockShowDetailStore::new()),
             dashboard_store: Arc::new(engine::MockDashboardStore::new()),
             config_store: Arc::new(engine::MockConfigStore::new()),
@@ -135,6 +146,8 @@ impl ServerState {
             backup_coordinator: None,
             epg_store: None,
             epg_client: None,
+            streaming_availability_store: None,
+            streaming_availability_client: None,
             watch_provider_cache: None,
             tmdb_client: None,
             bound_port: 9090,
@@ -153,6 +166,7 @@ impl ServerState {
             schedule_store: Arc::new(engine::MockScheduleStore::new()),
             catalog_store: Arc::new(engine::MockCatalogStore::new()),
             watchlist_store: Arc::new(engine::MockWatchlistStore::new()),
+            ignored_show_store: Arc::new(engine::MockIgnoredShowStore::new()),
             show_detail_store: Arc::new(engine::MockShowDetailStore::new()),
             dashboard_store: Arc::new(engine::MockDashboardStore::new()),
             config_store: Arc::new(engine::MockConfigStore::new()),
@@ -167,6 +181,8 @@ impl ServerState {
             backup_coordinator: None,
             epg_store: None,
             epg_client: None,
+            streaming_availability_store: None,
+            streaming_availability_client: None,
             watch_provider_cache: None,
             tmdb_client: None,
             bound_port: 9090,
@@ -182,6 +198,14 @@ impl ServerState {
 
     pub fn with_watchlist_store(mut self, watchlist_store: Arc<dyn WatchlistStore>) -> Self {
         self.watchlist_store = watchlist_store;
+        self
+    }
+
+    pub fn with_ignored_show_store(
+        mut self,
+        ignored_show_store: Arc<dyn IgnoredShowStore>,
+    ) -> Self {
+        self.ignored_show_store = ignored_show_store;
         self
     }
 
@@ -252,6 +276,22 @@ impl ServerState {
         self
     }
 
+    pub fn with_streaming_availability_store(
+        mut self,
+        streaming_availability_store: Arc<dyn StreamingAvailabilityStore>,
+    ) -> Self {
+        self.streaming_availability_store = Some(streaming_availability_store);
+        self
+    }
+
+    pub fn with_streaming_availability_client(
+        mut self,
+        streaming_availability_client: Arc<StreamingAvailabilityClient>,
+    ) -> Self {
+        self.streaming_availability_client = Some(streaming_availability_client);
+        self
+    }
+
     pub fn with_watch_provider_cache(mut self, cache: Arc<dyn WatchProviderCacheStore>) -> Self {
         self.watch_provider_cache = Some(cache);
         self
@@ -282,6 +322,8 @@ pub struct ConfigState {
     pub tmdb_validator: Arc<dyn TmdbValidator>,
     pub subscription_store: Arc<dyn SubscriptionStore>,
     pub tmdb_provider: Arc<dyn MetadataProvider>,
+    pub epg_store: Option<Arc<dyn EpgStore>>,
+    pub streaming_availability_store: Option<Arc<dyn StreamingAvailabilityStore>>,
 }
 
 impl axum::extract::FromRef<ServerState> for ConfigState {
@@ -291,6 +333,8 @@ impl axum::extract::FromRef<ServerState> for ConfigState {
             tmdb_validator: state.tmdb_validator.clone(),
             subscription_store: state.subscription_store.clone(),
             tmdb_provider: state.tmdb_provider.clone(),
+            epg_store: state.epg_store.clone(),
+            streaming_availability_store: state.streaming_availability_store.clone(),
         }
     }
 }
@@ -323,6 +367,8 @@ pub struct ScheduleState {
     pub config_store: Arc<dyn ConfigStore>,
     pub epg_store: Option<Arc<dyn EpgStore>>,
     pub epg_client: Option<Arc<XmltvEpgClient>>,
+    pub streaming_availability_store: Option<Arc<dyn StreamingAvailabilityStore>>,
+    pub streaming_availability_client: Option<Arc<StreamingAvailabilityClient>>,
 }
 
 impl axum::extract::FromRef<ServerState> for ScheduleState {
@@ -335,6 +381,8 @@ impl axum::extract::FromRef<ServerState> for ScheduleState {
             config_store: state.config_store.clone(),
             epg_store: state.epg_store.clone(),
             epg_client: state.epg_client.clone(),
+            streaming_availability_store: state.streaming_availability_store.clone(),
+            streaming_availability_client: state.streaming_availability_client.clone(),
         }
     }
 }
@@ -382,6 +430,22 @@ impl axum::extract::FromRef<ServerState> for WatchlistState {
     fn from_ref(state: &ServerState) -> Self {
         Self {
             watchlist_store: state.watchlist_store.clone(),
+            backup_coordinator: state.backup_coordinator.clone(),
+        }
+    }
+}
+
+/// Extractor state for ignored-show endpoints.
+#[derive(Clone)]
+pub struct IgnoredShowState {
+    pub ignored_show_store: Arc<dyn IgnoredShowStore>,
+    pub backup_coordinator: Option<Arc<crate::worker::CloudBackupCoordinator>>,
+}
+
+impl axum::extract::FromRef<ServerState> for IgnoredShowState {
+    fn from_ref(state: &ServerState) -> Self {
+        Self {
+            ignored_show_store: state.ignored_show_store.clone(),
             backup_coordinator: state.backup_coordinator.clone(),
         }
     }

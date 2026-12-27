@@ -32,7 +32,7 @@ pub async fn sync_uk_schedule(
     Ok(items.len())
 }
 
-/// Syncs UK XMLTV EPG programmes using any configured override URL or the built-in default for GB/UK.
+/// Syncs UK XMLTV EPG programmes using any configured override URL(s) or the built-in multi-feed default for GB/UK.
 pub async fn sync_uk_epg(
     client: &engine::XmltvEpgClient,
     store: &dyn engine::EpgStore,
@@ -41,10 +41,47 @@ pub async fn sync_uk_epg(
     force: bool,
 ) -> Result<usize, shared::models::EngineError> {
     let override_url = config_store.get_xmltv_epg_url().await.ok().flatten();
-    let Some(url) = client.resolve_epg_url(override_url.as_deref(), region) else {
+    let urls = client.resolve_epg_urls(override_url.as_deref(), region);
+    if urls.is_empty() {
+        return Ok(0);
+    }
+    client.sync_epg_feeds(&urls, store, force).await
+}
+
+/// Syncs upcoming UK streaming drops from Movie of the Night Streaming Availability API v4.
+/// Skips cleanly (`Ok(0)`) when no API key is configured.
+pub async fn sync_streaming_availability(
+    client: &engine::StreamingAvailabilityClient,
+    store: &dyn engine::StreamingAvailabilityStore,
+    config_store: &dyn ConfigStore,
+    subscription_store: &dyn SubscriptionStore,
+    region: &str,
+    force: bool,
+) -> Result<usize, shared::models::EngineError> {
+    let Some(api_key) = config_store
+        .get_streaming_availability_api_key()
+        .await
+        .ok()
+        .flatten()
+    else {
         return Ok(0);
     };
-    client.sync_epg_feed(&url, store, force).await
+    let use_rapidapi = config_store
+        .get_streaming_availability_use_rapidapi()
+        .await
+        .unwrap_or(false);
+    let enabled_ids: Vec<String> = subscription_store
+        .get_all_providers(region)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| p.is_enabled)
+        .map(|p| p.id)
+        .collect();
+    let catalogs = engine::uk_catalogs_for_enabled_providers(&enabled_ids);
+    client
+        .sync_upcoming_changes(&api_key, use_rapidapi, region, &catalogs, store, force)
+        .await
 }
 
 /// Retrieves schedule drops filtered by user subscriptions and sorted with Free-to-Air first.
@@ -177,14 +214,14 @@ pub async fn sync_epg_handler(
                 )
             })?;
             let region = configured_region(&*state.config_store).await;
-            client
-                .resolve_epg_url(override_url.as_deref(), &region)
-                .ok_or_else(|| {
-                    (
-                        StatusCode::BAD_REQUEST,
-                        "No XMLTV EPG URL configured".to_string(),
-                    )
-                })?
+            let urls = client.resolve_epg_urls(override_url.as_deref(), &region);
+            if urls.is_empty() {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    "No XMLTV EPG URL configured".to_string(),
+                ));
+            }
+            urls.join(",")
         }
     };
 
@@ -196,6 +233,75 @@ pub async fn sync_epg_handler(
         Err(error) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to sync UK XMLTV EPG: {error}"),
+        )),
+    }
+}
+
+/// On-demand endpoint to sync upcoming UK streaming drops from Streaming Availability API into SQLite.
+pub async fn sync_streaming_availability_handler(
+    State(state): State<ScheduleState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let client = state
+        .streaming_availability_client
+        .as_ref()
+        .ok_or_else(|| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Streaming Availability client unavailable".to_string(),
+            )
+        })?;
+    let store = state.streaming_availability_store.as_ref().ok_or_else(|| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Streaming Availability store unavailable".to_string(),
+        )
+    })?;
+
+    let api_key = state
+        .config_store
+        .get_streaming_availability_api_key()
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to read Streaming Availability API key: {e}"),
+            )
+        })?
+        .ok_or_else(|| {
+            (
+                StatusCode::BAD_REQUEST,
+                "Streaming Availability API key is not configured".to_string(),
+            )
+        })?;
+
+    let use_rapidapi = state
+        .config_store
+        .get_streaming_availability_use_rapidapi()
+        .await
+        .unwrap_or(false);
+    let region = configured_region(&*state.config_store).await;
+    let enabled_ids: Vec<String> = state
+        .subscription_store
+        .get_all_providers(&region)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| p.is_enabled)
+        .map(|p| p.id)
+        .collect();
+    let catalogs = engine::uk_catalogs_for_enabled_providers(&enabled_ids);
+
+    match client
+        .sync_upcoming_changes(&api_key, use_rapidapi, &region, &catalogs, &**store, true)
+        .await
+    {
+        Ok(count) => Ok(Json(serde_json::json!({
+            "status": "ok",
+            "synced_items": count
+        }))),
+        Err(error) => Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to sync Streaming Availability: {error}"),
         )),
     }
 }
@@ -238,6 +344,29 @@ pub async fn sync_schedule_handler(
         }
     }
 
+    if let (Some(client), Some(store)) = (
+        &state.streaming_availability_client,
+        &state.streaming_availability_store,
+    ) {
+        match sync_streaming_availability(
+            client,
+            &**store,
+            &*state.config_store,
+            &*state.subscription_store,
+            &region,
+            true,
+        )
+        .await
+        {
+            Ok(sa_count) => {
+                body["streaming_availability_synced_items"] = serde_json::json!(sa_count);
+            }
+            Err(error) => {
+                tracing::warn!("Best-effort Streaming Availability sync warning: {error}");
+            }
+        }
+    }
+
     Ok(Json(body))
 }
 
@@ -262,6 +391,8 @@ mod tests {
             config_store: Arc::new(MockConfigStore::new()),
             epg_store: None,
             epg_client: None,
+            streaming_availability_store: None,
+            streaming_availability_client: None,
         }
     }
 

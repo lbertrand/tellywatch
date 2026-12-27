@@ -552,8 +552,10 @@ mod when_tiering_settings_grid_providers {
                         || html.contains("https://creativecommons.org/licenses/by-sa/4.0/")
                 );
 
-                // JustWatch credit
+                // JustWatch & Movie of the Night credits
                 assert!(html.contains("JustWatch"));
+                assert!(html.contains("Movie of the Night"));
+                assert!(html.contains("https://www.movieofthenight.com/about/api"));
                 assert!(html.contains("attribution-footer"));
             })
             .await;

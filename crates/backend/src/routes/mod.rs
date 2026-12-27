@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod config;
 pub mod dashboard;
 pub mod health;
+pub mod ignored;
 pub mod schedule;
 pub mod shows;
 pub mod status;
@@ -23,13 +24,18 @@ pub use catalog::{
     SyncResponse,
 };
 pub use config::{
-    get_config_handler, get_epg_config_handler, set_config_handler, set_epg_config_handler,
+    get_config_handler, get_epg_config_handler, get_streaming_availability_config_handler,
+    set_config_handler, set_epg_config_handler, set_streaming_availability_config_handler,
     ConfigState,
 };
 pub use health::health_handler;
+pub use ignored::{
+    add_ignored_show_handler, get_ignored_shows_handler, remove_ignored_show_by_key_handler,
+    remove_ignored_show_handler, IgnoredShowState,
+};
 pub use schedule::{
-    get_schedule_handler, sync_epg_handler, sync_schedule_handler, sync_uk_epg, sync_uk_schedule,
-    ScheduleState,
+    get_schedule_handler, sync_epg_handler, sync_schedule_handler, sync_streaming_availability,
+    sync_streaming_availability_handler, sync_uk_epg, sync_uk_schedule, ScheduleState,
 };
 pub use status::system_status_handler;
 pub use subscriptions::{

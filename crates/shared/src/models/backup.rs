@@ -58,6 +58,20 @@ pub struct BackupSubscriptionEntry {
     pub icon_slug: Option<String>,
 }
 
+/// Single ignored show entry included in Tier 1 backups.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BackupIgnoredShow {
+    #[serde(default)]
+    pub show_id: Option<String>,
+    pub title: String,
+    #[serde(default)]
+    pub normalized_title: Option<String>,
+    #[serde(default)]
+    pub poster_url: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
 /// Tier 1 portable user-state JSON payload (`TellyWatch/tellywatch-backup.json`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UserBackupPayload {
@@ -70,6 +84,8 @@ pub struct UserBackupPayload {
     pub watchlist: Vec<BackupWatchlistShow>,
     #[serde(default)]
     pub watched_episodes: Vec<BackupWatchedEpisode>,
+    #[serde(default)]
+    pub ignored_shows: Vec<BackupIgnoredShow>,
 }
 
 impl Default for UserBackupPayload {
@@ -81,6 +97,7 @@ impl Default for UserBackupPayload {
             subscriptions: Vec::new(),
             watchlist: Vec::new(),
             watched_episodes: Vec::new(),
+            ignored_shows: Vec::new(),
         }
     }
 }
@@ -92,6 +109,8 @@ pub struct BackupRestoreSummary {
     pub restored_watched_episodes: u64,
     pub restored_subscriptions: u64,
     pub queued_hydration_shows: u64,
+    #[serde(default)]
+    pub restored_ignored_shows: u64,
 }
 
 /// Summary returned after creating and uploading a Tier 2 gzipped full SQLite snapshot.
