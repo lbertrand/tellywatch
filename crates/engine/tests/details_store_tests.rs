@@ -1410,3 +1410,141 @@ async fn given_season_emptied_to_zero_episodes_when_rehydrated_then_prunes_all_s
     .expect("count s2 episodes after rich upsert");
     assert_eq!(s2_eps_after.0, 2);
 }
+
+#[tokio::test]
+async fn given_removed_seasons_when_rehydrated_then_prunes_unwatched_and_protects_watched_seasons()
+{
+    let temp_dir = tempfile::tempdir().expect("tempdir");
+    let db_path = temp_dir.path().join("prune_removed_seasons.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.expect("initialize db");
+    let pool = engine.pool().await.expect("pool");
+
+    let detail = RichShowDetail {
+        id: "77700".to_string(),
+        title: "Season Prune Test".to_string(),
+        status: Some("Returning Series".to_string()),
+        ..Default::default()
+    };
+
+    let initial_seasons = vec![
+        SeasonSummary {
+            season_number: 1,
+            episode_count: 1,
+            name: "Season 1".to_string(),
+            ..Default::default()
+        },
+        SeasonSummary {
+            season_number: 2,
+            episode_count: 1,
+            name: "Season 2".to_string(),
+            ..Default::default()
+        },
+        SeasonSummary {
+            season_number: 3,
+            episode_count: 1,
+            name: "Season 3".to_string(),
+            ..Default::default()
+        },
+    ];
+    let initial_episodes = vec![
+        EpisodeRecord {
+            show_id: "77700".to_string(),
+            season_number: 1,
+            episode_number: 1,
+            name: "S1 Ep 1".to_string(),
+            ..Default::default()
+        },
+        EpisodeRecord {
+            show_id: "77700".to_string(),
+            season_number: 2,
+            episode_number: 1,
+            name: "S2 Ep 1".to_string(),
+            ..Default::default()
+        },
+        EpisodeRecord {
+            show_id: "77700".to_string(),
+            season_number: 3,
+            episode_number: 1,
+            name: "S3 Ep 1".to_string(),
+            ..Default::default()
+        },
+    ];
+
+    engine
+        .upsert_rich_show_detail(&detail, &initial_seasons, &initial_episodes)
+        .await
+        .expect("initial upsert");
+
+    // Mark S2E1 watched; leave S1 and S3 unwatched.
+    sqlx::query(
+        "INSERT INTO user_watch_history (show_id, season_number, episode_number, watched_at) \
+         VALUES ('77700', 2, 1, '2026-12-01 10:00:00')",
+    )
+    .execute(&pool)
+    .await
+    .expect("seed watch history");
+
+    // Calling upsert_rich_show_detail with empty seasons slice must NOT delete any season.
+    engine
+        .upsert_rich_show_detail(&detail, &[], &[])
+        .await
+        .expect("empty seasons upsert");
+    let seasons_after_empty: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM seasons WHERE show_id = '77700'")
+            .fetch_one(&pool)
+            .await
+            .expect("count seasons after empty upsert");
+    assert_eq!(seasons_after_empty.0, 3);
+
+    // Re-hydrate with only Season 1 (TMDB removed Seasons 2 and 3).
+    engine
+        .upsert_rich_show_detail(&detail, &[initial_seasons[0].clone()], &[])
+        .await
+        .expect("rehydrate with season 1 only");
+
+    let remaining_seasons: Vec<(i64,)> = sqlx::query_as(
+        "SELECT season_number FROM seasons WHERE show_id = '77700' ORDER BY season_number",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("query remaining seasons");
+    assert_eq!(remaining_seasons, vec![(1,), (2,)]);
+
+    let s3_eps: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM episodes WHERE show_id = '77700' AND season_number = 3",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count s3 episodes");
+    assert_eq!(s3_eps.0, 0);
+
+    let watched: Vec<(i64, i64, String)> = sqlx::query_as(
+        "SELECT season_number, episode_number, watched_at FROM user_watch_history WHERE show_id = '77700'",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("query watch history");
+    assert_eq!(watched, vec![(2, 1, "2026-12-01 10:00:00".to_string())]);
+
+    // delete_season_if_unwatched refuses watched Season 2, but deletes unwatched Season 1.
+    let deleted_s2 = engine
+        .delete_season_if_unwatched("77700", 2)
+        .await
+        .expect("delete watched s2");
+    assert!(!deleted_s2);
+
+    let deleted_s1 = engine
+        .delete_season_if_unwatched("77700", 1)
+        .await
+        .expect("delete unwatched s1");
+    assert!(deleted_s1);
+
+    let final_seasons: Vec<(i64,)> = sqlx::query_as(
+        "SELECT season_number FROM seasons WHERE show_id = '77700' ORDER BY season_number",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("query final seasons");
+    assert_eq!(final_seasons, vec![(2,)]);
+}

@@ -164,6 +164,7 @@ async fn upsert_seasons_and_episodes(
     seasons: &[SeasonSummary],
     episodes: &[EpisodeRecord],
     prune_empty_seasons: bool,
+    prune_removed_seasons: bool,
 ) -> Result<(), EngineError> {
     let mut known_seasons = HashSet::with_capacity(seasons.len());
     for season in seasons {
@@ -308,6 +309,37 @@ async fn upsert_seasons_and_episodes(
                 .execute(&mut *conn)
                 .await
                 .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        }
+    }
+
+    if prune_removed_seasons {
+        let existing_seasons: Vec<(i64,)> =
+            sqlx::query_as("SELECT season_number FROM seasons WHERE show_id = ?")
+                .bind(show_id)
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        for (season_num,) in existing_seasons {
+            let keep = u32::try_from(season_num).is_ok_and(|sn| known_seasons.contains(&sn));
+            if !keep {
+                sqlx::query(
+                    "DELETE FROM seasons \
+                     WHERE show_id = ? \
+                       AND season_number = ? \
+                       AND NOT EXISTS ( \
+                           SELECT 1 FROM user_watch_history \
+                           WHERE show_id = ? AND season_number = ? \
+                       )",
+                )
+                .bind(show_id)
+                .bind(season_num)
+                .bind(show_id)
+                .bind(season_num)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+            }
         }
     }
 
@@ -549,8 +581,15 @@ impl ShowDetailStore for SqliteEngine {
             let res = async {
                 upsert_show_base_and_details(&mut conn, detail).await?;
                 upsert_show_videos_and_providers(&mut conn, detail).await?;
-                upsert_seasons_and_episodes(&mut conn, &detail.id, seasons, episodes, false)
-                    .await?;
+                upsert_seasons_and_episodes(
+                    &mut conn,
+                    &detail.id,
+                    seasons,
+                    episodes,
+                    false,
+                    !seasons.is_empty(),
+                )
+                .await?;
                 sqlx::query("COMMIT")
                     .execute(&mut *conn)
                     .await
@@ -611,6 +650,7 @@ impl ShowDetailStore for SqliteEngine {
                     std::slice::from_ref(season),
                     episodes,
                     true,
+                    false,
                 )
                 .await?;
                 sqlx::query("COMMIT")
@@ -633,6 +673,32 @@ impl ShowDetailStore for SqliteEngine {
 
             return Ok(());
         }
+    }
+
+    async fn delete_season_if_unwatched(
+        &self,
+        show_id: &str,
+        season_number: u32,
+    ) -> Result<bool, EngineError> {
+        let pool = self.acquire_details_pool().await?;
+        let res = sqlx::query(
+            "DELETE FROM seasons \
+             WHERE show_id = ? \
+               AND season_number = ? \
+               AND NOT EXISTS ( \
+                   SELECT 1 FROM user_watch_history \
+                   WHERE show_id = ? AND season_number = ? \
+               )",
+        )
+        .bind(show_id)
+        .bind(season_number as i64)
+        .bind(show_id)
+        .bind(season_number as i64)
+        .execute(&pool)
+        .await
+        .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+        Ok(res.rows_affected() > 0)
     }
 
     async fn mark_show_stale_for_delta(&self, show_ids: &[String]) -> Result<(), EngineError> {

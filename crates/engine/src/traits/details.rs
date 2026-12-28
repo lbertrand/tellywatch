@@ -47,6 +47,17 @@ pub trait ShowDetailStore: Send + Sync {
         Ok(())
     }
 
+    /// Deletes a season (and cascades its episodes) only if it has no `user_watch_history` rows.
+    /// Returns `true` if a season row was deleted.
+    async fn delete_season_if_unwatched(
+        &self,
+        show_id: &str,
+        season_number: u32,
+    ) -> Result<bool, EngineError> {
+        let _ = (show_id, season_number);
+        Ok(false)
+    }
+
     /// Marks matching shows as stale (`needs_update = 1`) and schedules delta refresh jobs.
     async fn mark_show_stale_for_delta(&self, show_ids: &[String]) -> Result<(), EngineError>;
 
