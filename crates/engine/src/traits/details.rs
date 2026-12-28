@@ -19,6 +19,12 @@ pub trait RichShowHydrator: Send + Sync {
         let _ = (show_id, season_number);
         Ok(None)
     }
+
+    /// Returns `true` when `Ok(None)` from `fetch_season_details` represents an authoritative
+    /// upstream HTTP 404 Not Found (rather than an unimplemented mock stub).
+    fn season_none_is_authoritative_not_found(&self) -> bool {
+        false
+    }
 }
 
 /// Rich show details persistence and delta staleness interface.
@@ -45,6 +51,17 @@ pub trait ShowDetailStore: Send + Sync {
     ) -> Result<(), EngineError> {
         let _ = (show_id, season, episodes);
         Ok(())
+    }
+
+    /// Deletes a season (and cascades its episodes) only if it has no `user_watch_history` rows.
+    /// Returns `true` if a season row was deleted.
+    async fn delete_season_if_unwatched(
+        &self,
+        show_id: &str,
+        season_number: u32,
+    ) -> Result<bool, EngineError> {
+        let _ = (show_id, season_number);
+        Ok(false)
     }
 
     /// Marks matching shows as stale (`needs_update = 1`) and schedules delta refresh jobs.
