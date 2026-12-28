@@ -154,11 +154,13 @@ pub async fn execute_season_hydration(
         Ok(None) => {
             *consecutive_failures = 0;
             *current_backoff = initial_backoff;
-            if let Err(e) = detail_store
-                .delete_season_if_unwatched(show_id, season_number)
-                .await
-            {
-                tracing::debug!("Failed to prune 404 season {show_id} S{season_number}: {e}");
+            if hydrator.season_none_is_authoritative_not_found() {
+                if let Err(e) = detail_store
+                    .delete_season_if_unwatched(show_id, season_number)
+                    .await
+                {
+                    tracing::debug!("Failed to prune 404 season {show_id} S{season_number}: {e}");
+                }
             }
             Ok(None)
         }

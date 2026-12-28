@@ -350,6 +350,10 @@ impl RichShowHydrator for TmdbRichHydrator {
     ) -> Result<Option<(SeasonSummary, Vec<EpisodeRecord>)>, EngineError> {
         self.fetch_season_details(show_id, season_number).await
     }
+
+    fn season_none_is_authoritative_not_found(&self) -> bool {
+        true
+    }
 }
 
 impl TmdbClient {
@@ -384,5 +388,9 @@ impl RichShowHydrator for TmdbClient {
         self.rich_hydrator()
             .fetch_season_details(show_id, season_number)
             .await
+    }
+
+    fn season_none_is_authoritative_not_found(&self) -> bool {
+        true
     }
 }
