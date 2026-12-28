@@ -3,7 +3,7 @@ use shared::models::{
     EngineError, EpisodeRecord, ProviderDeepLink, RichShowDetail, SeasonSummary, TrailerMetadata,
 };
 use sqlx::{Pool, Sqlite, SqliteConnection};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::sqlite::details_mapping::{
     parse_next_episode, upsert_show_videos_and_providers, ShowDetailRow,
@@ -257,6 +257,53 @@ async fn upsert_seasons_and_episodes(
                 .execute(&mut *conn)
                 .await
                 .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+        }
+
+        // Prune episodes that were removed/reverted upstream on TMDB for the seasons
+        // actually present in this hydration batch, without touching other seasons or
+        // triggering ON DELETE CASCADE on surviving episodes' watch history.
+        let mut incoming_by_season: BTreeMap<u32, HashSet<u32>> = BTreeMap::new();
+        for episode in episodes {
+            incoming_by_season
+                .entry(episode.season_number)
+                .or_default()
+                .insert(episode.episode_number);
+        }
+
+        for (season_number, incoming_eps) in incoming_by_season {
+            let existing_eps: Vec<(i64,)> = sqlx::query_as(
+                "SELECT episode_number FROM episodes WHERE show_id = ? AND season_number = ?",
+            )
+            .bind(show_id)
+            .bind(season_number as i64)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+
+            let stale_eps: Vec<i64> = existing_eps
+                .into_iter()
+                .map(|(ep_num,)| ep_num)
+                .filter(|ep_num| {
+                    u32::try_from(*ep_num).map_or(true, |ep| !incoming_eps.contains(&ep))
+                })
+                .collect();
+
+            for chunk in stale_eps.chunks(200) {
+                let mut qb = sqlx::QueryBuilder::new("DELETE FROM episodes WHERE show_id = ");
+                qb.push_bind(show_id)
+                    .push(" AND season_number = ")
+                    .push_bind(season_number as i64)
+                    .push(" AND episode_number IN (");
+                let mut separated = qb.separated(", ");
+                for ep_num in chunk {
+                    separated.push_bind(*ep_num);
+                }
+                separated.push_unseparated(")");
+                qb.build()
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
+            }
         }
     }
 
