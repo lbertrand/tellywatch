@@ -1154,3 +1154,150 @@ async fn hbo_show_with_sky_providers_synthesizes_hbo_max_link() {
         .iter()
         .any(|l| l.provider_id == "hbo_max" && l.provider_name == "HBO Max"));
 }
+
+#[tokio::test]
+async fn given_removed_episodes_when_season_rehydrated_then_prunes_ghost_episodes_and_preserves_watch_history(
+) {
+    let temp_dir = tempfile::tempdir().expect("tempdir");
+    let db_path = temp_dir.path().join("prune_ghost_episodes.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.expect("initialize db");
+    let pool = engine.pool().await.expect("pool");
+
+    let detail = RichShowDetail {
+        id: "94000".to_string(),
+        title: "Vienna Blood".to_string(),
+        status: Some("Ended".to_string()),
+        ..Default::default()
+    };
+
+    let initial_seasons = vec![
+        SeasonSummary {
+            season_number: 1,
+            episode_count: 3,
+            name: "Season 1".to_string(),
+            ..Default::default()
+        },
+        SeasonSummary {
+            season_number: 2,
+            episode_count: 6,
+            name: "Season 2".to_string(),
+            ..Default::default()
+        },
+    ];
+
+    let mut initial_episodes = Vec::new();
+    for ep in 1..=3 {
+        initial_episodes.push(EpisodeRecord {
+            show_id: "94000".to_string(),
+            season_number: 1,
+            episode_number: ep,
+            name: format!("S1 Ep {ep}"),
+            air_date: Some(format!("2019-11-{:02}", 10 + ep)),
+            ..Default::default()
+        });
+    }
+    for ep in 1..=6 {
+        initial_episodes.push(EpisodeRecord {
+            show_id: "94000".to_string(),
+            season_number: 2,
+            episode_number: ep,
+            name: format!("S2 Ep {ep}"),
+            air_date: Some(format!("2021-12-{:02}", 10 + ep)),
+            ..Default::default()
+        });
+    }
+
+    engine
+        .upsert_rich_show_detail(&detail, &initial_seasons, &initial_episodes)
+        .await
+        .expect("initial upsert");
+
+    sqlx::query(
+        r#"
+        INSERT INTO user_watch_history (show_id, season_number, episode_number, watched_at)
+        VALUES
+            ('94000', 2, 1, '2026-11-14 16:34:10'),
+            ('94000', 2, 2, '2026-11-14 16:34:10'),
+            ('94000', 2, 3, '2026-11-14 16:34:10')
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed watch history");
+
+    // Re-hydrate Season 2 with only S2E1-S2E3 (TMDB reverted bogus S2E4-S2E6)
+    let reverted_s2 = SeasonSummary {
+        season_number: 2,
+        episode_count: 3,
+        name: "Season 2".to_string(),
+        ..Default::default()
+    };
+    let reverted_s2_eps: Vec<EpisodeRecord> = (1..=3)
+        .map(|ep| EpisodeRecord {
+            show_id: "94000".to_string(),
+            season_number: 2,
+            episode_number: ep,
+            name: format!("S2 Ep {ep}"),
+            air_date: Some(format!("2021-12-{:02}", 10 + ep)),
+            ..Default::default()
+        })
+        .collect();
+
+    engine
+        .upsert_season_and_episodes("94000", &reverted_s2, &reverted_s2_eps)
+        .await
+        .expect("rehydrate season 2");
+
+    let s2_eps: Vec<(i64,)> = sqlx::query_as(
+        "SELECT episode_number FROM episodes WHERE show_id = '94000' AND season_number = 2 ORDER BY episode_number",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("query s2 episodes");
+    assert_eq!(s2_eps, vec![(1,), (2,), (3,)]);
+
+    let s2_count: (i64,) = sqlx::query_as(
+        "SELECT episode_count FROM seasons WHERE show_id = '94000' AND season_number = 2",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("query s2 count");
+    assert_eq!(s2_count.0, 3);
+
+    let s1_eps: Vec<(i64,)> = sqlx::query_as(
+        "SELECT episode_number FROM episodes WHERE show_id = '94000' AND season_number = 1 ORDER BY episode_number",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("query s1 episodes");
+    assert_eq!(s1_eps, vec![(1,), (2,), (3,)]);
+
+    let watched: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT episode_number, watched_at FROM user_watch_history WHERE show_id = '94000' AND season_number = 2 ORDER BY episode_number",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("query watch history");
+    assert_eq!(
+        watched,
+        vec![
+            (1, "2026-11-14 16:34:10".to_string()),
+            (2, "2026-11-14 16:34:10".to_string()),
+            (3, "2026-11-14 16:34:10".to_string()),
+        ]
+    );
+
+    // Calling upsert_rich_show_detail with empty episodes slice must NOT prune existing episodes
+    engine
+        .upsert_rich_show_detail(&detail, &[], &[])
+        .await
+        .expect("empty episodes upsert");
+
+    let remaining_total: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM episodes WHERE show_id = '94000'")
+            .fetch_one(&pool)
+            .await
+            .expect("count remaining episodes");
+    assert_eq!(remaining_total.0, 6);
+}
