@@ -1301,3 +1301,112 @@ async fn given_removed_episodes_when_season_rehydrated_then_prunes_ghost_episode
             .expect("count remaining episodes");
     assert_eq!(remaining_total.0, 6);
 }
+
+#[tokio::test]
+async fn given_season_emptied_to_zero_episodes_when_rehydrated_then_prunes_all_season_episodes() {
+    let temp_dir = tempfile::tempdir().expect("tempdir");
+    let db_path = temp_dir.path().join("prune_zero_episode_season.db");
+    let engine = SqliteEngine::new(&db_path);
+    engine.initialize().await.expect("initialize db");
+    let pool = engine.pool().await.expect("pool");
+
+    let detail = RichShowDetail {
+        id: "106379".to_string(),
+        title: "Fallout".to_string(),
+        status: Some("Returning Series".to_string()),
+        ..Default::default()
+    };
+
+    let initial_seasons = vec![
+        SeasonSummary {
+            season_number: 2,
+            episode_count: 2,
+            name: "Season 2".to_string(),
+            ..Default::default()
+        },
+        SeasonSummary {
+            season_number: 3,
+            episode_count: 1,
+            name: "Season 3".to_string(),
+            ..Default::default()
+        },
+    ];
+    let initial_episodes = vec![
+        EpisodeRecord {
+            show_id: "106379".to_string(),
+            season_number: 2,
+            episode_number: 1,
+            name: "S2 Ep 1".to_string(),
+            ..Default::default()
+        },
+        EpisodeRecord {
+            show_id: "106379".to_string(),
+            season_number: 2,
+            episode_number: 2,
+            name: "S2 Ep 2".to_string(),
+            ..Default::default()
+        },
+        EpisodeRecord {
+            show_id: "106379".to_string(),
+            season_number: 3,
+            episode_number: 1,
+            name: "Episode 1".to_string(),
+            air_date: Some("2027-06-21".to_string()),
+            ..Default::default()
+        },
+    ];
+
+    engine
+        .upsert_rich_show_detail(&detail, &initial_seasons, &initial_episodes)
+        .await
+        .expect("initial upsert");
+
+    let emptied_s3 = SeasonSummary {
+        season_number: 3,
+        episode_count: 0,
+        name: "Season 3".to_string(),
+        ..Default::default()
+    };
+    engine
+        .upsert_season_and_episodes("106379", &emptied_s3, &[])
+        .await
+        .expect("rehydrate emptied season 3");
+
+    let s3_eps: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM episodes WHERE show_id = '106379' AND season_number = 3",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count s3 episodes");
+    assert_eq!(s3_eps.0, 0);
+
+    let s3_count: (i64,) = sqlx::query_as(
+        "SELECT episode_count FROM seasons WHERE show_id = '106379' AND season_number = 3",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("query s3 episode_count");
+    assert_eq!(s3_count.0, 0);
+
+    let s2_eps: Vec<(i64,)> = sqlx::query_as(
+        "SELECT episode_number FROM episodes WHERE show_id = '106379' AND season_number = 2 ORDER BY episode_number",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("query s2 episodes");
+    assert_eq!(s2_eps, vec![(1,), (2,)]);
+
+    // upsert_rich_show_detail with empty episodes must NOT prune Season 2's existing episodes
+    engine
+        .upsert_rich_show_detail(&detail, &[initial_seasons[0].clone()], &[])
+        .await
+        .expect("upsert_rich_show_detail with empty episodes");
+
+    let s2_eps_after: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM episodes WHERE show_id = '106379' AND season_number = 2",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count s2 episodes after rich upsert");
+    assert_eq!(s2_eps_after.0, 2);
+}

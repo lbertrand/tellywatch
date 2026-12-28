@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-28
+
+### Fixed
+- **Zero-Episode Season Pruning:** Extended per-season episode pruning in `upsert_seasons_and_episodes` (`crates/engine/src/sqlite/details.rs`) with `prune_empty_seasons` so single-season re-hydrations (`upsert_season_and_episodes`) also prune stale local episode rows when TMDB reduces a season to `0` episodes, while leaving `upsert_rich_show_detail` with empty episode slices untouched.
+
 ## [1.1.3] - 2026-12-28
 
 ### Fixed
@@ -100,7 +105,8 @@ Initial public release of **TellyWatch** — a local-first, privacy-focused TV s
 - **Optional Dual-Tier Google Drive Cloud Backup:** Bring-your-own Google OAuth 2.0 loopback flow in Settings supporting debounced user-data sync and full SQLite snapshot (`VACUUM INTO`) backup and recovery.
 - **CLI & GitHub Distribution:** `--port`/`-p`, `--no-browser`/`--headless`, `--parent-pid`, `--help`/`-h`, and `--version`/`-V` CLI flags; cross-platform GitHub Releases (macOS Apple Silicon & Intel, Linux x86_64, Windows x86_64) with SHA-256 checksums, POSIX `install.sh`, and GitHub Pages site.
 
-[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.1.3...HEAD
+[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.1.4...HEAD
+[1.1.4]: https://github.com/lbertrand/tellywatch/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/lbertrand/tellywatch/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/lbertrand/tellywatch/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/lbertrand/tellywatch/compare/v1.1.0...v1.1.1
