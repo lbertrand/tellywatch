@@ -567,12 +567,50 @@ impl DailySyncCoordinator for DailySyncService {
 pub async fn run_daily_sync_loop(
     service: Arc<DailySyncService>,
     interval: Duration,
+    trigger_rx: tokio::sync::mpsc::Receiver<ManualSyncCommand>,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) {
+    run_daily_sync_loop_with_initial_delay(
+        service,
+        Duration::ZERO,
+        interval,
+        trigger_rx,
+        shutdown_rx,
+    )
+    .await;
+}
+
+/// Runs the recurring daily sync loop with an optional `initial_delay` before the startup sync,
+/// allowing initial UI requests to complete without boot-time write contention.
+pub async fn run_daily_sync_loop_with_initial_delay(
+    service: Arc<DailySyncService>,
+    initial_delay: Duration,
+    interval: Duration,
     mut trigger_rx: tokio::sync::mpsc::Receiver<ManualSyncCommand>,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
-    // 1. Initial sync on startup
+    // 1. Initial sync on startup (optionally deferred)
     if !*shutdown_rx.borrow() {
-        let _ = service.execute_sync(false).await;
+        if initial_delay.is_zero() {
+            let _ = service.execute_sync(false).await;
+        } else {
+            tokio::select! {
+                _ = shutdown_rx.changed() => {
+                    if *shutdown_rx.borrow() {
+                        return;
+                    }
+                }
+                _ = tokio::time::sleep(initial_delay) => {
+                    if !*shutdown_rx.borrow() {
+                        let _ = service.execute_sync(false).await;
+                    }
+                }
+                Some(cmd) = trigger_rx.recv() => {
+                    let outcome = service.execute_sync(cmd.force).await;
+                    let _ = cmd.reply_tx.send(outcome);
+                }
+            }
+        }
     }
 
     let mut ticker = tokio::time::interval(interval);
@@ -610,5 +648,25 @@ pub fn spawn_daily_sync_runner(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         run_daily_sync_loop(service, interval, trigger_rx, shutdown_rx).await;
+    })
+}
+
+/// Spawns the recurring daily sync loop with an `initial_delay` before the first startup sync.
+pub fn spawn_daily_sync_runner_with_initial_delay(
+    service: Arc<DailySyncService>,
+    initial_delay: Duration,
+    interval: Duration,
+    trigger_rx: tokio::sync::mpsc::Receiver<ManualSyncCommand>,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        run_daily_sync_loop_with_initial_delay(
+            service,
+            initial_delay,
+            interval,
+            trigger_rx,
+            shutdown_rx,
+        )
+        .await;
     })
 }

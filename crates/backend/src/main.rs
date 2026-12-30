@@ -1,8 +1,8 @@
 use backend::{
-    resolve_launcher_mode, resolve_parent_pid, spawn_daily_sync_runner, spawn_parent_death_watcher,
-    spawn_worker_coordinator, BrowserLauncher, CloudBackupCoordinator, DailySyncService,
-    LauncherMode, NoopBrowserLauncher, ServerState, SystemBrowserLauncher, TellywatchApp,
-    WorkerCoordinator,
+    resolve_launcher_mode, resolve_parent_pid, spawn_daily_sync_runner_with_initial_delay,
+    spawn_parent_death_watcher, spawn_worker_coordinator, BrowserLauncher, CloudBackupCoordinator,
+    DailySyncService, LauncherMode, NoopBrowserLauncher, ServerState, SystemBrowserLauncher,
+    TellywatchApp, WorkerCoordinator,
 };
 use engine::{
     ConfigStore, FsConfigStore, GoogleDriveClient, SqliteEngine, StorageEngine, TmdbClient,
@@ -226,8 +226,9 @@ where
     tokio::spawn(async move {
         spawn_worker_coordinator((*coordinator_to_spawn).clone());
         backup_to_spawn.spawn_debounce_worker(coordinator_to_spawn.shutdown_receiver());
-        spawn_daily_sync_runner(
+        spawn_daily_sync_runner_with_initial_delay(
             sync_service_to_spawn,
+            std::time::Duration::from_secs(3),
             std::time::Duration::from_secs(3600 * 24),
             trigger_rx,
             coordinator_to_spawn.shutdown_receiver(),

@@ -96,30 +96,73 @@ impl ShowAvailabilityStore for SqliteEngine {
         }
 
         let pool = self.acquire_watchlist_pool().await?;
-        let enabled_rows: Vec<String> =
-            sqlx::query_scalar("SELECT provider_id FROM user_subscriptions WHERE is_enabled = 1")
-                .fetch_all(&pool)
-                .await
-                .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-        let enabled_subscriptions: HashSet<String> = enabled_rows.into_iter().collect();
-
         let uk_today = uk_today_date_string();
-        let (epg_min_date,): (String,) = sqlx::query_as("SELECT DATE('now', '-2 days')")
-            .fetch_one(&pool)
+
+        let enabled_fut = async {
+            sqlx::query_scalar::<_, String>(
+                "SELECT provider_id FROM user_subscriptions WHERE is_enabled = 1",
+            )
+            .fetch_all(&pool)
             .await
-            .unwrap_or_else(|_| (uk_today.clone(),));
+            .map_err(|e| EngineError::DatabaseError(e.to_string()))
+        };
+        let epg_min_fut = async {
+            let date = sqlx::query_as::<_, (String,)>("SELECT DATE('now', '-2 days')")
+                .fetch_one(&pool)
+                .await
+                .map(|(d,)| d)
+                .unwrap_or_else(|_| uk_today.clone());
+            Ok::<String, EngineError>(date)
+        };
 
-        let mut results = HashMap::with_capacity(unique_ids.len());
+        let (enabled_rows, epg_min_date) = tokio::try_join!(enabled_fut, epg_min_fut)?;
+        let enabled_subscriptions =
+            std::sync::Arc::new(enabled_rows.into_iter().collect::<HashSet<_>>());
 
-        for chunk in unique_ids.chunks(200) {
-            let inputs = self
-                .load_availability_inputs_chunk(&pool, chunk, &enabled_subscriptions, &epg_min_date)
-                .await?;
-            for (id, input) in inputs {
+        let mut all_inputs: Vec<(String, ShowAvailabilityInput)> =
+            Vec::with_capacity(unique_ids.len());
+
+        if unique_ids.len() <= 200 {
+            let chunk_inputs = Self::load_availability_inputs_chunk(
+                &pool,
+                &unique_ids,
+                &enabled_subscriptions,
+                &epg_min_date,
+            )
+            .await?;
+            all_inputs.extend(chunk_inputs);
+        } else {
+            let mut join_set = tokio::task::JoinSet::new();
+            for chunk in unique_ids.chunks(200) {
+                let pool_c = pool.clone();
+                let chunk_vec = chunk.to_vec();
+                let subs_c = enabled_subscriptions.clone();
+                let min_date_c = epg_min_date.clone();
+                join_set.spawn(async move {
+                    Self::load_availability_inputs_chunk(&pool_c, &chunk_vec, &subs_c, &min_date_c)
+                        .await
+                });
+            }
+            while let Some(res) = join_set.join_next().await {
+                let chunk_inputs = res.map_err(|e| {
+                    EngineError::DatabaseError(format!("Availability chunk task failed: {e}"))
+                })??;
+                all_inputs.extend(chunk_inputs);
+            }
+        }
+
+        let results = tokio::task::spawn_blocking(move || {
+            let mut results = HashMap::with_capacity(all_inputs.len());
+            for (id, input) in all_inputs {
                 let resolved = ShowAvailabilityResolver::resolve(&input, &uk_today);
                 results.insert(id, resolved);
             }
-        }
+            results
+        })
+        .await
+        .map_err(|e| {
+            EngineError::DatabaseError(format!("Availability resolve task failed: {e}"))
+        })?;
 
         Ok(results)
     }
@@ -127,7 +170,6 @@ impl ShowAvailabilityStore for SqliteEngine {
 
 impl SqliteEngine {
     async fn load_availability_inputs_chunk(
-        &self,
         pool: &Pool<Sqlite>,
         ids: &[String],
         enabled_subscriptions: &HashSet<String>,
@@ -238,19 +280,21 @@ impl SqliteEngine {
             }
         }
 
-        // 1b. Indexed EPG lookup for only the titles present in this chunk
-        if !unique_epg_keys.is_empty() {
-            type EpgCacheRow = (
-                String,
-                String,
-                String,
-                Option<String>,
-                Option<i64>,
-                Option<i64>,
-                String,
-                String,
-                Option<String>,
-            );
+        let title_keys: Vec<String> = title_to_ids.keys().cloned().collect();
+
+        // 1b..5b: Execute the 7 independent chunk queries concurrently
+        type EpgCacheRow = (
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<i64>,
+            Option<i64>,
+            String,
+            String,
+            Option<String>,
+        );
+        let epg_fut = async {
             let mut epg_by_norm: HashMap<String, Vec<EpgFact>> = HashMap::new();
             for key_chunk in unique_epg_keys.chunks(400) {
                 let mut epg_qb = sqlx::QueryBuilder::<Sqlite>::new(
@@ -304,42 +348,194 @@ impl SqliteEngine {
                         });
                 }
             }
+            Ok::<HashMap<String, Vec<EpgFact>>, EngineError>(epg_by_norm)
+        };
 
-            if !epg_by_norm.is_empty() {
-                for (show_id, keys) in show_epg_keys {
-                    let mut matched: Vec<EpgFact> = Vec::new();
-                    for key in &keys {
-                        if let Some(facts) = epg_by_norm.get(key) {
-                            matched.extend(facts.iter().cloned());
-                        }
+        let prov_fut = async {
+            let mut prov_qb = sqlx::QueryBuilder::<Sqlite>::new(
+                "SELECT show_id, provider_id FROM show_providers \
+                 WHERE UPPER(COALESCE(region, 'GB')) IN ('GB', 'UK') AND show_id IN (",
+            );
+            {
+                let mut separated = prov_qb.separated(", ");
+                for id in ids {
+                    separated.push_bind(id);
+                }
+            }
+            prov_qb.push(") ORDER BY rowid ASC");
+
+            prov_qb
+                .build_query_as::<(String, String)>()
+                .fetch_all(pool)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))
+        };
+
+        let season_prov_fut = async {
+            let mut season_prov_qb = sqlx::QueryBuilder::<Sqlite>::new(
+                "SELECT show_id, season_number, provider_ids FROM show_watch_provider_cache \
+                 WHERE season_number > 0 AND UPPER(region) IN ('GB', 'UK') AND show_id IN (",
+            );
+            {
+                let mut separated = season_prov_qb.separated(", ");
+                for id in ids {
+                    separated.push_bind(id);
+                }
+            }
+            season_prov_qb.push(")");
+
+            season_prov_qb
+                .build_query_as::<(String, i64, String)>()
+                .fetch_all(pool)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))
+        };
+
+        let watched_fut = async {
+            let mut watched_qb = sqlx::QueryBuilder::<Sqlite>::new(
+                "SELECT show_id, season_number, episode_number FROM user_watch_history \
+                 WHERE season_number > 0 AND show_id IN (",
+            );
+            {
+                let mut separated = watched_qb.separated(", ");
+                for id in ids {
+                    separated.push_bind(id);
+                }
+            }
+            watched_qb.push(")");
+
+            watched_qb
+                .build_query_as::<(String, i64, i64)>()
+                .fetch_all(pool)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))
+        };
+
+        type EpisodeMetaRow = (String, i64, i64, String, Option<String>);
+        let ep_fut = async {
+            let mut ep_qb = sqlx::QueryBuilder::<Sqlite>::new(
+                "SELECT show_id, season_number, episode_number, name, air_date FROM episodes \
+                 WHERE season_number > 0 AND show_id IN (",
+            );
+            {
+                let mut separated = ep_qb.separated(", ");
+                for id in ids {
+                    separated.push_bind(id);
+                }
+            }
+            ep_qb.push(") ORDER BY show_id ASC, season_number ASC, episode_number ASC");
+
+            ep_qb
+                .build_query_as::<EpisodeMetaRow>()
+                .fetch_all(pool)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))
+        };
+
+        let sched_fut = async {
+            let mut sched_qb = sqlx::QueryBuilder::<Sqlite>::new(
+                "SELECT show_id, show_title, season_number, episode_number, episode_title, \
+                 air_date, air_time, provider_id, network_name \
+                 FROM schedule_items WHERE season_number > 0 AND episode_number > 0 AND (show_id IN (",
+            );
+            {
+                let mut separated = sched_qb.separated(", ");
+                for id in ids {
+                    separated.push_bind(id);
+                }
+            }
+            sched_qb.push(")");
+            if !title_keys.is_empty() {
+                sched_qb.push(" OR (show_id IS NULL AND LOWER(TRIM(show_title)) IN (");
+                let mut separated = sched_qb.separated(", ");
+                for t in &title_keys {
+                    separated.push_bind(t);
+                }
+                sched_qb.push("))");
+            }
+            sched_qb.push(") ORDER BY air_date ASC, air_time ASC");
+
+            sched_qb
+                .build_query_as::<ScheduleQueryRow>()
+                .fetch_all(pool)
+                .await
+                .map_err(|e| EngineError::DatabaseError(e.to_string()))
+        };
+
+        type MotnRow = (
+            Option<String>,
+            String,
+            i64,
+            i64,
+            String,
+            String,
+            String,
+            String,
+        );
+        let motn_fut = async {
+            let mut motn_qb = sqlx::QueryBuilder::<Sqlite>::new(
+                "SELECT show_id, show_title, season_number, episode_number, episode_title, \
+                 air_date, provider_id, service_name \
+                 FROM streaming_upcoming_drops WHERE season_number > 0 AND episode_number > 0 AND (show_id IN (",
+            );
+            {
+                let mut separated = motn_qb.separated(", ");
+                for id in ids {
+                    separated.push_bind(id);
+                }
+            }
+            motn_qb.push(")");
+            if !title_keys.is_empty() {
+                motn_qb.push(" OR (show_id IS NULL AND LOWER(TRIM(show_title)) IN (");
+                let mut separated = motn_qb.separated(", ");
+                for t in &title_keys {
+                    separated.push_bind(t);
+                }
+                motn_qb.push("))");
+            }
+            motn_qb.push(") ORDER BY air_date ASC");
+
+            let rows: Vec<MotnRow> = motn_qb
+                .build_query_as()
+                .fetch_all(pool)
+                .await
+                .unwrap_or_default();
+            Ok::<Vec<MotnRow>, EngineError>(rows)
+        };
+
+        let (
+            epg_by_norm,
+            prov_rows,
+            season_prov_rows,
+            watched_rows,
+            episode_rows,
+            sched_rows,
+            motn_rows,
+        ) = tokio::try_join!(
+            epg_fut,
+            prov_fut,
+            season_prov_fut,
+            watched_fut,
+            ep_fut,
+            sched_fut,
+            motn_fut,
+        )?;
+
+        if !epg_by_norm.is_empty() {
+            for (show_id, keys) in show_epg_keys {
+                let mut matched: Vec<EpgFact> = Vec::new();
+                for key in &keys {
+                    if let Some(facts) = epg_by_norm.get(key) {
+                        matched.extend(facts.iter().cloned());
                     }
-                    if !matched.is_empty() {
-                        if let Some(entry) = inputs.get_mut(&show_id) {
-                            entry.uk_epg = matched;
-                        }
+                }
+                if !matched.is_empty() {
+                    if let Some(entry) = inputs.get_mut(&show_id) {
+                        entry.uk_epg = matched;
                     }
                 }
             }
         }
-
-        // 2. Load GB show_providers rows (prepend/merge before fallback provider_ids)
-        let mut prov_qb = sqlx::QueryBuilder::<Sqlite>::new(
-            "SELECT show_id, provider_id FROM show_providers \
-             WHERE UPPER(COALESCE(region, 'GB')) IN ('GB', 'UK') AND show_id IN (",
-        );
-        {
-            let mut separated = prov_qb.separated(", ");
-            for id in ids {
-                separated.push_bind(id);
-            }
-        }
-        prov_qb.push(") ORDER BY rowid ASC");
-
-        let prov_rows: Vec<(String, String)> = prov_qb
-            .build_query_as()
-            .fetch_all(pool)
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
         for (show_id, provider_id) in prov_rows {
             if let Some(entry) = inputs.get_mut(&show_id) {
@@ -348,25 +544,6 @@ impl SqliteEngine {
                 }
             }
         }
-
-        // 2b. Load season-level TMDB watch_provider_cache rows (season_number > 0, GB/UK)
-        let mut season_prov_qb = sqlx::QueryBuilder::<Sqlite>::new(
-            "SELECT show_id, season_number, provider_ids FROM show_watch_provider_cache \
-             WHERE season_number > 0 AND UPPER(region) IN ('GB', 'UK') AND show_id IN (",
-        );
-        {
-            let mut separated = season_prov_qb.separated(", ");
-            for id in ids {
-                separated.push_bind(id);
-            }
-        }
-        season_prov_qb.push(")");
-
-        let season_prov_rows: Vec<(String, i64, String)> = season_prov_qb
-            .build_query_as()
-            .fetch_all(pool)
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
         for (show_id, season_num, provider_ids_json) in season_prov_rows {
             if let Ok(sn) = u32::try_from(season_num) {
@@ -378,25 +555,6 @@ impl SqliteEngine {
             }
         }
 
-        // 3. Load watched episodes (regular seasons > 0 only)
-        let mut watched_qb = sqlx::QueryBuilder::<Sqlite>::new(
-            "SELECT show_id, season_number, episode_number FROM user_watch_history \
-             WHERE season_number > 0 AND show_id IN (",
-        );
-        {
-            let mut separated = watched_qb.separated(", ");
-            for id in ids {
-                separated.push_bind(id);
-            }
-        }
-        watched_qb.push(")");
-
-        let watched_rows: Vec<(String, i64, i64)> = watched_qb
-            .build_query_as()
-            .fetch_all(pool)
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-
         let watched_set: HashSet<(String, u32, u32)> = watched_rows
             .into_iter()
             .filter_map(|(sid, s, e)| {
@@ -407,26 +565,6 @@ impl SqliteEngine {
                 }
             })
             .collect();
-
-        // 4. Load regular episodes (season_number > 0, lightweight without overview)
-        let mut ep_qb = sqlx::QueryBuilder::<Sqlite>::new(
-            "SELECT show_id, season_number, episode_number, name, air_date FROM episodes \
-             WHERE season_number > 0 AND show_id IN (",
-        );
-        {
-            let mut separated = ep_qb.separated(", ");
-            for id in ids {
-                separated.push_bind(id);
-            }
-        }
-        ep_qb.push(") ORDER BY show_id ASC, season_number ASC, episode_number ASC");
-
-        type EpisodeMetaRow = (String, i64, i64, String, Option<String>);
-        let episode_rows: Vec<EpisodeMetaRow> = ep_qb
-            .build_query_as()
-            .fetch_all(pool)
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
 
         for (show_id, s, e, name, air_date) in episode_rows {
             if s <= 0 || e < 0 {
@@ -503,36 +641,6 @@ impl SqliteEngine {
             }
         }
 
-        // 5. Load UK schedule_items (regular seasons > 0, matching show_id or title)
-        let title_keys: Vec<String> = title_to_ids.keys().cloned().collect();
-        let mut sched_qb = sqlx::QueryBuilder::<Sqlite>::new(
-            "SELECT show_id, show_title, season_number, episode_number, episode_title, \
-             air_date, air_time, provider_id, network_name \
-             FROM schedule_items WHERE season_number > 0 AND episode_number > 0 AND (show_id IN (",
-        );
-        {
-            let mut separated = sched_qb.separated(", ");
-            for id in ids {
-                separated.push_bind(id);
-            }
-        }
-        sched_qb.push(")");
-        if !title_keys.is_empty() {
-            sched_qb.push(" OR (show_id IS NULL AND LOWER(TRIM(show_title)) IN (");
-            let mut separated = sched_qb.separated(", ");
-            for t in &title_keys {
-                separated.push_bind(t);
-            }
-            sched_qb.push("))");
-        }
-        sched_qb.push(") ORDER BY air_date ASC, air_time ASC");
-
-        let sched_rows: Vec<ScheduleQueryRow> = sched_qb
-            .build_query_as()
-            .fetch_all(pool)
-            .await
-            .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-
         let chunk_id_set: HashSet<&str> = ids.iter().map(String::as_str).collect();
         let mut seen_sched_keys: HashSet<(String, u32, u32, String, String)> = HashSet::new();
 
@@ -593,45 +701,6 @@ impl SqliteEngine {
                 }
             }
         }
-
-        // 5b. Merge independent streaming_upcoming_drops (Movie of the Night) into uk_schedule
-        let mut motn_qb = sqlx::QueryBuilder::<Sqlite>::new(
-            "SELECT show_id, show_title, season_number, episode_number, episode_title, \
-             air_date, provider_id, service_name \
-             FROM streaming_upcoming_drops WHERE season_number > 0 AND episode_number > 0 AND (show_id IN (",
-        );
-        {
-            let mut separated = motn_qb.separated(", ");
-            for id in ids {
-                separated.push_bind(id);
-            }
-        }
-        motn_qb.push(")");
-        if !title_keys.is_empty() {
-            motn_qb.push(" OR (show_id IS NULL AND LOWER(TRIM(show_title)) IN (");
-            let mut separated = motn_qb.separated(", ");
-            for t in &title_keys {
-                separated.push_bind(t);
-            }
-            motn_qb.push("))");
-        }
-        motn_qb.push(") ORDER BY air_date ASC");
-
-        type MotnRow = (
-            Option<String>,
-            String,
-            i64,
-            i64,
-            String,
-            String,
-            String,
-            String,
-        );
-        let motn_rows: Vec<MotnRow> = motn_qb
-            .build_query_as()
-            .fetch_all(pool)
-            .await
-            .unwrap_or_default();
 
         for (
             row_show_id,

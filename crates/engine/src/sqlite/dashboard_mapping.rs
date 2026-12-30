@@ -1,5 +1,4 @@
-use shared::models::{EngineError, RawScheduleDrop, UpcomingDropCard};
-use sqlx::{Pool, Sqlite};
+use shared::models::{RawScheduleDrop, UpcomingDropCard};
 use std::collections::HashSet;
 
 use crate::pure::regional_air_date::{
@@ -185,29 +184,11 @@ pub(crate) fn map_candidate_episode_row(
     })
 }
 
-pub(crate) async fn cross_reference_watchlist(
-    pool: &Pool<Sqlite>,
+pub(crate) fn apply_watchlist_priority(
     cards: &mut [UpcomingDropCard],
-) -> Result<(), EngineError> {
-    let watchlist_rows: Vec<(String, Option<String>)> = sqlx::query_as(
-        r#"
-        SELECT w.show_id, s.title
-        FROM watchlist w
-        LEFT JOIN shows s ON w.show_id = s.id
-        "#,
-    )
-    .fetch_all(pool)
-    .await
-    .map_err(|e| EngineError::DatabaseError(e.to_string()))?;
-
-    let watchlist_ids: HashSet<String> = watchlist_rows.iter().map(|(id, _)| id.clone()).collect();
-    let watchlist_titles: HashSet<String> = watchlist_rows
-        .iter()
-        .filter_map(|(_, title)| title.as_ref())
-        .map(|t| t.trim().to_lowercase())
-        .filter(|t| !t.is_empty())
-        .collect();
-
+    watchlist_ids: &HashSet<String>,
+    watchlist_titles: &HashSet<String>,
+) {
     for card in cards {
         let matches_id = card
             .show_id
@@ -219,6 +200,4 @@ pub(crate) async fn cross_reference_watchlist(
             card.mark_watchlist_priority();
         }
     }
-
-    Ok(())
 }

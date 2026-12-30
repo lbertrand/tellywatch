@@ -1191,6 +1191,241 @@ pub fn match_epg_description_title_to_episode(
     None
 }
 
+#[derive(Debug, Clone)]
+struct IndexedSynopsis {
+    season: u32,
+    episode: u32,
+    norm_overview: String,
+    token_count: usize,
+}
+
+/// Pre-indexed episode matcher for a single show, allowing many unnumbered EPG
+/// airings to be matched against the show's episodes in O(matching tokens) time
+/// instead of re-normalizing and re-tokenizing every episode on every airing.
+#[derive(Debug, Clone)]
+pub struct ShowEpisodeMatcher {
+    title_tokens: std::collections::HashSet<String>,
+    by_lower_name: std::collections::HashMap<String, Option<(u32, u32)>>,
+    by_norm_title: std::collections::HashMap<String, Option<(u32, u32)>>,
+    synopses: Vec<IndexedSynopsis>,
+    token_postings: std::collections::HashMap<String, Vec<usize>>,
+}
+
+impl ShowEpisodeMatcher {
+    /// Builds a pre-indexed matcher for `episodes` (`(season, episode, name, overview)`).
+    pub fn new<'a>(
+        show_title: Option<&str>,
+        episodes: impl IntoIterator<Item = (u32, u32, &'a str, Option<&'a str>)>,
+    ) -> Self {
+        let title_tokens: std::collections::HashSet<String> = show_title
+            .map(normalize_synopsis_text)
+            .map(|t| t.split_whitespace().map(str::to_string).collect())
+            .unwrap_or_default();
+
+        let mut by_lower_name: std::collections::HashMap<String, Option<(u32, u32)>> =
+            std::collections::HashMap::new();
+        let mut by_norm_title: std::collections::HashMap<String, Option<(u32, u32)>> =
+            std::collections::HashMap::new();
+        let mut synopses: Vec<IndexedSynopsis> = Vec::new();
+        let mut token_postings: std::collections::HashMap<String, Vec<usize>> =
+            std::collections::HashMap::new();
+
+        for (season, episode, name, overview) in episodes {
+            let lower_name = name.trim().to_ascii_lowercase();
+            if !lower_name.is_empty() {
+                by_lower_name
+                    .entry(lower_name)
+                    .and_modify(|existing| *existing = None)
+                    .or_insert(Some((season, episode)));
+            }
+
+            let norm_title = normalize_episode_title_for_match(name);
+            if !norm_title.is_empty() {
+                by_norm_title
+                    .entry(norm_title)
+                    .and_modify(|existing| *existing = None)
+                    .or_insert(Some((season, episode)));
+            }
+
+            if let Some(ov) = overview.map(str::trim).filter(|t| !t.is_empty()) {
+                let norm_overview = normalize_synopsis_text(ov);
+                if norm_overview.len() >= 15 {
+                    let tokens = extract_meaningful_tokens(&norm_overview, &title_tokens);
+                    if !tokens.is_empty() {
+                        let idx = synopses.len();
+                        let token_count = tokens.len();
+                        for tok in tokens {
+                            token_postings.entry(tok.to_string()).or_default().push(idx);
+                        }
+                        synopses.push(IndexedSynopsis {
+                            season,
+                            episode,
+                            norm_overview,
+                            token_count,
+                        });
+                    }
+                }
+            }
+        }
+
+        Self {
+            title_tokens,
+            by_lower_name,
+            by_norm_title,
+            synopses,
+            token_postings,
+        }
+    }
+
+    /// Matches an EPG `<sub-title>` against unique episode names.
+    pub fn match_subtitle(&self, sub_title: &str) -> Option<(u32, u32)> {
+        let norm_sub = sub_title.trim().to_ascii_lowercase();
+        if norm_sub.is_empty()
+            || norm_sub.starts_with("episode ")
+            || norm_sub == "tba"
+            || norm_sub == "pilot"
+        {
+            return None;
+        }
+        self.by_lower_name.get(&norm_sub).copied().flatten()
+    }
+
+    /// Matches leading `"<Episode Title>: <Synopsis>"` prefixes from an EPG `<desc>`.
+    pub fn match_description_title(&self, epg_desc: &str) -> Option<(u32, u32)> {
+        let trimmed = epg_desc.trim();
+        if trimmed.is_empty() || self.by_norm_title.is_empty() {
+            return None;
+        }
+
+        let mut prefixes: Vec<&str> = Vec::new();
+        let mut search_from = 0usize;
+        while prefixes.len() < 3 {
+            let Some(rel_idx) = trimmed[search_from..].find(": ") else {
+                break;
+            };
+            let split_at = search_from + rel_idx;
+            if split_at > 100 {
+                break;
+            }
+            let candidate = trimmed[..split_at].trim();
+            if !candidate.is_empty() {
+                prefixes.push(candidate);
+            }
+            search_from = split_at + 2;
+        }
+
+        if prefixes.is_empty() {
+            return None;
+        }
+
+        prefixes.reverse();
+
+        for prefix in prefixes {
+            let norm_prefix = normalize_episode_title_for_match(prefix);
+            if norm_prefix.len() < 4
+                || norm_prefix.starts_with("episode ")
+                || matches!(
+                    norm_prefix.as_str(),
+                    "tba" | "pilot" | "new" | "new and exclusive" | "repeat"
+                )
+            {
+                continue;
+            }
+
+            if let Some(matched) = self.by_norm_title.get(&norm_prefix).copied().flatten() {
+                return Some(matched);
+            }
+        }
+
+        None
+    }
+
+    /// Matches an EPG `<desc>` against pre-indexed episode overviews using token postings.
+    pub fn match_description(&self, epg_desc: &str) -> Option<(u32, u32)> {
+        if self.synopses.is_empty() {
+            return None;
+        }
+
+        let norm_desc = normalize_synopsis_text(epg_desc);
+        if norm_desc.len() < 15 {
+            return None;
+        }
+
+        let desc_tokens = extract_meaningful_tokens(&norm_desc, &self.title_tokens);
+        if desc_tokens.is_empty() {
+            return None;
+        }
+
+        let mut shared_counts: std::collections::HashMap<usize, usize> =
+            std::collections::HashMap::new();
+        for tok in &desc_tokens {
+            if let Some(postings) = self.token_postings.get(*tok) {
+                for &idx in postings {
+                    *shared_counts.entry(idx).or_insert(0) += 1;
+                }
+            }
+        }
+
+        let mut best: Option<((u32, u32), usize)> = None;
+        let mut second_best_score: usize = 0;
+
+        for (idx, shared) in shared_counts {
+            if shared < 3 {
+                continue;
+            }
+            let ep = &self.synopses[idx];
+            let min_len = desc_tokens.len().min(ep.token_count);
+            let qualifies =
+                shared >= 4 || (shared >= 3 && min_len > 0 && shared * 100 >= min_len * 35);
+            if !qualifies {
+                continue;
+            }
+
+            let substring_bonus = if (norm_desc.len() >= 25
+                && ep.norm_overview.contains(&norm_desc))
+                || (ep.norm_overview.len() >= 25 && norm_desc.contains(&ep.norm_overview))
+            {
+                1_000
+            } else {
+                0
+            };
+            let score = substring_bonus + shared * 100 + (shared * 100) / min_len.max(1);
+
+            match best {
+                Some((_, best_score)) if score > best_score => {
+                    second_best_score = best_score;
+                    best = Some(((ep.season, ep.episode), score));
+                }
+                Some((_, _)) => {
+                    if score > second_best_score {
+                        second_best_score = score;
+                    }
+                }
+                None => {
+                    best = Some(((ep.season, ep.episode), score));
+                }
+            }
+        }
+
+        match best {
+            Some((ep, best_score)) if best_score > second_best_score => Some(ep),
+            _ => None,
+        }
+    }
+
+    /// Resolves an unnumbered EPG item via subtitle, description title prefix, or synopsis overlap.
+    pub fn match_unnumbered(
+        &self,
+        sub_title: Option<&str>,
+        description: Option<&str>,
+    ) -> Option<(u32, u32)> {
+        sub_title
+            .and_then(|sub| self.match_subtitle(sub))
+            .or_else(|| description.and_then(|desc| self.match_description_title(desc)))
+            .or_else(|| description.and_then(|desc| self.match_description(desc)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1481,6 +1716,120 @@ mod tests {
                 &maigret_episodes,
             ),
             None
+        );
+    }
+
+    #[test]
+    fn show_episode_matcher_matches_existing_functions_and_handles_ties() {
+        let episodes = [
+            (
+                1,
+                1,
+                "Clean Entry",
+                Some("Hondo Harrelson gets one shot at redemption: build an S.W.A.T. unit from LA's overlooked talent."),
+            ),
+            (
+                1,
+                5,
+                "Molotov Cocktail Attire",
+                Some("When a foreign dignitary is targeted in a hit hidden inside a protest scheme, the Exiles race to stop a deadly gala attack."),
+            ),
+            (
+                1,
+                6,
+                "Duplicate Name",
+                Some("Unique synopsis about an underground bunker and a missing cipher key."),
+            ),
+            (
+                2,
+                1,
+                "Duplicate Name",
+                Some("Different episode with a mountain rescue and an avalanche."),
+            ),
+            (
+                2,
+                2,
+                "Maigret Comes Home (1)",
+                Some("A student is stabbed to death in Paris."),
+            ),
+            (
+                2,
+                3,
+                "Tie Alpha",
+                Some("Detects stolen paintings from a London gallery during a thunderstorm."),
+            ),
+            (
+                2,
+                4,
+                "Tie Beta",
+                Some("Detects stolen paintings from a London gallery during a thunderstorm."),
+            ),
+        ];
+
+        let matcher = ShowEpisodeMatcher::new(
+            Some("S.W.A.T. Exiles"),
+            episodes.iter().map(|&(s, e, n, ov)| (s, e, n, ov)),
+        );
+
+        // Unique subtitle
+        assert_eq!(matcher.match_subtitle("Clean Entry"), Some((1, 1)));
+        // Ambiguous subtitle
+        assert_eq!(matcher.match_subtitle("Duplicate Name"), None);
+        // Ignored generic subtitles
+        assert_eq!(matcher.match_subtitle("TBA"), None);
+        assert_eq!(matcher.match_subtitle("Pilot"), None);
+        assert_eq!(matcher.match_subtitle("Episode 3"), None);
+
+        // Description title prefix
+        assert_eq!(
+            matcher.match_description_title("Maigret Comes Home: Part 1: Student stabbed."),
+            Some((2, 2))
+        );
+        assert_eq!(
+            matcher.match_description_title("Duplicate Name: Something else."),
+            None
+        );
+
+        // Synopsis overlap
+        assert_eq!(
+            matcher.match_description(
+                "When a foreign dignitary is targeted in a hit hidden inside a protest scheme, the Exiles race to stop a deadly gala attack."
+            ),
+            Some((1, 5))
+        );
+
+        // Tie rejection
+        assert_eq!(
+            matcher.match_description(
+                "Detects stolen paintings from a London gallery during a thunderstorm."
+            ),
+            None
+        );
+
+        // Insufficient overlap
+        assert_eq!(
+            matcher.match_description("Totally unrelated quiz show description."),
+            None
+        );
+
+        // Combined match_unnumbered precedence
+        assert_eq!(
+            matcher.match_unnumbered(Some("Clean Entry"), Some("Unrelated desc")),
+            Some((1, 1))
+        );
+        assert_eq!(
+            matcher.match_unnumbered(
+                Some("TBA"),
+                Some("Maigret Comes Home: Part 1: Student stabbed.")
+            ),
+            Some((2, 2))
+        );
+        assert_eq!(
+            matcher.match_unnumbered(
+                None,
+                Some("Unique synopsis about an underground bunker and a missing cipher key.")
+            ),
+            Some((1, 6))
         );
     }
 }

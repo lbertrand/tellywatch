@@ -7,8 +7,6 @@ use leptos::prelude::*;
 use shared::models::ShowProgress;
 use shared::models::WatchlistEntry;
 
-#[cfg(target_arch = "wasm32")]
-use super::types::sort_watchlist_entries;
 use crate::components::card::WatchlistAction;
 
 /// Sends a request to clear watch history and reset progress for a show.
@@ -92,12 +90,10 @@ pub async fn fetch_watchlist() -> Result<Vec<WatchlistEntry>, String> {
         .await
         .map_err(|e| format!("Network error: {e}"))?;
     if response.ok() {
-        let mut entries = response
+        response
             .json::<Vec<WatchlistEntry>>()
             .await
-            .map_err(|e| format!("Failed to parse watchlist: {e}"))?;
-        sort_watchlist_entries(&mut entries);
-        Ok(entries)
+            .map_err(|e| format!("Failed to parse watchlist: {e}"))
     } else {
         Err(format!(
             "Watchlist request failed with status {}",

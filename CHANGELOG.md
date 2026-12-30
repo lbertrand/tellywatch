@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-12-30
+
+### Changed
+- **Pre-Indexed EPG Matching & Parallel Dashboard Assembly:** Added `ShowEpisodeMatcher` (`crates/engine/src/pure/xmltv.rs`) with inverted token postings, pushed the 540-day rerun cutoff into SQL and split numbered-only vs. unnumbered episode fetches in `crates/engine/src/sqlite/epg.rs` (offloaded via `spawn_blocking`), shared single EPG/streaming/watched/ignored/watchlist fetches concurrently via `tokio::try_join!` in `crates/engine/src/sqlite/dashboard.rs`, and deferred the initial boot-time `DailySyncService` run by 3 seconds (`crates/backend/src/worker/daily_sync.rs`, `crates/backend/src/main.rs`).
+- **Lean Watchlist/Dashboard Payloads & Parallel Availability Resolution:** Added `skip_serializing_if = "BTreeMap::is_empty"` on `ShowAvailability::episode_status` (`crates/shared/src/models/availability.rs`), stripped unused `episode_status` maps in `get_watchlist_handler` and `get_dashboard_handler`, parallelized chunk/SQL queries and offloaded resolution in `crates/engine/src/sqlite/availability.rs`, and removed redundant sorting, full-vector cloning, and Active-grid DOM teardown on accordion toggles in `WatchlistView` (`crates/frontend/src/components/watchlist/`).
+
+### Fixed
+- **Ignored Page Search Focus & Redundant Refetch:** Moved `IgnoredContentBody`'s controls panel outside the filtered-memo closure (`crates/frontend/src/components/ignored.rs`) so typing in the search bar no longer recreates `<input>` or drops focus, and removed the redundant background `/api/v1/dashboard` refetch on unignore.
+
 ## [1.1.5] - 2026-12-28
 
 ### Fixed
@@ -110,7 +119,8 @@ Initial public release of **TellyWatch** — a local-first, privacy-focused TV s
 - **Optional Dual-Tier Google Drive Cloud Backup:** Bring-your-own Google OAuth 2.0 loopback flow in Settings supporting debounced user-data sync and full SQLite snapshot (`VACUUM INTO`) backup and recovery.
 - **CLI & GitHub Distribution:** `--port`/`-p`, `--no-browser`/`--headless`, `--parent-pid`, `--help`/`-h`, and `--version`/`-V` CLI flags; cross-platform GitHub Releases (macOS Apple Silicon & Intel, Linux x86_64, Windows x86_64) with SHA-256 checksums, POSIX `install.sh`, and GitHub Pages site.
 
-[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.1.5...HEAD
+[Unreleased]: https://github.com/lbertrand/tellywatch/compare/v1.1.6...HEAD
+[1.1.6]: https://github.com/lbertrand/tellywatch/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/lbertrand/tellywatch/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/lbertrand/tellywatch/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/lbertrand/tellywatch/compare/v1.1.2...v1.1.3

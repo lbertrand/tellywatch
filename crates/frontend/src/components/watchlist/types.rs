@@ -286,15 +286,14 @@ pub fn sort_watchlist_entries(entries: &mut [WatchlistEntry]) {
     });
 }
 
-/// Filters and sorts watchlist entries in memory according to query, filter pill, and sort selection.
-pub fn filter_and_sort_watchlist_entries(
+/// Filters watchlist entries by search query and filter mode without sorting.
+pub fn filter_watchlist_entries(
     entries: &[WatchlistEntry],
     query: &str,
     filter: WatchlistFilterMode,
-    sort: WatchlistSortOrder,
 ) -> Vec<WatchlistEntry> {
     let normalized_query = query.trim().to_lowercase();
-    let mut filtered: Vec<WatchlistEntry> = entries
+    entries
         .iter()
         .filter(|entry| {
             let matches_query = normalized_query.is_empty()
@@ -337,14 +336,17 @@ pub fn filter_and_sort_watchlist_entries(
             }
         })
         .cloned()
-        .collect();
+        .collect()
+}
 
+/// Sorts a slice of watchlist entries according to the requested `WatchlistSortOrder`.
+pub fn apply_watchlist_sort_order(entries: &mut [WatchlistEntry], sort: WatchlistSortOrder) {
     match sort {
         WatchlistSortOrder::InProgressFirst => {
-            sort_watchlist_entries(&mut filtered);
+            sort_watchlist_entries(entries);
         }
         WatchlistSortOrder::NextAirDate => {
-            filtered.sort_by(|a, b| {
+            entries.sort_by(|a, b| {
                 let air_date_a_opt = a
                     .progress
                     .up_next
@@ -366,7 +368,7 @@ pub fn filter_and_sort_watchlist_entries(
             });
         }
         WatchlistSortOrder::ProgressPercentage => {
-            filtered.sort_by(|a, b| {
+            entries.sort_by(|a, b| {
                 b.progress
                     .percentage
                     .partial_cmp(&a.progress.percentage)
@@ -375,9 +377,19 @@ pub fn filter_and_sort_watchlist_entries(
             });
         }
         WatchlistSortOrder::Title => {
-            filtered.sort_by_key(|a| a.title.to_lowercase());
+            entries.sort_by_key(|a| a.title.to_lowercase());
         }
     }
+}
 
+/// Filters and sorts watchlist entries in memory according to query, filter pill, and sort selection.
+pub fn filter_and_sort_watchlist_entries(
+    entries: &[WatchlistEntry],
+    query: &str,
+    filter: WatchlistFilterMode,
+    sort: WatchlistSortOrder,
+) -> Vec<WatchlistEntry> {
+    let mut filtered = filter_watchlist_entries(entries, query, filter);
+    apply_watchlist_sort_order(&mut filtered, sort);
     filtered
 }

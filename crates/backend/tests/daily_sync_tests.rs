@@ -2,7 +2,10 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
-use backend::{spawn_daily_sync_runner, DailySyncCoordinator, DailySyncService};
+use backend::{
+    spawn_daily_sync_runner, spawn_daily_sync_runner_with_initial_delay, DailySyncCoordinator,
+    DailySyncService,
+};
 use engine::traits::ShowDetailStore;
 use engine::{
     MockCatalogStore, MockShowDetailStore, MockTmdbSeeder, SqliteEngine, TrendingProvider,
@@ -321,4 +324,79 @@ async fn daily_sync_executes_schedule_sync_when_configured() {
         stored.iter().any(|item| item.id == "tvmaze_999"),
         "DailySyncService must persist TVMaze schedule items during sync"
     );
+}
+
+#[tokio::test]
+async fn daily_sync_runner_with_initial_delay_defers_startup_and_handles_manual_or_shutdown() {
+    let seeder = Arc::new(MockTmdbSeeder::new());
+    let catalog_store = Arc::new(MockCatalogStore::new());
+    let detail_store = Arc::new(MockShowDetailStore::new());
+    let changes_provider = Arc::new(MockChangesClient {
+        changed_ids: Vec::new(),
+    });
+    let trending_provider = Arc::new(TrendingProvider::new());
+    let (engine, _temp) = create_test_engine();
+
+    let (sync_service, trigger_rx) = DailySyncService::new(
+        seeder.clone(),
+        catalog_store,
+        detail_store,
+        changes_provider,
+        trending_provider,
+        engine,
+    );
+    let sync_service = Arc::new(sync_service);
+
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let handle = spawn_daily_sync_runner_with_initial_delay(
+        sync_service.clone(),
+        Duration::from_millis(80),
+        Duration::from_millis(500),
+        trigger_rx,
+        shutdown_rx,
+    );
+
+    // Immediately after spawn, startup sync has not run yet
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(seeder.call_count(), 0);
+
+    // Manual trigger during initial delay executes immediately
+    let outcome = sync_service.trigger_manual_sync().await.unwrap();
+    assert_eq!(outcome, SyncOutcome::Success);
+    assert_eq!(seeder.call_count(), 1);
+    assert!(seeder.last_force());
+
+    // Shutdown cleanly
+    let _ = shutdown_tx.send(true);
+    assert!(tokio::time::timeout(Duration::from_millis(200), handle)
+        .await
+        .is_ok());
+
+    // Shutdown during initial delay cancels deferred startup sync
+    let seeder2 = Arc::new(MockTmdbSeeder::new());
+    let (engine2, _temp2) = create_test_engine();
+    let (sync_service2, trigger_rx2) = DailySyncService::new(
+        seeder2.clone(),
+        Arc::new(MockCatalogStore::new()),
+        Arc::new(MockShowDetailStore::new()),
+        Arc::new(MockChangesClient {
+            changed_ids: Vec::new(),
+        }),
+        Arc::new(TrendingProvider::new()),
+        engine2,
+    );
+    let (shutdown_tx2, shutdown_rx2) = tokio::sync::watch::channel(false);
+    let handle2 = spawn_daily_sync_runner_with_initial_delay(
+        Arc::new(sync_service2),
+        Duration::from_millis(200),
+        Duration::from_millis(500),
+        trigger_rx2,
+        shutdown_rx2,
+    );
+    tokio::time::sleep(Duration::from_millis(15)).await;
+    let _ = shutdown_tx2.send(true);
+    assert!(tokio::time::timeout(Duration::from_millis(200), handle2)
+        .await
+        .is_ok());
+    assert_eq!(seeder2.call_count(), 0);
 }

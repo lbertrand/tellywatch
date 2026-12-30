@@ -36,7 +36,8 @@ pub use routes::{
 };
 pub use state::ServerState;
 pub use worker::{
-    run_daily_sync_loop, run_recurring_seeder_loop, spawn_daily_sync_runner,
+    run_daily_sync_loop, run_daily_sync_loop_with_initial_delay, run_recurring_seeder_loop,
+    spawn_daily_sync_runner, spawn_daily_sync_runner_with_initial_delay,
     spawn_provider_sync_worker, spawn_recurring_tmdb_seeder_worker, spawn_tmdb_seeder_worker,
     spawn_trending_refresh_worker, spawn_worker_coordinator, sync_tmdb_providers,
     CloudBackupCoordinator, CycleOutcome, DailySyncCoordinator, DailySyncService,
