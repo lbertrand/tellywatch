@@ -489,6 +489,26 @@ pub(crate) async fn run_worker_pool(
     while join_set.join_next().await.is_some() {}
 }
 
+pub(crate) fn format_summary_extras(
+    delta_errors: u64,
+    total_errors: u64,
+    is_throttled: bool,
+) -> String {
+    let mut extras = Vec::new();
+    if delta_errors > 0 {
+        let label = if delta_errors == 1 { "error" } else { "errors" };
+        extras.push(format!("+{delta_errors} {label} ({total_errors} total)"));
+    }
+    if is_throttled {
+        extras.push("throttled".to_string());
+    }
+    if extras.is_empty() {
+        String::new()
+    } else {
+        format!(" • {}", extras.join(", "))
+    }
+}
+
 pub(crate) async fn run_summary_logger(
     catalog_store: Arc<dyn engine::traits::CatalogStore>,
     queue_store: Option<Arc<dyn engine::QueueStore>>,
@@ -501,6 +521,7 @@ pub(crate) async fn run_summary_logger(
     ticker.tick().await;
 
     let mut last_cat_processed: u64 = 0;
+    let mut last_cat_errors: u64 = 0;
     let mut is_idle_reported = false;
 
     loop {
@@ -518,6 +539,8 @@ pub(crate) async fn run_summary_logger(
                 let cat = telemetry.catalog.to_status();
                 let delta_cat = cat.processed_count.saturating_sub(last_cat_processed);
                 last_cat_processed = cat.processed_count;
+                let delta_errors = cat.error_count.saturating_sub(last_cat_errors);
+                last_cat_errors = cat.error_count;
 
                 let tmdb_pending = if let Some(ref q) = queue_store {
                     match q.get_queue_stats().await {
@@ -528,7 +551,8 @@ pub(crate) async fn run_summary_logger(
                     0
                 };
 
-                let is_active = delta_cat > 0 || tmdb_pending > 0 || cat.state == "active";
+                let is_active =
+                    delta_cat > 0 || delta_errors > 0 || tmdb_pending > 0 || cat.state == "active";
 
                 if is_active {
                     is_idle_reported = false;
@@ -539,18 +563,8 @@ pub(crate) async fn run_summary_logger(
                         "cycle".to_string()
                     };
 
-                    let mut extras = Vec::new();
-                    if cat.error_count > 0 {
-                        extras.push(format!("errors: cat={}", cat.error_count));
-                    }
-                    if cat.is_throttled {
-                        extras.push(format!("throttled: cat={}", cat.is_throttled));
-                    }
-                    let extras_str = if extras.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" • {}", extras.join(", "))
-                    };
+                    let extras_str =
+                        format_summary_extras(delta_errors, cat.error_count, cat.is_throttled);
 
                     if queue_store.is_some() {
                         tracing::info!(

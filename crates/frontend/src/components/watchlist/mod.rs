@@ -37,33 +37,43 @@ pub fn WatchlistContentBody(
         }
     };
 
+    let has_entries = Memo::new(move |_| {
+        if let Some(sig) = entries_signal {
+            sig.with(|v| !v.is_empty())
+        } else {
+            fallback_entries.with_value(|v| !v.is_empty())
+        }
+    });
+
     let partitioned_memo = Memo::new(move |_| {
         let entries = get_all_entries();
         let query = query_signal.get();
         let filter = filter_signal.get();
         let sort = sort_signal.get();
-        let all_filtered = filter_and_sort_watchlist_entries(&entries, &query, filter, sort);
-        partition_watchlist_sections(all_filtered)
+        let filtered = filter_watchlist_entries(&entries, &query, filter);
+        let (mut active, caught_up, ended) = partition_watchlist_sections(filtered);
+        if sort != WatchlistSortOrder::InProgressFirst {
+            apply_watchlist_sort_order(&mut active, sort);
+        }
+        (active, caught_up, ended)
     });
 
-    let active_entries_memo = Memo::new(move |_| partitioned_memo.get().0);
-    let caught_up_entries_memo = Memo::new(move |_| partitioned_memo.get().1);
-    let ended_entries_memo = Memo::new(move |_| partitioned_memo.get().2);
-
-    let active_count = Signal::derive(move || active_entries_memo.get().len());
-    let caught_up_count = Signal::derive(move || caught_up_entries_memo.get().len());
-    let ended_count = Signal::derive(move || ended_entries_memo.get().len());
-    let total_count = Signal::derive(move || get_all_entries().len());
+    let total_count = Signal::derive(move || {
+        if let Some(sig) = entries_signal {
+            sig.with(Vec::len)
+        } else {
+            fallback_entries.with_value(Vec::len)
+        }
+    });
     let filtered_count =
-        Signal::derive(move || active_count.get() + caught_up_count.get() + ended_count.get());
+        Signal::derive(move || partitioned_memo.with(|(a, c, e)| a.len() + c.len() + e.len()));
 
     let caught_up_expanded = RwSignal::new(false);
     let archive_expanded = RwSignal::new(false);
 
     view! {
         {move || {
-            let entries = get_all_entries();
-            if entries.is_empty() {
+            if !has_entries.get() {
                 view! {
                     <div class="watchlist-empty-state">
                         <p class="empty-title">"Your Watchlist is Empty"</p>
@@ -84,16 +94,11 @@ pub fn WatchlistContentBody(
                             filtered_count,
                         })}
                         {move || {
-                            let active = active_entries_memo.get();
-                            let caught_up = caught_up_entries_memo.get();
-                            let ended = ended_entries_memo.get();
-                            let is_query_active = !query_signal.get().trim().is_empty();
+                            let (active, caught_up, ended) = partitioned_memo.get();
+                            let is_query_active =
+                                query_signal.with(|q| !q.trim().is_empty());
                             let is_completed_filter =
                                 filter_signal.get() == WatchlistFilterMode::Completed;
-                            let is_caught_up_open =
-                                caught_up_expanded.get() || is_query_active || is_completed_filter;
-                            let is_archive_open =
-                                archive_expanded.get() || is_query_active || is_completed_filter;
 
                             if active.is_empty() && caught_up.is_empty() && ended.is_empty() {
                                 view! {
@@ -115,6 +120,13 @@ pub fn WatchlistContentBody(
                                     </div>
                                 }.into_any()
                             } else {
+                                let caught_up_stored = StoredValue::new(caught_up);
+                                let ended_stored = StoredValue::new(ended);
+                                let has_caught_up = caught_up_stored.with_value(|v| !v.is_empty());
+                                let caught_up_len = caught_up_stored.with_value(Vec::len);
+                                let has_ended = ended_stored.with_value(|v| !v.is_empty());
+                                let ended_len = ended_stored.with_value(Vec::len);
+
                                 view! {
                                     <div class="watchlist-sections-wrapper">
                                         {if !active.is_empty() {
@@ -131,38 +143,51 @@ pub fn WatchlistContentBody(
                                             view! { <span class="no-active-shows" /> }.into_any()
                                         }}
 
-                                        {if !caught_up.is_empty() {
-                                            let caught_up_len = caught_up.len();
+                                        {if has_caught_up {
                                             view! {
                                                 <section class="watchlist-caught-up-section watchlist-archive-section" aria-label="Caught up series">
                                                     <button
                                                         type="button"
                                                         class="watchlist-caught-up-toggle-btn watchlist-archive-toggle-btn"
-                                                        aria-expanded=if is_caught_up_open { "true" } else { "false" }
+                                                        aria-expanded=move || {
+                                                            if caught_up_expanded.get() || is_query_active || is_completed_filter {
+                                                                "true"
+                                                            } else {
+                                                                "false"
+                                                            }
+                                                        }
                                                         on:click=move |_| caught_up_expanded.update(|open| *open = !*open)
                                                     >
                                                         <span class="archive-toggle-chevron" aria-hidden="true">
-                                                            {if is_caught_up_open { "▼" } else { "▶" }}
+                                                            {move || {
+                                                                if caught_up_expanded.get() || is_query_active || is_completed_filter {
+                                                                    "▼"
+                                                                } else {
+                                                                    "▶"
+                                                                }
+                                                            }}
                                                         </span>
                                                         <span class="archive-toggle-title">"Caught Up"</span>
                                                         <span class="archive-toggle-badge">{format!("{caught_up_len} shows")}</span>
                                                     </button>
 
-                                                    {if is_caught_up_open {
-                                                        view! {
-                                                            <div class="watchlist-caught-up-body watchlist-archive-body">
-                                                                <p class="watchlist-archive-caption">
-                                                                    "Ongoing series where you've watched all available UK episodes and no new drop date is confirmed yet (A–Z)."
-                                                                </p>
-                                                                {WatchlistGrid(WatchlistGridProps {
-                                                                    entries: caught_up,
-                                                                    on_card_click,
-                                                                    on_watchlist_toggle,
-                                                                })}
-                                                            </div>
-                                                        }.into_any()
-                                                    } else {
-                                                        view! { <span class="caught-up-collapsed" /> }.into_any()
+                                                    {move || {
+                                                        if caught_up_expanded.get() || is_query_active || is_completed_filter {
+                                                            view! {
+                                                                <div class="watchlist-caught-up-body watchlist-archive-body">
+                                                                    <p class="watchlist-archive-caption">
+                                                                        "Ongoing series where you've watched all available UK episodes and no new drop date is confirmed yet (A–Z)."
+                                                                    </p>
+                                                                    {WatchlistGrid(WatchlistGridProps {
+                                                                        entries: caught_up_stored.get_value(),
+                                                                        on_card_click,
+                                                                        on_watchlist_toggle,
+                                                                    })}
+                                                                </div>
+                                                            }.into_any()
+                                                        } else {
+                                                            view! { <span class="caught-up-collapsed" /> }.into_any()
+                                                        }
                                                     }}
                                                 </section>
                                             }.into_any()
@@ -170,38 +195,51 @@ pub fn WatchlistContentBody(
                                             view! { <span class="no-caught-up-section" /> }.into_any()
                                         }}
 
-                                        {if !ended.is_empty() {
-                                            let ended_len = ended.len();
+                                        {if has_ended {
                                             view! {
                                                 <section class="watchlist-archive-section" aria-label="Ended series archive">
                                                     <button
                                                         type="button"
                                                         class="watchlist-archive-toggle-btn"
-                                                        aria-expanded=if is_archive_open { "true" } else { "false" }
+                                                        aria-expanded=move || {
+                                                            if archive_expanded.get() || is_query_active || is_completed_filter {
+                                                                "true"
+                                                            } else {
+                                                                "false"
+                                                            }
+                                                        }
                                                         on:click=move |_| archive_expanded.update(|open| *open = !*open)
                                                     >
                                                         <span class="archive-toggle-chevron" aria-hidden="true">
-                                                            {if is_archive_open { "▼" } else { "▶" }}
+                                                            {move || {
+                                                                if archive_expanded.get() || is_query_active || is_completed_filter {
+                                                                    "▼"
+                                                                } else {
+                                                                    "▶"
+                                                                }
+                                                            }}
                                                         </span>
                                                         <span class="archive-toggle-title">"Ended & Completed"</span>
                                                         <span class="archive-toggle-badge">{format!("{ended_len} shows")}</span>
                                                     </button>
 
-                                                    {if is_archive_open {
-                                                        view! {
-                                                            <div class="watchlist-archive-body">
-                                                                <p class="watchlist-archive-caption">
-                                                                    "Series that have ended or been canceled and you've watched in full (A–Z)."
-                                                                </p>
-                                                                {WatchlistGrid(WatchlistGridProps {
-                                                                    entries: ended,
-                                                                    on_card_click,
-                                                                    on_watchlist_toggle,
-                                                                })}
-                                                            </div>
-                                                        }.into_any()
-                                                    } else {
-                                                        view! { <span class="archive-collapsed" /> }.into_any()
+                                                    {move || {
+                                                        if archive_expanded.get() || is_query_active || is_completed_filter {
+                                                            view! {
+                                                                <div class="watchlist-archive-body">
+                                                                    <p class="watchlist-archive-caption">
+                                                                        "Series that have ended or been canceled and you've watched in full (A–Z)."
+                                                                    </p>
+                                                                    {WatchlistGrid(WatchlistGridProps {
+                                                                        entries: ended_stored.get_value(),
+                                                                        on_card_click,
+                                                                        on_watchlist_toggle,
+                                                                    })}
+                                                                </div>
+                                                            }.into_any()
+                                                        } else {
+                                                            view! { <span class="archive-collapsed" /> }.into_any()
+                                                        }
                                                     }}
                                                 </section>
                                             }.into_any()
@@ -313,7 +351,8 @@ pub fn WatchlistView(
             <div class="watchlist-content">
                 <Suspense fallback=move || view! { <WatchlistSkeletonGrid /> }>
                     {move || {
-                        let has_data = entries_signal.get().is_some() || watchlist_resource.get().is_some();
+                        let has_data = entries_signal.with(Option::is_some)
+                            || watchlist_resource.with(Option::is_some);
                         if has_data {
                             WatchlistContentBody(WatchlistContentBodyProps {
                                 all_entries: vec![],
@@ -331,5 +370,6 @@ pub fn WatchlistView(
                 </Suspense>
             </div>
         </main>
-    }.into_any()
+    }
+    .into_any()
 }

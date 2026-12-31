@@ -42,7 +42,14 @@ pub async fn get_watchlist_handler(
     State(state): State<WatchlistState>,
 ) -> Result<Json<Vec<WatchlistEntry>>, (StatusCode, String)> {
     match state.watchlist_store.get_watchlist().await {
-        Ok(entries) => Ok(Json(entries)),
+        Ok(mut entries) => {
+            for entry in &mut entries {
+                if let Some(ref mut avail) = entry.availability {
+                    avail.episode_status.clear();
+                }
+            }
+            Ok(Json(entries))
+        }
         Err(e) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to retrieve watchlist: {e}"),
@@ -319,5 +326,126 @@ pub async fn get_show_seasons_handler(
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to retrieve seasons: {e}"),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared::models::{
+        AvailabilityBadge, DateSource, EngineError, RegionalDate, ShowAvailability, WatchCategory,
+    };
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    struct StubWatchlistStore(Vec<WatchlistEntry>);
+
+    #[async_trait::async_trait]
+    impl engine::traits::WatchlistStore for StubWatchlistStore {
+        async fn get_watchlist(&self) -> Result<Vec<WatchlistEntry>, EngineError> {
+            Ok(self.0.clone())
+        }
+        async fn add_to_watchlist(&self, _show_id: &str) -> Result<(), EngineError> {
+            Ok(())
+        }
+        async fn remove_from_watchlist(&self, _show_id: &str) -> Result<(), EngineError> {
+            Ok(())
+        }
+        async fn is_in_watchlist(&self, _show_id: &str) -> Result<bool, EngineError> {
+            Ok(false)
+        }
+        async fn get_show_progress(
+            &self,
+            _show_id: &str,
+        ) -> Result<Option<ShowProgress>, EngineError> {
+            Ok(None)
+        }
+        async fn set_episode_watched(
+            &self,
+            _show_id: &str,
+            _season_number: u32,
+            _episode_number: u32,
+            _watched: bool,
+        ) -> Result<(), EngineError> {
+            Ok(())
+        }
+        async fn set_season_watched(
+            &self,
+            _show_id: &str,
+            _season_number: u32,
+            _watched: bool,
+        ) -> Result<(), EngineError> {
+            Ok(())
+        }
+        async fn set_series_watched(
+            &self,
+            _show_id: &str,
+            _watched: bool,
+        ) -> Result<(), EngineError> {
+            Ok(())
+        }
+        async fn reset_show_progress(&self, _show_id: &str) -> Result<(), EngineError> {
+            Ok(())
+        }
+        async fn get_show_seasons(
+            &self,
+            _show_id: &str,
+        ) -> Result<Vec<shared::models::SeasonDetail>, EngineError> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[tokio::test]
+    async fn get_watchlist_handler_strips_episode_status_while_preserving_summary_fields() {
+        let mut episode_status = BTreeMap::new();
+        episode_status.insert(
+            (1, 1),
+            RegionalDate::Confirmed {
+                date: "2026-01-01".into(),
+                air_time: None,
+                network_or_provider: Some("ITVX".into()),
+                source: DateSource::UkDomestic,
+            },
+        );
+        let entry = WatchlistEntry {
+            show_id: "202".into(),
+            title: "Broadchurch".into(),
+            poster_url: None,
+            provider_ids: vec!["itvx".into()],
+            progress: ShowProgress {
+                total_episodes: 8,
+                watched_episodes: 2,
+                percentage: 25.0,
+                up_next: None,
+                is_completed: false,
+            },
+            in_watchlist: true,
+            status: Some("Ended".into()),
+            availability: Some(ShowAvailability {
+                show_id: "202".into(),
+                category: WatchCategory::AvailableNow { in_progress: true },
+                badge: AvailabilityBadge::AvailableNow,
+                watch_on: vec!["ITVX".into()],
+                episode_status,
+                ..Default::default()
+            }),
+        };
+
+        let store = StubWatchlistStore(vec![entry]);
+        let state = WatchlistState {
+            watchlist_store: Arc::new(store),
+            backup_coordinator: None,
+        };
+
+        let Json(entries) = get_watchlist_handler(State(state)).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        let avail = entries[0].availability.as_ref().unwrap();
+        assert!(avail.episode_status.is_empty());
+        assert_eq!(avail.watch_on, vec!["ITVX".to_string()]);
+
+        let json = serde_json::to_string(&entries).unwrap();
+        assert!(!json.contains("episode_status"));
+        assert!(json.contains("AvailableNow"));
+        assert!(json.contains("ITVX"));
     }
 }

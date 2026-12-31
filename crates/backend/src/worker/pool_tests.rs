@@ -199,3 +199,16 @@ async fn test_run_summary_logger_with_queue_store_and_delta() {
         "Summary logger should exit cleanly on shutdown"
     );
 }
+
+#[test]
+fn format_summary_extras_reports_only_interval_errors_and_throttling() {
+    assert_eq!(format_summary_extras(0, 0, false), "");
+    assert_eq!(format_summary_extras(0, 3, false), "");
+    assert_eq!(format_summary_extras(1, 1, false), " • +1 error (1 total)");
+    assert_eq!(format_summary_extras(2, 5, false), " • +2 errors (5 total)");
+    assert_eq!(format_summary_extras(0, 2, true), " • throttled");
+    assert_eq!(
+        format_summary_extras(2, 5, true),
+        " • +2 errors (5 total), throttled"
+    );
+}

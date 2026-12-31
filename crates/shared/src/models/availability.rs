@@ -232,7 +232,11 @@ pub struct ShowAvailability {
     #[serde(default)]
     pub watch_on: Vec<String>,
     pub progress: ShowProgress,
-    #[serde(default, with = "episode_status_serde")]
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        with = "episode_status_serde"
+    )]
     pub episode_status: BTreeMap<(u32, u32), RegionalDate>,
 }
 
@@ -504,5 +508,24 @@ mod tests {
         assert!(completed_avail
             .seasons_needing_uk_provider_check()
             .is_empty());
+    }
+
+    #[test]
+    fn show_availability_skips_empty_episode_status_and_roundtrips() {
+        let avail = ShowAvailability {
+            show_id: "42".into(),
+            category: WatchCategory::AvailableNow { in_progress: true },
+            badge: AvailabilityBadge::AvailableNow,
+            watch_on: vec!["BBC iPlayer".into()],
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&avail).expect("serialize ShowAvailability");
+        assert!(
+            !json.contains("episode_status"),
+            "Empty episode_status should be omitted from JSON: {json}"
+        );
+        let parsed: ShowAvailability = serde_json::from_str(&json)
+            .expect("deserialize ShowAvailability without episode_status");
+        assert_eq!(parsed, avail);
     }
 }

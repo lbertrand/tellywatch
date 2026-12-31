@@ -374,68 +374,32 @@ impl ResolutionContext {
         let mut max_enabled_epg_ep_by_season: HashMap<u32, (u32, String, String)> = HashMap::new();
 
         if !skip_epg_matching {
-            let episode_titles: Vec<(u32, u32, &str)> = regular_episodes
+            let needs_matcher = input
+                .uk_epg
                 .iter()
-                .map(|e| (e.season_number, e.episode_number, e.name.as_str()))
-                .collect();
-
-            let episode_overviews: Vec<(u32, u32, &str)> = regular_episodes
-                .iter()
-                .filter_map(|e| {
-                    e.overview
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|ov| !ov.is_empty())
-                        .map(|ov| (e.season_number, e.episode_number, ov))
-                })
-                .collect();
+                .any(|epg| !matches!((epg.season_number, epg.episode_number), (Some(s), Some(_)) if s > 0));
+            let matcher = if needs_matcher {
+                Some(crate::pure::xmltv::ShowEpisodeMatcher::new(
+                    input.show_title.as_deref(),
+                    regular_episodes.iter().map(|e| {
+                        (
+                            e.season_number,
+                            e.episode_number,
+                            e.name.as_str(),
+                            e.overview.as_deref(),
+                        )
+                    }),
+                ))
+            } else {
+                None
+            };
 
             for epg in &input.uk_epg {
                 let resolved_ep = match (epg.season_number, epg.episode_number) {
                     (Some(s), Some(e)) if s > 0 => Some((s, e)),
-                    _ => {
-                        let by_sub = epg
-                            .sub_title
-                            .as_deref()
-                            .map(|s| s.trim().to_ascii_lowercase())
-                            .filter(|norm_sub| {
-                                !norm_sub.is_empty()
-                                    && !norm_sub.starts_with("episode ")
-                                    && norm_sub != "tba"
-                                    && norm_sub != "pilot"
-                            })
-                            .and_then(|norm_sub| {
-                                let matches: Vec<(u32, u32)> = regular_episodes
-                                    .iter()
-                                    .filter(|ep| ep.name.trim().to_ascii_lowercase() == norm_sub)
-                                    .map(|ep| (ep.season_number, ep.episode_number))
-                                    .collect();
-                                if matches.len() == 1 {
-                                    Some(matches[0])
-                                } else {
-                                    None
-                                }
-                            });
-
-                        by_sub
-                            .or_else(|| {
-                                epg.description.as_deref().and_then(|desc| {
-                                    crate::pure::xmltv::match_epg_description_title_to_episode(
-                                        desc,
-                                        &episode_titles,
-                                    )
-                                })
-                            })
-                            .or_else(|| {
-                                epg.description.as_deref().and_then(|desc| {
-                                    crate::pure::xmltv::match_epg_description_to_episode(
-                                        desc,
-                                        input.show_title.as_deref(),
-                                        &episode_overviews,
-                                    )
-                                })
-                            })
-                    }
+                    _ => matcher.as_ref().and_then(|m| {
+                        m.match_unnumbered(epg.sub_title.as_deref(), epg.description.as_deref())
+                    }),
                 };
 
                 let Some((s, e)) = resolved_ep else {
