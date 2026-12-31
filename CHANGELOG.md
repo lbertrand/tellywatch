@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Ignored Page Search Focus & Redundant Refetch:** Moved `IgnoredContentBody`'s controls panel outside the filtered-memo closure (`crates/frontend/src/components/ignored.rs`) so typing in the search bar no longer recreates `<input>` or drops focus, and removed the redundant background `/api/v1/dashboard` refetch on unignore.
+- **Worker Summary Error Reporting:** Updated `run_summary_logger` (`crates/backend/src/worker/pool.rs`) to report per-interval error deltas alongside session totals (`+N errors (M total)`) instead of repeating cumulative `errors: cat=N` on clean intervals.
 
 ## [1.1.5] - 2026-12-28
 
